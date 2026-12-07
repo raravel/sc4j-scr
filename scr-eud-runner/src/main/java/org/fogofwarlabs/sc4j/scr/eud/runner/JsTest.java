@@ -5,9 +5,11 @@ import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 import org.mozilla.javascript.Callable;
 import org.mozilla.javascript.Context;
+import org.mozilla.javascript.EvaluatorException;
 import org.mozilla.javascript.Function;
 import org.mozilla.javascript.LambdaFunction;
 import org.mozilla.javascript.NativeArray;
+import org.mozilla.javascript.RhinoException;
 import org.mozilla.javascript.Scriptable;
 import org.mozilla.javascript.ScriptableObject;
 import org.mozilla.javascript.Undefined;
@@ -19,6 +21,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.List;
@@ -52,8 +55,17 @@ import java.util.stream.Stream;
  * and {@code t.frame()};</li>
  * <li>{@code t.expect(VALUE)} and {@code t.require(VALUE)} with {@code toBe}, {@code atLeast}, {@code atMost}, {@code above},
  * {@code below}, {@code toContain} and {@code not.toBe}, {@code not.toContain}; a failed {@code expect} is recorded and the test goes on, a
- * failed {@code require} ends it.</li>
+ * failed {@code require} ends it;</li>
+ * <li>{@code t.players()}, the number of human players, and {@code t.player(K)}, player K's input ({@code key}, {@code keyDown},
+ * {@code keyUp}, {@code click}, {@code press}, {@code release}, {@code mouse}, {@code clickScreen}, {@code view}, {@code chat},
+ * {@code shot}) and message lines ({@code text}); the input of {@code t} itself is player 1's.</li>
  * </ul>
+ * <p>
+ * A multiplayer test ({@code // @players N} or {@code // @players P1:alice, P3:bob}) runs one game per human player, each with its own
+ * script runtime, as every player's machine runs the map's script: the test file is evaluated in each, so its hooks run on every machine. The
+ * copy in player 1's game leads: its {@code t} calls act and its checks are recorded. The copy in every other game is stepped right after it,
+ * at the same frame, and its {@code t} calls act on nothing but return what player 1's copy got, call by call, so it takes the same branches
+ * and makes the same game API changes. A copy whose calls differ from player 1's is a {@code diverged} problem and ends the test.
  */
 final class JsTest {
     /**
@@ -70,54 +82,91 @@ final class JsTest {
     static final @NotNull String HOST_GLOBAL = "__eudRunner";
     static final @NotNull String EXPORT_NAME = "__eudTest";
     static final int MAXIMUM_UNTIL_FRAMES = MtestScript.MAXIMUM_WAIT_FRAMES;
+    /**
+     * The fewest and most human players of a multiplayer test.
+     */
+    static final int MINIMUM_PLAYERS = 2;
+    static final int MAXIMUM_PLAYERS = 8;
     private static final int MAXIMUM_SOURCE_CHARS = 200;
     private static final int MAXIMUM_ACTUAL_ITEMS = 50;
     private static final @NotNull Pattern FILE_NAME = Pattern.compile("[A-Za-z0-9_][A-Za-z0-9_.-]{0,80}\\.js");
     private static final @NotNull Pattern SHOT_NAME = Pattern.compile("[A-Za-z0-9_-]{1,40}");
     private static final @NotNull Pattern CHAT_CALL = Pattern.compile("\\.\\s*chat\\s*\\(");
     private static final @NotNull Pattern PLAYER_LINE = Pattern.compile("(?m)^[ \\t]*//[ \\t]*@player[ \\t]+([^\\r\\n]*?)[ \\t]*$");
+    private static final @NotNull Pattern PLAYERS_LINE = Pattern.compile("(?m)^[ \\t]*//[ \\t]*@players\\b([^\\r\\n]*)$");
+    private static final @NotNull Pattern PLAYER_SLOT = Pattern.compile("[Pp]([1-8])(?:[ \\t]*:[ \\t]*(.*))?");
+    private static final @NotNull String PLAYERS_USAGE = "// @players N (2 to 8: the map's first N human slots) or // @players P1:NAME, P3:NAME " +
+                                                         "(2 to 8 human slots of the map, names of 1 to 24 bytes of UTF-8)";
     /**
      * The longest player name in UTF-8 bytes, as the game's name field holds it.
      */
     static final int MAXIMUM_PLAYER_NAME_BYTES = 24;
 
     /**
-     * What the runner does for the test.
+     * What the runner does for the test. A {@code player} is the 1-based index into the test's players, {@code 1} in a single-player run.
      */
     interface Host {
         /**
+         * Lets frames pass in every player's game.
+         *
          * @return why the run stopped early, or {@code null}
          */
         @Nullable String advance(int frames);
 
-        @Nullable String holdKey(int virtualKey, int frames);
+        @Nullable String holdKey(int player, int virtualKey, int frames);
 
-        void keyDown(int virtualKey);
+        void keyDown(int player, int virtualKey);
 
-        void keyUp(int virtualKey);
+        void keyUp(int player, int virtualKey);
 
-        @Nullable String click(int x, int y, int button, int frames);
+        @Nullable String click(int player, int x, int y, int button, int frames);
 
-        @Nullable String clickScreen(int x, int y, int button, int frames);
+        @Nullable String clickScreen(int player, int x, int y, int button, int frames);
 
-        void mouse(int x, int y);
+        void mouse(int player, int x, int y);
 
-        void press(int x, int y, int button);
+        void press(int player, int x, int y, int button);
 
-        void release(int button);
+        void release(int player, int button);
 
-        void view(int x, int y);
+        void view(int player, int x, int y);
 
         /**
          * @return {@code false} if the game is not a network game, whose chat box writes no line
          */
-        boolean chat(@NotNull String text);
+        boolean chat(int player, @NotNull String text);
 
-        @NotNull Map<String, Object> shot(int line, @NotNull String name);
+        @NotNull Map<String, Object> shot(int player, int line, @NotNull String name);
 
         int frame();
 
+        /**
+         * @return the reads of player 1's game
+         */
         @NotNull GameReads reads();
+
+        /**
+         * @return the message lines of a player's game
+         */
+        @NotNull List<String> text(int player);
+    }
+
+    /**
+     * A human player a test declares.
+     *
+     * @param slot the map player slot 0..7 ({@code P1} is {@code 0}), or {@code -1} for the next human slot of the map
+     * @param name the player's name
+     */
+    record PlayerSpec(int slot, @NotNull String name) {
+    }
+
+    /**
+     * The players line of a test.
+     *
+     * @param line    the line number
+     * @param players the declared players, in their order
+     */
+    record PlayerList(int line, @NotNull List<PlayerSpec> players) {
     }
 
     /**
@@ -127,12 +176,22 @@ final class JsTest {
         int line();
 
         @NotNull String call();
+
+        /**
+         * @return what identifies the step, which every copy of the test must make alike
+         */
+        @NotNull String signature();
     }
 
     private record Wait(int line, int frames) implements Token {
         @Override
         public @NotNull String call() {
             return "t.wait";
+        }
+
+        @Override
+        public @NotNull String signature() {
+            return "t.wait(" + this.frames + ")@" + this.line;
         }
     }
 
@@ -141,19 +200,36 @@ final class JsTest {
         public @NotNull String call() {
             return "t.until";
         }
-    }
 
-    private record Key(int line, int virtualKey, int frames) implements Token {
         @Override
-        public @NotNull String call() {
-            return "t.key";
+        public @NotNull String signature() {
+            return "t.until(" + this.frames + ")@" + this.line;
         }
     }
 
-    private record Click(int line, int x, int y, int button, int frames, boolean screen) implements Token {
+    private record Key(int line, @NotNull String prefix, int player, int virtualKey, int frames) implements Token {
         @Override
         public @NotNull String call() {
-            return this.screen ? "t.clickScreen" : "t.click";
+            return this.prefix + "key";
+        }
+
+        @Override
+        public @NotNull String signature() {
+            return "p" + this.player + ".key(" + this.virtualKey + "," + this.frames + ")@" + this.line;
+        }
+    }
+
+    private record Click(int line, @NotNull String prefix, int player, int x, int y, int button, int frames, boolean screen)
+            implements Token {
+        @Override
+        public @NotNull String call() {
+            return this.prefix + (this.screen ? "clickScreen" : "click");
+        }
+
+        @Override
+        public @NotNull String signature() {
+            return "p" + this.player + "." + (this.screen ? "clickScreen(" : "click(") + this.x + "," + this.y + "," + this.button + "," +
+                   this.frames + ")@" + this.line;
         }
     }
 
@@ -164,6 +240,70 @@ final class JsTest {
         boolean holds(@Nullable Object actual, @Nullable Object expected);
     }
 
+    /**
+     * What a {@code t} call does in the leading copy.
+     */
+    private interface Action {
+        @Nullable Object perform();
+    }
+
+    /**
+     * A {@code t} call of the leading copy in the running step: what identifies it and what it returned or threw.
+     */
+    private record Call(@NotNull String signature, @Nullable Object value, @Nullable String error) {
+    }
+
+    /**
+     * What a step's call is, for the comparison of the copies after it.
+     */
+    private enum StepKind {
+        START, STEP, UNTIL
+    }
+
+    /**
+     * The test as one game's script runtime holds it: its functions, its generator and its {@code t}.
+     */
+    private final class Copy {
+        private final int index;
+        private final @NotNull Map<Scriptable, Token> tokens = new IdentityHashMap<>();
+        private final @NotNull Map<Scriptable, Integer> textReads = new IdentityHashMap<>();
+        private final @NotNull Map<Integer, Scriptable> handles = new HashMap<>();
+        private @Nullable Scriptable global;
+        private @Nullable Scriptable testObject;
+        private @Nullable Function test;
+        private @Nullable Function startCall;
+        private @Nullable Function stepCall;
+        private @Nullable Function untilCall;
+        private @Nullable Scriptable generator;
+        private @Nullable Function next;
+        private @Nullable Object resume;
+        private boolean stepDone;
+        private @Nullable Object stepValue;
+        private @Nullable Token yielded;
+        private @Nullable Function condition;
+        private boolean conditionHolds;
+        private boolean stepping;
+        private int replayed;
+
+        private Copy(int index) {
+            this.index = index;
+        }
+
+        /**
+         * @return whether this copy runs in player 1's game, whose {@code t} calls act
+         */
+        private boolean leads() {
+            return this.index == 0;
+        }
+
+        /**
+         * @return the runtime of the game this copy runs in, or {@code null} if the game got no script
+         */
+        private @Nullable JsScriptExtension.Attachment attachment() {
+            return JsScriptExtension.attachment(this.index);
+        }
+    }
+
     private final @NotNull String fileName;
     private final @NotNull String text;
     private final @NotNull List<String> lines;
@@ -172,31 +312,20 @@ final class JsTest {
     private final @NotNull List<Map<String, Object>> expects = Collections.synchronizedList(new ArrayList<>());
     private final @NotNull List<Map<String, Object>> shots = Collections.synchronizedList(new ArrayList<>());
     private final @NotNull List<Map<String, Object>> problems = Collections.synchronizedList(new ArrayList<>());
-    private final @NotNull Map<Scriptable, Token> tokens = new IdentityHashMap<>();
     private final @NotNull Set<String> shotNames = new HashSet<>();
+    private final @NotNull List<Copy> copies = new ArrayList<>();
+    private final @NotNull List<Call> calls = new ArrayList<>();
 
-    private @Nullable Function test;
-    private @Nullable Function startCall;
-    private @Nullable Function stepCall;
-    private @Nullable Function untilCall;
-    private @Nullable Scriptable generator;
-    private @Nullable Function next;
-    private @Nullable Object resume;
-    private boolean stepDone;
-    private @Nullable Object stepValue;
-    private @Nullable Function condition;
-    private boolean conditionHolds;
     /**
      * The frame step the test yielded last: where it waits when the run stops.
      */
     private volatile @Nullable Token current;
-    private @Nullable Scriptable global;
-    private @Nullable Scriptable testObject;
     private @Nullable Host host;
-    private boolean stepping;
+    private int playerCount = 1;
     private volatile boolean finished;
     private volatile boolean ended;
     private volatile boolean noTest;
+    private volatile boolean diverged;
     private volatile @Nullable String error;
     private int ownErrors;
 
@@ -251,16 +380,165 @@ final class JsTest {
 
         String name = matcher.group(1);
 
-        if (name.isEmpty() || name.getBytes(StandardCharsets.UTF_8).length > MAXIMUM_PLAYER_NAME_BYTES ||
-            name.chars().anyMatch(character -> character < 0x20 || character == 0x7F)) {
-            int line = (int) this.text.substring(0, matcher.start()).chars().filter(character -> character == '\n').count() + 1;
-
-            this.problems.add(RunnerMain.ordered("line", line, "code", "bad_player", "detail", name, "usage",
+        if (!isPlayerName(name)) {
+            this.problems.add(RunnerMain.ordered("line", this.lineOf(matcher.start()), "code", "bad_player", "detail", name, "usage",
                                                  "// @player NAME (1 to " + MAXIMUM_PLAYER_NAME_BYTES + " bytes of UTF-8)"));
             return RunnerMain.DEFAULT_PLAYER_NAME;
         }
 
         return name;
+    }
+
+    /**
+     * The human players of a multiplayer test: the first {@code // @players} line of the file, either {@code N} (the map's first N human
+     * slots, named {@code tester1} to {@code testerN}) or a comma-separated list of map slots {@code P1} to {@code P8}, each with an optional
+     * {@code :NAME} ({@code tester<K>} for the K-th when none is given). A count outside {@value #MINIMUM_PLAYERS} to
+     * {@value #MAXIMUM_PLAYERS}, a slot or a name given twice, or a bad name is a {@code bad_players} problem; a {@code // @player} line beside
+     * it is a {@code bad_player} problem. Either way the test does not run. Whether the slots are human slots of the map is checked by
+     * {@link #resolvePlayers}.
+     *
+     * @return the players, or {@code null} for a test without the line (a single-player test) or with a problem in it
+     */
+    @Nullable PlayerList players() {
+        this.problems.removeIf(problem -> "bad_players".equals(problem.get("code")) ||
+                                          "bad_player".equals(problem.get("code")) && problem.get("players") != null);
+
+        Matcher matcher = PLAYERS_LINE.matcher(this.text);
+
+        if (!matcher.find()) {
+            return null;
+        }
+
+        int line = this.lineOf(matcher.start());
+        String value = matcher.group(1).strip();
+        Matcher single = PLAYER_LINE.matcher(this.text);
+
+        if (single.find()) {
+            Map<String, Object> problem = RunnerMain.ordered("line", this.lineOf(single.start()), "code", "bad_player", "detail",
+                                                             "// @player and // @players are not given together", "usage",
+                                                             "// @players P1:NAME, P2:NAME names the players of a multiplayer test");
+
+            problem.put("players", true);
+            this.problems.add(problem);
+            return null;
+        }
+
+        List<PlayerSpec> players = new ArrayList<>();
+
+        if (value.matches("[0-9]{1,3}")) {
+            int count = Integer.parseInt(value);
+
+            if (count < MINIMUM_PLAYERS || count > MAXIMUM_PLAYERS) {
+                return this.badPlayers(line, value);
+            }
+
+            for (int index = 1; index <= count; index++) {
+                players.add(new PlayerSpec(-1, RunnerMain.DEFAULT_PLAYER_NAME + index));
+            }
+
+            return new PlayerList(line, players);
+        }
+
+        Set<Integer> slots = new HashSet<>();
+        Set<String> names = new HashSet<>();
+        String[] parts = value.split(",", -1);
+
+        for (String part : parts) {
+            Matcher slot = PLAYER_SLOT.matcher(part.strip());
+
+            if (!slot.matches()) {
+                return this.badPlayers(line, value);
+            }
+
+            int number = Integer.parseInt(slot.group(1)) - 1;
+            String name = slot.group(2) != null ? slot.group(2).strip() : RunnerMain.DEFAULT_PLAYER_NAME + (players.size() + 1);
+
+            if (!isPlayerName(name) || !slots.add(number) || !names.add(name)) {
+                return this.badPlayers(line, value);
+            }
+
+            players.add(new PlayerSpec(number, name));
+        }
+
+        if (players.size() < MINIMUM_PLAYERS || players.size() > MAXIMUM_PLAYERS) {
+            return this.badPlayers(line, value);
+        }
+
+        return new PlayerList(line, players);
+    }
+
+    /**
+     * Places the declared players in the map's human slots: a {@code PK} in slot K, then each {@code N}-counted player in the first human
+     * slot left. A slot that is not a human slot of the map, or more players than the map has human slots, is a {@code bad_players}
+     * problem.
+     *
+     * @param list       the declared players
+     * @param humanSlots the map's human slots ({@code OWNR} {@code 6}), in slot order
+     * @return the players with their slots, or {@code null} after a problem
+     */
+    @Nullable List<PlayerSpec> resolvePlayers(@NotNull PlayerList list, @NotNull List<Integer> humanSlots) {
+        List<PlayerSpec> resolved = new ArrayList<>();
+        List<Integer> free = new ArrayList<>(humanSlots);
+
+        for (PlayerSpec player : list.players()) {
+            if (player.slot() >= 0) {
+                if (!humanSlots.contains(player.slot())) {
+                    this.badPlayers(list.line(), "P" + (player.slot() + 1) + " is not a human slot of the map (its human slots: " +
+                                                 slotNames(humanSlots) + ")");
+                    return null;
+                }
+
+                free.remove(Integer.valueOf(player.slot()));
+            }
+        }
+
+        for (PlayerSpec player : list.players()) {
+            if (player.slot() >= 0) {
+                resolved.add(player);
+            } else if (free.isEmpty()) {
+                this.badPlayers(list.line(), list.players().size() + " players, but the map has " + humanSlots.size() + " human slots (" +
+                                             slotNames(humanSlots) + ")");
+                return null;
+            } else {
+                resolved.add(new PlayerSpec(free.removeFirst(), player.name()));
+            }
+        }
+
+        return resolved;
+    }
+
+    private static @NotNull String slotNames(@NotNull List<Integer> slots) {
+        List<String> names = new ArrayList<>();
+
+        for (int slot : slots) {
+            names.add("P" + (slot + 1));
+        }
+
+        return names.isEmpty() ? "none" : String.join(", ", names);
+    }
+
+    private @Nullable PlayerList badPlayers(int line, @NotNull String detail) {
+        this.problems.add(RunnerMain.ordered("line", line, "code", "bad_players", "detail", detail, "usage", PLAYERS_USAGE));
+
+        return null;
+    }
+
+    private static boolean isPlayerName(@NotNull String name) {
+        return !name.isEmpty() && name.getBytes(StandardCharsets.UTF_8).length <= MAXIMUM_PLAYER_NAME_BYTES &&
+               name.chars().noneMatch(character -> character < 0x20 || character == 0x7F);
+    }
+
+    private int lineOf(int offset) {
+        return (int) this.text.substring(0, offset).chars().filter(character -> character == '\n').count() + 1;
+    }
+
+    /**
+     * Sets the number of human players the run plays, before the games are made.
+     *
+     * @param count the number of players, {@code 1} for a single-player run
+     */
+    void setPlayerCount(int count) {
+        this.playerCount = count;
     }
 
     /**
@@ -319,49 +597,56 @@ final class JsTest {
     }
 
     /**
-     * @return what adds the runner's globals to the script's global scope: the main script's {@link #HOST_GLOBAL}, and the test's {@code t}
+     * Makes what adds the runner's globals to one game's script global scope: the main script's {@link #HOST_GLOBAL}, and the test's
+     * {@code t}. Each call makes the copy of the test of the next game made, in the order of the players.
+     *
+     * @return the globals of the next game's runtime
      */
     @NotNull BiConsumer<Context, Scriptable> globals() {
+        Copy copy = new Copy(this.copies.size());
+
+        this.copies.add(copy);
+
         return (context, scope) -> {
             Scriptable runner = context.newObject(scope);
 
-            this.global = scope;
+            copy.global = scope;
             define(scope, runner, "register", 1, (callContext, callScope, thisObject, arguments) -> {
                 if (arguments.length > 0 && arguments[0] instanceof Function function) {
-                    this.test = function;
+                    copy.test = function;
                 }
 
                 return Undefined.instance;
             });
             ScriptableObject.defineProperty((ScriptableObject) scope, HOST_GLOBAL, runner, ScriptableObject.DONTENUM | ScriptableObject.READONLY);
-            this.testObject = this.createTestObject(context, scope);
-            this.startCall  = new LambdaFunction(scope, "test", 0, (cx, s, self, arguments) -> {
-                Function function = Objects.requireNonNull(this.test);
-                Object made = function.call(cx, s, s, new Object[]{this.testObject});
+            copy.testObject = this.createTestObject(context, scope, copy);
+            copy.startCall  = new LambdaFunction(scope, "test", 0, (cx, s, self, arguments) -> {
+                Function function = Objects.requireNonNull(copy.test);
+                Object made = function.call(cx, s, s, new Object[]{copy.testObject});
 
                 if (made instanceof Scriptable generator && ScriptableObject.getProperty(generator, "next") instanceof Function next) {
-                    this.generator = generator;
-                    this.next      = next;
+                    copy.generator = generator;
+                    copy.next      = next;
                 }
 
                 return Undefined.instance;
             });
-            this.stepCall   = new LambdaFunction(scope, "test", 0, (cx, s, self, arguments) -> {
+            copy.stepCall   = new LambdaFunction(scope, "test", 0, (cx, s, self, arguments) -> {
                 // A generator's next is no interpreted function, which would start the top call itself.
-                Object result = org.mozilla.javascript.ScriptRuntime.doTopCall(Objects.requireNonNull(this.next), cx, s, this.generator,
-                                                                               new Object[]{this.resume}, false);
+                Object result = org.mozilla.javascript.ScriptRuntime.doTopCall(Objects.requireNonNull(copy.next), cx, s, copy.generator,
+                                                                               new Object[]{copy.resume}, false);
 
                 if (!(result instanceof Scriptable record)) {
                     throw Context.reportRuntimeError("The generator of test(t) gave no step.");
                 }
 
-                this.stepDone  = Context.toBoolean(ScriptableObject.getProperty(record, "done"));
-                this.stepValue = ScriptableObject.getProperty(record, "value");
+                copy.stepDone  = Context.toBoolean(ScriptableObject.getProperty(record, "done"));
+                copy.stepValue = ScriptableObject.getProperty(record, "value");
 
                 return Undefined.instance;
             });
-            this.untilCall  = new LambdaFunction(scope, "t.until", 0, (cx, s, self, arguments) -> {
-                this.conditionHolds = Context.toBoolean(Objects.requireNonNull(this.condition).call(cx, s, s, new Object[0]));
+            copy.untilCall  = new LambdaFunction(scope, "t.until", 0, (cx, s, self, arguments) -> {
+                copy.conditionHolds = Context.toBoolean(Objects.requireNonNull(copy.condition).call(cx, s, s, new Object[0]));
 
                 return Undefined.instance;
             });
@@ -385,44 +670,58 @@ final class JsTest {
             return stopped;
         }
 
-        ScriptRuntime runtime = JsScriptExtension.runtime();
+        JsScriptExtension.Attachment attachment = this.copies.isEmpty() ? null : this.copies.getFirst().attachment();
 
-        if (runtime == null || runtime.isStopped()) {
-            this.error = runtime == null ? "The script was not attached to the game." : this.lastError();
+        if (attachment == null || attachment.runtime().isStopped()) {
+            this.error = attachment == null ? "The script was not attached to the game." : this.lastError();
             return null;
         }
 
-        if (this.test == null) {
+        for (Copy copy : this.copies) {
+            JsScriptExtension.Attachment other = copy.attachment();
+
+            if (other == null || other.runtime().isStopped()) {
+                this.error = "The script of player " + (copy.index + 1) + "'s game " +
+                             (other == null ? "was not attached." : "stopped: " + other.lastError());
+                return null;
+            }
+        }
+
+        Copy leader = this.copies.getFirst();
+
+        if (leader.test == null) {
             this.noTest   = true;
             stopped       = host.advance(Math.max(0, hooksFrames - 1));
             this.finished = stopped == null;
             return stopped;
         }
 
-        if (!this.call(runtime, "test", Objects.requireNonNull(this.startCall))) {
+        if (!this.callAll("test", StepKind.START)) {
             return this.failedCall();
         }
 
-        if (this.generator == null) {
+        if (leader.generator == null) {
             this.finished = this.checkYielded(null);
             return null;
         }
 
-        this.resume = Undefined.instance;
+        for (Copy copy : this.copies) {
+            copy.resume = Undefined.instance;
+        }
 
         while (true) {
-            if (!this.call(runtime, "test", Objects.requireNonNull(this.stepCall))) {
+            if (!this.callAll("test", StepKind.STEP)) {
                 return this.failedCall();
             }
 
-            Object yielded = this.stepValue;
-            Token token = yielded instanceof Scriptable object ? this.tokens.remove(object) : null;
+            Object yielded = leader.stepValue;
+            Token token = leader.yielded;
 
             if (!this.checkYielded(token)) {
                 return null;
             }
 
-            if (this.stepDone) {
+            if (leader.stepDone) {
                 this.finished = true;
                 return null;
             }
@@ -433,25 +732,33 @@ final class JsTest {
                 return null;
             }
 
-            this.resume  = Undefined.instance;
+            for (Copy copy : this.copies) {
+                copy.resume = Undefined.instance;
+            }
+
             this.current = token;
             stopped = switch (token) {
                 case Wait wait -> host.advance(wait.frames());
-                case Key key -> host.holdKey(key.virtualKey(), key.frames());
-                case Click click -> click.screen() ? host.clickScreen(click.x(), click.y(), click.button(), click.frames())
-                                                   : host.click(click.x(), click.y(), click.button(), click.frames());
+                case Key key -> host.holdKey(key.player(), key.virtualKey(), key.frames());
+                case Click click -> click.screen() ? host.clickScreen(click.player(), click.x(), click.y(), click.button(), click.frames())
+                                                   : host.click(click.player(), click.x(), click.y(), click.button(), click.frames());
                 case Until until -> {
                     int waited = 0;
 
                     while (true) {
-                        this.condition = until.condition();
+                        for (Copy copy : this.copies) {
+                            copy.condition = copy.yielded instanceof Until own ? own.condition() : null;
+                        }
 
-                        if (!this.call(runtime, "t.until", Objects.requireNonNull(this.untilCall))) {
+                        if (!this.callAll("t.until", StepKind.UNTIL)) {
                             yield this.failedCall();
                         }
 
-                        if (this.conditionHolds) {
-                            this.resume = waited;
+                        if (leader.conditionHolds) {
+                            for (Copy copy : this.copies) {
+                                copy.resume = waited;
+                            }
+
                             yield null;
                         }
 
@@ -473,11 +780,11 @@ final class JsTest {
                 }
             };
 
-            if (stopped != null || this.ended || this.error != null) {
+            if (stopped != null || this.ended || this.error != null || this.diverged) {
                 return stopped;
             }
 
-            if (runtime.isStopped()) {
+            if (attachment.runtime().isStopped()) {
                 this.error = this.lastError();
                 return null;
             }
@@ -485,21 +792,85 @@ final class JsTest {
     }
 
     /**
-     * Calls into the test with {@code t} usable, through one of the runner's functions, which read the script values inside the call.
+     * Calls into every copy of the test, player 1's first, with {@code t} usable: the start of {@code test(t)}, a step of its generator or the
+     * condition of a {@code t.until}. The other copies replay player 1's {@code t} calls; one that does not, or that ends its call otherwise,
+     * diverged.
+     *
+     * @return {@code true} if player 1's call returned and no copy diverged
+     */
+    private boolean callAll(@NotNull String name, @NotNull StepKind kind) {
+        Copy leader = this.copies.getFirst();
+
+        this.calls.clear();
+
+        boolean completed = this.call(leader, name, kind);
+
+        for (int index = 1; index < this.copies.size() && !this.diverged; index++) {
+            Copy copy = this.copies.get(index);
+
+            copy.replayed = 0;
+
+            boolean own = this.call(copy, name, kind);
+
+            if (this.diverged) {
+                break;
+            }
+
+            if (own != completed) {
+                this.diverge(copy, completed ? "its call of " + name + " failed: " + this.lastError(copy) : "its call of " + name + " returned");
+            } else if (copy.replayed != this.calls.size()) {
+                this.diverge(copy, "it made " + copy.replayed + " t calls where player 1's copy made " + this.calls.size() + " (next: " +
+                                   this.calls.get(copy.replayed).signature() + ")");
+            } else if (kind == StepKind.START && (copy.generator == null) != (leader.generator == null)) {
+                this.diverge(copy, "test(t) " + (copy.generator == null ? "made no generator" : "made a generator"));
+            } else if (kind == StepKind.STEP && completed && (copy.stepDone != leader.stepDone || !Objects.equals(signature(copy.yielded),
+                                                                                                                   signature(leader.yielded)))) {
+                this.diverge(copy, "it yielded " + (copy.stepDone ? "the end" : describeToken(copy.yielded)) + " where player 1's copy yielded " +
+                                   (leader.stepDone ? "the end" : describeToken(leader.yielded)));
+            } else if (kind == StepKind.UNTIL && completed && copy.conditionHolds != leader.conditionHolds) {
+                this.diverge(copy, "its t.until condition gave " + copy.conditionHolds + " where player 1's gave " + leader.conditionHolds);
+            }
+        }
+
+        return completed && !this.diverged;
+    }
+
+    /**
+     * Calls into one copy of the test, through one of the runner's functions, which read the script values inside the call.
      *
      * @return {@code true} if the call returned
      */
-    private boolean call(@NotNull ScriptRuntime runtime, @NotNull String name, @NotNull Function function) {
-        int errorsBefore = JsScriptExtension.errors();
+    private boolean call(@NotNull Copy copy, @NotNull String name, @NotNull StepKind kind) {
+        JsScriptExtension.Attachment attachment = Objects.requireNonNull(copy.attachment());
+        Function function = Objects.requireNonNull(switch (kind) {
+            case START -> copy.startCall;
+            case STEP -> copy.stepCall;
+            case UNTIL -> copy.untilCall;
+        });
+        int errorsBefore = attachment.errors();
 
-        this.stepping = true;
+        copy.stepping = true;
 
         try {
-            return runtime.callShared(name, function, null, new Object[0]).completed();
+            boolean completed = attachment.runtime().callShared(name, function, null, new Object[0]).completed();
+
+            if (kind == StepKind.STEP) {
+                Object value = copy.stepValue;
+
+                copy.yielded = completed && value instanceof Scriptable object ? copy.tokens.remove(object) : null;
+            }
+
+            return completed;
         } finally {
-            this.stepping   = false;
-            // The error lines the test's own call wrote; the rest of the script's are the hooks'.
-            this.ownErrors += JsScriptExtension.errors() - errorsBefore;
+            copy.stepping = false;
+
+            if (copy.leads()) {
+                // The error lines the test's own call wrote; the rest of the script's are the hooks'.
+                this.ownErrors += attachment.errors() - errorsBefore;
+            } else {
+                // The steps a copy made but did not yield are player 1's copy's to report.
+                copy.tokens.clear();
+            }
         }
     }
 
@@ -507,7 +878,7 @@ final class JsTest {
      * Ends the test after a call that threw or stopped the script; a failed {@code require} is a test failure, not an error.
      */
     private @Nullable String failedCall() {
-        if (!this.ended) {
+        if (!this.ended && !this.diverged) {
             this.error = this.lastError();
         }
 
@@ -515,9 +886,78 @@ final class JsTest {
     }
 
     private @NotNull String lastError() {
-        String last = JsScriptExtension.lastError();
+        return this.lastError(this.copies.getFirst());
+    }
+
+    private @NotNull String lastError(@NotNull Copy copy) {
+        JsScriptExtension.Attachment attachment = copy.attachment();
+        String last = attachment != null ? attachment.lastError() : null;
 
         return last != null ? last : "The test call failed.";
+    }
+
+    /**
+     * Reports that a copy of the test did not do what player 1's did, which ends the test.
+     *
+     * @return the error that ends the copy's call
+     */
+    private @NotNull EvaluatorException diverge(@NotNull Copy copy, @NotNull String detail) {
+        if (!this.diverged) {
+            this.diverged = true;
+
+            Token waiting = this.current;
+
+            this.problems.add(RunnerMain.ordered("line", waiting != null ? waiting.line() : 0, "code", "diverged", "detail",
+                                                 "player " + (copy.index + 1) + "'s copy of the test: " + detail, "usage",
+                                                 "every player's copy of the test must make the same t calls and game changes; " +
+                                                 "base its branches on t reads, not on what differs between machines"));
+        }
+
+        return Context.reportRuntimeError("The test diverged from player 1's copy: " + detail);
+    }
+
+    /**
+     * Runs a {@code t} call: in player 1's copy it acts and is recorded; in another copy it returns what the same call of player 1's copy
+     * returned (or throws what it threw), and a call that is not the one player 1's copy made next diverges.
+     *
+     * @param signature what identifies the call
+     * @param action    what the call does in player 1's copy
+     * @return the call's value
+     */
+    private @Nullable Object act(@NotNull Copy copy, @NotNull String signature, @NotNull Action action) {
+        if (copy.leads()) {
+            try {
+                Object value = action.perform();
+
+                this.calls.add(new Call(signature, value, null));
+
+                return value;
+            } catch (RhinoException exception) {
+                this.calls.add(new Call(signature, null, exception.details()));
+                throw exception;
+            } catch (RuntimeException exception) {
+                this.calls.add(new Call(signature, null, exception.getClass().getSimpleName() + ": " + exception.getMessage()));
+                throw exception;
+            }
+        }
+
+        if (copy.replayed >= this.calls.size()) {
+            throw this.diverge(copy, "it made " + signature + " where player 1's copy made no further t call");
+        }
+
+        Call call = this.calls.get(copy.replayed);
+
+        if (!call.signature().equals(signature)) {
+            throw this.diverge(copy, "it made " + signature + " where player 1's copy made " + call.signature());
+        }
+
+        copy.replayed++;
+
+        if (call.error() != null) {
+            throw Context.reportRuntimeError(call.error());
+        }
+
+        return call.value();
     }
 
     /**
@@ -526,18 +966,20 @@ final class JsTest {
      * @return {@code true} if there were none
      */
     private boolean checkYielded(@Nullable Token yielded) {
-        if (this.tokens.isEmpty()) {
+        Map<Scriptable, Token> tokens = this.copies.getFirst().tokens;
+
+        if (tokens.isEmpty()) {
             return true;
         }
 
-        for (Token token : this.tokens.values()) {
+        for (Token token : tokens.values()) {
             if (token != yielded) {
                 this.problems.add(RunnerMain.ordered("line", token.line(), "code", "not_yielded", "detail", this.source(token.line()), "usage",
                                                      "yield " + token.call() + "(...): frames pass only when the test yields it"));
             }
         }
 
-        this.tokens.clear();
+        tokens.clear();
 
         return false;
     }
@@ -593,7 +1035,7 @@ final class JsTest {
 
         Token waiting = this.current;
 
-        if (!this.finished && !this.ended && this.error == null && waiting != null) {
+        if (!this.finished && !this.ended && this.error == null && !this.diverged && waiting != null) {
             section.put("stoppedAt", RunnerMain.ordered("line", waiting.line(), "step", this.source(waiting.line())));
         }
 
@@ -611,16 +1053,17 @@ final class JsTest {
     }
 
 
-    private @NotNull Scriptable createTestObject(@NotNull Context context, @NotNull Scriptable scope) {
+    private @NotNull Scriptable createTestObject(@NotNull Context context, @NotNull Scriptable scope, @NotNull Copy copy) {
         Scriptable t = context.newObject(scope);
 
+        this.definePlayerActions(scope, t, copy, 1, "t.");
         define(scope, t, "wait", 1, (cx, s, self, arguments) -> {
             int frames = integer(arguments, 0, "t.wait(frames)", 1, MtestScript.MAXIMUM_WAIT_FRAMES, null);
 
-            return this.token(cx, new Wait(this.line(), frames));
+            return this.token(cx, copy, new Wait(this.line(), frames));
         });
         define(scope, t, "until", 2, (cx, s, self, arguments) -> {
-            this.requireStep("t.until");
+            this.requireStep(copy, "t.until");
 
             if (arguments.length < 1 || !(arguments[0] instanceof Function condition)) {
                 throw Context.reportRuntimeError("t.until(condition, maxFrames): condition is not a function.");
@@ -628,110 +1071,16 @@ final class JsTest {
 
             int frames = integer(arguments, 1, "t.until(condition, maxFrames)", 1, MAXIMUM_UNTIL_FRAMES, null);
 
-            return this.token(cx, new Until(this.line(), condition, frames));
-        });
-        define(scope, t, "key", 2, (cx, s, self, arguments) -> {
-            int key = key(arguments, "t.key(name, frames)");
-            int frames = integer(arguments, 1, "t.key(name, frames)", 1, MtestScript.MAXIMUM_HOLD_FRAMES, MtestScript.DEFAULT_HOLD_FRAMES);
-
-            return this.token(cx, new Key(this.line(), key, frames));
-        });
-        define(scope, t, "keyDown", 1, (cx, s, self, arguments) -> {
-            this.host().keyDown(key(arguments, "t.keyDown(name)"));
-            return Undefined.instance;
-        });
-        define(scope, t, "keyUp", 1, (cx, s, self, arguments) -> {
-            this.host().keyUp(key(arguments, "t.keyUp(name)"));
-            return Undefined.instance;
-        });
-        define(scope, t, "click", 4, (cx, s, self, arguments) -> {
-            String usage = "t.click(x, y, button, frames)";
-            int x = integer(arguments, 0, usage, 0, MtestScript.MAXIMUM_COORDINATE, null);
-            int y = integer(arguments, 1, usage, 0, MtestScript.MAXIMUM_COORDINATE, null);
-            int button = button(arguments, 2, usage);
-            int frames = integer(arguments, 3, usage, 1, MtestScript.MAXIMUM_HOLD_FRAMES, MtestScript.DEFAULT_HOLD_FRAMES);
-
-            return this.token(cx, new Click(this.line(), x, y, button, frames, false));
-        });
-        define(scope, t, "clickScreen", 4, (cx, s, self, arguments) -> {
-            String usage = "t.clickScreen(x, y, button, frames)";
-            int x = integer(arguments, 0, usage, 0, LiveMapSession.VIEWPORT_WIDTH - 1, null);
-            int y = integer(arguments, 1, usage, 0, LiveMapSession.VIEWPORT_HEIGHT - 1, null);
-            int button = button(arguments, 2, usage);
-            int frames = integer(arguments, 3, usage, 1, MtestScript.MAXIMUM_HOLD_FRAMES, MtestScript.DEFAULT_HOLD_FRAMES);
-
-            return this.token(cx, new Click(this.line(), x, y, button, frames, true));
-        });
-        define(scope, t, "mouse", 2, (cx, s, self, arguments) -> {
-            String usage = "t.mouse(x, y)";
-            int x = integer(arguments, 0, usage, 0, LiveMapSession.VIEWPORT_WIDTH - 1, null);
-            int y = integer(arguments, 1, usage, 0, LiveMapSession.VIEWPORT_HEIGHT - 1, null);
-
-            this.host().mouse(x, y);
-            return Undefined.instance;
-        });
-        define(scope, t, "press", 3, (cx, s, self, arguments) -> {
-            String usage = "t.press(x, y, button)";
-            int x = integer(arguments, 0, usage, 0, MtestScript.MAXIMUM_COORDINATE, null);
-            int y = integer(arguments, 1, usage, 0, MtestScript.MAXIMUM_COORDINATE, null);
-
-            this.host().press(x, y, button(arguments, 2, usage));
-            return Undefined.instance;
-        });
-        define(scope, t, "release", 1, (cx, s, self, arguments) -> {
-            this.host().release(button(arguments, 0, "t.release(button)"));
-            return Undefined.instance;
-        });
-        define(scope, t, "view", 2, (cx, s, self, arguments) -> {
-            String usage = "t.view(x, y)";
-            int x = integer(arguments, 0, usage, 0, MtestScript.MAXIMUM_COORDINATE, null);
-            int y = integer(arguments, 1, usage, 0, MtestScript.MAXIMUM_COORDINATE, null);
-
-            this.host().view(x, y);
-            return Undefined.instance;
-        });
-        define(scope, t, "chat", 1, (cx, s, self, arguments) -> {
-            Host current = this.host();
-            String chat = arguments.length > 0 && arguments[0] instanceof CharSequence sequence ? sequence.toString() : null;
-
-            if (chat == null || chat.isEmpty() || chat.getBytes(StandardCharsets.UTF_8).length > MtestScript.MAXIMUM_CHAT_BYTES ||
-                chat.chars().anyMatch(character -> character < 0x20 || character == 0x7F)) {
-                throw Context.reportRuntimeError("t.chat(text): text is 1 to " + MtestScript.MAXIMUM_CHAT_BYTES +
-                                                 " bytes of UTF-8 without control characters.");
-            }
-
-            if (!current.chat(chat)) {
-                throw Context.reportRuntimeError("t.chat(text) needs a network game; the runner plays a test that calls .chat( as one.");
-            }
-
-            return Undefined.instance;
-        });
-        define(scope, t, "shot", 1, (cx, s, self, arguments) -> {
-            Host current = this.host();
-            int line = this.line();
-            String name = arguments.length > 0 && !(arguments[0] instanceof Undefined) ? Context.toString(arguments[0]) : "line" + line;
-
-            if (!SHOT_NAME.matcher(name).matches()) {
-                throw Context.reportRuntimeError("t.shot(name): name is 1 to 40 of A-Z a-z 0-9 _ -.");
-            }
-
-            if (this.shots.size() >= MtestScript.MAXIMUM_SHOTS) {
-                throw Context.reportRuntimeError("t.shot(name): a test takes at most " + MtestScript.MAXIMUM_SHOTS + " shots.");
-            }
-
-            if (!this.shotNames.add(name.toLowerCase(Locale.ROOT))) {
-                throw Context.reportRuntimeError("t.shot(name): the name " + name + " is taken.");
-            }
-
-            this.shots.add(current.shot(line, name));
-            return Undefined.instance;
+            return this.token(cx, copy, new Until(this.line(), condition, frames));
         });
         define(scope, t, "deaths", 2, (cx, s, self, arguments) -> {
             String usage = "t.deaths(player 1-12, unit 0-227)";
             int player = integer(arguments, 0, usage, 1, 12, null);
             int unit = integer(arguments, 1, usage, 0, 227, null);
 
-            return this.host().reads().deaths(player - 1, unit);
+            this.requireStep(copy, "t.deaths");
+
+            return this.act(copy, "t.deaths(" + player + "," + unit + ")@" + this.line(), () -> this.host().reads().deaths(player - 1, unit));
         });
         define(scope, t, "memory", 1, (cx, s, self, arguments) -> {
             String usage = "t.memory(address)";
@@ -741,60 +1090,250 @@ final class JsTest {
                 throw Context.reportRuntimeError(usage + ": the address is not 4-byte aligned.");
             }
 
-            return (double) this.host().reads().memory((int) address);
+            this.requireStep(copy, "t.memory");
+
+            return this.act(copy, "t.memory(" + address + ")@" + this.line(), () -> (double) this.host().reads().memory((int) address));
         });
-        define(scope, t, "units", 0, (cx, s, self, arguments) -> this.host().reads().liveUnits());
-        define(scope, t, "text", 0, (cx, s, self, arguments) -> cx.newArray(scope, this.host().reads().messageLines().toArray()));
-        define(scope, t, "frame", 0, (cx, s, self, arguments) -> this.host().frame());
-        define(scope, t, "expect", 1, (cx, s, self, arguments) -> this.matcher(cx, scope, arguments.length > 0 ? arguments[0] : null, false));
-        define(scope, t, "require", 1, (cx, s, self, arguments) -> this.matcher(cx, scope, arguments.length > 0 ? arguments[0] : null, true));
+        define(scope, t, "units", 0, (cx, s, self, arguments) -> {
+            this.requireStep(copy, "t.units");
+
+            return this.act(copy, "t.units()@" + this.line(), () -> this.host().reads().liveUnits());
+        });
+        define(scope, t, "frame", 0, (cx, s, self, arguments) -> {
+            this.requireStep(copy, "t.frame");
+
+            return this.act(copy, "t.frame()@" + this.line(), () -> this.host().frame());
+        });
+        define(scope, t, "players", 0, (cx, s, self, arguments) -> this.playerCount);
+        define(scope, t, "player", 1, (cx, s, self, arguments) -> {
+            int player = integer(arguments, 0, "t.player(index 1-" + this.playerCount + ")", 1, this.playerCount, null);
+
+            return copy.handles.computeIfAbsent(player, index -> {
+                Scriptable handle = cx.newObject(scope);
+
+                this.definePlayerActions(scope, handle, copy, index, "t.player(" + index + ").");
+                return handle;
+            });
+        });
+        define(scope, t, "expect", 1, (cx, s, self, arguments) -> this.matcher(cx, scope, copy, arguments.length > 0 ? arguments[0] : null,
+                                                                                false));
+        define(scope, t, "require", 1, (cx, s, self, arguments) -> this.matcher(cx, scope, copy, arguments.length > 0 ? arguments[0] : null,
+                                                                                 true));
 
         return t;
     }
 
-    private @NotNull Scriptable matcher(@NotNull Context context, @NotNull Scriptable scope, @Nullable Object actual, boolean require) {
-        this.requireStep(require ? "t.require" : "t.expect");
+    /**
+     * Defines one player's input and message lines on {@code t} (player 1) or on a {@code t.player(K)} handle.
+     */
+    private void definePlayerActions(@NotNull Scriptable scope, @NotNull Scriptable owner, @NotNull Copy copy, int player,
+                                     @NotNull String prefix) {
+        String tag = "p" + player + ".";
+
+        define(scope, owner, "key", 2, (cx, s, self, arguments) -> {
+            String usage = prefix + "key(name, frames)";
+            int key = key(arguments, usage);
+            int frames = integer(arguments, 1, usage, 1, MtestScript.MAXIMUM_HOLD_FRAMES, MtestScript.DEFAULT_HOLD_FRAMES);
+
+            return this.token(cx, copy, new Key(this.line(), prefix, player, key, frames));
+        });
+        define(scope, owner, "keyDown", 1, (cx, s, self, arguments) -> {
+            int key = key(arguments, prefix + "keyDown(name)");
+
+            this.requireStep(copy, prefix + "keyDown");
+            this.act(copy, tag + "keyDown(" + key + ")@" + this.line(), () -> {
+                this.host().keyDown(player, key);
+                return null;
+            });
+            return Undefined.instance;
+        });
+        define(scope, owner, "keyUp", 1, (cx, s, self, arguments) -> {
+            int key = key(arguments, prefix + "keyUp(name)");
+
+            this.requireStep(copy, prefix + "keyUp");
+            this.act(copy, tag + "keyUp(" + key + ")@" + this.line(), () -> {
+                this.host().keyUp(player, key);
+                return null;
+            });
+            return Undefined.instance;
+        });
+        define(scope, owner, "click", 4, (cx, s, self, arguments) -> {
+            String usage = prefix + "click(x, y, button, frames)";
+            int x = integer(arguments, 0, usage, 0, MtestScript.MAXIMUM_COORDINATE, null);
+            int y = integer(arguments, 1, usage, 0, MtestScript.MAXIMUM_COORDINATE, null);
+            int button = button(arguments, 2, usage);
+            int frames = integer(arguments, 3, usage, 1, MtestScript.MAXIMUM_HOLD_FRAMES, MtestScript.DEFAULT_HOLD_FRAMES);
+
+            return this.token(cx, copy, new Click(this.line(), prefix, player, x, y, button, frames, false));
+        });
+        define(scope, owner, "clickScreen", 4, (cx, s, self, arguments) -> {
+            String usage = prefix + "clickScreen(x, y, button, frames)";
+            int x = integer(arguments, 0, usage, 0, LiveMapSession.VIEWPORT_WIDTH - 1, null);
+            int y = integer(arguments, 1, usage, 0, LiveMapSession.VIEWPORT_HEIGHT - 1, null);
+            int button = button(arguments, 2, usage);
+            int frames = integer(arguments, 3, usage, 1, MtestScript.MAXIMUM_HOLD_FRAMES, MtestScript.DEFAULT_HOLD_FRAMES);
+
+            return this.token(cx, copy, new Click(this.line(), prefix, player, x, y, button, frames, true));
+        });
+        define(scope, owner, "mouse", 2, (cx, s, self, arguments) -> {
+            String usage = prefix + "mouse(x, y)";
+            int x = integer(arguments, 0, usage, 0, LiveMapSession.VIEWPORT_WIDTH - 1, null);
+            int y = integer(arguments, 1, usage, 0, LiveMapSession.VIEWPORT_HEIGHT - 1, null);
+
+            this.requireStep(copy, prefix + "mouse");
+            this.act(copy, tag + "mouse(" + x + "," + y + ")@" + this.line(), () -> {
+                this.host().mouse(player, x, y);
+                return null;
+            });
+            return Undefined.instance;
+        });
+        define(scope, owner, "press", 3, (cx, s, self, arguments) -> {
+            String usage = prefix + "press(x, y, button)";
+            int x = integer(arguments, 0, usage, 0, MtestScript.MAXIMUM_COORDINATE, null);
+            int y = integer(arguments, 1, usage, 0, MtestScript.MAXIMUM_COORDINATE, null);
+            int button = button(arguments, 2, usage);
+
+            this.requireStep(copy, prefix + "press");
+            this.act(copy, tag + "press(" + x + "," + y + "," + button + ")@" + this.line(), () -> {
+                this.host().press(player, x, y, button);
+                return null;
+            });
+            return Undefined.instance;
+        });
+        define(scope, owner, "release", 1, (cx, s, self, arguments) -> {
+            int button = button(arguments, 0, prefix + "release(button)");
+
+            this.requireStep(copy, prefix + "release");
+            this.act(copy, tag + "release(" + button + ")@" + this.line(), () -> {
+                this.host().release(player, button);
+                return null;
+            });
+            return Undefined.instance;
+        });
+        define(scope, owner, "view", 2, (cx, s, self, arguments) -> {
+            String usage = prefix + "view(x, y)";
+            int x = integer(arguments, 0, usage, 0, MtestScript.MAXIMUM_COORDINATE, null);
+            int y = integer(arguments, 1, usage, 0, MtestScript.MAXIMUM_COORDINATE, null);
+
+            this.requireStep(copy, prefix + "view");
+            this.act(copy, tag + "view(" + x + "," + y + ")@" + this.line(), () -> {
+                this.host().view(player, x, y);
+                return null;
+            });
+            return Undefined.instance;
+        });
+        define(scope, owner, "chat", 1, (cx, s, self, arguments) -> {
+            String chat = arguments.length > 0 && arguments[0] instanceof CharSequence sequence ? sequence.toString() : null;
+
+            if (chat == null || chat.isEmpty() || chat.getBytes(StandardCharsets.UTF_8).length > MtestScript.MAXIMUM_CHAT_BYTES ||
+                chat.chars().anyMatch(character -> character < 0x20 || character == 0x7F)) {
+                throw Context.reportRuntimeError(prefix + "chat(text): text is 1 to " + MtestScript.MAXIMUM_CHAT_BYTES +
+                                                 " bytes of UTF-8 without control characters.");
+            }
+
+            this.requireStep(copy, prefix + "chat");
+            this.act(copy, tag + "chat(" + chat + ")@" + this.line(), () -> {
+                if (!this.host().chat(player, chat)) {
+                    throw Context.reportRuntimeError(prefix + "chat(text) needs a network game; the runner plays a test that calls .chat( as one.");
+                }
+
+                return null;
+            });
+            return Undefined.instance;
+        });
+        define(scope, owner, "shot", 1, (cx, s, self, arguments) -> {
+            int line = this.line();
+            String name = arguments.length > 0 && !(arguments[0] instanceof Undefined) ? Context.toString(arguments[0]) : "line" + line;
+
+            this.requireStep(copy, prefix + "shot");
+            this.act(copy, tag + "shot(" + name + ")@" + line, () -> {
+                if (!SHOT_NAME.matcher(name).matches()) {
+                    throw Context.reportRuntimeError(prefix + "shot(name): name is 1 to 40 of A-Z a-z 0-9 _ -.");
+                }
+
+                if (this.shots.size() >= MtestScript.MAXIMUM_SHOTS) {
+                    throw Context.reportRuntimeError(prefix + "shot(name): a test takes at most " + MtestScript.MAXIMUM_SHOTS + " shots.");
+                }
+
+                if (!this.shotNames.add(player + ":" + name.toLowerCase(Locale.ROOT))) {
+                    throw Context.reportRuntimeError(prefix + "shot(name): the name " + name + " is taken.");
+                }
+
+                this.shots.add(this.host().shot(player, line, name));
+                return null;
+            });
+            return Undefined.instance;
+        });
+        define(scope, owner, "text", 0, (cx, s, self, arguments) -> {
+            this.requireStep(copy, prefix + "text");
+
+            @SuppressWarnings("unchecked")
+            List<String> lines = (List<String>) Objects.requireNonNull(this.act(copy, tag + "text()@" + this.line(),
+                                                                                 () -> List.copyOf(this.host().text(player))));
+            Scriptable array = cx.newArray(scope, lines.toArray());
+
+            copy.textReads.put(array, player);
+
+            return array;
+        });
+    }
+
+    private @NotNull Scriptable matcher(@NotNull Context context, @NotNull Scriptable scope, @NotNull Copy copy, @Nullable Object actual,
+                                        boolean require) {
+        this.requireStep(copy, require ? "t.require" : "t.expect");
 
         Scriptable matcher = context.newObject(scope);
         Scriptable not = context.newObject(scope);
         Comparison same = (left, right) -> org.mozilla.javascript.ScriptRuntime.shallowEq(left, right);
         Comparison contains = JsTest::contains;
+        Integer player = actual instanceof Scriptable object ? copy.textReads.get(object) : null;
 
-        this.defineComparison(scope, matcher, "toBe", actual, false, require, same);
-        this.defineComparison(scope, matcher, "atLeast", actual, false, require,
+        this.defineComparison(scope, copy, matcher, "toBe", actual, player, false, require, same);
+        this.defineComparison(scope, copy, matcher, "atLeast", actual, player, false, require,
                               (left, right) -> Context.toNumber(left) >= Context.toNumber(right));
-        this.defineComparison(scope, matcher, "atMost", actual, false, require,
+        this.defineComparison(scope, copy, matcher, "atMost", actual, player, false, require,
                               (left, right) -> Context.toNumber(left) <= Context.toNumber(right));
-        this.defineComparison(scope, matcher, "above", actual, false, require,
+        this.defineComparison(scope, copy, matcher, "above", actual, player, false, require,
                               (left, right) -> Context.toNumber(left) > Context.toNumber(right));
-        this.defineComparison(scope, matcher, "below", actual, false, require,
+        this.defineComparison(scope, copy, matcher, "below", actual, player, false, require,
                               (left, right) -> Context.toNumber(left) < Context.toNumber(right));
-        this.defineComparison(scope, matcher, "toContain", actual, false, require, contains);
-        this.defineComparison(scope, not, "toBe", actual, true, require, same);
-        this.defineComparison(scope, not, "toContain", actual, true, require, contains);
+        this.defineComparison(scope, copy, matcher, "toContain", actual, player, false, require, contains);
+        this.defineComparison(scope, copy, not, "toBe", actual, player, true, require, same);
+        this.defineComparison(scope, copy, not, "toContain", actual, player, true, require, contains);
         ScriptableObject.putProperty(matcher, "not", not);
 
         return matcher;
     }
 
-    private void defineComparison(@NotNull Scriptable scope, @NotNull Scriptable owner, @NotNull String name, @Nullable Object actual,
-                                  boolean negated, boolean require, @NotNull Comparison comparison) {
+    private void defineComparison(@NotNull Scriptable scope, @NotNull Copy copy, @NotNull Scriptable owner, @NotNull String name,
+                                  @Nullable Object actual, @Nullable Integer player, boolean negated, boolean require,
+                                  @NotNull Comparison comparison) {
         define(scope, owner, name, 1, (cx, s, self, arguments) -> {
-            this.requireStep(require ? "t.require" : "t.expect");
+            String call = require ? "t.require" : "t.expect";
+
+            this.requireStep(copy, call);
 
             Object expected = arguments.length > 0 ? arguments[0] : Undefined.instance;
             boolean ok = comparison.holds(actual, expected) != negated;
             int line = this.line();
 
-            this.expects.add(RunnerMain.ordered("line", line, "expect", this.source(line), "ok", ok, "actual", toJava(actual), "frame",
-                                                this.host().frame()));
+            return this.act(copy, call + "." + (negated ? "not." : "") + name + "(" + ok + ")@" + line, () -> {
+                Map<String, Object> result = RunnerMain.ordered("line", line, "expect", this.source(line), "ok", ok, "actual", toJava(actual),
+                                                                "frame", this.host().frame());
 
-            if (!ok && require) {
-                this.ended = true;
-                throw Context.reportRuntimeError("t.require failed: " + this.source(line));
-            }
+                if (player != null && this.playerCount > 1) {
+                    result.put("player", player);
+                }
 
-            return ok;
+                this.expects.add(result);
+
+                if (!ok && require) {
+                    this.ended = true;
+                    throw Context.reportRuntimeError("t.require failed: " + this.source(line));
+                }
+
+                return ok;
+            });
         });
     }
 
@@ -814,27 +1353,31 @@ final class JsTest {
         return actual instanceof CharSequence sequence && sequence.toString().contains(part);
     }
 
-    private @NotNull Scriptable token(@NotNull Context context, @NotNull Token token) {
-        this.requireStep(token.call());
+    private @NotNull Scriptable token(@NotNull Context context, @NotNull Copy copy, @NotNull Token token) {
+        this.requireStep(copy, token.call());
+        this.act(copy, token.signature(), () -> null);
 
-        Scriptable object = context.newObject(Objects.requireNonNull(this.global));
+        Scriptable object = context.newObject(Objects.requireNonNull(copy.global));
 
         ScriptableObject.putProperty(object, "step", token.call());
-        this.tokens.put(object, token);
+        copy.tokens.put(object, token);
 
         return object;
     }
 
-    private void requireStep(@NotNull String call) {
-        if (!this.stepping) {
+    private void requireStep(@NotNull Copy copy, @NotNull String call) {
+        if (!copy.stepping) {
             throw Context.reportRuntimeError(call + " works only inside test(t) and the condition of t.until, not in a hook.");
         }
     }
 
+    /**
+     * @return the runner, inside an acting call of player 1's copy
+     */
     private @NotNull Host host() {
         Host current = this.host;
 
-        if (current == null || !this.stepping) {
+        if (current == null) {
             throw Context.reportRuntimeError("t works only inside test(t) and the condition of t.until, not in a hook.");
         }
 
@@ -857,6 +1400,14 @@ final class JsTest {
         String source = this.lines.get(line - 1).strip();
 
         return source.length() > MAXIMUM_SOURCE_CHARS ? source.substring(0, MAXIMUM_SOURCE_CHARS) + "…" : source;
+    }
+
+    private static @Nullable String signature(@Nullable Token token) {
+        return token != null ? token.signature() : null;
+    }
+
+    private static @NotNull String describeToken(@Nullable Token token) {
+        return token != null ? token.signature() : "no step";
     }
 
     private static void define(@NotNull Scriptable scope, @NotNull Scriptable owner, @NotNull String name, int length, @NotNull Callable body) {

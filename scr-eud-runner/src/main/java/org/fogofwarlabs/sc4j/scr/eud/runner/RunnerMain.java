@@ -3,10 +3,13 @@ package org.fogofwarlabs.sc4j.scr.eud.runner;
 import org.fogofwarlabs.sc4j.scr.content.ScrRaceIds;
 import org.fogofwarlabs.sc4j.scr.data.format.casc.CascStorage;
 import org.fogofwarlabs.sc4j.scr.data.format.casc.GameLocaleUtils;
+import org.fogofwarlabs.sc4j.scr.data.format.chk.ChkFile;
 import org.fogofwarlabs.sc4j.scr.data.format.mpq.MpqArchive;
 import org.fogofwarlabs.sc4j.scr.data.resource.ScrResourceProvider;
 import org.fogofwarlabs.sc4j.scr.game.presentation.MessageLines;
 import org.fogofwarlabs.sc4j.scr.game.session.LiveGame;
+import org.fogofwarlabs.sc4j.scr.game.session.setup.GameTemplate;
+import org.fogofwarlabs.sc4j.scr.game.session.setup.LobbyResolution;
 import org.fogofwarlabs.sc4j.scr.game.session.setup.MeleeGameSetup;
 import org.fogofwarlabs.sc4j.scr.game.state.Game;
 import org.fogofwarlabs.sc4j.scr.game.state.GameData;
@@ -33,12 +36,15 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.stream.Stream;
 
 /**
- * Runs a map headless as a use-map-settings game with one human, optionally driven by a {@code .mtest} script, and writes one JSON report.
+ * Runs a map headless as a use-map-settings game, optionally driven by a {@code .mtest} script or a JavaScript test, and writes one JSON
+ * report.
  * <p>
  * {@code eud-runner --data <SC:R folder> --map <scx|scm> --out <report.json> [--script <file.mtest>] [--frames N] [--slot N]
- * [--frame-timeout-ms N] [--time-limit-ms N] [--epmap <output.epmap>] [--profile] [--shots-dir <folder>] [--lan]}
+ * [--frame-timeout-ms N] [--time-limit-ms N] [--epmap <output.epmap>] [--profile] [--shots-dir <folder>] [--lan] [--players N]
+ * [--desync-dir <folder>]}
  * <p>
  * The game is a single-player one unless {@code --lan} is given: then it is a network game the player is alone in, as a LAN game created
  * and started without a second player ({@link LoopbackTransport}). The two differ where the client does: a network game is a multiplayer
@@ -47,12 +53,18 @@ import java.util.concurrent.atomic.AtomicReference;
  * command of the game's Sync records, and its chat box writes the sender's line to the message lines, which a single-player game's never
  * does.
  * <p>
- * A script's {@code shot} lines write {@code <shots-dir>/<name>.png}: the classic 640x480 screen the local player sees at that point of the run
- * ({@link ShotRenderer}). The window and OpenGL context are made at the first shot only; a shot that cannot be drawn is reported with its
- * reason and never changes the run.
+ * A multiplayer run ({@code --players N}, or a JavaScript test's {@code // @players} line) is a LAN game of 2 to 8 humans, each in a game of
+ * its own, as on each player's machine: the games share the installed game data, exchange their turns through a {@link LockstepHub} and are
+ * stepped one after the other on one thread; a frame of the run is one frame of every game. Each game checks the Sync records the others
+ * send; at the first mismatch the run stops as {@code desync} with the dump files the games write.
+ * <p>
+ * A script's {@code shot} lines write {@code <shots-dir>/<name>.png} ({@code p<K>-<name>.png} in a multiplayer run): the classic 640x480 screen
+ * the player sees at that point of the run ({@link ShotRenderer}). The window and OpenGL context are made at the first shot only; a shot that
+ * cannot be drawn is reported with its reason and never changes the run.
  * <p>
  * With the trace file of a {@code [main] debug} build, a failed or hung run reports the epScript statements that were running.
- * {@code --profile} counts the trigger records and actions of each frame and, with the trace file, attributes the actions to statements.
+ * {@code --profile} counts the trigger records and actions of each frame (player 1's game) and, with the trace file, attributes the actions
+ * to statements.
  * <p>
  * The report is written to {@code --out} (never stdout, which the engine's logging may share). Exit status 0 means a report was written,
  * 2 a usage error.
@@ -82,14 +94,25 @@ public final class RunnerMain {
      */
     static final @NotNull String DEFAULT_PLAYER_NAME = "tester";
     private static final int TRACE_LINES = 6;
+    private static final int SEED = 12345;
+    /**
+     * How long a desync waits for the games' dump files, which a background thread writes.
+     */
+    private static final long DESYNC_DUMP_WAIT_MILLIS = 3000;
+    private static final @NotNull String DESYNC_HEADER = "mismatch frame";
 
     private final @NotNull Options options;
     private final @Nullable MtestScript script;
     private final @Nullable JsTest jsTest;
+    /**
+     * The human players of a multiplayer run, in their order, or {@code null} for a run with one human.
+     */
+    private final @Nullable List<JsTest.PlayerSpec> players;
     private final long startNanos = System.nanoTime();
     private final List<Map<String, Object>> expects = Collections.synchronizedList(new ArrayList<>());
     private final List<Map<String, Object>> shots = Collections.synchronizedList(new ArrayList<>());
     private final List<String> interfaceErrors = Collections.synchronizedList(new ArrayList<>());
+    private final List<Seat> seats = new ArrayList<>();
     private volatile int frame;
     private volatile long lastProgressNanos;
     private volatile boolean simulating;
@@ -98,23 +121,47 @@ public final class RunnerMain {
      */
     private volatile boolean rendering;
     private volatile long loadMillis;
+    /**
+     * Player 1's game.
+     */
     private volatile @Nullable Game game;
-    private @Nullable TraceReader trace;
+    private volatile @Nullable List<Game> games;
+    private @Nullable Path epmap;
     private @Nullable Profiler profiler;
-    private @Nullable ClientInterface clientInterface;
     private @Nullable ShotRenderer shotRenderer;
     private @Nullable CascStorage shotStorage;
     private @Nullable ScrResourceProvider shotResources;
     private @Nullable String shotLocale;
+    private @Nullable Path desyncFolder;
+    private @Nullable Map<String, Object> desync;
 
-    private final Set<Integer> heldKeys = new HashSet<>();
-    private int mouseButtons;
     /**
-     * The local player's camera, made when the game starts.
+     * One human player of the run: the game on its machine and the input it is given.
      */
-    private @Nullable ViewCamera viewCamera;
-    private int viewMouseX = 10;
-    private int viewMouseY = 10;
+    private static final class Seat {
+        /**
+         * The player's index in the run, {@code 0} for player 1.
+         */
+        private final int index;
+        private final @NotNull LiveMapSession session;
+        private final @NotNull ViewCamera camera;
+        private final @NotNull Set<Integer> heldKeys = new HashSet<>();
+        private @Nullable ClientInterface clientInterface;
+        private @Nullable TraceReader trace;
+        private int mouseButtons;
+        private int mouseX = 10;
+        private int mouseY = 10;
+
+        private Seat(int index, @NotNull LiveMapSession session, @NotNull ViewCamera camera) {
+            this.index   = index;
+            this.session = session;
+            this.camera  = camera;
+        }
+
+        private @NotNull Game game() {
+            return this.session.getGame();
+        }
+    }
 
     /**
      * The command line.
@@ -133,16 +180,20 @@ public final class RunnerMain {
      * @param js                 the Enhanced Script folder that runs in the game, or {@code null}
      * @param lan                whether the game is a network game with one human instead of a single-player game
      * @param playerName         the name of the human player
+     * @param players            the human players {@code --players} asks for, {@code 0} without it
+     * @param desyncDir          the folder of the desync dump files, or {@code null} for a temporary one
      */
     record Options(@NotNull Path data, @NotNull Path map, @NotNull Path out, @Nullable Path script, int frames, int slot,
                    long frameTimeoutMillis, long timeLimitMillis, @Nullable Path epmap, boolean profile, @Nullable Path shotsDir,
-                   @Nullable Path js, boolean lan, @NotNull String playerName) {
+                   @Nullable Path js, boolean lan, @NotNull String playerName, int players, @Nullable Path desyncDir) {
     }
 
-    private RunnerMain(@NotNull Options options, @Nullable MtestScript script, @Nullable JsTest jsTest) {
+    private RunnerMain(@NotNull Options options, @Nullable MtestScript script, @Nullable JsTest jsTest,
+                       @Nullable List<JsTest.PlayerSpec> players) {
         this.options = options;
         this.script  = script;
         this.jsTest  = jsTest;
+        this.players = players;
     }
 
     /**
@@ -169,6 +220,42 @@ public final class RunnerMain {
         MtestScript script = null;
         JsTest jsTest = null;
         Path jsPackage = null;
+        List<JsTest.PlayerSpec> players = null;
+
+        if (options.players() > 0) {
+            if (options.script() != null) {
+                exitWithUsage("--players is for a run without a script; a JavaScript test names its players with // @players.");
+                return;
+            }
+
+            if (options.slot() != 0) {
+                exitWithUsage("--players takes the map's first human slots; --slot is not given with it.");
+                return;
+            }
+
+            List<Integer> humanSlots;
+
+            try {
+                humanSlots = humanSlots(options.map());
+            } catch (IOException | RuntimeException exception) {
+                writeSkipped(options, ordered("status", "skipped", "reason", "map_error", "error",
+                                              exception.getClass().getSimpleName() + ": " + exception.getMessage()), null);
+                return;
+            }
+
+            int count = Math.min(options.players(), humanSlots.size());
+
+            if (count >= JsTest.MINIMUM_PLAYERS) {
+                players = new ArrayList<>();
+
+                for (int index = 0; index < count; index++) {
+                    players.add(new JsTest.PlayerSpec(humanSlots.get(index), DEFAULT_PLAYER_NAME + (index + 1)));
+                }
+            } else if (count == 1) {
+                // The map has one human slot: the run is the single-player one, which the report names.
+                players = List.of(new JsTest.PlayerSpec(humanSlots.getFirst(), DEFAULT_PLAYER_NAME));
+            }
+        }
 
         if (options.script() != null && options.script().getFileName().toString().endsWith(JsTest.EXTENSION)) {
             if (options.js() != null) {
@@ -184,32 +271,38 @@ public final class RunnerMain {
             }
 
             String playerName = jsTest.playerName();
+            JsTest.PlayerList declared = jsTest.problems().isEmpty() ? jsTest.players() : null;
+
+            if (declared != null) {
+                try {
+                    players = jsTest.resolvePlayers(declared, humanSlots(options.map()));
+                } catch (IOException | RuntimeException exception) {
+                    writeSkipped(options, ordered("status", "skipped", "reason", "map_error", "error",
+                                                  exception.getClass().getSimpleName() + ": " + exception.getMessage()), null);
+                    return;
+                }
+            }
 
             if (!jsTest.problems().isEmpty()) {
-                Map<String, Object> report = baseReport();
-
-                report.put("runtime", ordered("status", "skipped", "reason", "js_error"));
-                report.put("script", ordered("status", "error", "problems", jsTest.problems()));
-                writeReport(options.out(), report);
-                System.exit(0);
+                writeSkipped(options, ordered("status", "skipped", "reason", "js_error"),
+                             ordered("status", "error", "problems", jsTest.problems()));
                 return;
             }
+
+            jsTest.setPlayerCount(players != null ? players.size() : 1);
 
             try {
                 jsPackage = jsTest.writePackage();
             } catch (IOException exception) {
-                Map<String, Object> report = baseReport();
-
-                report.put("runtime", ordered("status", "skipped", "reason", "js_error"));
-                report.put("script", ordered("status", "error", "error", "The test package was not written: " + exception.getMessage()));
-                writeReport(options.out(), report);
-                System.exit(0);
+                writeSkipped(options, ordered("status", "skipped", "reason", "js_error"),
+                             ordered("status", "error", "error", "The test package was not written: " + exception.getMessage()));
                 return;
             }
 
-            options   = new Options(options.data(), options.map(), options.out(), options.script(), options.frames(), options.slot(),
-                                    options.frameTimeoutMillis(), options.timeLimitMillis(), options.epmap(), options.profile(),
-                                    options.shotsDir(), jsPackage, options.lan() || jsTest.usesChat(), playerName);
+            options = new Options(options.data(), options.map(), options.out(), options.script(), options.frames(), options.slot(),
+                                  options.frameTimeoutMillis(), options.timeLimitMillis(), options.epmap(), options.profile(),
+                                  options.shotsDir(), jsPackage, options.lan() || jsTest.usesChat(), playerName, options.players(),
+                                  options.desyncDir());
         } else if (options.script() != null) {
             script = MtestScript.parse(Files.readAllLines(options.script(), StandardCharsets.UTF_8));
 
@@ -219,17 +312,13 @@ public final class RunnerMain {
             }
 
             if (!script.getProblems().isEmpty()) {
-                Map<String, Object> report = baseReport();
                 List<Object> problems = new ArrayList<>();
 
                 for (MtestScript.Problem problem : script.getProblems()) {
                     problems.add(ordered("line", problem.line(), "code", problem.code(), "detail", problem.detail(), "usage", problem.usage()));
                 }
 
-                report.put("runtime", ordered("status", "skipped", "reason", "script_error"));
-                report.put("script", ordered("status", "error", "problems", problems));
-                writeReport(options.out(), report);
-                System.exit(0);
+                writeSkipped(options, ordered("status", "skipped", "reason", "script_error"), ordered("status", "error", "problems", problems));
                 return;
             }
         }
@@ -251,13 +340,116 @@ public final class RunnerMain {
             }
         }
 
-        RunnerMain runner = new RunnerMain(options, script, jsTest);
+        RunnerMain runner = new RunnerMain(options, script, jsTest, players);
 
-        if (options.epmap() != null) {
-            runner.trace = TraceReader.load(options.epmap());
+        runner.epmap = options.epmap();
+        runner.run();
+    }
+
+    /**
+     * Writes the report of a run that plays no game, and ends the process.
+     */
+    private static void writeSkipped(@NotNull Options options, @NotNull Map<String, Object> runtime, @Nullable Map<String, Object> script)
+            throws IOException {
+        Map<String, Object> report = baseReport();
+
+        report.put("runtime", runtime);
+
+        if (script != null) {
+            report.put("script", script);
         }
 
-        runner.run();
+        writeReport(options.out(), report);
+        System.exit(0);
+    }
+
+    /**
+     * @param map the map file
+     * @return the map's human slots ({@code OWNR} {@link LobbyResolution#TYPE_OPEN}), 0..7 in slot order
+     * @throws IOException if the map cannot be read
+     */
+    static @NotNull List<Integer> humanSlots(@NotNull Path map) throws IOException {
+        byte[] mapData = MpqArchive.open(map).readFile("staredit\\scenario.chk");
+        byte[] owners = ChkFile.parseTolerant(mapData).getSection(ChkFile.OWNER_SECTION);
+        List<Integer> slots = new ArrayList<>();
+
+        for (int slot = 0; owners != null && slot < JsTest.MAXIMUM_PLAYERS && slot < owners.length; slot++) {
+            if (Byte.toUnsignedInt(owners[slot]) == LobbyResolution.TYPE_OPEN) {
+                slots.add(slot);
+            }
+        }
+
+        return slots;
+    }
+
+    /**
+     * Creates the lobby of a LAN use-map-settings game whose humans are the given players, the way {@link MeleeGameSetup} lays out a
+     * single-player use-map-settings lobby: the map's computer slots play as computers, its other human slots stay open, and each player
+     * takes its slot with network id = its index.
+     *
+     * @param mapData the map's scenario bytes
+     * @param players the human players, each with its slot
+     * @return the lobby
+     * @throws IOException if the map data is not a valid scenario
+     */
+    static @NotNull MeleeGameSetup networkSetup(byte @NotNull [] mapData, @NotNull List<JsTest.PlayerSpec> players) throws IOException {
+        MeleeGameSetup probe = MeleeGameSetup.createUseMapSettings(mapData, players.getFirst().name(), ScrRaceIds.TERRAN, 0, 6);
+        ChkFile map = probe.getMap();
+        byte[] owners = map.requireSection(ChkFile.OWNER_SECTION);
+        byte[] sides = map.getSection(ChkFile.RACE_SECTION);
+        byte[] forceData = map.getSection(ChkFile.FORCE_SECTION);
+        int slotCount = 12;
+        int playable = 8;
+        int forceCount = 4;
+        int forceFlagsOffset = 16;
+        LobbyResolution.Table table = new LobbyResolution.Table();
+
+        for (int slot = 0; slot < slotCount; slot++) {
+            table.templateType[slot] = slot < owners.length ? Byte.toUnsignedInt(owners[slot]) : 0;
+            table.templateRace[slot] = sides != null && slot < sides.length ? Byte.toUnsignedInt(sides[slot]) : 0;
+            table.savedType[slot]    = table.templateType[slot];
+        }
+
+        for (int slot = 0; slot < playable; slot++) {
+            int force = forceData != null && forceData.length >= playable ? Byte.toUnsignedInt(forceData[slot]) : 0;
+            int templateRace = table.templateRace[slot];
+
+            table.type[slot]         = table.templateType[slot];
+            table.race[slot]         = templateRace;
+            table.team[slot]         = force + 1;
+            table.templateTeam[slot] = force + 1;
+
+            if (table.templateType[slot] == LobbyResolution.TYPE_COMPUTER) {
+                table.race[slot] = templateRace == ScrRaceIds.USER_SELECTABLE ? ScrRaceIds.RANDOM : templateRace;
+                table.name[slot] = "Computer";
+            }
+        }
+
+        for (int index = 0; index < players.size(); index++) {
+            JsTest.PlayerSpec player = players.get(index);
+            int slot = player.slot();
+
+            table.playerId[slot] = index;
+            table.type[slot]     = MeleeGameSetup.TYPE_HUMAN;
+            table.race[slot]     = table.templateRace[slot] == ScrRaceIds.USER_SELECTABLE ? ScrRaceIds.TERRAN : table.templateRace[slot];
+            table.name[slot]     = player.name();
+        }
+
+        System.arraycopy(probe.getUseMapSettingsMeleeUnitPlayers(), 0, table.selectableRace, 0, playable);
+
+        for (int force = 0; force < forceCount; force++) {
+            table.forceFlags[force] = forceData != null && forceData.length >= forceFlagsOffset + forceCount
+                                      ? Byte.toUnsignedInt(forceData[forceFlagsOffset + force]) : 0;
+        }
+
+        table.tileset = map.getTileset();
+
+        GameTemplate template = GameTemplate.USE_MAP_SETTINGS;
+
+        return MeleeGameSetup.createNetwork(mapData, players.getFirst().name(), table,
+                                            new LobbyResolution.Options(true, true, 0, template.getOption(GameTemplate.START_POSITIONS) != 0,
+                                                                        template.getOption(GameTemplate.TOURNAMENT) != 0),
+                                            template, 6, true);
     }
 
     /**
@@ -296,7 +488,7 @@ public final class RunnerMain {
                     throw new IOException("The script package of " + folder + " was not written.");
                 }
 
-                JsScriptExtension.arm(trailer, findings, jsTest != null ? jsTest.globals() : null);
+                JsScriptExtension.arm(trailer, findings);
 
                 return true;
             }
@@ -354,8 +546,15 @@ public final class RunnerMain {
         System.err.println("eud-runner: " + message);
         System.err.println("usage: eud-runner --data <SC:R folder> --map <scx|scm> --out <report.json> [--script <file.mtest|NAME.test.js>] " +
                            "[--frames N] [--slot N] [--frame-timeout-ms N] [--time-limit-ms N] [--epmap <output.epmap>] [--profile] " +
-                           "[--shots-dir <folder>] [--js <script folder>] [--lan]");
+                           "[--shots-dir <folder>] [--js <script folder>] [--lan] [--players N (2-8)] [--desync-dir <folder>]");
         System.exit(2);
+    }
+
+    /**
+     * @return whether the run plays several human players
+     */
+    private boolean isMultiplayer() {
+        return this.players != null && this.players.size() > 1;
     }
 
     private void run() throws Exception {
@@ -398,6 +597,7 @@ public final class RunnerMain {
 
         this.putTrace(runtime);
         report.put("runtime", runtime);
+        this.putPlayers(report);
         report.put("framesRun", this.frame);
         report.put("framesPlanned", this.plannedFrames());
         this.putScript(report, status.equals("hang") ? "failed" : "incomplete");
@@ -416,9 +616,30 @@ public final class RunnerMain {
         return this.script != null ? this.script.getPlannedFrames() : this.jsTest != null ? 0 : this.options.frames();
     }
 
+    /**
+     * Adds the players of the run: {@code players} with each one's index, map slot (1 for {@code P1}) and name, and how many
+     * {@code --players} asked for.
+     */
+    private void putPlayers(@NotNull Map<String, Object> report) {
+        if (this.options.players() > 0) {
+            report.put("playersRequested", this.options.players());
+        }
+
+        if (this.players != null) {
+            List<Object> list = new ArrayList<>();
+
+            for (int index = 0; index < this.players.size(); index++) {
+                JsTest.PlayerSpec player = this.players.get(index);
+
+                list.add(ordered("index", index + 1, "slot", player.slot() + 1, "name", player.name()));
+            }
+
+            report.put("players", list);
+        }
+    }
+
     private @NotNull Map<String, Object> simulate() {
         Map<String, Object> report = baseReport();
-        Game game = null;
         MessageLayout layout = null;
         MessageLines.TextLayout lineLayout;
         CascStorage[] opened = new CascStorage[1];
@@ -443,47 +664,49 @@ public final class RunnerMain {
             this.shotLocale    = locale;
 
             byte[] mapData = MpqArchive.open(this.options.map()).readFile("staredit\\scenario.chk");
-            MeleeGameSetup setup = MeleeGameSetup.createUseMapSettings(mapData, this.options.playerName(), ScrRaceIds.TERRAN, this.options.slot(), 6);
-            LiveGame live = new LiveGame(setup, 12345);
 
-            if (this.options.lan()) {
-                // Turns start with the Sync command, as a network game's do: a map that queues its own commands (EUD writes to the
-                // outgoing turn) appends them after it.
-                live.attachNetwork(new LoopbackTransport(), LAN_TURNS_IN_TRANSIT, false);
+            if (this.isMultiplayer()) {
+                this.startMultiplayer(gameData, mapData, lineLayout, this.players);
+            } else {
+                this.startSingle(gameData, mapData, lineLayout);
             }
 
-            LiveMapSession session = LiveMapSession.start(gameData, live, this.options.map(), lineLayout);
+            Seat lead = this.seats.getFirst();
+            List<Game> started = new ArrayList<>();
 
-            game            = session.getGame();
-            this.game       = game;
-            this.viewCamera = new ViewCamera(game);
-            this.viewCamera.placeStartScreen(live.getLocalPlayer());
-
-            if (live.isNetworkGame()) {
-                // As the client after the session start: the Sync records take the camera's top tile row for their drawn rows.
-                ViewCamera view = this.viewCamera;
-
-                live.setSyncSource(game, () -> Math.max(0, view.getScreenY() / SYNC_ROW_HEIGHT));
+            for (Seat seat : this.seats) {
+                started.add(seat.game());
             }
+
+            this.game  = lead.game();
+            this.games = List.copyOf(started);
 
             if (this.options.profile()) {
-                this.profiler = new Profiler(this.trace);
-                this.profiler.attach(game);
+                this.profiler = new Profiler(lead.trace);
+                this.profiler.attach(lead.game());
             }
             this.loadMillis        = (System.nanoTime() - this.startNanos) / 1_000_000;
             this.lastProgressNanos = System.nanoTime();
             this.simulating        = true;
 
-            String stoppedBy = this.script != null ? this.runScript(session)
-                               : this.jsTest != null ? this.jsTest.run(this.jsHost(session), this.options.frames())
-                               : this.advance(session, this.options.frames());
+            String stoppedBy = this.script != null ? this.runScript(lead)
+                               : this.jsTest != null ? this.jsTest.run(this.jsHost(), this.options.frames())
+                               : this.advance(this.options.frames());
 
             this.simulating = false;
 
-            Exception failure = session.getFailure();
+            Exception failure = this.failure();
 
             if (failure != null) {
                 Map<String, Object> runtime = failureReport(failure, this.frame);
+
+                this.putTrace(runtime);
+                report.put("runtime", runtime);
+            } else if ("desync".equals(stoppedBy) && this.desync != null) {
+                report.put("runtime", this.desync);
+            } else if ("deadlock".equals(stoppedBy)) {
+                Map<String, Object> runtime = ordered("status", "hang", "frame", this.frame, "error",
+                                                      "The players' games wait for each other's turns (deadlock).");
 
                 this.putTrace(runtime);
                 report.put("runtime", runtime);
@@ -495,8 +718,8 @@ public final class RunnerMain {
                     runtime.put("frame", this.frame);
                 }
 
-                if (session.getOutcome() != null) {
-                    runtime.put("outcome", session.getOutcome());
+                if (lead.session.getOutcome() != null) {
+                    runtime.put("outcome", lead.session.getOutcome());
                 }
 
                 report.put("runtime", runtime);
@@ -504,7 +727,7 @@ public final class RunnerMain {
 
             // The installed storage closes with gameData, so the final state is read here.
             if (failure == null || classify(failure).equals("unsupported")) {
-                putState(report, game);
+                this.putState(report);
             }
 
             this.closeRenderers(layout);
@@ -518,6 +741,7 @@ public final class RunnerMain {
             report.put("runtime", runtime);
         }
 
+        this.putPlayers(report);
         report.put("framesRun", this.frame);
         report.put("framesPlanned", this.plannedFrames());
 
@@ -526,7 +750,7 @@ public final class RunnerMain {
 
         this.putScript(report, switch (runtimeStatus) {
             case "unsupported" -> "inconclusive";
-            case "failed", "hang" -> "failed";
+            case "failed", "hang", "desync" -> "failed";
             default -> null;
         });
 
@@ -546,6 +770,106 @@ public final class RunnerMain {
         report.put("elapsedMs", (System.nanoTime() - this.startNanos) / 1_000_000);
 
         return report;
+    }
+
+    /**
+     * Starts the game of a run with one human: single-player, or with {@code --lan} a network game the player is alone in.
+     */
+    private void startSingle(@NotNull GameData gameData, byte @NotNull [] mapData, MessageLines.@NotNull TextLayout lineLayout)
+            throws IOException {
+        MeleeGameSetup setup = MeleeGameSetup.createUseMapSettings(mapData, this.options.playerName(), ScrRaceIds.TERRAN, this.options.slot(), 6);
+        LiveGame live = new LiveGame(setup, SEED);
+
+        if (this.options.lan()) {
+            // Turns start with the Sync command, as a network game's do: a map that queues its own commands (EUD writes to the
+            // outgoing turn) appends them after it.
+            live.attachNetwork(new LoopbackTransport(), LAN_TURNS_IN_TRANSIT, false);
+        }
+
+        if (this.jsTest != null) {
+            JsScriptExtension.prepare(this.jsTest.globals());
+        } else {
+            JsScriptExtension.prepare(null);
+        }
+
+        LiveMapSession session = LiveMapSession.start(gameData, live, this.options.map(), lineLayout);
+        Seat seat = new Seat(0, session, new ViewCamera(session.getGame()));
+
+        seat.camera.placeStartScreen(live.getLocalPlayer());
+
+        if (live.isNetworkGame()) {
+            // As the client after the session start: the Sync records take the camera's top tile row for their drawn rows.
+            ViewCamera view = seat.camera;
+
+            live.setSyncSource(session.getGame(), () -> Math.max(0, view.getScreenY() / SYNC_ROW_HEIGHT));
+        }
+
+        seat.trace = this.epmap != null ? TraceReader.load(this.epmap) : null;
+        this.seats.add(seat);
+    }
+
+    /**
+     * Starts one game per player of a multiplayer run, each a LAN game with the player as its local player, joined by one
+     * {@link LockstepHub}. Each game gets its own script runtime and unit finder search counter, as on its own machine.
+     */
+    private void startMultiplayer(@NotNull GameData gameData, byte @NotNull [] mapData, MessageLines.@NotNull TextLayout lineLayout,
+                                  @NotNull List<JsTest.PlayerSpec> players) throws IOException {
+        int[] ids = new int[players.size()];
+
+        for (int index = 0; index < ids.length; index++) {
+            ids[index] = index;
+        }
+
+        LockstepHub hub = new LockstepHub(ids);
+        Path folder = this.options.desyncDir();
+
+        if (folder != null) {
+            Files.createDirectories(folder);
+        } else {
+            folder = Files.createTempDirectory("eud-desync-");
+        }
+
+        this.desyncFolder = folder;
+
+        String mapName = this.options.map().getFileName().toString();
+        String build = "eud-runner " + RunnerMain.class.getPackage().getImplementationVersion();
+
+        for (int index = 0; index < players.size(); index++) {
+            LiveGame live = new LiveGame(networkSetup(mapData, players), SEED, index);
+
+            live.attachNetwork(hub.transport(index), LAN_TURNS_IN_TRANSIT, false);
+
+            if (this.jsTest != null) {
+                JsScriptExtension.prepare(this.jsTest.globals());
+            } else {
+                JsScriptExtension.prepare(null);
+            }
+
+            LiveMapSession session = LiveMapSession.start(gameData, live, this.options.map(), lineLayout, true);
+            Seat seat = new Seat(index, session, new ViewCamera(session.getGame()));
+            ViewCamera view = seat.camera;
+
+            view.placeStartScreen(live.getLocalPlayer());
+            live.setSyncSource(session.getGame(), () -> Math.max(0, view.getScreenY() / SYNC_ROW_HEIGHT));
+            live.setDesyncDumpTarget(folder, mapName, build);
+            seat.trace = this.epmap != null ? TraceReader.load(this.epmap) : null;
+            this.seats.add(seat);
+        }
+    }
+
+    /**
+     * @return the first failure of a player's game, or {@code null}
+     */
+    private @Nullable Exception failure() {
+        for (Seat seat : this.seats) {
+            Exception failure = seat.session.getFailure();
+
+            if (failure != null) {
+                return failure;
+            }
+        }
+
+        return null;
     }
 
     /**
@@ -592,35 +916,64 @@ public final class RunnerMain {
     }
 
     /**
-     * Adds the running epScript statements of a debug build: {@code where} the innermost, {@code trace} the stack outermost first.
+     * Adds the running epScript statements of a debug build: {@code where} the innermost, {@code trace} the stack outermost first, of
+     * player 1's game, and in a multiplayer run {@code playerTraces} with the other players' games'.
      */
     private void putTrace(@NotNull Map<String, Object> runtime) {
-        TraceReader reader = this.trace;
-        Game current = this.game;
+        List<Game> current = this.games;
 
-        if (reader == null || current == null) {
+        if (this.epmap == null || current == null || this.seats.size() != current.size()) {
             return;
         }
 
-        try {
-            List<String> stack = reader.readStack(current);
+        List<Object> others = new ArrayList<>();
 
-            runtime.put("where", TraceReader.top(stack));
-            runtime.put("trace", stack);
-        } catch (RuntimeException error) {
-            runtime.put("traceError", error.getClass().getSimpleName() + ": " + error.getMessage());
+        for (int index = 0; index < current.size(); index++) {
+            TraceReader reader = this.seats.get(index).trace;
+            Map<String, Object> target = index == 0 ? runtime : ordered("player", index + 1);
+
+            if (reader == null) {
+                continue;
+            }
+
+            try {
+                List<String> stack = reader.readStack(current.get(index));
+
+                target.put("where", TraceReader.top(stack));
+                target.put("trace", stack);
+            } catch (RuntimeException error) {
+                target.put("traceError", error.getClass().getSimpleName() + ": " + error.getMessage());
+            }
+
+            if (index > 0) {
+                others.add(target);
+            }
+        }
+
+        if (!others.isEmpty()) {
+            runtime.put("playerTraces", others);
         }
     }
 
     /**
-     * Adds the final message lines and live unit count.
+     * Adds the final message lines (player 1's as {@code screenText}, the others' as {@code playerScreens}) and the live unit count.
      */
-    private static void putState(@NotNull Map<String, Object> report, @NotNull Game game) {
+    private void putState(@NotNull Map<String, Object> report) {
         try {
-            GameReads reads = new GameReads(game);
+            GameReads reads = new GameReads(this.seats.getFirst().game());
 
             report.put("screenText", reads.messageLines());
             report.put("units", reads.liveUnits());
+
+            if (this.seats.size() > 1) {
+                List<Object> screens = new ArrayList<>();
+
+                for (int index = 1; index < this.seats.size(); index++) {
+                    screens.add(ordered("player", index + 1, "screenText", new GameReads(this.seats.get(index).game()).messageLines()));
+                }
+
+                report.put("playerScreens", screens);
+            }
         } catch (RuntimeException error) {
             // A game that stopped may not be readable; the report says why the state is missing.
             report.put("readError", error.getClass().getSimpleName() + ": " + error.getMessage());
@@ -635,7 +988,9 @@ public final class RunnerMain {
      */
     private void putScript(@NotNull Map<String, Object> report, @Nullable String runtimeVerdict) {
         if (this.jsTest != null) {
-            report.put("script", this.jsTest.section(runtimeVerdict, JsScriptExtension.errors()));
+            JsScriptExtension.Attachment attachment = JsScriptExtension.attachment(0);
+
+            report.put("script", this.jsTest.section(runtimeVerdict, attachment != null ? attachment.errors() : 0));
             return;
         }
 
@@ -709,40 +1064,40 @@ public final class RunnerMain {
      *
      * @return why the run stopped before the script ended, or {@code null}
      */
-    private @Nullable String runScript(@NotNull LiveMapSession session) {
-        Game game = session.getGame();
+    private @Nullable String runScript(@NotNull Seat seat) {
+        Game game = seat.game();
 
         for (MtestScript.Step step : this.script.getSteps()) {
             String stopped = switch (step) {
-                case MtestScript.Wait wait -> this.advance(session, wait.frames());
+                case MtestScript.Wait wait -> this.advance(wait.frames());
                 case MtestScript.KeyStep key -> switch (key.action()) {
-                    case HOLD -> this.holdKey(session, key.virtualKey(), key.frames());
+                    case HOLD -> this.holdKey(seat, key.virtualKey(), key.frames());
                     case DOWN -> {
-                        this.keyDown(key.virtualKey());
+                        seat.heldKeys.add(key.virtualKey());
                         yield null;
                     }
                     case UP -> {
-                        this.releaseKey(game, key.virtualKey());
+                        this.releaseKey(seat, key.virtualKey());
                         yield null;
                     }
                 };
                 case MtestScript.MouseStep mouse -> switch (mouse.action()) {
-                    case CLICK -> this.click(session, mouse.x(), mouse.y(), mouse.button(), mouse.frames());
+                    case CLICK -> this.click(seat, mouse.x(), mouse.y(), mouse.button(), mouse.frames());
                     case PRESS -> {
-                        this.press(session, mouse.x(), mouse.y(), mouse.button());
+                        this.press(seat, mouse.x(), mouse.y(), mouse.button());
                         yield null;
                     }
                     case RELEASE -> {
-                        this.release(game, mouse.button());
+                        this.release(seat, mouse.button());
                         yield null;
                     }
                 };
                 case MtestScript.View view -> {
-                    this.view(game, view.x(), view.y());
+                    this.view(seat, view.x(), view.y());
                     yield null;
                 }
                 case MtestScript.Chat chat -> {
-                    this.chat(session, chat.text());
+                    this.chat(seat, chat.text());
                     yield null;
                 }
                 case MtestScript.Expect expect -> {
@@ -750,7 +1105,7 @@ public final class RunnerMain {
                     yield null;
                 }
                 case MtestScript.Shot shot -> {
-                    this.shots.add(this.shoot(session, shot.line(), shot.name()));
+                    this.shots.add(this.shoot(seat, shot.line(), shot.name()));
                     yield null;
                 }
             };
@@ -766,68 +1121,66 @@ public final class RunnerMain {
     /**
      * @return the runner's actions for a JavaScript test of this run
      */
-    private @NotNull JsTest.Host jsHost(@NotNull LiveMapSession session) {
-        Game game = session.getGame();
-
+    private @NotNull JsTest.Host jsHost() {
         return new JsTest.Host() {
             @Override
             public @Nullable String advance(int frames) {
-                return RunnerMain.this.advance(session, frames);
+                return RunnerMain.this.advance(frames);
             }
 
             @Override
-            public @Nullable String holdKey(int virtualKey, int frames) {
-                return RunnerMain.this.holdKey(session, virtualKey, frames);
+            public @Nullable String holdKey(int player, int virtualKey, int frames) {
+                return RunnerMain.this.holdKey(RunnerMain.this.seat(player), virtualKey, frames);
             }
 
             @Override
-            public void keyDown(int virtualKey) {
-                RunnerMain.this.keyDown(virtualKey);
+            public void keyDown(int player, int virtualKey) {
+                RunnerMain.this.seat(player).heldKeys.add(virtualKey);
             }
 
             @Override
-            public void keyUp(int virtualKey) {
-                RunnerMain.this.releaseKey(game, virtualKey);
+            public void keyUp(int player, int virtualKey) {
+                RunnerMain.this.releaseKey(RunnerMain.this.seat(player), virtualKey);
             }
 
             @Override
-            public @Nullable String click(int x, int y, int button, int frames) {
-                return RunnerMain.this.click(session, x, y, button, frames);
+            public @Nullable String click(int player, int x, int y, int button, int frames) {
+                return RunnerMain.this.click(RunnerMain.this.seat(player), x, y, button, frames);
             }
 
             @Override
-            public @Nullable String clickScreen(int x, int y, int button, int frames) {
-                return RunnerMain.this.clickScreen(session, x, y, button, frames);
+            public @Nullable String clickScreen(int player, int x, int y, int button, int frames) {
+                return RunnerMain.this.clickScreen(RunnerMain.this.seat(player), x, y, button, frames);
             }
 
             @Override
-            public void mouse(int x, int y) {
-                RunnerMain.this.mouse(game, x, y);
+            public void mouse(int player, int x, int y) {
+                RunnerMain.this.mouse(RunnerMain.this.seat(player), x, y);
             }
 
             @Override
-            public void press(int x, int y, int button) {
-                RunnerMain.this.press(session, x, y, button);
+            public void press(int player, int x, int y, int button) {
+                RunnerMain.this.press(RunnerMain.this.seat(player), x, y, button);
             }
 
             @Override
-            public void release(int button) {
-                RunnerMain.this.release(game, button);
+            public void release(int player, int button) {
+                RunnerMain.this.release(RunnerMain.this.seat(player), button);
             }
 
             @Override
-            public void view(int x, int y) {
-                RunnerMain.this.view(game, x, y);
+            public void view(int player, int x, int y) {
+                RunnerMain.this.view(RunnerMain.this.seat(player), x, y);
             }
 
             @Override
-            public boolean chat(@NotNull String text) {
-                return RunnerMain.this.chat(session, text);
+            public boolean chat(int player, @NotNull String text) {
+                return RunnerMain.this.chat(RunnerMain.this.seat(player), text);
             }
 
             @Override
-            public @NotNull Map<String, Object> shot(int line, @NotNull String name) {
-                return RunnerMain.this.shoot(session, line, name);
+            public @NotNull Map<String, Object> shot(int player, int line, @NotNull String name) {
+                return RunnerMain.this.shoot(RunnerMain.this.seat(player), line, name);
             }
 
             @Override
@@ -837,9 +1190,22 @@ public final class RunnerMain {
 
             @Override
             public @NotNull GameReads reads() {
-                return new GameReads(game);
+                return new GameReads(RunnerMain.this.seats.getFirst().game());
+            }
+
+            @Override
+            public @NotNull List<String> text(int player) {
+                return new GameReads(RunnerMain.this.seat(player).game()).messageLines();
             }
         };
+    }
+
+    /**
+     * @param player the 1-based player index
+     * @return the player's seat
+     */
+    private @NotNull Seat seat(int player) {
+        return this.seats.get(player - 1);
     }
 
     /**
@@ -847,18 +1213,14 @@ public final class RunnerMain {
      *
      * @return why the run stopped early, or {@code null}
      */
-    @Nullable String holdKey(@NotNull LiveMapSession session, int virtualKey, int frames) {
-        this.heldKeys.add(virtualKey);
+    private @Nullable String holdKey(@NotNull Seat seat, int virtualKey, int frames) {
+        seat.heldKeys.add(virtualKey);
 
-        String result = this.advance(session, frames);
+        String result = this.advance(frames);
 
-        this.releaseKey(session.getGame(), virtualKey);
+        this.releaseKey(seat, virtualKey);
 
         return result;
-    }
-
-    void keyDown(int virtualKey) {
-        this.heldKeys.add(virtualKey);
     }
 
     /**
@@ -866,12 +1228,12 @@ public final class RunnerMain {
      *
      * @return why the run stopped early, or {@code null}
      */
-    @Nullable String click(@NotNull LiveMapSession session, int x, int y, int button, int frames) {
-        this.press(session, x, y, button);
+    private @Nullable String click(@NotNull Seat seat, int x, int y, int button, int frames) {
+        this.press(seat, x, y, button);
 
-        String result = this.advance(session, frames);
+        String result = this.advance(frames);
 
-        this.release(session.getGame(), button);
+        this.release(seat, button);
 
         return result;
     }
@@ -883,23 +1245,21 @@ public final class RunnerMain {
      *
      * @return why the run stopped early, or {@code null}
      */
-    @Nullable String clickScreen(@NotNull LiveMapSession session, int x, int y, int button, int frames) {
-        Game game = session.getGame();
+    private @Nullable String clickScreen(@NotNull Seat seat, int x, int y, int button, int frames) {
+        this.mouse(seat, x, y);
 
-        this.mouse(game, x, y);
-
-        String result = this.advance(session, 1);
+        String result = this.advance(1);
 
         if (result != null) {
             return result;
         }
 
-        this.mouseButtons |= button;
-        this.pressOnMap(session, button);
+        seat.mouseButtons |= button;
+        this.pressOnMap(seat, button);
 
-        result = this.advance(session, frames);
+        result = this.advance(frames);
 
-        this.release(game, button);
+        this.release(seat, button);
 
         return result;
     }
@@ -907,43 +1267,48 @@ public final class RunnerMain {
     /**
      * Moves the pointer to a pixel of the game screen; the screen and the buttons stay as they are.
      */
-    void mouse(@NotNull Game game, int x, int y) {
-        this.viewMouseX = x;
-        this.viewMouseY = y;
-        this.applyMouse(game);
+    private void mouse(@NotNull Seat seat, int x, int y) {
+        seat.mouseX = x;
+        seat.mouseY = y;
+        applyMouse(seat);
     }
 
-    void press(@NotNull LiveMapSession session, int x, int y, int button) {
-        this.pointAt(session.getGame(), x, y);
-        this.mouseButtons |= button;
-        this.pressOnMap(session, button);
+    private void press(@NotNull Seat seat, int x, int y, int button) {
+        pointAt(seat, x, y);
+        seat.mouseButtons |= button;
+        this.pressOnMap(seat, button);
     }
 
-    void release(@NotNull Game game, int button) {
-        this.mouseButtons &= ~button;
-        this.applyMouse(game);
-        this.releaseOnMap(button);
+    private void release(@NotNull Seat seat, int button) {
+        seat.mouseButtons &= ~button;
+        applyMouse(seat);
+        this.releaseOnMap(seat, button);
     }
 
-    void view(@NotNull Game game, int x, int y) {
+    private void view(@NotNull Seat seat, int x, int y) {
         // The pointer keeps its place on the screen; the next frame supplies the moved camera.
-        this.camera().centerOn(x, y);
-        this.applyMouse(game);
+        seat.camera.centerOn(x, y);
+        applyMouse(seat);
     }
 
     /**
-     * Enters a chat line as the chat box on Enter. A network game's writes the sender's own line at once; a single-player game's checks the
-     * line as a cheat and writes none. Not recorded for a replay, and no cheat is applied.
+     * Enters a chat line as the chat box on Enter. A network game's writes the sender's own line at once, in a multiplayer run on every
+     * player's machine at the same frame; a single-player game's checks the line as a cheat and writes none. Not recorded for a replay, and
+     * no cheat is applied.
      *
      * @return {@code true} if the game is a network game and wrote the line
      */
-    boolean chat(@NotNull LiveMapSession session, @NotNull String text) {
-        if (!session.getLive().isNetworkGame()) {
+    private boolean chat(@NotNull Seat seat, @NotNull String text) {
+        if (!seat.session.getLive().isNetworkGame()) {
             return false;
         }
 
-        session.getGame().getInterfaceLink().getMessageLines()
-               .writeChat(session.getLive().getLocalPlayer(), text.getBytes(StandardCharsets.UTF_8));
+        int sender = seat.session.getLive().getLocalPlayer();
+        byte[] bytes = text.getBytes(StandardCharsets.UTF_8);
+
+        for (Seat other : this.seats) {
+            other.game().getInterfaceLink().getMessageLines().writeChat(sender, bytes);
+        }
 
         return true;
     }
@@ -951,15 +1316,16 @@ public final class RunnerMain {
     /**
      * Advances frames with the held input.
      *
-     * @return why the run stopped early ({@code failure}, {@code time_limit}, {@code game_ended}), or {@code null}
+     * @return why the run stopped early ({@code failure}, {@code time_limit}, {@code game_ended}, and in a multiplayer run {@code desync}
+     * or {@code deadlock}), or {@code null}
      */
-    private @Nullable String advance(@NotNull LiveMapSession session, int frames) {
-        Game game = session.getGame();
+    private @Nullable String advance(int frames) {
+        Seat lead = this.seats.getFirst();
         int target = this.frame + frames;
         int stalls = 0;
 
         while (this.frame < target) {
-            if (session.getFailure() != null) {
+            if (this.failure() != null) {
                 return "failure";
             }
 
@@ -967,21 +1333,19 @@ public final class RunnerMain {
                 return "time_limit";
             }
 
-            for (int key : this.heldKeys) {
-                game.getInterfaceLink().getLocalKeyStates().setState(key, 1);
-                game.getInterfaceLink().getLocalKeyStates().setAsyncPressed(key, true);
+            int before = lead.game().getCurrentFrame();
+
+            if (this.seats.size() == 1) {
+                applyInput(lead);
+                lead.session.stepFrame();
+            } else if (!this.stepEveryGame()) {
+                return this.failure() != null ? "failure" : "deadlock";
             }
 
-            this.applyMouse(game);
-
-            int before = game.getCurrentFrame();
-
-            session.stepFrame();
-
-            int after = game.getCurrentFrame();
+            int after = lead.game().getCurrentFrame();
 
             if (after == before) {
-                if (session.getFailure() != null) {
+                if (this.failure() != null) {
                     return "failure";
                 }
 
@@ -992,37 +1356,186 @@ public final class RunnerMain {
                 stalls = 0;
                 this.frame += after - before;
 
-                // As the client: a screen the game stored and the trigger Center View move the camera before the interface follows.
-                this.camera().followFrame();
+                for (Seat seat : this.seats) {
+                    // As the client: a screen the game stored and the trigger Center View move the camera before the interface follows.
+                    seat.camera.followFrame();
 
-                if (this.clientInterface != null) {
-                    this.clientInterface.followFrame();
+                    if (seat.clientInterface != null) {
+                        seat.clientInterface.followFrame();
+                    }
                 }
 
                 if (this.profiler != null) {
-                    this.profiler.endFrame(game, this.frame);
+                    this.profiler.endFrame(lead.game(), this.frame);
                 }
             }
 
             this.lastProgressNanos = System.nanoTime();
 
-            if (session.getOutcome() != null) {
+            if (this.seats.size() > 1 && this.checkSync()) {
+                return "desync";
+            }
+
+            if (lead.session.getOutcome() != null) {
                 return "game_ended";
             }
         }
 
-        return session.getFailure() != null ? "failure" : null;
+        return this.failure() != null ? "failure" : null;
     }
 
     /**
-     * @return the client interface of the run, made on first use
+     * Steps every player's game once: each game takes its turn step when every player's turn of it has arrived, so the games are stepped in
+     * passes until each one has run.
+     *
+     * @return {@code false} if a pass ran no game while some still wait (a deadlock) or a game failed
      */
-    private @NotNull ClientInterface requireInterface(@NotNull LiveMapSession session) {
-        ClientInterface current = this.clientInterface;
+    private boolean stepEveryGame() {
+        boolean[] done = new boolean[this.seats.size()];
+
+        while (true) {
+            boolean waiting = false;
+            boolean ran = false;
+
+            for (int index = 0; index < done.length; index++) {
+                if (done[index]) {
+                    continue;
+                }
+
+                Seat seat = this.seats.get(index);
+
+                applyInput(seat);
+
+                if (seat.session.stepFrame()) {
+                    done[index] = true;
+                    ran         = true;
+                } else {
+                    waiting = true;
+                }
+
+                if (seat.session.getFailure() != null) {
+                    return false;
+                }
+            }
+
+            if (!waiting) {
+                return true;
+            }
+
+            if (!ran) {
+                return false;
+            }
+        }
+    }
+
+    /**
+     * Supplies a player's held keys and mouse to its game, as the client does before every frame.
+     */
+    private static void applyInput(@NotNull Seat seat) {
+        Game game = seat.game();
+
+        for (int key : seat.heldKeys) {
+            game.getInterfaceLink().getLocalKeyStates().setState(key, 1);
+            game.getInterfaceLink().getLocalKeyStates().setAsyncPressed(key, true);
+        }
+
+        applyMouse(seat);
+    }
+
+    /**
+     * Checks the games for a Sync mismatch; at the first, records the desync: the frame, the players whose games found it, the dump files
+     * they wrote and, with the trace file, every game's running statements.
+     *
+     * @return {@code true} if a game found a mismatch
+     */
+    private boolean checkSync() {
+        List<Integer> reporting = new ArrayList<>();
+
+        for (Seat seat : this.seats) {
+            if (seat.session.getLive().getSyncMismatches() > 0) {
+                reporting.add(seat.index + 1);
+            }
+        }
+
+        if (reporting.isEmpty()) {
+            return false;
+        }
+
+        Map<String, Object> runtime = ordered("status", "desync", "frame", this.frame, "players", reporting);
+        List<String> details = new ArrayList<>();
+        List<String> dumps = new ArrayList<>();
+
+        this.readDumps(reporting.size(), details, dumps);
+        runtime.put("detail", details.isEmpty()
+                              ? "player " + reporting.getFirst() + "'s game received a Sync record that does not match its own state"
+                              : String.join("; ", details));
+        runtime.put("dumps", dumps);
+        this.putTrace(runtime);
+        this.desync = runtime;
+
+        return true;
+    }
+
+    /**
+     * Waits a little for the desync dump files the games write on a background thread and reads their mismatch lines.
+     */
+    private void readDumps(int expected, @NotNull List<String> details, @NotNull List<String> dumps) {
+        Path folder = this.desyncFolder;
+
+        if (folder == null) {
+            return;
+        }
+
+        long deadline = System.nanoTime() + DESYNC_DUMP_WAIT_MILLIS * 1_000_000;
+        List<Path> files = List.of();
+
+        while (true) {
+            try (Stream<Path> entries = Files.list(folder)) {
+                files = entries.filter(path -> path.getFileName().toString().endsWith(".txt")).sorted().toList();
+            } catch (IOException ignored) {
+                // An unreadable folder leaves the desync without dumps.
+            }
+
+            if (files.size() >= expected && files.stream().allMatch(RunnerMain::hasHeader) || System.nanoTime() > deadline) {
+                break;
+            }
+
+            try {
+                Thread.sleep(50);
+            } catch (InterruptedException exception) {
+                Thread.currentThread().interrupt();
+                break;
+            }
+        }
+
+        for (Path file : files) {
+            dumps.add(file.toAbsolutePath().toString());
+
+            try (Stream<String> lines = Files.lines(file, StandardCharsets.UTF_8)) {
+                lines.filter(line -> line.contains(DESYNC_HEADER)).findFirst().ifPresent(line -> details.add(line.strip()));
+            } catch (IOException | RuntimeException ignored) {
+                // The file is named; its header could not be read.
+            }
+        }
+    }
+
+    private static boolean hasHeader(@NotNull Path file) {
+        try (Stream<String> lines = Files.lines(file, StandardCharsets.UTF_8)) {
+            return lines.anyMatch(line -> line.contains(DESYNC_HEADER));
+        } catch (IOException | RuntimeException exception) {
+            return false;
+        }
+    }
+
+    /**
+     * @return a player's client interface, made on first use
+     */
+    private static @NotNull ClientInterface requireInterface(@NotNull Seat seat) {
+        ClientInterface current = seat.clientInterface;
 
         if (current == null) {
-            current              = new ClientInterface(session.getGame(), session.getLive(), session.getFrameTiming(), this.camera());
-            this.clientInterface = current;
+            current              = new ClientInterface(seat.game(), seat.session.getLive(), seat.session.getFrameTiming(), seat.camera);
+            seat.clientInterface = current;
         }
 
         return current;
@@ -1031,16 +1544,15 @@ public final class RunnerMain {
     /**
      * Hands a left press at the pointer to the client's world interaction, which selects as the client does.
      */
-    private void pressOnMap(@NotNull LiveMapSession session, int button) {
+    private void pressOnMap(@NotNull Seat seat, int button) {
         if (button != MtestScript.LEFT_BUTTON) {
             return;
         }
 
         try {
-            ViewCamera camera = this.camera();
+            ViewCamera camera = seat.camera;
 
-            this.requireInterface(session).pressLeft(camera.getScreenX() + this.viewMouseX, camera.getScreenY() + this.viewMouseY,
-                                                     this.viewMouseX, this.viewMouseY);
+            requireInterface(seat).pressLeft(camera.getScreenX() + seat.mouseX, camera.getScreenY() + seat.mouseY, seat.mouseX, seat.mouseY);
         } catch (IOException | RuntimeException error) {
             this.interfaceErrors.add("frame " + this.frame + ": " + error.getClass().getSimpleName() + ": " + error.getMessage());
         }
@@ -1049,25 +1561,27 @@ public final class RunnerMain {
     /**
      * Hands a left release at the pointer to the client's world interaction: a click selects the unit under it, a box the units inside.
      */
-    private void releaseOnMap(int button) {
-        ClientInterface current = this.clientInterface;
+    private void releaseOnMap(@NotNull Seat seat, int button) {
+        ClientInterface current = seat.clientInterface;
 
         if (button != MtestScript.LEFT_BUTTON || current == null) {
             return;
         }
 
         try {
-            current.releaseLeft(this.camera().getScreenX() + this.viewMouseX, this.camera().getScreenY() + this.viewMouseY);
+            current.releaseLeft(seat.camera.getScreenX() + seat.mouseX, seat.camera.getScreenY() + seat.mouseY);
         } catch (IOException | RuntimeException error) {
             this.interfaceErrors.add("frame " + this.frame + ": " + error.getClass().getSimpleName() + ": " + error.getMessage());
         }
     }
 
     /**
-     * Draws a shot of the current frame. The game does not run meanwhile; a shot that cannot be drawn is reported and the run goes on.
+     * Draws a shot of the current frame as a player sees it. The game does not run meanwhile; a shot that cannot be drawn is reported and the
+     * run goes on.
      */
-    @NotNull Map<String, Object> shoot(@NotNull LiveMapSession session, int line, @NotNull String name) {
+    private @NotNull Map<String, Object> shoot(@NotNull Seat seat, int line, @NotNull String name) {
         Path folder = this.options.shotsDir();
+        Map<String, Object> result;
 
         this.rendering = true;
 
@@ -1077,20 +1591,26 @@ public final class RunnerMain {
             }
 
             ShotRenderer renderer = this.requireShotRenderer();
-            Path file = folder.resolve(name + ".png").toAbsolutePath();
+            Path file = folder.resolve((this.isMultiplayer() ? "p" + (seat.index + 1) + "-" : "") + name + ".png").toAbsolutePath();
 
-            renderer.shoot(this.requireInterface(session), file);
+            renderer.shoot(requireInterface(seat), file);
 
-            return ordered("line", line, "name", name, "frame", this.frame, "file", file.toString(), "width", ShotRenderer.WIDTH,
-                           "height", ShotRenderer.HEIGHT);
+            result = ordered("line", line, "name", name, "frame", this.frame, "file", file.toString(), "width", ShotRenderer.WIDTH,
+                             "height", ShotRenderer.HEIGHT);
         } catch (IOException | RuntimeException | LinkageError error) {
             String reason = error instanceof IOException ? error.getMessage() : error.getClass().getSimpleName() + ": " + error.getMessage();
 
-            return ordered("line", line, "name", name, "frame", this.frame, "error", "unavailable: " + reason);
+            result = ordered("line", line, "name", name, "frame", this.frame, "error", "unavailable: " + reason);
         } finally {
             this.lastProgressNanos = System.nanoTime();
             this.rendering         = false;
         }
+
+        if (this.isMultiplayer()) {
+            result.put("player", seat.index + 1);
+        }
+
+        return result;
     }
 
     /**
@@ -1112,44 +1632,32 @@ public final class RunnerMain {
         return current;
     }
 
-    private void releaseKey(@NotNull Game game, int key) {
-        this.heldKeys.remove(key);
+    private void releaseKey(@NotNull Seat seat, int key) {
+        Game game = seat.game();
+
+        seat.heldKeys.remove(key);
         game.getInterfaceLink().getLocalKeyStates().setState(key, 0);
         game.getInterfaceLink().getLocalKeyStates().setAsyncPressed(key, false);
     }
 
     /**
-     * @return the local player's camera
-     * @throws IllegalStateException before the game started
-     */
-    private @NotNull ViewCamera camera() {
-        ViewCamera current = this.viewCamera;
-
-        if (current == null) {
-            throw new IllegalStateException("The camera is made when the game starts.");
-        }
-
-        return current;
-    }
-
-    /**
      * Moves the screen and the pointer so that the pointer rests on a map pixel: the screen centres on it within the map.
      */
-    private void pointAt(@NotNull Game game, int x, int y) {
-        ViewCamera camera = this.camera();
+    private static void pointAt(@NotNull Seat seat, int x, int y) {
+        ViewCamera camera = seat.camera;
 
         camera.centerOn(x, y);
-        this.viewMouseX = x - camera.getScreenX();
-        this.viewMouseY = y - camera.getScreenY();
-        this.applyMouse(game);
+        seat.mouseX = x - camera.getScreenX();
+        seat.mouseY = y - camera.getScreenY();
+        applyMouse(seat);
     }
 
     /**
-     * Supplies the buttons, the pointer and the camera to the game, as the client does before every frame.
+     * Supplies the buttons, the pointer and the camera to a player's game, as the client does before every frame.
      */
-    private void applyMouse(@NotNull Game game) {
-        game.getInterfaceLink().getLocalInterface().setMouseButtons(this.mouseButtons);
-        this.camera().supply(this.viewMouseX, this.viewMouseY);
+    private static void applyMouse(@NotNull Seat seat) {
+        seat.game().getInterfaceLink().getLocalInterface().setMouseButtons(seat.mouseButtons);
+        seat.camera.supply(seat.mouseX, seat.mouseY);
     }
 
     private static @NotNull Map<String, Object> evaluate(@NotNull Game game, @NotNull MtestScript.Expect expect, int frame) {
@@ -1263,10 +1771,12 @@ public final class RunnerMain {
         Path epmap = null;
         Path shotsDir = null;
         Path js = null;
+        Path desyncDir = null;
         boolean profile = false;
         boolean lan = false;
         int frames = DEFAULT_FRAMES;
         int slot = 0;
+        int players = 0;
         long frameTimeout = DEFAULT_FRAME_TIMEOUT_MILLIS;
         long timeLimit = DEFAULT_TIME_LIMIT_MILLIS;
 
@@ -1297,8 +1807,16 @@ public final class RunnerMain {
                 case "--epmap" -> epmap = Path.of(value);
                 case "--shots-dir" -> shotsDir = Path.of(value);
                 case "--js" -> js = Path.of(value);
+                case "--desync-dir" -> desyncDir = Path.of(value);
                 case "--frames" -> frames = parsePositive(name, value, 1_000_000);
                 case "--slot" -> slot = parsePositive(name, value, 11);
+                case "--players" -> {
+                    players = parsePositive(name, value, JsTest.MAXIMUM_PLAYERS);
+
+                    if (players < JsTest.MINIMUM_PLAYERS) {
+                        throw new IllegalArgumentException("--players must be from " + JsTest.MINIMUM_PLAYERS + " to " + JsTest.MAXIMUM_PLAYERS + ".");
+                    }
+                }
                 case "--frame-timeout-ms" -> frameTimeout = parsePositive(name, value, 600_000);
                 case "--time-limit-ms" -> timeLimit = parsePositive(name, value, 3_600_000);
                 default -> throw new IllegalArgumentException("Unknown option: " + name);
@@ -1309,7 +1827,8 @@ public final class RunnerMain {
             throw new IllegalArgumentException("--data, --map and --out are required.");
         }
 
-        return new Options(data, map, out, script, frames, slot, frameTimeout, timeLimit, epmap, profile, shotsDir, js, lan, DEFAULT_PLAYER_NAME);
+        return new Options(data, map, out, script, frames, slot, frameTimeout, timeLimit, epmap, profile, shotsDir, js, lan, DEFAULT_PLAYER_NAME,
+                           players, desyncDir);
     }
 
     private static int parsePositive(@NotNull String name, @NotNull String value, int maximum) {
