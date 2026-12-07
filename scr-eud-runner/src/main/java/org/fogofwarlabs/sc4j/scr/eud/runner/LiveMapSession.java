@@ -1,6 +1,7 @@
 package org.fogofwarlabs.sc4j.scr.eud.runner;
 
 import org.fogofwarlabs.sc4j.base.json.JsonReader;
+import org.fogofwarlabs.sc4j.engine.spatial.SearchCounter;
 import org.fogofwarlabs.sc4j.scr.data.format.chk.ChkFile;
 import org.fogofwarlabs.sc4j.scr.data.type.constant.ButtonSetIds;
 import org.fogofwarlabs.sc4j.scr.game.frame.GameSpeed;
@@ -65,6 +66,27 @@ final class LiveMapSession {
      */
     static @NotNull LiveMapSession start(@NotNull GameData gameData, @NotNull LiveGame live, @NotNull Path mapPath,
                                          MessageLines.@NotNull TextLayout layout) throws IOException {
+        return start(gameData, live, mapPath, layout, false);
+    }
+
+    /**
+     * Starts the live game of a session, optionally with a unit finder search counter of its own.
+     * <p>
+     * The counter belongs to a client process: every game of one {@link GameData} shares it, so games stepped in turn in one process move
+     * each other's counter (readable at EUD {@code 0x6BD3D0}). A game of a multiplayer run is a player's machine of its own, so it gets its own
+     * counter, starting at the shared counter's value so that no stamp the game creation made can match a later search.
+     *
+     * @param gameData       the installed game data
+     * @param live           the live session
+     * @param mapPath        the map file
+     * @param layout         the client's message line layout
+     * @param ownFinderCount whether the game gets a unit finder search counter of its own
+     * @return the started session
+     * @throws IOException           if the map or the installed texts cannot be read
+     * @throws IllegalStateException if the game fails at startup
+     */
+    static @NotNull LiveMapSession start(@NotNull GameData gameData, @NotNull LiveGame live, @NotNull Path mapPath,
+                                         MessageLines.@NotNull TextLayout layout, boolean ownFinderCount) throws IOException {
         ReplayRuntime runtime = ReplayRuntime.createLiveGame(live.getReplay(),
                                                              ChkFile.parseTolerant(live.getSetup().getMapData()),
                                                              gameData,
@@ -73,6 +95,13 @@ final class LiveMapSession {
                                                              live.getTeamSlotRaces(),
                                                              VIEWPORT_WIDTH, VIEWPORT_HEIGHT,
                                                              INSTRUCTION_LIMIT);
+
+        if (ownFinderCount) {
+            SearchCounter counter = new SearchCounter();
+
+            counter.setValue(runtime.getGame().getUnitSystem().getUnitFinderSearchCounter().getValue());
+            runtime.getGame().getUnitSystem().setUnitFinderSearchCounter(counter);
+        }
 
         prepareInterface(runtime.getGame(), gameData, layout);
 
@@ -135,15 +164,22 @@ final class LiveMapSession {
     }
 
     /**
-     * Advances one frame.
+     * Advances one frame, as the client does: a network game whose turn exchange still misses a player's turn runs nothing.
+     *
+     * @return {@code false} if the frame waits for a player's turn and did not run, {@code true} otherwise
      */
-    void stepFrame() {
+    boolean stepFrame() {
         int frame = this.runtime.getGame().getCurrentFrame();
 
-        this.live.exchangeTurn(frame);
+        if (!this.live.exchangeTurn(frame)) {
+            return false;
+        }
+
         this.runtime.getGame().getInterfaceLink().getMessageLines().expire(frame * GameSpeed.FASTEST_DURATION);
         this.runtime.step(GameSpeed.FASTEST_DURATION, frame * GameSpeed.FASTEST_DURATION);
         this.live.updateOutcome(this.runtime.getGame());
+
+        return true;
     }
 
     private static void prepareInterface(@NotNull Game game, @NotNull GameData gameData, MessageLines.@NotNull TextLayout layout)
