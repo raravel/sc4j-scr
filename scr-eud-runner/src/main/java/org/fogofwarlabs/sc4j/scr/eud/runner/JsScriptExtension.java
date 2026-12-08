@@ -207,11 +207,12 @@ public final class JsScriptExtension implements ScrSimulationExtension {
     }
 
     /**
+     * @param lead the index of the game whose runtime leads the report: player 1's, or the first player still in the game once it left
      * @return the report section of the run's script: whether it was attached, ran without errors or was stopped, and its log; the runtime of
-     * player 1's game, with the error counts of the other players' games when there are several
+     * the leading game, with the error counts of the other players' games when there are several
      */
-    static synchronized @NotNull Map<String, Object> report() {
-        Attachment first = ATTACHED.isEmpty() ? null : ATTACHED.getFirst();
+    static synchronized @NotNull Map<String, Object> report(int lead) {
+        Attachment first = lead >= 0 && lead < ATTACHED.size() ? ATTACHED.get(lead) : null;
         String status;
         int errors = first != null ? first.errors : 0;
 
@@ -237,7 +238,13 @@ public final class JsScriptExtension implements ScrSimulationExtension {
         if (ATTACHED.size() > 1) {
             List<Object> others = new ArrayList<>();
 
-            for (int index = 1; index < ATTACHED.size(); index++) {
+            section.put("player", lead + 1);
+
+            for (int index = 0; index < ATTACHED.size(); index++) {
+                if (index == lead) {
+                    continue;
+                }
+
                 Attachment other = ATTACHED.get(index);
 
                 others.add(RunnerMain.ordered("player", index + 1, "errors", other.errors, "stopped",

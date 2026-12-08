@@ -348,7 +348,25 @@ final class JsTest {
     private volatile boolean noTest;
     private volatile boolean diverged;
     private volatile @Nullable String error;
-    private int ownErrors;
+    /**
+     * The hook error lines of the leading copies before the current one led; each copy counts only while it leads, since every copy's
+     * hooks write the same lines while the games agree.
+     */
+    private int earlierHookErrors;
+    /**
+     * The error lines of the current leading copy's game when it began to lead, and the ones its own test calls wrote since.
+     */
+    private int leadErrorsAtStart;
+    private int leadOwnErrors;
+    /**
+     * Each copy's game's error lines at the end of the last call into the copies; a player leaves only inside such a call, so no frame
+     * passed between it and the departure.
+     */
+    private int @NotNull [] callEndErrors = new int[0];
+    /**
+     * Whether every player left the game, which ends the test as the game's end.
+     */
+    private volatile boolean everyoneLeft;
 
     private JsTest(@NotNull String fileName, @NotNull String text) {
         this.fileName = fileName;
@@ -825,6 +843,26 @@ final class JsTest {
     }
 
     /**
+     * @return the index of the leading copy, the player whose game's script runtime the report shows
+     */
+    int leaderIndex() {
+        return this.leaderIndex;
+    }
+
+    /**
+     * @return the hook error lines the current leading copy's game wrote while it led
+     */
+    private int leadHookErrors() {
+        return Math.max(0, errorsOf(this.leader()) - this.leadErrorsAtStart - this.leadOwnErrors);
+    }
+
+    private static int errorsOf(@NotNull Copy copy) {
+        JsScriptExtension.Attachment attachment = copy.attachment();
+
+        return attachment != null ? attachment.errors() : 0;
+    }
+
+    /**
      * @return the leading copy of the last call into the copies
      */
     private @NotNull Copy leader() {
@@ -868,12 +906,13 @@ final class JsTest {
         }
 
         if (present.isEmpty()) {
+            this.everyoneLeft = true;
             return false;
         }
 
         Copy leader = present.getFirst();
 
-        this.leaderIndex = leader.index;
+        this.followLeader(leader.index);
         this.calls.clear();
 
         boolean completed = this.call(leader, name, kind);
@@ -905,7 +944,30 @@ final class JsTest {
             }
         }
 
+        int[] errors = new int[this.copies.size()];
+
+        for (Copy copy : this.copies) {
+            errors[copy.index] = errorsOf(copy);
+        }
+
+        this.callEndErrors = errors;
+
         return completed && !this.diverged;
+    }
+
+    /**
+     * Makes a copy the leading one when the leading player left: closes the old leader's count of hook errors and starts the new one's at
+     * what its game had written when the departure happened.
+     */
+    private void followLeader(int index) {
+        if (index == this.leaderIndex) {
+            return;
+        }
+
+        this.earlierHookErrors += this.leadHookErrors();
+        this.leaderIndex        = index;
+        this.leadErrorsAtStart  = index < this.callEndErrors.length ? this.callEndErrors[index] : 0;
+        this.leadOwnErrors      = 0;
     }
 
     /**
@@ -939,7 +1001,7 @@ final class JsTest {
 
             if (copy.leads()) {
                 // The error lines the test's own call wrote; the rest of the script's are the hooks'.
-                this.ownErrors += attachment.errors() - errorsBefore;
+                this.leadOwnErrors += attachment.errors() - errorsBefore;
             } else {
                 // The steps a copy made but did not yield are player 1's copy's to report.
                 copy.tokens.clear();
@@ -951,6 +1013,10 @@ final class JsTest {
      * Ends the test after a call that threw or stopped the script; a failed {@code require} is a test failure, not an error.
      */
     private @Nullable String failedCall() {
+        if (this.everyoneLeft) {
+            return "game_ended";
+        }
+
         if (!this.ended && !this.diverged) {
             this.error = this.lastError();
         }
@@ -1063,14 +1129,26 @@ final class JsTest {
      * @param runtimeVerdict the status the runtime decides, or {@code null} when the test decides
      * @param scriptErrors   the error lines of the whole script, the hooks' included
      */
-    @NotNull Map<String, Object> section(@Nullable String runtimeVerdict, int scriptErrors) {
+    @NotNull Map<String, Object> section(@Nullable String runtimeVerdict) {
         boolean anyFailed;
 
         synchronized (this.expects) {
             anyFailed = this.expects.stream().anyMatch(result -> !Boolean.TRUE.equals(result.get("ok")));
         }
 
-        int hookErrors = Math.max(0, scriptErrors - this.ownErrors);
+        Host running = this.host;
+
+        // A run that stopped before the next call still counts the hook errors of the player who leads after a departure.
+        if (running != null && !this.copies.isEmpty()) {
+            for (Copy copy : this.copies) {
+                if (running.present(copy.index + 1)) {
+                    this.followLeader(copy.index);
+                    break;
+                }
+            }
+        }
+
+        int hookErrors = this.copies.isEmpty() ? 0 : this.earlierHookErrors + this.leadHookErrors();
         String status;
 
         if (runtimeVerdict != null) {

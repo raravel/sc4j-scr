@@ -624,7 +624,7 @@ public final class RunnerMain {
         this.putScript(report, status.equals("hang") ? "failed" : "incomplete");
 
         if (this.options.js() != null) {
-            report.put("js", JsScriptExtension.report());
+            report.put("js", JsScriptExtension.report(this.jsTest != null ? this.jsTest.leaderIndex() : 0));
         }
         report.put("loadMs", this.loadMillis);
         report.put("elapsedMs", (System.nanoTime() - this.startNanos) / 1_000_000);
@@ -789,7 +789,7 @@ public final class RunnerMain {
         }
 
         if (this.options.js() != null) {
-            report.put("js", JsScriptExtension.report());
+            report.put("js", JsScriptExtension.report(this.jsTest != null ? this.jsTest.leaderIndex() : 0));
         }
 
         if (!this.interfaceErrors.isEmpty()) {
@@ -960,10 +960,17 @@ public final class RunnerMain {
         }
 
         List<Object> others = new ArrayList<>();
+        // The first player still in the game is the run's own trace; a departed player's game stopped where it left.
+        Seat leading = this.leadSeat();
+        int top = leading != null ? leading.index : 0;
 
         for (int index = 0; index < current.size(); index++) {
             TraceReader reader = this.seats.get(index).trace;
-            Map<String, Object> target = index == 0 ? runtime : ordered("player", index + 1);
+            Map<String, Object> target = index == top ? runtime : ordered("player", index + 1);
+
+            if (index != top && !this.seats.get(index).present()) {
+                target.put("left", true);
+            }
 
             if (reader == null) {
                 continue;
@@ -978,7 +985,7 @@ public final class RunnerMain {
                 target.put("traceError", error.getClass().getSimpleName() + ": " + error.getMessage());
             }
 
-            if (index > 0) {
+            if (index != top) {
                 others.add(target);
             }
         }
@@ -1021,9 +1028,7 @@ public final class RunnerMain {
      */
     private void putScript(@NotNull Map<String, Object> report, @Nullable String runtimeVerdict) {
         if (this.jsTest != null) {
-            JsScriptExtension.Attachment attachment = JsScriptExtension.attachment(0);
-
-            report.put("script", this.jsTest.section(runtimeVerdict, attachment != null ? attachment.errors() : 0));
+            report.put("script", this.jsTest.section(runtimeVerdict));
             return;
         }
 
@@ -1268,11 +1273,8 @@ public final class RunnerMain {
             return;
         }
 
-        if (drop) {
-            exchange.depart(seat.index, PlayerDeparture.DROP_REASON);
-        } else {
-            seat.session.getLive().leaveNetwork();
-        }
+        // What the player's transport does on a departure (LiveGame#leaveNetwork) or the others' on a drop.
+        exchange.depart(seat.index, drop ? PlayerDeparture.DROP_REASON : LiveGame.LEAVE_REASON);
 
         seat.heldKeys.clear();
         seat.mouseButtons = 0;
