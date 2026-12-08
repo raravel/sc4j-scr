@@ -6,6 +6,7 @@ import org.fogofwarlabs.sc4j.scr.data.format.casc.GameLocaleUtils;
 import org.fogofwarlabs.sc4j.scr.data.format.chk.ChkFile;
 import org.fogofwarlabs.sc4j.scr.data.format.mpq.MpqArchive;
 import org.fogofwarlabs.sc4j.scr.data.resource.ScrResourceProvider;
+import org.fogofwarlabs.sc4j.scr.game.player.PlayerDeparture;
 import org.fogofwarlabs.sc4j.scr.game.presentation.MessageLines;
 import org.fogofwarlabs.sc4j.scr.game.session.LiveGame;
 import org.fogofwarlabs.sc4j.scr.game.session.setup.GameTemplate;
@@ -34,6 +35,7 @@ import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.Stream;
@@ -133,6 +135,10 @@ public final class RunnerMain {
     private @Nullable ScrResourceProvider shotResources;
     private @Nullable String shotLocale;
     private @Nullable Path desyncFolder;
+    /**
+     * The turn exchange of a multiplayer run, or {@code null}.
+     */
+    private @Nullable LockstepHub hub;
     private @Nullable Map<String, Object> desync;
 
     /**
@@ -151,6 +157,14 @@ public final class RunnerMain {
         private int mouseButtons;
         private int mouseX = 10;
         private int mouseY = 10;
+        /**
+         * The frame at which the player left the game, {@code -1} while it plays.
+         */
+        private int leftFrame = -1;
+        /**
+         * How the player left: {@code leave} or {@code drop}.
+         */
+        private @Nullable String leftReason;
 
         private Seat(int index, @NotNull LiveMapSession session, @NotNull ViewCamera camera) {
             this.index   = index;
@@ -160,6 +174,13 @@ public final class RunnerMain {
 
         private @NotNull Game game() {
             return this.session.getGame();
+        }
+
+        /**
+         * @return whether the player is still in the game; a departed player's game is no longer stepped
+         */
+        private boolean present() {
+            return this.leftFrame < 0;
         }
     }
 
@@ -631,7 +652,14 @@ public final class RunnerMain {
             for (int index = 0; index < this.players.size(); index++) {
                 JsTest.PlayerSpec player = this.players.get(index);
 
-                list.add(ordered("index", index + 1, "slot", player.slot() + 1, "name", player.name()));
+                Map<String, Object> entry = ordered("index", index + 1, "slot", player.slot() + 1, "name", player.name());
+                Seat seat = index < this.seats.size() ? this.seats.get(index) : null;
+
+                if (seat != null && !seat.present()) {
+                    entry.put("left", ordered("frame", seat.leftFrame, "reason", seat.leftReason));
+                }
+
+                list.add(entry);
             }
 
             report.put("players", list);
@@ -718,8 +746,10 @@ public final class RunnerMain {
                     runtime.put("frame", this.frame);
                 }
 
-                if (lead.session.getOutcome() != null) {
-                    runtime.put("outcome", lead.session.getOutcome());
+                Seat last = this.leadSeat() != null ? this.leadSeat() : lead;
+
+                if (last.session.getOutcome() != null) {
+                    runtime.put("outcome", last.session.getOutcome());
                 }
 
                 report.put("runtime", runtime);
@@ -821,6 +851,9 @@ public final class RunnerMain {
         }
 
         LockstepHub hub = new LockstepHub(ids);
+
+        this.hub = hub;
+
         Path folder = this.options.desyncDir();
 
         if (folder != null) {
@@ -1189,8 +1222,18 @@ public final class RunnerMain {
             }
 
             @Override
-            public @NotNull GameReads reads() {
-                return new GameReads(RunnerMain.this.seats.getFirst().game());
+            public @NotNull GameReads reads(int player) {
+                return new GameReads(RunnerMain.this.seat(player).game());
+            }
+
+            @Override
+            public boolean present(int player) {
+                return RunnerMain.this.seat(player).present();
+            }
+
+            @Override
+            public void leave(int player, boolean drop) {
+                RunnerMain.this.leave(RunnerMain.this.seat(player), drop);
             }
 
             @Override
@@ -1198,6 +1241,43 @@ public final class RunnerMain {
                 return new GameReads(RunnerMain.this.seat(player).game()).messageLines();
             }
         };
+    }
+
+    /**
+     * @return the first player still in the game, or {@code null} once every player left
+     */
+    private @Nullable Seat leadSeat() {
+        for (Seat seat : this.seats) {
+            if (seat.present()) {
+                return seat;
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * Makes a player of a multiplayer run leave the game, as its machine would: a departure ({@link LiveGame#leaveNetwork}, reason
+     * {@link LiveGame#LEAVE_REASON}) or a drop (the others' drop of a player whose turns stopped, reason {@link PlayerDeparture#DROP_REASON}),
+     * without the waiting dialog. The others take its Leave Game command once they received every turn it sent; its own game stops here.
+     */
+    private void leave(@NotNull Seat seat, boolean drop) {
+        LockstepHub exchange = Objects.requireNonNull(this.hub, "A player leaves only a multiplayer run.");
+
+        if (!seat.present()) {
+            return;
+        }
+
+        if (drop) {
+            exchange.depart(seat.index, PlayerDeparture.DROP_REASON);
+        } else {
+            seat.session.getLive().leaveNetwork();
+        }
+
+        seat.heldKeys.clear();
+        seat.mouseButtons = 0;
+        seat.leftFrame    = this.frame;
+        seat.leftReason   = drop ? "drop" : "leave";
     }
 
     /**
@@ -1307,7 +1387,9 @@ public final class RunnerMain {
         byte[] bytes = text.getBytes(StandardCharsets.UTF_8);
 
         for (Seat other : this.seats) {
-            other.game().getInterfaceLink().getMessageLines().writeChat(sender, bytes);
+            if (other.present()) {
+                other.game().getInterfaceLink().getMessageLines().writeChat(sender, bytes);
+            }
         }
 
         return true;
@@ -1320,11 +1402,17 @@ public final class RunnerMain {
      * or {@code deadlock}), or {@code null}
      */
     private @Nullable String advance(int frames) {
-        Seat lead = this.seats.getFirst();
         int target = this.frame + frames;
         int stalls = 0;
 
         while (this.frame < target) {
+            // The first player still in the game counts the frames; once every player left, the run is over.
+            Seat lead = this.leadSeat();
+
+            if (lead == null) {
+                return "game_ended";
+            }
+
             if (this.failure() != null) {
                 return "failure";
             }
@@ -1357,6 +1445,10 @@ public final class RunnerMain {
                 this.frame += after - before;
 
                 for (Seat seat : this.seats) {
+                    if (!seat.present()) {
+                        continue;
+                    }
+
                     // As the client: a screen the game stored and the trigger Center View move the camera before the interface follows.
                     seat.camera.followFrame();
 
@@ -1398,11 +1490,13 @@ public final class RunnerMain {
             boolean ran = false;
 
             for (int index = 0; index < done.length; index++) {
-                if (done[index]) {
+                Seat seat = this.seats.get(index);
+
+                // A departed player's game is no longer stepped.
+                if (done[index] || !seat.present()) {
+                    done[index] = true;
                     continue;
                 }
-
-                Seat seat = this.seats.get(index);
 
                 applyInput(seat);
 
@@ -1452,7 +1546,7 @@ public final class RunnerMain {
         List<Integer> reporting = new ArrayList<>();
 
         for (Seat seat : this.seats) {
-            if (seat.session.getLive().getSyncMismatches() > 0) {
+            if (seat.present() && seat.session.getLive().getSyncMismatches() > 0) {
                 reporting.add(seat.index + 1);
             }
         }

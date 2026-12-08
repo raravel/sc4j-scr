@@ -58,7 +58,8 @@ import java.util.stream.Stream;
  * failed {@code require} ends it;</li>
  * <li>{@code t.players()}, the number of human players, and {@code t.player(K)}, player K's input ({@code key}, {@code keyDown},
  * {@code keyUp}, {@code click}, {@code press}, {@code release}, {@code mouse}, {@code clickScreen}, {@code view}, {@code chat},
- * {@code shot}) and message lines ({@code text}); the input of {@code t} itself is player 1's.</li>
+ * {@code shot}), reads ({@code text}, {@code deaths}, {@code memory}, {@code units}) and departure ({@code leave}, {@code drop});
+ * the input and reads of {@code t} itself are player 1's.</li>
  * </ul>
  * <p>
  * A multiplayer test ({@code // @players N} or {@code // @players P1:alice, P3:bob}) runs one game per human player, each with its own
@@ -66,6 +67,11 @@ import java.util.stream.Stream;
  * copy in player 1's game leads: its {@code t} calls act and its checks are recorded. The copy in every other game is stepped right after it,
  * at the same frame, and its {@code t} calls act on nothing but return what player 1's copy got, call by call, so it takes the same branches
  * and makes the same game API changes. A copy whose calls differ from player 1's is a {@code diverged} problem and ends the test.
+ * <p>
+ * {@code t.player(K).leave()} makes player K leave the game and {@code .drop()} drops it, as on a LAN: the others take the departure once
+ * they received every turn K sent, and K's game stops there. When the leading copy's player is gone, the copy of the first player still in
+ * the game leads from the next call on; it made the same calls, so the test goes on unchanged. A departed player's input and reads are a
+ * {@code player_left} problem, also through {@code t} itself once player 1 left.
  */
 final class JsTest {
     /**
@@ -141,9 +147,19 @@ final class JsTest {
         int frame();
 
         /**
-         * @return the reads of player 1's game
+         * @return the reads of a player's game
          */
-        @NotNull GameReads reads();
+        @NotNull GameReads reads(int player);
+
+        /**
+         * @return whether the player is still in the game
+         */
+        boolean present(int player);
+
+        /**
+         * Makes a player leave the game ({@code drop}: be dropped by the others).
+         */
+        void leave(int player, boolean drop);
 
         /**
          * @return the message lines of a player's game
@@ -290,10 +306,11 @@ final class JsTest {
         }
 
         /**
-         * @return whether this copy runs in player 1's game, whose {@code t} calls act
+         * @return whether this copy leads: it runs in the game of the first player still in the game (player 1's until it leaves), and
+         * its {@code t} calls act
          */
         private boolean leads() {
-            return this.index == 0;
+            return this.index == JsTest.this.leaderIndex;
         }
 
         /**
@@ -322,6 +339,10 @@ final class JsTest {
     private volatile @Nullable Token current;
     private @Nullable Host host;
     private int playerCount = 1;
+    /**
+     * The index of the leading copy, the first player still in the game at the last call into the copies.
+     */
+    private int leaderIndex;
     private volatile boolean finished;
     private volatile boolean ended;
     private volatile boolean noTest;
@@ -700,7 +721,7 @@ final class JsTest {
             return this.failedCall();
         }
 
-        if (leader.generator == null) {
+        if (this.leader().generator == null) {
             this.finished = this.checkYielded(null);
             return null;
         }
@@ -714,14 +735,15 @@ final class JsTest {
                 return this.failedCall();
             }
 
-            Object yielded = leader.stepValue;
-            Token token = leader.yielded;
+            Copy lead = this.leader();
+            Object yielded = lead.stepValue;
+            Token token = lead.yielded;
 
             if (!this.checkYielded(token)) {
                 return null;
             }
 
-            if (leader.stepDone) {
+            if (lead.stepDone) {
                 this.finished = true;
                 return null;
             }
@@ -737,6 +759,15 @@ final class JsTest {
             }
 
             this.current = token;
+
+            int stepPlayer = token instanceof Key key ? key.player() : token instanceof Click click ? click.player() : 0;
+
+            if (stepPlayer > 0 && !host.present(stepPlayer)) {
+                this.playerLeft(token.line(), stepPlayer);
+                this.error = "player " + stepPlayer + " left the game; its input is not possible";
+                return null;
+            }
+
             stopped = switch (token) {
                 case Wait wait -> host.advance(wait.frames());
                 case Key key -> host.holdKey(key.player(), key.virtualKey(), key.frames());
@@ -754,7 +785,7 @@ final class JsTest {
                             yield this.failedCall();
                         }
 
-                        if (leader.conditionHolds) {
+                        if (this.leader().conditionHolds) {
                             for (Copy copy : this.copies) {
                                 copy.resume = waited;
                             }
@@ -784,10 +815,38 @@ final class JsTest {
                 return stopped;
             }
 
-            if (attachment.runtime().isStopped()) {
+            JsScriptExtension.Attachment leading = this.leader().attachment();
+
+            if (leading == null || leading.runtime().isStopped()) {
                 this.error = this.lastError();
                 return null;
             }
+        }
+    }
+
+    /**
+     * @return the leading copy of the last call into the copies
+     */
+    private @NotNull Copy leader() {
+        return this.copies.get(this.leaderIndex);
+    }
+
+    /**
+     * Records that the test used the input or reads of a player who left the game.
+     */
+    private void playerLeft(int line, int player) {
+        this.problems.add(RunnerMain.ordered("line", line, "code", "player_left", "detail", "player " + player + " left the game at " +
+                                             "an earlier step", "usage", "after a player leaves, drive and read the players still in " +
+                                             "the game with t.player(K); t itself is player 1"));
+    }
+
+    /**
+     * Ends a call that acts on a player who left the game.
+     */
+    private void requirePresent(int player, @NotNull String call) {
+        if (!this.host().present(player)) {
+            this.playerLeft(this.line(), player);
+            throw Context.reportRuntimeError(call + ": player " + player + " left the game.");
         }
     }
 
@@ -799,14 +858,28 @@ final class JsTest {
      * @return {@code true} if player 1's call returned and no copy diverged
      */
     private boolean callAll(@NotNull String name, @NotNull StepKind kind) {
-        Copy leader = this.copies.getFirst();
+        // The copies of departed players are no longer called; the first copy still in the game leads.
+        List<Copy> present = new ArrayList<>();
 
+        for (Copy copy : this.copies) {
+            if (this.host == null || this.host.present(copy.index + 1)) {
+                present.add(copy);
+            }
+        }
+
+        if (present.isEmpty()) {
+            return false;
+        }
+
+        Copy leader = present.getFirst();
+
+        this.leaderIndex = leader.index;
         this.calls.clear();
 
         boolean completed = this.call(leader, name, kind);
 
-        for (int index = 1; index < this.copies.size() && !this.diverged; index++) {
-            Copy copy = this.copies.get(index);
+        for (int index = 1; index < present.size() && !this.diverged; index++) {
+            Copy copy = present.get(index);
 
             copy.replayed = 0;
 
@@ -819,16 +892,16 @@ final class JsTest {
             if (own != completed) {
                 this.diverge(copy, completed ? "its call of " + name + " failed: " + this.lastError(copy) : "its call of " + name + " returned");
             } else if (copy.replayed != this.calls.size()) {
-                this.diverge(copy, "it made " + copy.replayed + " t calls where player 1's copy made " + this.calls.size() + " (next: " +
+                this.diverge(copy, "it made " + copy.replayed + " t calls where the leading copy made " + this.calls.size() + " (next: " +
                                    this.calls.get(copy.replayed).signature() + ")");
             } else if (kind == StepKind.START && (copy.generator == null) != (leader.generator == null)) {
                 this.diverge(copy, "test(t) " + (copy.generator == null ? "made no generator" : "made a generator"));
             } else if (kind == StepKind.STEP && completed && (copy.stepDone != leader.stepDone || !Objects.equals(signature(copy.yielded),
                                                                                                                    signature(leader.yielded)))) {
-                this.diverge(copy, "it yielded " + (copy.stepDone ? "the end" : describeToken(copy.yielded)) + " where player 1's copy yielded " +
+                this.diverge(copy, "it yielded " + (copy.stepDone ? "the end" : describeToken(copy.yielded)) + " where the leading copy yielded " +
                                    (leader.stepDone ? "the end" : describeToken(leader.yielded)));
             } else if (kind == StepKind.UNTIL && completed && copy.conditionHolds != leader.conditionHolds) {
-                this.diverge(copy, "its t.until condition gave " + copy.conditionHolds + " where player 1's gave " + leader.conditionHolds);
+                this.diverge(copy, "its t.until condition gave " + copy.conditionHolds + " where the leading copy's gave " + leader.conditionHolds);
             }
         }
 
@@ -886,7 +959,7 @@ final class JsTest {
     }
 
     private @NotNull String lastError() {
-        return this.lastError(this.copies.getFirst());
+        return this.lastError(this.leader());
     }
 
     private @NotNull String lastError(@NotNull Copy copy) {
@@ -913,7 +986,7 @@ final class JsTest {
                                                  "base its branches on t reads, not on what differs between machines"));
         }
 
-        return Context.reportRuntimeError("The test diverged from player 1's copy: " + detail);
+        return Context.reportRuntimeError("The test diverged from the leading copy: " + detail);
     }
 
     /**
@@ -942,13 +1015,13 @@ final class JsTest {
         }
 
         if (copy.replayed >= this.calls.size()) {
-            throw this.diverge(copy, "it made " + signature + " where player 1's copy made no further t call");
+            throw this.diverge(copy, "it made " + signature + " where the leading copy made no further t call");
         }
 
         Call call = this.calls.get(copy.replayed);
 
         if (!call.signature().equals(signature)) {
-            throw this.diverge(copy, "it made " + signature + " where player 1's copy made " + call.signature());
+            throw this.diverge(copy, "it made " + signature + " where the leading copy made " + call.signature());
         }
 
         copy.replayed++;
@@ -966,7 +1039,7 @@ final class JsTest {
      * @return {@code true} if there were none
      */
     private boolean checkYielded(@Nullable Token yielded) {
-        Map<Scriptable, Token> tokens = this.copies.getFirst().tokens;
+        Map<Scriptable, Token> tokens = this.leader().tokens;
 
         if (tokens.isEmpty()) {
             return true;
@@ -1073,32 +1146,6 @@ final class JsTest {
 
             return this.token(cx, copy, new Until(this.line(), condition, frames));
         });
-        define(scope, t, "deaths", 2, (cx, s, self, arguments) -> {
-            String usage = "t.deaths(player 1-12, unit 0-227)";
-            int player = integer(arguments, 0, usage, 1, 12, null);
-            int unit = integer(arguments, 1, usage, 0, 227, null);
-
-            this.requireStep(copy, "t.deaths");
-
-            return this.act(copy, "t.deaths(" + player + "," + unit + ")@" + this.line(), () -> this.host().reads().deaths(player - 1, unit));
-        });
-        define(scope, t, "memory", 1, (cx, s, self, arguments) -> {
-            String usage = "t.memory(address)";
-            long address = number(arguments, 0, usage, 0, 0xFFFF_FFFFL);
-
-            if (address % 4 != 0) {
-                throw Context.reportRuntimeError(usage + ": the address is not 4-byte aligned.");
-            }
-
-            this.requireStep(copy, "t.memory");
-
-            return this.act(copy, "t.memory(" + address + ")@" + this.line(), () -> (double) this.host().reads().memory((int) address));
-        });
-        define(scope, t, "units", 0, (cx, s, self, arguments) -> {
-            this.requireStep(copy, "t.units");
-
-            return this.act(copy, "t.units()@" + this.line(), () -> this.host().reads().liveUnits());
-        });
         define(scope, t, "frame", 0, (cx, s, self, arguments) -> {
             this.requireStep(copy, "t.frame");
 
@@ -1142,6 +1189,7 @@ final class JsTest {
 
             this.requireStep(copy, prefix + "keyDown");
             this.act(copy, tag + "keyDown(" + key + ")@" + this.line(), () -> {
+                this.requirePresent(player, prefix + "keyDown");
                 this.host().keyDown(player, key);
                 return null;
             });
@@ -1152,6 +1200,7 @@ final class JsTest {
 
             this.requireStep(copy, prefix + "keyUp");
             this.act(copy, tag + "keyUp(" + key + ")@" + this.line(), () -> {
+                this.requirePresent(player, prefix + "keyUp");
                 this.host().keyUp(player, key);
                 return null;
             });
@@ -1182,6 +1231,7 @@ final class JsTest {
 
             this.requireStep(copy, prefix + "mouse");
             this.act(copy, tag + "mouse(" + x + "," + y + ")@" + this.line(), () -> {
+                this.requirePresent(player, prefix + "mouse");
                 this.host().mouse(player, x, y);
                 return null;
             });
@@ -1195,6 +1245,7 @@ final class JsTest {
 
             this.requireStep(copy, prefix + "press");
             this.act(copy, tag + "press(" + x + "," + y + "," + button + ")@" + this.line(), () -> {
+                this.requirePresent(player, prefix + "press");
                 this.host().press(player, x, y, button);
                 return null;
             });
@@ -1205,6 +1256,7 @@ final class JsTest {
 
             this.requireStep(copy, prefix + "release");
             this.act(copy, tag + "release(" + button + ")@" + this.line(), () -> {
+                this.requirePresent(player, prefix + "release");
                 this.host().release(player, button);
                 return null;
             });
@@ -1217,6 +1269,7 @@ final class JsTest {
 
             this.requireStep(copy, prefix + "view");
             this.act(copy, tag + "view(" + x + "," + y + ")@" + this.line(), () -> {
+                this.requirePresent(player, prefix + "view");
                 this.host().view(player, x, y);
                 return null;
             });
@@ -1233,6 +1286,7 @@ final class JsTest {
 
             this.requireStep(copy, prefix + "chat");
             this.act(copy, tag + "chat(" + chat + ")@" + this.line(), () -> {
+                this.requirePresent(player, prefix + "chat");
                 if (!this.host().chat(player, chat)) {
                     throw Context.reportRuntimeError(prefix + "chat(text) needs a network game; the runner plays a test that calls .chat( as one.");
                 }
@@ -1247,6 +1301,7 @@ final class JsTest {
 
             this.requireStep(copy, prefix + "shot");
             this.act(copy, tag + "shot(" + name + ")@" + line, () -> {
+                this.requirePresent(player, prefix + "shot");
                 if (!SHOT_NAME.matcher(name).matches()) {
                     throw Context.reportRuntimeError(prefix + "shot(name): name is 1 to 40 of A-Z a-z 0-9 _ -.");
                 }
@@ -1264,12 +1319,68 @@ final class JsTest {
             });
             return Undefined.instance;
         });
+        define(scope, owner, "deaths", 2, (cx, s, self, arguments) -> {
+            String usage = prefix + "deaths(player 1-12, unit 0-227)";
+            int target = integer(arguments, 0, usage, 1, 12, null);
+            int unit = integer(arguments, 1, usage, 0, 227, null);
+
+            this.requireStep(copy, prefix + "deaths");
+
+            return this.act(copy, tag + "deaths(" + target + "," + unit + ")@" + this.line(), () -> {
+                this.requirePresent(player, prefix + "deaths");
+                return this.host().reads(player).deaths(target - 1, unit);
+            });
+        });
+        define(scope, owner, "memory", 1, (cx, s, self, arguments) -> {
+            String usage = prefix + "memory(address)";
+            long address = number(arguments, 0, usage, 0, 0xFFFF_FFFFL);
+
+            if (address % 4 != 0) {
+                throw Context.reportRuntimeError(usage + ": the address is not 4-byte aligned.");
+            }
+
+            this.requireStep(copy, prefix + "memory");
+
+            return this.act(copy, tag + "memory(" + address + ")@" + this.line(), () -> {
+                this.requirePresent(player, prefix + "memory");
+                return (double) this.host().reads(player).memory((int) address);
+            });
+        });
+        define(scope, owner, "units", 0, (cx, s, self, arguments) -> {
+            this.requireStep(copy, prefix + "units");
+
+            return this.act(copy, tag + "units()@" + this.line(), () -> {
+                this.requirePresent(player, prefix + "units");
+                return this.host().reads(player).liveUnits();
+            });
+        });
+
+        for (boolean drop : new boolean[]{false, true}) {
+            String call = drop ? "drop" : "leave";
+
+            define(scope, owner, call, 0, (cx, s, self, arguments) -> {
+                this.requireStep(copy, prefix + call);
+                this.act(copy, tag + call + "()@" + this.line(), () -> {
+                    if (this.playerCount < MINIMUM_PLAYERS) {
+                        throw Context.reportRuntimeError(prefix + call + "() needs a multiplayer test (// @players N).");
+                    }
+
+                    this.requirePresent(player, prefix + call);
+                    this.host().leave(player, drop);
+                    return null;
+                });
+                return Undefined.instance;
+            });
+        }
+
         define(scope, owner, "text", 0, (cx, s, self, arguments) -> {
             this.requireStep(copy, prefix + "text");
 
             @SuppressWarnings("unchecked")
-            List<String> lines = (List<String>) Objects.requireNonNull(this.act(copy, tag + "text()@" + this.line(),
-                                                                                 () -> List.copyOf(this.host().text(player))));
+            List<String> lines = (List<String>) Objects.requireNonNull(this.act(copy, tag + "text()@" + this.line(), () -> {
+                this.requirePresent(player, prefix + "text");
+                return List.copyOf(this.host().text(player));
+            }));
             Scriptable array = cx.newArray(scope, lines.toArray());
 
             copy.textReads.put(array, player);

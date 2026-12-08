@@ -23,7 +23,8 @@
 > 640x480 screen with its console), reports
 > failures and hangs (with the running epScript statement of a `[main] debug` build) and can count the trigger work per
 > frame and per statement. A run can also play 2 to 8 humans as a LAN game of one game per player (`--players N`, or a
-> test's `// @players` line), which reports the first Sync mismatch between their games as a desync. Its releases (`v<scr version>-eud.<n>`) carry the `scr.jar`, `eud-runner.jar`,
+> test's `// @players` line), which reports the first Sync mismatch between their games as a desync; a test can make a
+> player leave or be dropped mid-game (`t.player(K).leave()`, `.drop()`). Its releases (`v<scr version>-eud.<n>`) carry the `scr.jar`, `eud-runner.jar`,
 > `scr-enhanced-script.jar` and `rhino-1.8.1.jar` built from this branch. Everything else is upstream
 > [fogofwarlabs/sc4j-scr](https://github.com/fogofwarlabs/sc4j-scr).
 
