@@ -62,7 +62,7 @@ final class LanCaptureTest {
 
             byte[] reencoded = ProviderPacket.create(packet.getSequence(), packet.getAcknowledgement(),
                                                      packet.getType(), packet.getSubtype(),
-                                                     packet.getSenderIdentifier(), packet.getFlags(),
+                                                     packet.getSenderId(), packet.getFlags(),
                                                      packet.getPayloadBytes()).getEncodedBytes();
 
             if (!Arrays.equals(reencoded, encoded)) {

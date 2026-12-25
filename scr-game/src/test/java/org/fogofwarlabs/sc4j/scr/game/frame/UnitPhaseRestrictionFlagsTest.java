@@ -1,6 +1,5 @@
 package org.fogofwarlabs.sc4j.scr.game.frame;
 
-import org.fogofwarlabs.sc4j.scr.core.LcgRandom;
 import org.fogofwarlabs.sc4j.scr.game.state.Game;
 import org.fogofwarlabs.sc4j.scr.game.terrain.GameMap;
 import org.fogofwarlabs.sc4j.scr.game.unit.Unit;
@@ -26,7 +25,7 @@ final class UnitPhaseRestrictionFlagsTest {
 
     @Test
     void clear_restriction_flags_should_clear_parent_and_subunit_without_changing_vitals() {
-        Game game = Game.create(null, new GameMap(1, 1, 0, new int[1]), new LcgRandom(0));
+        Game game = Game.create(null, new GameMap(1, 1, 0, new int[1]), 0);
 
         game.getUnitSystem().initializeUnitPool(UnitPool.CLASSIC_UNIT_CAPACITY);
 

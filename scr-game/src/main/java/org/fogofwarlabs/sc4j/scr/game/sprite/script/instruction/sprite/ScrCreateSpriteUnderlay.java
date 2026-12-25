@@ -13,8 +13,9 @@ import org.fogofwarlabs.sc4j.scr.game.unit.UnitStatusFlags;
 import org.jetbrains.annotations.NotNull;
 
 /**
- * Runs {@code sprul} and {@code spruluselo}: creates a sprite with the heading of the image below the sprite of the
- * image, unless the unit is concealed and the sprite's image is not drawn while cloaked.
+ * Runs {@code sprul} and {@code spruluselo}: creates a sprite with the heading of the image one elevation below the sprite of
+ * the image, unless the unit is cloaked or requires a detector and the sprite's image is not drawn while cloaked. {@code spruluselo}
+ * lowers the elevation only from frame direction {@code 8} on and not below {@code 0}.
  */
 public final class ScrCreateSpriteUnderlay extends ScrInstruction {
     /**
@@ -31,8 +32,7 @@ public final class ScrCreateSpriteUnderlay extends ScrInstruction {
      * Creates a {@link ScrCreateSpriteUnderlay} instance.
      *
      * @param decoded        the decoded {@code sprul} or {@code spruluselo} instruction
-     * @param frameElevation {@code true} for {@code spruluselo}, whose elevation depends on the frame direction, {@code false} for
-     *                       {@code sprul}
+     * @param frameElevation {@code true} for {@code spruluselo}, whose elevation depends on the frame direction, {@code false} for {@code sprul}
      */
     public ScrCreateSpriteUnderlay(@NotNull IscriptInstruction decoded, boolean frameElevation) {
         super(decoded);
@@ -45,9 +45,9 @@ public final class ScrCreateSpriteUnderlay extends ScrInstruction {
 
 
     /**
-     * Runs this instruction for the animated object of the context.
+     * Runs this instruction for the animated entity of the context.
      *
-     * @param context the running animation of one object
+     * @param context the running animation of one entity
      * @return how the program continues
      */
     @Override

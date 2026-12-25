@@ -7,7 +7,7 @@ import org.fogofwarlabs.sc4j.scr.game.player.Player;
 import org.fogofwarlabs.sc4j.scr.game.player.PlayerTable;
 import org.fogofwarlabs.sc4j.scr.game.presentation.InterfaceLink;
 import org.fogofwarlabs.sc4j.scr.game.state.Game;
-import org.fogofwarlabs.sc4j.scr.game.trigger.TriggerContext;
+import org.fogofwarlabs.sc4j.scr.game.trigger.ScrTriggerContext;
 import org.fogofwarlabs.sc4j.screnhanced.graphics.ConsoleSettings;
 import org.fogofwarlabs.sc4j.screnhanced.graphics.ConsoleSettingsSource;
 import org.fogofwarlabs.sc4j.screnhanced.graphics.ImageReplacementSource;
@@ -118,7 +118,7 @@ public final class ScriptSimulationPlugin implements ScrSimulationPlugin, ImageR
     public void onFrameStarted() {
         int frame = this.game.getCurrentFrame();
         boolean first = !this.started;
-        TriggerContext triggers = this.game.getTriggerContext();
+        ScrTriggerContext triggers = this.game.getTriggerContext();
         boolean triggerPaused = triggers != null && triggers.getPhaseGate() != 0 && triggers.getTriggersEnabledWhileGated() != 0;
 
         this.runtime.getImageReplacements().removeFreedUnits();

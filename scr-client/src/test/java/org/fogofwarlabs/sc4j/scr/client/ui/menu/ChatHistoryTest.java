@@ -1,7 +1,13 @@
 package org.fogofwarlabs.sc4j.scr.client.ui.menu;
 
-import org.fogofwarlabs.sc4j.engine.resource.dialog.DialogControl;
+import org.fogofwarlabs.sc4j.engine.client.ui.definition.ControlDefinition;
+import org.fogofwarlabs.sc4j.scr.client.extension.RecordingTextPresenter;
+import org.fogofwarlabs.sc4j.scr.client.extension.ScrChatKind;
+import org.fogofwarlabs.sc4j.scr.client.extension.ScrChatSurface;
+import org.fogofwarlabs.sc4j.scr.client.extension.ScrChatText;
 import org.fogofwarlabs.sc4j.scr.client.ui.dialog.ListBox;
+import org.fogofwarlabs.sc4j.scr.client.ui.text.ShownChatText;
+import org.fogofwarlabs.sc4j.scr.data.resource.dialog.ScrControlKinds;
 import org.fogofwarlabs.sc4j.scr.data.resource.dialog.ScrControlType;
 import org.fogofwarlabs.sc4j.scr.data.resource.dialog.ScrDialogControlUtils;
 import org.jetbrains.annotations.NotNull;
@@ -9,11 +15,13 @@ import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
+import java.util.Locale;
 import java.util.Set;
 import java.util.function.ToDoubleFunction;
 
 /**
- * Checks color-preserving message wrapping, closed history, live appends, row limits and scrolling.
+ * Checks colour-preserving message wrapping, closed history, live appends, row limits and scrolling, and that records wrap again once their
+ * shown text comes.
  */
 final class ChatHistoryTest {
     /**
@@ -60,14 +68,28 @@ final class ChatHistoryTest {
     private static final int LIST_WIDTH = 370;
     private static final int LIST_HEIGHT = 220;
 
-    private static @NotNull DialogControl createListControl() {
-        return ScrDialogControlUtils.createControl(ScrControlType.LISTBOX,
-                                                   LIST_CONTROL,
-                                                   LIST_LEFT, LIST_TOP,
-                                                   LIST_WIDTH, LIST_HEIGHT,
-                                                   Set.of("WS_VISIBLE"),
-                                                   "",
-                                                   List.of());
+    /**
+     * The sender prefix of a chat line.
+     */
+    private static final @NotNull String PREFIX = "Other: ";
+    /**
+     * A shown text that takes three rows after {@link #PREFIX} at {@link #ROW_WIDTH}, and one that takes two.
+     */
+    private static final @NotNull String THREE_ROW_TEXT = "x".repeat(80);
+    private static final @NotNull String TWO_ROW_TEXT = "x".repeat(40);
+    private static final int SHORT_LINES = 10;
+    private static final int PRESENTED_LINE = 1;
+    private static final int SCROLLED_TOP_ROW = 4;
+    private static final int SELECTED_ROW = 5;
+
+    private static @NotNull ShownChatText present(@NotNull RecordingTextPresenter presenter, @NotNull String text) {
+        return ShownChatText.present(presenter, new ScrChatText(text, 0, ScrChatKind.SAY, ScrChatSurface.GAME, Locale.ENGLISH));
+    }
+
+    private static @NotNull ControlDefinition createListControl() {
+        return ScrDialogControlUtils.createControl(ScrControlKinds.of(ScrControlType.LISTBOX), LIST_CONTROL,
+                                                   LIST_LEFT, LIST_TOP, LIST_WIDTH, LIST_HEIGHT,
+                                                   Set.of("WS_VISIBLE"), "", List.of());
     }
 
     @Test
@@ -178,5 +200,100 @@ final class ChatHistoryTest {
         history.add("newer", CODE);
 
         Assertions.assertEquals(topRow - 1, list.getTopRow(), "a list one row above its end does not follow the new row");
+    }
+
+    @Test
+    void update_should_rewrap_an_entry_whose_shown_text_came() {
+        RecordingTextPresenter presenter = new RecordingTextPresenter();
+        ChatHistory history = new ChatHistory();
+        ListBox list = new ListBox(createListControl(), "dlg");
+
+        history.add("one", CODE);
+        history.add(PREFIX, present(presenter, "hi"), CODE, SENDER);
+        history.open(list, MEASURE, SHOWN_ROWS);
+
+        Assertions.assertEquals(2, list.getCount());
+
+        presenter.getChats().getFirst().show(THREE_ROW_TEXT);
+
+        Assertions.assertEquals(2, list.getCount(), "The rows stay until the list updates.");
+
+        history.update();
+
+        Assertions.assertEquals(4, list.getCount(), "The record wraps its shown text after its prefix.");
+        Assertions.assertEquals(3, list.getSelection(), "A list at its end keeps its last row selected.");
+        Assertions.assertEquals(1, list.getTopRow());
+
+        history.update();
+
+        Assertions.assertEquals(4, list.getCount(), "A record wraps again only when its shown text changes.");
+    }
+
+    @Test
+    void update_should_keep_the_top_entry_in_view() {
+        RecordingTextPresenter presenter = new RecordingTextPresenter();
+        ChatHistory history = new ChatHistory();
+        ListBox list = new ListBox(createListControl(), "dlg");
+
+        for (int index = 0; index < SHORT_LINES; index++) {
+            if (index == PRESENTED_LINE) {
+                history.add(PREFIX, present(presenter, "hi"), CODE, SENDER);
+            } else {
+                history.add("line " + index, CODE);
+            }
+        }
+
+        history.open(list, MEASURE, SHOWN_ROWS);
+        list.scrollTo(SCROLLED_TOP_ROW, SHOWN_ROWS);
+        list.select(SELECTED_ROW, SHOWN_ROWS);
+        presenter.getChats().getFirst().show(TWO_ROW_TEXT);
+        history.update();
+
+        Assertions.assertEquals(SHORT_LINES + 1, list.getCount());
+        Assertions.assertEquals(SCROLLED_TOP_ROW + 1, list.getTopRow(), "The top record stays the top row below the longer record.");
+        Assertions.assertEquals(SELECTED_ROW + 1, list.getSelection(), "The selected record stays selected.");
+    }
+
+    @Test
+    void open_should_take_shown_texts_that_came_while_closed() {
+        RecordingTextPresenter presenter = new RecordingTextPresenter();
+        ChatHistory history = new ChatHistory();
+        ListBox list = new ListBox(createListControl(), "dlg");
+
+        history.add(PREFIX, present(presenter, "hi"), CODE, SENDER);
+        history.open(list, MEASURE, SHOWN_ROWS);
+
+        Assertions.assertEquals(1, list.getCount());
+
+        history.close();
+        presenter.getChats().getFirst().show(THREE_ROW_TEXT);
+        history.update();
+        history.open(list, MEASURE, SHOWN_ROWS);
+
+        Assertions.assertEquals(3, list.getCount());
+    }
+
+    @Test
+    void update_should_rewrap_the_original_texts_while_the_presenter_shows_them() {
+        RecordingTextPresenter presenter = new RecordingTextPresenter();
+        ChatHistory history = new ChatHistory();
+        ListBox list = new ListBox(createListControl(), "dlg");
+
+        history.add(PREFIX, present(presenter, "hi"), CODE, SENDER);
+        history.open(list, MEASURE, SHOWN_ROWS);
+        presenter.getChats().getFirst().show(THREE_ROW_TEXT);
+        history.update();
+
+        Assertions.assertEquals(3, list.getCount());
+
+        presenter.setOriginalTextsShown(true);
+        history.update();
+
+        Assertions.assertEquals(1, list.getCount(), "The record shows its original text.");
+
+        presenter.setOriginalTextsShown(false);
+        history.update();
+
+        Assertions.assertEquals(3, list.getCount(), "The record shows its shown text again.");
     }
 }

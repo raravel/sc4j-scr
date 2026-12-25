@@ -6,6 +6,7 @@ import org.fogofwarlabs.sc4j.scr.content.ScrRaceIds;
 import org.fogofwarlabs.sc4j.scr.content.ScrUnitIds;
 import org.fogofwarlabs.sc4j.scr.core.test.ExternalInput;
 import org.fogofwarlabs.sc4j.scr.core.test.RequiresInstallation;
+import org.fogofwarlabs.sc4j.scr.core.test.TestWorkUtils;
 import org.fogofwarlabs.sc4j.scr.data.format.casc.CascStorage;
 import org.fogofwarlabs.sc4j.scr.data.format.chk.ChkFile;
 import org.fogofwarlabs.sc4j.scr.data.format.mpq.MpqArchive;
@@ -40,7 +41,7 @@ import java.util.Arrays;
 import java.util.List;
 
 /**
- * Starts melee games with computer players and checks that each player's minimap dots show the minimap color of the color slot its units use.
+ * Starts melee games with computer players and checks that each player's minimap dots show the minimap colour of the colour slot its units use.
  */
 @RequiresInstallation
 final class MinimapPlayerColorTest {
@@ -58,7 +59,7 @@ final class MinimapPlayerColorTest {
     private static final int NO_LOCAL_PLAYER = -1;
     private static final int TILE_SIZE = 32;
     /**
-     * The nearest-color target of the resource dots.
+     * The nearest-colour target of the resource dots.
      */
     private static final int RESOURCE_TARGET = 0x00FFFF;
     /**
@@ -80,7 +81,7 @@ final class MinimapPlayerColorTest {
                                                              RunningGameScenario.VIEWPORT_WIDTH, RunningGameScenario.VIEWPORT_HEIGHT,
                                                              RunningGameScenario.INSTRUCTION_LIMIT);
 
-        runtime.start(0, 0);
+        runtime.start(0);
 
         Assertions.assertNull(runtime.getFailure());
 
@@ -117,14 +118,14 @@ final class MinimapPlayerColorTest {
     }
 
     /**
-     * Draws the minimap of the game with every player's dots in its own color.
+     * Draws the minimap of the game with every player's dots in its own colour.
      */
-    private static @NotNull MinimapImage draw(@NotNull Game game, @NotNull InterfaceAssets assets) throws IOException {
+    private static @NotNull MinimapImage draw(@NotNull Game game, @NotNull InterfaceAssets assets) {
         return MinimapImage.build(new ScrGameView(game), assets, NO_LOCAL_PLAYER, true);
     }
 
     /**
-     * Returns the dot color inside the top left corner of each player's town hall, {@code 0} for a player without one.
+     * Returns the dot colour inside the top left corner of each player's town hall, {@code 0} for a player without one.
      */
     private static int @NotNull [] readDotColors(@NotNull Game game, @NotNull MinimapImage image) {
         ScrUnitTypeView units = game.requireGameData().getUnitTypes();
@@ -161,7 +162,7 @@ final class MinimapPlayerColorTest {
     }
 
     /**
-     * Creates the lobby table of a network melee game: the host in slot 0 and computers in the other start slots, none with a lobby color.
+     * Creates the lobby table of a network melee game: the host in slot 0 and computers in the other start slots, none with a lobby colour.
      */
     private static LobbyResolution.@NotNull Table createNetworkTable() {
         LobbyResolution.Table table = new LobbyResolution.Table();
@@ -189,8 +190,8 @@ final class MinimapPlayerColorTest {
         MeleeGameSetup setup = MeleeGameSetup.load(getMapPath(), HOST_NAME, "terran", "zerg,protoss,terran", HOST_SLOT, GameSpeed.FASTEST);
         LiveGame live = new LiveGame(setup, SEED);
 
-        try (GameData gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath());
-             CascStorage storage = CascStorage.open(ExternalInput.INSTALLATION.getPath())) {
+        try (GameData gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute());
+             CascStorage storage = CascStorage.open(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute())) {
             Game game = start(live, gameData, false);
             InterfaceAssets assets = loadAssets(storage, game);
             PlayerColorRows rows = game.getPlayerTable().getPlayerColorRows();
@@ -228,8 +229,8 @@ final class MinimapPlayerColorTest {
                                                             GameSpeed.FASTEST, true);
         LiveGame live = new LiveGame(setup, SEED, HOST_PLAYER);
 
-        try (GameData gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath());
-             CascStorage storage = CascStorage.open(ExternalInput.INSTALLATION.getPath())) {
+        try (GameData gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute());
+             CascStorage storage = CascStorage.open(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute())) {
             Game game = start(live, gameData, true);
             InterfaceAssets assets = loadAssets(storage, game);
             PlayerColorRows rows = game.getPlayerTable().getPlayerColorRows();
@@ -245,9 +246,10 @@ final class MinimapPlayerColorTest {
                     continue;
                 }
 
-                // The dots take the slot's custom color.
+                // The dots take the slot's custom colour.
                 Assertions.assertEquals(rows.getPlayerColor(slot, assets::getPaletteColor), dots[slot], "slot " + slot);
                 Assertions.assertEquals(rows.getCustomColor(slot), dots[slot], "slot " + slot);
+
                 // The leaderboard box takes the minimap index of the row.
                 Assertions.assertEquals(assets.getPaletteColor(rows.getMinimapColor(slot)),
                                         PlayerColorUtils.getMinimapIndexColor(game.getPlayerTable(), assets, slot), "slot " + slot);

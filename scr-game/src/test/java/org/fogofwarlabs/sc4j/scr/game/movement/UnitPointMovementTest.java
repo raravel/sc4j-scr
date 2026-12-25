@@ -1,11 +1,10 @@
 package org.fogofwarlabs.sc4j.scr.game.movement;
 
-import org.fogofwarlabs.sc4j.engine.movement.MovementFlags;
 import org.fogofwarlabs.sc4j.scr.content.ScrOrderIds;
 import org.fogofwarlabs.sc4j.scr.content.ScrUnitIds;
-import org.fogofwarlabs.sc4j.scr.core.LcgRandom;
 import org.fogofwarlabs.sc4j.scr.core.test.ExternalInput;
 import org.fogofwarlabs.sc4j.scr.core.test.RequiresInstallation;
+import org.fogofwarlabs.sc4j.scr.core.test.TestWorkUtils;
 import org.fogofwarlabs.sc4j.scr.data.type.ScrFlingyTypeView;
 import org.fogofwarlabs.sc4j.scr.game.sprite.Sprite;
 import org.fogofwarlabs.sc4j.scr.game.sprite.SpriteImage;
@@ -37,13 +36,15 @@ final class UnitPointMovementTest {
     private static final int MAP_TILE_COUNT = MAP_DIMENSION * MAP_DIMENSION;
     private static final int UNIT_COUNT = 2;
     private static final int ORDER_CAPACITY = 16;
+
     private static final int UNIT_POSITION = 100;
     private static final int TOP_POSITION_Y = 10;
     private static final int FIXED_POSITION_SHIFT = 8;
     /**
-     * Half a pixel, with eight fraction bits.
+     * Half a map pixel, with eight fraction bits.
      */
     private static final int HALF_PIXEL = 128;
+
     private static final int NEXT_SPEED = 1024;
     private static final int ACCELERATION = 128;
     private static final int INSTRUCTION_LIMIT = 1000;
@@ -63,7 +64,7 @@ final class UnitPointMovementTest {
 
     @BeforeAll
     static void loadGameData() throws IOException {
-        gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath());
+        gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute());
     }
 
     @AfterAll
@@ -74,7 +75,7 @@ final class UnitPointMovementTest {
     }
 
     private static @NotNull Game createState() {
-        Game game = Game.create(gameData, new GameMap(MAP_DIMENSION, MAP_DIMENSION, 0, new int[MAP_TILE_COUNT]), new LcgRandom(1));
+        Game game = Game.create(gameData, new GameMap(MAP_DIMENSION, MAP_DIMENSION, 0, new int[MAP_TILE_COUNT]), 1);
 
         game.getUnitSystem().initializeUnitPool(UNIT_COUNT);
         game.initializeOrderPool(ORDER_CAPACITY);
@@ -89,7 +90,7 @@ final class UnitPointMovementTest {
             unit.setUnitId(ScrUnitIds.TERRAN_MARINE);
             unit.setPrimaryOrder(ScrOrderIds.MOVE);
 
-            Sprite sprite = SpriteScenario.createSprite(0, UNIT_POSITION, UNIT_POSITION, 0);
+            Sprite sprite = SpriteScenario.createUnitSprite(game, 0, UNIT_POSITION, UNIT_POSITION, 0);
             SpriteImage image = SpriteScenario.createImage(0, 0, 0);
 
             image.setAnimationType(IscriptExecutor.ANIMATION_BUILT);
@@ -113,7 +114,7 @@ final class UnitPointMovementTest {
 
         unit.setMovementTargetUnit(oldTarget);
         unit.setStatus(UnitStatusFlags.IMMOVABLE);
-        unit.setMovementFlags(MovementFlags.BRAKING);
+        unit.setMovementFlags(FlingyMovementFlags.BRAKING);
         unit.setOrderTargetX(EDGE_TARGET_X);
         unit.setOrderTargetY(EDGE_TARGET_Y);
 
@@ -121,7 +122,6 @@ final class UnitPointMovementTest {
 
         Assertions.assertEquals(1, unit.getPrimaryOrderState());
         Assertions.assertNotNull(gameData);
-
         Assertions.assertEquals(255 - gameData.getUnits().get("Unit Size Right", ScrUnitIds.TERRAN_MARINE), unit.getMovementDestinationX());
         Assertions.assertEquals(223 - gameData.getUnits().get("Unit Size Down", ScrUnitIds.TERRAN_MARINE), unit.getMovementDestinationY());
         Assertions.assertEquals(EDGE_TARGET_X, unit.getDirectionTargetX());
@@ -129,7 +129,7 @@ final class UnitPointMovementTest {
         Assertions.assertNull(unit.getMovementTargetUnit());
         Assertions.assertEquals(UnitPositioning.DESTINATION_COUNTDOWN, unit.getMovementDestinationCountdown());
         Assertions.assertEquals(0, unit.getStatus() & UnitStatusFlags.IMMOVABLE);
-        Assertions.assertEquals(MovementFlags.ORDERED, unit.getMovementFlags() & (MovementFlags.ORDERED | MovementFlags.BRAKING));
+        Assertions.assertEquals(FlingyMovementFlags.ORDERED, unit.getMovementFlags() & (FlingyMovementFlags.ORDERED | FlingyMovementFlags.BRAKING));
         Assertions.assertEquals(0, game.getRandom().getTotalRandomCounts());
     }
 
@@ -211,7 +211,8 @@ final class UnitPointMovementTest {
         unit.setFixedPositionX((UNIT_POSITION << FIXED_POSITION_SHIFT) + HALF_PIXEL);
         unit.setFixedPositionY(UNIT_POSITION << FIXED_POSITION_SHIFT);
         unit.setMovementControl(ScrFlingyTypeView.MOVEMENT_CONTROL_FLINGY);
-        unit.setMovementFlags(MovementFlags.ACCELERATING | MovementFlags.MOVING | MovementFlags.PASSING_THROUGH | MovementFlags.BRAKE_ON_PATH_STEP);
+        unit.setMovementFlags(FlingyMovementFlags.ACCELERATING | FlingyMovementFlags.MOVING | FlingyMovementFlags.PASSING_THROUGH |
+                              FlingyMovementFlags.BRAKE_ON_PATH_STEP);
         unit.setPathCollisionFlags(UnitInitializer.ILLEGAL_POSITION_PATH_FLAG);
         unit.setNextSpeed(NEXT_SPEED);
         unit.setAcceleration(ACCELERATION);
@@ -252,7 +253,7 @@ final class UnitPointMovementTest {
         unit.setFixedPositionX(UNIT_POSITION << FIXED_POSITION_SHIFT);
         unit.setFixedPositionY(TOP_POSITION_Y << FIXED_POSITION_SHIFT);
         unit.setMovementControl(ScrFlingyTypeView.MOVEMENT_CONTROL_FLINGY);
-        unit.setMovementFlags(MovementFlags.ACCELERATING);
+        unit.setMovementFlags(FlingyMovementFlags.ACCELERATING);
         unit.setNextSpeed(NEXT_SPEED);
         unit.setAcceleration(ACCELERATION);
         unit.setTargetHeading(0);
@@ -260,7 +261,6 @@ final class UnitPointMovementTest {
         game.getUnitPointMovement().stop(unit);
 
         Assertions.assertNotNull(gameData);
-
         Assertions.assertEquals(gameData.getUnits().get("Unit Size Up", ScrUnitIds.TERRAN_MARINE), unit.getMovementDestinationY());
         Assertions.assertEquals(unit.getMovementDestinationY(), unit.getMovementWaypointY());
         Assertions.assertEquals(6, unit.getMovementFlags());

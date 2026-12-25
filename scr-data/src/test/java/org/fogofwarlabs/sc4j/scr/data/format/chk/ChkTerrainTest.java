@@ -17,12 +17,13 @@ final class ChkTerrainTest {
     private static final int SECTION_HEADER_SIZE = 8;
     private static final int WORD_SECTION_SIZE = 2;
     private static final int DIMENSIONS_SIZE = 4;
-    private static final int MAXIMUM_DIMENSION = 256;
-    private static final int TILESET_MASK = 0x7;
-    private static final int MAXIMUM_TERRAIN_SIZE = 0x20000;
-    private static final int TILE_GROUP_COUNT = 3;
-    private static final int TILE_WORD_SIZE = 2;
     private static final int DIMENSIONS_SECTION_SIZE = SECTION_HEADER_SIZE + DIMENSIONS_SIZE;
+    private static final int TILE_WORD_SIZE = 2;
+
+    private static final int MAXIMUM_DIMENSION = 256;
+    private static final int MAXIMUM_TERRAIN_SIZE = 0x20000;
+    private static final int TILESET_MASK = 0x7;
+    private static final int TILE_GROUP_COUNT = 3;
 
     private static byte @NotNull [] createTerrainChunks(byte @NotNull [] @NotNull ... payloads) {
         int byteCount = 0;

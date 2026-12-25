@@ -1,7 +1,5 @@
 package org.fogofwarlabs.sc4j.scr.core;
 
-import org.fogofwarlabs.sc4j.base.text.AsciiCaseUtils;
-import org.fogofwarlabs.sc4j.base.text.TerminatedStringUtils;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
@@ -35,6 +33,7 @@ public final class FileNameUtils {
     private static final @NotNull String @NotNull [] DEVICE_NAMES = {"nul", "con", "prn", "aux", "conin$", "conout$", "clock$",
                                                                      "com1", "com2", "com3", "com4", "com5", "com6", "com7", "com8", "com9",
                                                                      "lpt1", "lpt2", "lpt3", "lpt4", "lpt5", "lpt6", "lpt7", "lpt8", "lpt9"};
+
     /**
      * The drive letters in lower case: the ASCII letters only.
      */
@@ -45,8 +44,10 @@ public final class FileNameUtils {
      */
     private static final int DRIVE_PREFIX_LENGTH = 2;
     private static final byte DRIVE_SEPARATOR = ':';
+
     private static final byte SPACE = ' ';
     private static final byte DOT = '.';
+
     /**
      * The control bytes a path may hold: tab, line feed and carriage return.
      */
@@ -58,6 +59,7 @@ public final class FileNameUtils {
      */
     private static final int FIRST_PRINTABLE = 0x20;
     private static final int DELETE = 0x7F;
+
     /**
      * The first lead bytes of two-, three- and four-byte UTF-8 sequences, and the last lead byte.
      */
@@ -81,14 +83,15 @@ public final class FileNameUtils {
     private static final int LAST_FOUR_BYTE_SECOND = 0x8F;
     private static final int FIRST_CONTINUATION = 0x80;
     private static final int LAST_CONTINUATION = 0xBF;
+
     private static final int TWO_BYTES = 2;
     private static final int THREE_BYTES = 3;
     private static final int FOUR_BYTES = 4;
 
     /**
      * Checks a name as a buffer of a size holds it: {@link #isValidFileName(byte[], int, int, String)} on the bytes that
-     * {@link TerminatedStringUtils#cutText(byte[], int)} keeps and the terminator, so a name longer than the buffer is checked
-     * cut and never refused for its length.
+     * {@link TerminatedStringUtils#cutText(byte[], int)} keeps and the terminator. A name longer than the buffer is checked
+     * cut and is not refused for its length.
      *
      * @param name          the bytes of the name, without terminator
      * @param size          the buffer size, terminator included
@@ -167,7 +170,7 @@ public final class FileNameUtils {
      * delete byte.
      *
      * @param name the bytes of the name, without terminator
-     * @return the file name, or {@code null} if the bytes do not convert, so that no file of the name can be opened
+     * @return the file name, or {@code null} if the bytes do not convert
      */
     public static @Nullable String readFileName(byte @NotNull [] name) {
         int index = 0;
@@ -271,6 +274,7 @@ public final class FileNameUtils {
 
         return true;
     }
+
 
     private FileNameUtils() {
     }

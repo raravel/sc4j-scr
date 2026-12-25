@@ -1,5 +1,6 @@
 package org.fogofwarlabs.sc4j.scr.data.type;
 
+import org.fogofwarlabs.sc4j.base.exception.Exceptions;
 import org.fogofwarlabs.sc4j.scr.content.ScrUnitIds;
 import org.fogofwarlabs.sc4j.scr.content.ScrUpgradeIds;
 import org.fogofwarlabs.sc4j.scr.data.type.constant.TriggerUnitGroups;
@@ -25,7 +26,7 @@ import java.util.function.IntUnaryOperator;
  * <p>
  * Next to the DAT fields, the view reads the trait columns ({@link TraitColumn}): per-type values of the SC:R rules that no {@code units.dat}
  * field holds, which the content importer derives. A game's trait columns are extension columns of its engine content; a type outside a trait
- * column has no trait.
+ * column has no trait. A mod changes the sightless mark of a type ({@link #setSightless(int, boolean)}).
  */
 public final class ScrUnitTypeView {
     /**
@@ -352,9 +353,11 @@ public final class ScrUnitTypeView {
     }
 
     private final @NotNull DatColumn flingyType;
+
     private final @NotNull DatColumn firstSubunit;
     private final @NotNull DatColumn secondSubunit;
     private final @NotNull DatColumn infestedType;
+
     private final @NotNull DatColumn constructionImage;
     private final @NotNull DatColumn initialDirection;
 
@@ -379,6 +382,7 @@ public final class ScrUnitTypeView {
 
     private final @NotNull DatColumn computerInternalFlags;
     private final @NotNull DatColumn flags;
+
     private final @NotNull DatColumn targetAcquisitionRange;
     private final @NotNull DatColumn sightRange;
 
@@ -398,8 +402,10 @@ public final class ScrUnitTypeView {
 
     private final @NotNull DatColumn placementWidth;
     private final @NotNull DatColumn placementHeight;
+
     private final @NotNull DatColumn addonHorizontalOffset;
     private final @NotNull DatColumn addonVerticalOffset;
+
     private final @NotNull DatColumn dimensionLeft;
     private final @NotNull DatColumn dimensionUp;
     private final @NotNull DatColumn dimensionRight;
@@ -479,10 +485,12 @@ public final class ScrUnitTypeView {
                            @NotNull IntUnaryOperator addedBaseTypes,
                            @NotNull String requirementIndexName,
                            @NotNull ColumnOverrunReader<Column> overrunReader) {
-        this.flingyType        = columns.apply(Column.FLINGY_TYPE);
-        this.firstSubunit      = columns.apply(Column.FIRST_SUBUNIT);
-        this.secondSubunit     = columns.apply(Column.SECOND_SUBUNIT);
-        this.infestedType      = columns.apply(Column.INFESTED_TYPE);
+        this.flingyType = columns.apply(Column.FLINGY_TYPE);
+
+        this.firstSubunit  = columns.apply(Column.FIRST_SUBUNIT);
+        this.secondSubunit = columns.apply(Column.SECOND_SUBUNIT);
+        this.infestedType  = columns.apply(Column.INFESTED_TYPE);
+
         this.constructionImage = columns.apply(Column.CONSTRUCTION_IMAGE);
         this.initialDirection  = columns.apply(Column.INITIAL_DIRECTION);
 
@@ -505,8 +513,9 @@ public final class ScrUnitTypeView {
         this.airWeapon         = columns.apply(Column.AIR_WEAPON);
         this.maximumAirHits    = columns.apply(Column.MAXIMUM_AIR_HITS);
 
-        this.computerInternalFlags  = columns.apply(Column.COMPUTER_INTERNAL_FLAGS);
-        this.flags                  = columns.apply(Column.FLAGS);
+        this.computerInternalFlags = columns.apply(Column.COMPUTER_INTERNAL_FLAGS);
+        this.flags                 = columns.apply(Column.FLAGS);
+
         this.targetAcquisitionRange = columns.apply(Column.TARGET_ACQUISITION_RANGE);
         this.sightRange             = columns.apply(Column.SIGHT_RANGE);
 
@@ -524,14 +533,16 @@ public final class ScrUnitTypeView {
         this.yesSoundStart     = columns.apply(Column.YES_SOUND_START);
         this.yesSoundEnd       = columns.apply(Column.YES_SOUND_END);
 
-        this.placementWidth        = columns.apply(Column.PLACEMENT_WIDTH);
-        this.placementHeight       = columns.apply(Column.PLACEMENT_HEIGHT);
+        this.placementWidth  = columns.apply(Column.PLACEMENT_WIDTH);
+        this.placementHeight = columns.apply(Column.PLACEMENT_HEIGHT);
+
         this.addonHorizontalOffset = columns.apply(Column.ADDON_HORIZONTAL_OFFSET);
         this.addonVerticalOffset   = columns.apply(Column.ADDON_VERTICAL_OFFSET);
-        this.dimensionLeft         = columns.apply(Column.DIMENSION_LEFT);
-        this.dimensionUp           = columns.apply(Column.DIMENSION_UP);
-        this.dimensionRight        = columns.apply(Column.DIMENSION_RIGHT);
-        this.dimensionDown         = columns.apply(Column.DIMENSION_DOWN);
+
+        this.dimensionLeft  = columns.apply(Column.DIMENSION_LEFT);
+        this.dimensionUp    = columns.apply(Column.DIMENSION_UP);
+        this.dimensionRight = columns.apply(Column.DIMENSION_RIGHT);
+        this.dimensionDown  = columns.apply(Column.DIMENSION_DOWN);
 
         this.portrait = columns.apply(Column.PORTRAIT);
 
@@ -599,11 +610,11 @@ public final class ScrUnitTypeView {
     }
 
     /**
-     * @param unitTypeIdentifier a unit type id or any other value
+     * @param unitTypeId a unit type id or any other value
      * @return {@code true} if the id names an added unit type, {@code false} otherwise
      */
-    public boolean isAddedType(int unitTypeIdentifier) {
-        int added = unitTypeIdentifier - FIRST_ADDED_TYPE;
+    public boolean isAddedType(int unitTypeId) {
+        int added = unitTypeId - FIRST_ADDED_TYPE;
 
         return added >= 0 && added < this.addedCount;
     }
@@ -612,1023 +623,1048 @@ public final class ScrUnitTypeView {
      * Tests whether the simulation reads an id as a type entry: every id below {@link ScrUnitIds#NONE} (the {@code units.dat} entries, and the
      * negative values the native code reads through the column memory) and every added unit type.
      *
-     * @param unitTypeIdentifier a unit type id or any other value
+     * @param unitTypeId a unit type id or any other value
      * @return {@code true} if the id is below {@link ScrUnitIds#NONE} or names an added unit type, {@code false} otherwise
      */
-    public boolean hasEntry(int unitTypeIdentifier) {
-        return unitTypeIdentifier < ScrUnitIds.NONE || this.isAddedType(unitTypeIdentifier);
+    public boolean hasEntry(int unitTypeId) {
+        return unitTypeId < ScrUnitIds.NONE || this.isAddedType(unitTypeId);
     }
 
     /**
      * Returns the native unit type whose per-type rules apply to a type: the base type of an added unit type, the type itself for every other
-     * id. A per-type rule (a comparison with a native type, a switch over the native types) reads this type, so an added unit behaves as a
-     * unit of its base type; the values of the table stay the type's own.
+     * id. The values of the table stay the type's own.
      *
-     * @param unitTypeIdentifier a unit type id or any other value
+     * @param unitTypeId a unit type id or any other value
      * @return the native unit type of the per-type rules
      */
-    public int getBaseType(int unitTypeIdentifier) {
-        return this.isAddedType(unitTypeIdentifier) ? this.addedBaseTypes.applyAsInt(unitTypeIdentifier) : unitTypeIdentifier;
+    public int getBaseType(int unitTypeId) {
+        return this.isAddedType(unitTypeId) ? this.addedBaseTypes.applyAsInt(unitTypeId) : unitTypeId;
     }
 
     /**
-     * @param unitTypeIdentifier the units.dat entry
+     * @param unitTypeId the units.dat entry
      * @return the flingy.dat entry that moves and draws the unit
      */
-    public int getFlingyType(int unitTypeIdentifier) {
+    public int getFlingyType(int unitTypeId) {
         DatColumn values = this.flingyType;
 
-        return unitTypeIdentifier >= 0 && unitTypeIdentifier < values.getLength()
-               ? values.get(unitTypeIdentifier)
-               : this.readOutside(Column.FLINGY_TYPE, unitTypeIdentifier, unitTypeIdentifier);
+        return unitTypeId >= 0 && unitTypeId < values.getLength()
+               ? values.get(unitTypeId)
+               : this.readOutside(Column.FLINGY_TYPE, unitTypeId, unitTypeId);
     }
 
     /**
-     * @param unitTypeIdentifier the units.dat entry
+     * @param unitTypeId the units.dat entry
      * @return the units.dat entry of the first subunit (turret), {@code 228} for none
      */
-    public int getFirstSubunit(int unitTypeIdentifier) {
+    public int getFirstSubunit(int unitTypeId) {
         DatColumn values = this.firstSubunit;
 
-        return unitTypeIdentifier >= 0 && unitTypeIdentifier < values.getLength()
-               ? values.get(unitTypeIdentifier)
-               : this.readOutside(Column.FIRST_SUBUNIT, unitTypeIdentifier, unitTypeIdentifier);
+        return unitTypeId >= 0 && unitTypeId < values.getLength()
+               ? values.get(unitTypeId)
+               : this.readOutside(Column.FIRST_SUBUNIT, unitTypeId, unitTypeId);
     }
 
     /**
-     * @param unitTypeIdentifier the units.dat entry
+     * @param unitTypeId the units.dat entry
      * @return the units.dat entry of the second subunit, {@code 228} for none
      */
-    public int getSecondSubunit(int unitTypeIdentifier) {
+    public int getSecondSubunit(int unitTypeId) {
         DatColumn values = this.secondSubunit;
 
-        return unitTypeIdentifier >= 0 && unitTypeIdentifier < values.getLength()
-               ? values.get(unitTypeIdentifier)
-               : this.readOutside(Column.SECOND_SUBUNIT, unitTypeIdentifier, unitTypeIdentifier);
+        return unitTypeId >= 0 && unitTypeId < values.getLength()
+               ? values.get(unitTypeId)
+               : this.readOutside(Column.SECOND_SUBUNIT, unitTypeId, unitTypeId);
     }
 
     /**
-     * @param unitTypeIdentifier the units.dat entry
+     * @param unitTypeId the units.dat entry
      * @return the units.dat entry the building becomes when infested (stored for buildings from {@link #FIRST_INFESTATION_TYPE} on)
      */
-    public int getInfestedType(int unitTypeIdentifier) {
-        int element = unitTypeIdentifier - FIRST_INFESTATION_TYPE;
+    public int getInfestedType(int unitTypeId) {
+        int element = unitTypeId - FIRST_INFESTATION_TYPE;
         DatColumn values = this.infestedType;
 
         return element >= 0 && element < values.getLength()
                ? values.get(element)
-               : this.readOutside(Column.INFESTED_TYPE, unitTypeIdentifier, element);
+               : this.readOutside(Column.INFESTED_TYPE, unitTypeId, element);
     }
 
     /**
-     * @param unitTypeIdentifier the units.dat entry
+     * @param unitTypeId the units.dat entry
      * @return the images.dat entry shown while the unit is constructed
      */
-    public int getConstructionImage(int unitTypeIdentifier) {
+    public int getConstructionImage(int unitTypeId) {
         DatColumn values = this.constructionImage;
 
-        return unitTypeIdentifier >= 0 && unitTypeIdentifier < values.getLength()
-               ? values.get(unitTypeIdentifier)
-               : this.readOutside(Column.CONSTRUCTION_IMAGE, unitTypeIdentifier, unitTypeIdentifier);
+        return unitTypeId >= 0 && unitTypeId < values.getLength()
+               ? values.get(unitTypeId)
+               : this.readOutside(Column.CONSTRUCTION_IMAGE, unitTypeId, unitTypeId);
     }
 
     /**
-     * @param unitTypeIdentifier the units.dat entry
+     * @param unitTypeId the units.dat entry
      * @return the initial facing direction ({@code 32} for random)
      */
-    public int getInitialDirection(int unitTypeIdentifier) {
+    public int getInitialDirection(int unitTypeId) {
         DatColumn values = this.initialDirection;
 
-        return unitTypeIdentifier >= 0 && unitTypeIdentifier < values.getLength()
-               ? values.get(unitTypeIdentifier)
-               : this.readOutside(Column.INITIAL_DIRECTION, unitTypeIdentifier, unitTypeIdentifier);
+        return unitTypeId >= 0 && unitTypeId < values.getLength()
+               ? values.get(unitTypeId)
+               : this.readOutside(Column.INITIAL_DIRECTION, unitTypeId, unitTypeId);
     }
 
     /**
-     * @param unitTypeIdentifier the units.dat entry
+     * @param unitTypeId the units.dat entry
      * @return non-zero if the unit has shields
      */
-    public int getShieldEnabled(int unitTypeIdentifier) {
+    public int getShieldEnabled(int unitTypeId) {
         DatColumn values = this.shieldEnabled;
 
-        return unitTypeIdentifier >= 0 && unitTypeIdentifier < values.getLength()
-               ? values.get(unitTypeIdentifier)
-               : this.readOutside(Column.SHIELD_ENABLED, unitTypeIdentifier, unitTypeIdentifier);
+        return unitTypeId >= 0 && unitTypeId < values.getLength()
+               ? values.get(unitTypeId)
+               : this.readOutside(Column.SHIELD_ENABLED, unitTypeId, unitTypeId);
     }
 
     /**
-     * @param unitTypeIdentifier the units.dat entry
+     * @param unitTypeId the units.dat entry
      * @return the maximum shield points (whole points)
      */
-    public int getShieldAmount(int unitTypeIdentifier) {
+    public int getShieldAmount(int unitTypeId) {
         DatColumn values = this.shieldAmount;
 
-        return unitTypeIdentifier >= 0 && unitTypeIdentifier < values.getLength()
-               ? values.get(unitTypeIdentifier)
-               : this.readOutside(Column.SHIELD_AMOUNT, unitTypeIdentifier, unitTypeIdentifier);
+        return unitTypeId >= 0 && unitTypeId < values.getLength()
+               ? values.get(unitTypeId)
+               : this.readOutside(Column.SHIELD_AMOUNT, unitTypeId, unitTypeId);
     }
 
     /**
-     * @param unitTypeIdentifier the units.dat entry
+     * @param unitTypeId the units.dat entry
      * @return the maximum hit points in 1/256 points
      */
-    public int getHitPoints(int unitTypeIdentifier) {
+    public int getHitPoints(int unitTypeId) {
         DatColumn values = this.hitPoints;
 
-        return unitTypeIdentifier >= 0 && unitTypeIdentifier < values.getLength()
-               ? values.get(unitTypeIdentifier)
-               : this.readOutside(Column.HIT_POINTS, unitTypeIdentifier, unitTypeIdentifier);
+        return unitTypeId >= 0 && unitTypeId < values.getLength()
+               ? values.get(unitTypeId)
+               : this.readOutside(Column.HIT_POINTS, unitTypeId, unitTypeId);
     }
 
     /**
-     * @param unitTypeIdentifier the units.dat entry
+     * @param unitTypeId the units.dat entry
      * @return the elevation level that orders the sprite layers
      */
-    public int getElevationLevel(int unitTypeIdentifier) {
+    public int getElevationLevel(int unitTypeId) {
         DatColumn values = this.elevationLevel;
 
-        return unitTypeIdentifier >= 0 && unitTypeIdentifier < values.getLength()
-               ? values.get(unitTypeIdentifier)
-               : this.readOutside(Column.ELEVATION_LEVEL, unitTypeIdentifier, unitTypeIdentifier);
+        return unitTypeId >= 0 && unitTypeId < values.getLength()
+               ? values.get(unitTypeId)
+               : this.readOutside(Column.ELEVATION_LEVEL, unitTypeId, unitTypeId);
     }
 
     /**
-     * @param unitTypeIdentifier the units.dat entry
+     * @param unitTypeId the units.dat entry
      * @return the unnamed byte after the elevation level
      */
-    public int getUnknownByte(int unitTypeIdentifier) {
+    public int getUnknownByte(int unitTypeId) {
         DatColumn values = this.unknownByte;
 
-        return unitTypeIdentifier >= 0 && unitTypeIdentifier < values.getLength()
-               ? values.get(unitTypeIdentifier)
-               : this.readOutside(Column.UNKNOWN_BYTE, unitTypeIdentifier, unitTypeIdentifier);
+        return unitTypeId >= 0 && unitTypeId < values.getLength()
+               ? values.get(unitTypeId)
+               : this.readOutside(Column.UNKNOWN_BYTE, unitTypeId, unitTypeId);
     }
 
     /**
-     * @param unitTypeIdentifier the units.dat entry
+     * @param unitTypeId the units.dat entry
      * @return the stat_txt.tbl sublabel (rank) string
      */
-    public int getSublabel(int unitTypeIdentifier) {
+    public int getSublabel(int unitTypeId) {
         DatColumn values = this.sublabel;
 
-        return unitTypeIdentifier >= 0 && unitTypeIdentifier < values.getLength()
-               ? values.get(unitTypeIdentifier)
-               : this.readOutside(Column.SUBLABEL, unitTypeIdentifier, unitTypeIdentifier);
+        return unitTypeId >= 0 && unitTypeId < values.getLength()
+               ? values.get(unitTypeId)
+               : this.readOutside(Column.SUBLABEL, unitTypeId, unitTypeId);
     }
 
     /**
-     * @param unitTypeIdentifier the units.dat entry
+     * @param unitTypeId the units.dat entry
      * @return the idle order of a computer-controlled unit
      */
-    public int getComputerIdleOrder(int unitTypeIdentifier) {
+    public int getComputerIdleOrder(int unitTypeId) {
         DatColumn values = this.computerIdleOrder;
 
-        return unitTypeIdentifier >= 0 && unitTypeIdentifier < values.getLength()
-               ? values.get(unitTypeIdentifier)
-               : this.readOutside(Column.COMPUTER_IDLE_ORDER, unitTypeIdentifier, unitTypeIdentifier);
+        return unitTypeId >= 0 && unitTypeId < values.getLength()
+               ? values.get(unitTypeId)
+               : this.readOutside(Column.COMPUTER_IDLE_ORDER, unitTypeId, unitTypeId);
     }
 
     /**
-     * @param unitTypeIdentifier the units.dat entry
+     * @param unitTypeId the units.dat entry
      * @return the idle order of a human-controlled unit
      */
-    public int getHumanIdleOrder(int unitTypeIdentifier) {
+    public int getHumanIdleOrder(int unitTypeId) {
         DatColumn values = this.humanIdleOrder;
 
-        return unitTypeIdentifier >= 0 && unitTypeIdentifier < values.getLength()
-               ? values.get(unitTypeIdentifier)
-               : this.readOutside(Column.HUMAN_IDLE_ORDER, unitTypeIdentifier, unitTypeIdentifier);
+        return unitTypeId >= 0 && unitTypeId < values.getLength()
+               ? values.get(unitTypeId)
+               : this.readOutside(Column.HUMAN_IDLE_ORDER, unitTypeId, unitTypeId);
     }
 
     /**
-     * @param unitTypeIdentifier the units.dat entry
+     * @param unitTypeId the units.dat entry
      * @return the order the unit returns to when an order ends
      */
-    public int getReturnToIdleOrder(int unitTypeIdentifier) {
+    public int getReturnToIdleOrder(int unitTypeId) {
         DatColumn values = this.returnToIdleOrder;
 
-        return unitTypeIdentifier >= 0 && unitTypeIdentifier < values.getLength()
-               ? values.get(unitTypeIdentifier)
-               : this.readOutside(Column.RETURN_TO_IDLE_ORDER, unitTypeIdentifier, unitTypeIdentifier);
+        return unitTypeId >= 0 && unitTypeId < values.getLength()
+               ? values.get(unitTypeId)
+               : this.readOutside(Column.RETURN_TO_IDLE_ORDER, unitTypeId, unitTypeId);
     }
 
     /**
-     * @param unitTypeIdentifier the units.dat entry
+     * @param unitTypeId the units.dat entry
      * @return the order used to attack a unit
      */
-    public int getAttackUnitOrder(int unitTypeIdentifier) {
+    public int getAttackUnitOrder(int unitTypeId) {
         DatColumn values = this.attackUnitOrder;
 
-        return unitTypeIdentifier >= 0 && unitTypeIdentifier < values.getLength()
-               ? values.get(unitTypeIdentifier)
-               : this.readOutside(Column.ATTACK_UNIT_ORDER, unitTypeIdentifier, unitTypeIdentifier);
+        return unitTypeId >= 0 && unitTypeId < values.getLength()
+               ? values.get(unitTypeId)
+               : this.readOutside(Column.ATTACK_UNIT_ORDER, unitTypeId, unitTypeId);
     }
 
     /**
-     * @param unitTypeIdentifier the units.dat entry
+     * @param unitTypeId the units.dat entry
      * @return the order used to attack-move
      */
-    public int getAttackMoveOrder(int unitTypeIdentifier) {
+    public int getAttackMoveOrder(int unitTypeId) {
         DatColumn values = this.attackMoveOrder;
 
-        return unitTypeIdentifier >= 0 && unitTypeIdentifier < values.getLength()
-               ? values.get(unitTypeIdentifier)
-               : this.readOutside(Column.ATTACK_MOVE_ORDER, unitTypeIdentifier, unitTypeIdentifier);
+        return unitTypeId >= 0 && unitTypeId < values.getLength()
+               ? values.get(unitTypeId)
+               : this.readOutside(Column.ATTACK_MOVE_ORDER, unitTypeId, unitTypeId);
     }
 
     /**
-     * @param unitTypeIdentifier the units.dat entry
+     * @param unitTypeId the units.dat entry
      * @return the weapons.dat entry of the ground weapon, {@code 130} for none
      */
-    public int getGroundWeapon(int unitTypeIdentifier) {
+    public int getGroundWeapon(int unitTypeId) {
         DatColumn values = this.groundWeapon;
 
-        return unitTypeIdentifier >= 0 && unitTypeIdentifier < values.getLength()
-               ? values.get(unitTypeIdentifier)
-               : this.readOutside(Column.GROUND_WEAPON, unitTypeIdentifier, unitTypeIdentifier);
+        return unitTypeId >= 0 && unitTypeId < values.getLength()
+               ? values.get(unitTypeId)
+               : this.readOutside(Column.GROUND_WEAPON, unitTypeId, unitTypeId);
     }
 
     /**
-     * @param unitTypeIdentifier the units.dat entry
+     * @param unitTypeId the units.dat entry
      * @return the number of ground weapon hits per attack
      */
-    public int getMaximumGroundHits(int unitTypeIdentifier) {
+    public int getMaximumGroundHits(int unitTypeId) {
         DatColumn values = this.maximumGroundHits;
 
-        return unitTypeIdentifier >= 0 && unitTypeIdentifier < values.getLength()
-               ? values.get(unitTypeIdentifier)
-               : this.readOutside(Column.MAXIMUM_GROUND_HITS, unitTypeIdentifier, unitTypeIdentifier);
+        return unitTypeId >= 0 && unitTypeId < values.getLength()
+               ? values.get(unitTypeId)
+               : this.readOutside(Column.MAXIMUM_GROUND_HITS, unitTypeId, unitTypeId);
     }
 
     /**
-     * @param unitTypeIdentifier the units.dat entry
+     * @param unitTypeId the units.dat entry
      * @return the weapons.dat entry of the air weapon, {@code 130} for none
      */
-    public int getAirWeapon(int unitTypeIdentifier) {
+    public int getAirWeapon(int unitTypeId) {
         DatColumn values = this.airWeapon;
 
-        return unitTypeIdentifier >= 0 && unitTypeIdentifier < values.getLength()
-               ? values.get(unitTypeIdentifier)
-               : this.readOutside(Column.AIR_WEAPON, unitTypeIdentifier, unitTypeIdentifier);
+        return unitTypeId >= 0 && unitTypeId < values.getLength()
+               ? values.get(unitTypeId)
+               : this.readOutside(Column.AIR_WEAPON, unitTypeId, unitTypeId);
     }
 
     /**
-     * @param unitTypeIdentifier the units.dat entry
+     * @param unitTypeId the units.dat entry
      * @return the number of air weapon hits per attack
      */
-    public int getMaximumAirHits(int unitTypeIdentifier) {
+    public int getMaximumAirHits(int unitTypeId) {
         DatColumn values = this.maximumAirHits;
 
-        return unitTypeIdentifier >= 0 && unitTypeIdentifier < values.getLength()
-               ? values.get(unitTypeIdentifier)
-               : this.readOutside(Column.MAXIMUM_AIR_HITS, unitTypeIdentifier, unitTypeIdentifier);
+        return unitTypeId >= 0 && unitTypeId < values.getLength()
+               ? values.get(unitTypeId)
+               : this.readOutside(Column.MAXIMUM_AIR_HITS, unitTypeId, unitTypeId);
     }
 
     /**
-     * @param unitTypeIdentifier the units.dat entry
+     * @param unitTypeId the units.dat entry
      * @return the computer AI flags
      */
-    public int getComputerInternalFlags(int unitTypeIdentifier) {
+    public int getComputerInternalFlags(int unitTypeId) {
         DatColumn values = this.computerInternalFlags;
 
-        return unitTypeIdentifier >= 0 && unitTypeIdentifier < values.getLength()
-               ? values.get(unitTypeIdentifier)
-               : this.readOutside(Column.COMPUTER_INTERNAL_FLAGS, unitTypeIdentifier, unitTypeIdentifier);
+        return unitTypeId >= 0 && unitTypeId < values.getLength()
+               ? values.get(unitTypeId)
+               : this.readOutside(Column.COMPUTER_INTERNAL_FLAGS, unitTypeId, unitTypeId);
     }
 
     /**
-     * @param unitTypeIdentifier the units.dat entry
+     * @param unitTypeId the units.dat entry
      * @return the special ability flags ({@link UnitTypeFlags})
      */
-    public int getFlags(int unitTypeIdentifier) {
+    public int getFlags(int unitTypeId) {
         DatColumn values = this.flags;
 
-        return unitTypeIdentifier >= 0 && unitTypeIdentifier < values.getLength()
-               ? values.get(unitTypeIdentifier)
-               : this.readOutside(Column.FLAGS, unitTypeIdentifier, unitTypeIdentifier);
+        return unitTypeId >= 0 && unitTypeId < values.getLength()
+               ? values.get(unitTypeId)
+               : this.readOutside(Column.FLAGS, unitTypeId, unitTypeId);
     }
 
     /**
-     * @param unitTypeIdentifier the units.dat entry
+     * @param unitTypeId the units.dat entry
      * @return the target acquisition range in tiles
      */
-    public int getTargetAcquisitionRange(int unitTypeIdentifier) {
+    public int getTargetAcquisitionRange(int unitTypeId) {
         DatColumn values = this.targetAcquisitionRange;
 
-        return unitTypeIdentifier >= 0 && unitTypeIdentifier < values.getLength()
-               ? values.get(unitTypeIdentifier)
-               : this.readOutside(Column.TARGET_ACQUISITION_RANGE, unitTypeIdentifier, unitTypeIdentifier);
+        return unitTypeId >= 0 && unitTypeId < values.getLength()
+               ? values.get(unitTypeId)
+               : this.readOutside(Column.TARGET_ACQUISITION_RANGE, unitTypeId, unitTypeId);
     }
 
     /**
-     * @param unitTypeIdentifier the units.dat entry
+     * @param unitTypeId the units.dat entry
      * @return the sight range in tiles
      */
-    public int getSightRange(int unitTypeIdentifier) {
+    public int getSightRange(int unitTypeId) {
         DatColumn values = this.sightRange;
 
-        return unitTypeIdentifier >= 0 && unitTypeIdentifier < values.getLength()
-               ? values.get(unitTypeIdentifier)
-               : this.readOutside(Column.SIGHT_RANGE, unitTypeIdentifier, unitTypeIdentifier);
+        return unitTypeId >= 0 && unitTypeId < values.getLength()
+               ? values.get(unitTypeId)
+               : this.readOutside(Column.SIGHT_RANGE, unitTypeId, unitTypeId);
     }
 
     /**
-     * @param unitTypeIdentifier the units.dat entry
+     * @param unitTypeId the units.dat entry
      * @return the upgrades.dat entry that raises the armor
      */
-    public int getArmorUpgrade(int unitTypeIdentifier) {
+    public int getArmorUpgrade(int unitTypeId) {
         DatColumn values = this.armorUpgrade;
 
-        return unitTypeIdentifier >= 0 && unitTypeIdentifier < values.getLength()
-               ? values.get(unitTypeIdentifier)
-               : this.readOutside(Column.ARMOR_UPGRADE, unitTypeIdentifier, unitTypeIdentifier);
+        return unitTypeId >= 0 && unitTypeId < values.getLength()
+               ? values.get(unitTypeId)
+               : this.readOutside(Column.ARMOR_UPGRADE, unitTypeId, unitTypeId);
     }
 
     /**
-     * @param unitTypeIdentifier the units.dat entry
+     * @param unitTypeId the units.dat entry
      * @return the size class that scales weapon damage (independent, small, medium, large)
      */
-    public int getSizeClass(int unitTypeIdentifier) {
+    public int getSizeClass(int unitTypeId) {
         DatColumn values = this.sizeClass;
 
-        return unitTypeIdentifier >= 0 && unitTypeIdentifier < values.getLength()
-               ? values.get(unitTypeIdentifier)
-               : this.readOutside(Column.SIZE_CLASS, unitTypeIdentifier, unitTypeIdentifier);
+        return unitTypeId >= 0 && unitTypeId < values.getLength()
+               ? values.get(unitTypeId)
+               : this.readOutside(Column.SIZE_CLASS, unitTypeId, unitTypeId);
     }
 
     /**
-     * @param unitTypeIdentifier the units.dat entry
+     * @param unitTypeId the units.dat entry
      * @return the base armor
      */
-    public int getArmor(int unitTypeIdentifier) {
+    public int getArmor(int unitTypeId) {
         DatColumn values = this.armor;
 
-        return unitTypeIdentifier >= 0 && unitTypeIdentifier < values.getLength()
-               ? values.get(unitTypeIdentifier)
-               : this.readOutside(Column.ARMOR, unitTypeIdentifier, unitTypeIdentifier);
+        return unitTypeId >= 0 && unitTypeId < values.getLength()
+               ? values.get(unitTypeId)
+               : this.readOutside(Column.ARMOR, unitTypeId, unitTypeId);
     }
 
     /**
-     * @param unitTypeIdentifier the units.dat entry
+     * @param unitTypeId the units.dat entry
      * @return the right-click action, one of the {@code RIGHT_CLICK_*} values
      */
-    public int getRightClickAction(int unitTypeIdentifier) {
+    public int getRightClickAction(int unitTypeId) {
         DatColumn values = this.rightClickAction;
 
-        return unitTypeIdentifier >= 0 && unitTypeIdentifier < values.getLength()
-               ? values.get(unitTypeIdentifier)
-               : this.readOutside(Column.RIGHT_CLICK_ACTION, unitTypeIdentifier, unitTypeIdentifier);
+        return unitTypeId >= 0 && unitTypeId < values.getLength()
+               ? values.get(unitTypeId)
+               : this.readOutside(Column.RIGHT_CLICK_ACTION, unitTypeId, unitTypeId);
     }
 
     /**
-     * @param unitTypeIdentifier the units.dat entry
+     * @param unitTypeId the units.dat entry
      * @return the sfxdata.dat entry played when the unit is ready (stored for the types below {@link #FIRST_INFESTATION_TYPE})
      */
-    public int getReadySound(int unitTypeIdentifier) {
+    public int getReadySound(int unitTypeId) {
         DatColumn values = this.readySound;
 
-        return unitTypeIdentifier >= 0 && unitTypeIdentifier < values.getLength()
-               ? values.get(unitTypeIdentifier)
-               : this.readOutside(Column.READY_SOUND, unitTypeIdentifier, unitTypeIdentifier);
+        return unitTypeId >= 0 && unitTypeId < values.getLength()
+               ? values.get(unitTypeId)
+               : this.readOutside(Column.READY_SOUND, unitTypeId, unitTypeId);
     }
 
     /**
-     * @param unitTypeIdentifier the units.dat entry
+     * @param unitTypeId the units.dat entry
      * @return the first sfxdata.dat entry of the selection sounds
      */
-    public int getWhatSoundStart(int unitTypeIdentifier) {
+    public int getWhatSoundStart(int unitTypeId) {
         DatColumn values = this.whatSoundStart;
 
-        return unitTypeIdentifier >= 0 && unitTypeIdentifier < values.getLength()
-               ? values.get(unitTypeIdentifier)
-               : this.readOutside(Column.WHAT_SOUND_START, unitTypeIdentifier, unitTypeIdentifier);
+        return unitTypeId >= 0 && unitTypeId < values.getLength()
+               ? values.get(unitTypeId)
+               : this.readOutside(Column.WHAT_SOUND_START, unitTypeId, unitTypeId);
     }
 
     /**
-     * @param unitTypeIdentifier the units.dat entry
+     * @param unitTypeId the units.dat entry
      * @return the last sfxdata.dat entry of the selection sounds
      */
-    public int getWhatSoundEnd(int unitTypeIdentifier) {
+    public int getWhatSoundEnd(int unitTypeId) {
         DatColumn values = this.whatSoundEnd;
 
-        return unitTypeIdentifier >= 0 && unitTypeIdentifier < values.getLength()
-               ? values.get(unitTypeIdentifier)
-               : this.readOutside(Column.WHAT_SOUND_END, unitTypeIdentifier, unitTypeIdentifier);
+        return unitTypeId >= 0 && unitTypeId < values.getLength()
+               ? values.get(unitTypeId)
+               : this.readOutside(Column.WHAT_SOUND_END, unitTypeId, unitTypeId);
     }
 
     /**
-     * @param unitTypeIdentifier the units.dat entry
+     * @param unitTypeId the units.dat entry
      * @return the first sfxdata.dat entry of the annoyed sounds (stored for the types below {@link #FIRST_INFESTATION_TYPE})
      */
-    public int getAnnoyedSoundStart(int unitTypeIdentifier) {
+    public int getAnnoyedSoundStart(int unitTypeId) {
         DatColumn values = this.annoyedSoundStart;
 
-        return unitTypeIdentifier >= 0 && unitTypeIdentifier < values.getLength()
-               ? values.get(unitTypeIdentifier)
-               : this.readOutside(Column.ANNOYED_SOUND_START, unitTypeIdentifier, unitTypeIdentifier);
+        return unitTypeId >= 0 && unitTypeId < values.getLength()
+               ? values.get(unitTypeId)
+               : this.readOutside(Column.ANNOYED_SOUND_START, unitTypeId, unitTypeId);
     }
 
     /**
-     * @param unitTypeIdentifier the units.dat entry
+     * @param unitTypeId the units.dat entry
      * @return the last sfxdata.dat entry of the annoyed sounds (stored for the types below {@link #FIRST_INFESTATION_TYPE})
      */
-    public int getAnnoyedSoundEnd(int unitTypeIdentifier) {
+    public int getAnnoyedSoundEnd(int unitTypeId) {
         DatColumn values = this.annoyedSoundEnd;
 
-        return unitTypeIdentifier >= 0 && unitTypeIdentifier < values.getLength()
-               ? values.get(unitTypeIdentifier)
-               : this.readOutside(Column.ANNOYED_SOUND_END, unitTypeIdentifier, unitTypeIdentifier);
+        return unitTypeId >= 0 && unitTypeId < values.getLength()
+               ? values.get(unitTypeId)
+               : this.readOutside(Column.ANNOYED_SOUND_END, unitTypeId, unitTypeId);
     }
 
     /**
-     * @param unitTypeIdentifier the units.dat entry
+     * @param unitTypeId the units.dat entry
      * @return the first sfxdata.dat entry of the acknowledgement sounds (stored for the types below {@link #FIRST_INFESTATION_TYPE})
      */
-    public int getYesSoundStart(int unitTypeIdentifier) {
+    public int getYesSoundStart(int unitTypeId) {
         DatColumn values = this.yesSoundStart;
 
-        return unitTypeIdentifier >= 0 && unitTypeIdentifier < values.getLength()
-               ? values.get(unitTypeIdentifier)
-               : this.readOutside(Column.YES_SOUND_START, unitTypeIdentifier, unitTypeIdentifier);
+        return unitTypeId >= 0 && unitTypeId < values.getLength()
+               ? values.get(unitTypeId)
+               : this.readOutside(Column.YES_SOUND_START, unitTypeId, unitTypeId);
     }
 
     /**
-     * @param unitTypeIdentifier the units.dat entry
+     * @param unitTypeId the units.dat entry
      * @return the last sfxdata.dat entry of the acknowledgement sounds (stored for the types below {@link #FIRST_INFESTATION_TYPE})
      */
-    public int getYesSoundEnd(int unitTypeIdentifier) {
+    public int getYesSoundEnd(int unitTypeId) {
         DatColumn values = this.yesSoundEnd;
 
-        return unitTypeIdentifier >= 0 && unitTypeIdentifier < values.getLength()
-               ? values.get(unitTypeIdentifier)
-               : this.readOutside(Column.YES_SOUND_END, unitTypeIdentifier, unitTypeIdentifier);
+        return unitTypeId >= 0 && unitTypeId < values.getLength()
+               ? values.get(unitTypeId)
+               : this.readOutside(Column.YES_SOUND_END, unitTypeId, unitTypeId);
     }
 
     /**
-     * @param unitTypeIdentifier the units.dat entry
+     * @param unitTypeId the units.dat entry
      * @return the placement box width in pixels
      */
-    public int getPlacementWidth(int unitTypeIdentifier) {
+    public int getPlacementWidth(int unitTypeId) {
         DatColumn values = this.placementWidth;
 
-        return unitTypeIdentifier >= 0 && unitTypeIdentifier < values.getLength()
-               ? values.get(unitTypeIdentifier)
-               : this.readOutside(Column.PLACEMENT_WIDTH, unitTypeIdentifier, unitTypeIdentifier);
+        return unitTypeId >= 0 && unitTypeId < values.getLength()
+               ? values.get(unitTypeId)
+               : this.readOutside(Column.PLACEMENT_WIDTH, unitTypeId, unitTypeId);
     }
 
     /**
-     * @param unitTypeIdentifier the units.dat entry
+     * @param unitTypeId the units.dat entry
      * @return the placement box height in pixels
      */
-    public int getPlacementHeight(int unitTypeIdentifier) {
+    public int getPlacementHeight(int unitTypeId) {
         DatColumn values = this.placementHeight;
 
-        return unitTypeIdentifier >= 0 && unitTypeIdentifier < values.getLength()
-               ? values.get(unitTypeIdentifier)
-               : this.readOutside(Column.PLACEMENT_HEIGHT, unitTypeIdentifier, unitTypeIdentifier);
+        return unitTypeId >= 0 && unitTypeId < values.getLength()
+               ? values.get(unitTypeId)
+               : this.readOutside(Column.PLACEMENT_HEIGHT, unitTypeId, unitTypeId);
     }
 
     /**
-     * @param unitTypeIdentifier the units.dat entry
+     * @param unitTypeId the units.dat entry
      * @return the horizontal add-on position relative to the parent building in pixels (stored for buildings from {@link #FIRST_INFESTATION_TYPE} on)
      */
-    public int getAddonHorizontalOffset(int unitTypeIdentifier) {
-        int element = unitTypeIdentifier - FIRST_INFESTATION_TYPE;
+    public int getAddonHorizontalOffset(int unitTypeId) {
+        int element = unitTypeId - FIRST_INFESTATION_TYPE;
         DatColumn values = this.addonHorizontalOffset;
 
         return element >= 0 && element < values.getLength()
                ? values.get(element)
-               : this.readOutside(Column.ADDON_HORIZONTAL_OFFSET, unitTypeIdentifier, element);
+               : this.readOutside(Column.ADDON_HORIZONTAL_OFFSET, unitTypeId, element);
     }
 
     /**
-     * @param unitTypeIdentifier the units.dat entry
+     * @param unitTypeId the units.dat entry
      * @return the vertical add-on position relative to the parent building in pixels (stored for buildings from {@link #FIRST_INFESTATION_TYPE} on)
      */
-    public int getAddonVerticalOffset(int unitTypeIdentifier) {
-        int element = unitTypeIdentifier - FIRST_INFESTATION_TYPE;
+    public int getAddonVerticalOffset(int unitTypeId) {
+        int element = unitTypeId - FIRST_INFESTATION_TYPE;
         DatColumn values = this.addonVerticalOffset;
 
         return element >= 0 && element < values.getLength()
                ? values.get(element)
-               : this.readOutside(Column.ADDON_VERTICAL_OFFSET, unitTypeIdentifier, element);
+               : this.readOutside(Column.ADDON_VERTICAL_OFFSET, unitTypeId, element);
     }
 
     /**
-     * @param unitTypeIdentifier the units.dat entry
+     * @param unitTypeId the units.dat entry
      * @return the extent left of the center in pixels (unsigned WORD)
      */
-    public int getDimensionLeft(int unitTypeIdentifier) {
+    public int getDimensionLeft(int unitTypeId) {
         DatColumn values = this.dimensionLeft;
 
-        return unitTypeIdentifier >= 0 && unitTypeIdentifier < values.getLength()
-               ? values.get(unitTypeIdentifier)
-               : this.readOutside(Column.DIMENSION_LEFT, unitTypeIdentifier, unitTypeIdentifier);
+        return unitTypeId >= 0 && unitTypeId < values.getLength()
+               ? values.get(unitTypeId)
+               : this.readOutside(Column.DIMENSION_LEFT, unitTypeId, unitTypeId);
     }
 
     /**
-     * @param unitTypeIdentifier the units.dat entry
+     * @param unitTypeId the units.dat entry
      * @return the extent above the center in pixels (unsigned WORD)
      */
-    public int getDimensionUp(int unitTypeIdentifier) {
+    public int getDimensionUp(int unitTypeId) {
         DatColumn values = this.dimensionUp;
 
-        return unitTypeIdentifier >= 0 && unitTypeIdentifier < values.getLength()
-               ? values.get(unitTypeIdentifier)
-               : this.readOutside(Column.DIMENSION_UP, unitTypeIdentifier, unitTypeIdentifier);
+        return unitTypeId >= 0 && unitTypeId < values.getLength()
+               ? values.get(unitTypeId)
+               : this.readOutside(Column.DIMENSION_UP, unitTypeId, unitTypeId);
     }
 
     /**
-     * @param unitTypeIdentifier the units.dat entry
+     * @param unitTypeId the units.dat entry
      * @return the extent right of the center in pixels (unsigned WORD)
      */
-    public int getDimensionRight(int unitTypeIdentifier) {
+    public int getDimensionRight(int unitTypeId) {
         DatColumn values = this.dimensionRight;
 
-        return unitTypeIdentifier >= 0 && unitTypeIdentifier < values.getLength()
-               ? values.get(unitTypeIdentifier)
-               : this.readOutside(Column.DIMENSION_RIGHT, unitTypeIdentifier, unitTypeIdentifier);
+        return unitTypeId >= 0 && unitTypeId < values.getLength()
+               ? values.get(unitTypeId)
+               : this.readOutside(Column.DIMENSION_RIGHT, unitTypeId, unitTypeId);
     }
 
     /**
-     * @param unitTypeIdentifier the units.dat entry
+     * @param unitTypeId the units.dat entry
      * @return the extent below the center in pixels (unsigned WORD)
      */
-    public int getDimensionDown(int unitTypeIdentifier) {
+    public int getDimensionDown(int unitTypeId) {
         DatColumn values = this.dimensionDown;
 
-        return unitTypeIdentifier >= 0 && unitTypeIdentifier < values.getLength()
-               ? values.get(unitTypeIdentifier)
-               : this.readOutside(Column.DIMENSION_DOWN, unitTypeIdentifier, unitTypeIdentifier);
+        return unitTypeId >= 0 && unitTypeId < values.getLength()
+               ? values.get(unitTypeId)
+               : this.readOutside(Column.DIMENSION_DOWN, unitTypeId, unitTypeId);
     }
 
     /**
-     * @param unitTypeIdentifier the units.dat entry
+     * @param unitTypeId the units.dat entry
      * @return the portdata.dat entry of the portrait
      */
-    public int getPortrait(int unitTypeIdentifier) {
+    public int getPortrait(int unitTypeId) {
         DatColumn values = this.portrait;
 
-        return unitTypeIdentifier >= 0 && unitTypeIdentifier < values.getLength()
-               ? values.get(unitTypeIdentifier)
-               : this.readOutside(Column.PORTRAIT, unitTypeIdentifier, unitTypeIdentifier);
+        return unitTypeId >= 0 && unitTypeId < values.getLength()
+               ? values.get(unitTypeId)
+               : this.readOutside(Column.PORTRAIT, unitTypeId, unitTypeId);
     }
 
     /**
-     * @param unitTypeIdentifier the units.dat entry
+     * @param unitTypeId the units.dat entry
      * @return the mineral cost
      */
-    public int getMineralCost(int unitTypeIdentifier) {
+    public int getMineralCost(int unitTypeId) {
         DatColumn values = this.mineralCost;
 
-        return unitTypeIdentifier >= 0 && unitTypeIdentifier < values.getLength()
-               ? values.get(unitTypeIdentifier)
-               : this.readOutside(Column.MINERAL_COST, unitTypeIdentifier, unitTypeIdentifier);
+        return unitTypeId >= 0 && unitTypeId < values.getLength()
+               ? values.get(unitTypeId)
+               : this.readOutside(Column.MINERAL_COST, unitTypeId, unitTypeId);
     }
 
     /**
-     * @param unitTypeIdentifier the units.dat entry
+     * @param unitTypeId the units.dat entry
      * @return the vespene gas cost
      */
-    public int getGasCost(int unitTypeIdentifier) {
+    public int getGasCost(int unitTypeId) {
         DatColumn values = this.gasCost;
 
-        return unitTypeIdentifier >= 0 && unitTypeIdentifier < values.getLength()
-               ? values.get(unitTypeIdentifier)
-               : this.readOutside(Column.GAS_COST, unitTypeIdentifier, unitTypeIdentifier);
+        return unitTypeId >= 0 && unitTypeId < values.getLength()
+               ? values.get(unitTypeId)
+               : this.readOutside(Column.GAS_COST, unitTypeId, unitTypeId);
     }
 
     /**
      * Reads the build time of a unit type. A type from {@code 228} on that is not an added type has no build-time entry and reads the requirement
      * index column at the type minus {@code 228}, which holds the live values the requirement tests write.
      *
-     * @param unitTypeIdentifier the units.dat entry
+     * @param unitTypeId the units.dat entry
      * @return the build time in frames
      */
-    public int getBuildTime(int unitTypeIdentifier) {
-        if (unitTypeIdentifier >= BUILD_TIME_TYPE_COUNT && !this.isAddedType(unitTypeIdentifier)) {
-            return this.getRequirementIndex(unitTypeIdentifier - BUILD_TIME_TYPE_COUNT);
+    public int getBuildTime(int unitTypeId) {
+        if (unitTypeId >= BUILD_TIME_TYPE_COUNT && !this.isAddedType(unitTypeId)) {
+            return this.getRequirementIndex(unitTypeId - BUILD_TIME_TYPE_COUNT);
         }
 
-        return this.getBuildTimeEntry(unitTypeIdentifier);
+        return this.getBuildTimeEntry(unitTypeId);
     }
 
     /**
      * Reads the Build Time column at a unit type without the build-time lookup of {@link #getBuildTime(int)}: a type from {@code 228} on reads past
      * the column through the overrun reader.
      *
-     * @param unitTypeIdentifier the units.dat entry
+     * @param unitTypeId the units.dat entry
      * @return the column entry
      */
-    public int getBuildTimeEntry(int unitTypeIdentifier) {
+    public int getBuildTimeEntry(int unitTypeId) {
         DatColumn values = this.buildTime;
 
-        return unitTypeIdentifier >= 0 && unitTypeIdentifier < values.getLength()
-               ? values.get(unitTypeIdentifier)
-               : this.readOutside(Column.BUILD_TIME, unitTypeIdentifier, unitTypeIdentifier);
+        return unitTypeId >= 0 && unitTypeId < values.getLength()
+               ? values.get(unitTypeId)
+               : this.readOutside(Column.BUILD_TIME, unitTypeId, unitTypeId);
     }
 
     /**
-     * @param unitTypeIdentifier the units.dat entry
+     * @param unitTypeId the units.dat entry
      * @return the position of the unit in the build requirement script, {@code 0xFFFF} until built
      */
-    public int getRequirementIndex(int unitTypeIdentifier) {
+    public int getRequirementIndex(int unitTypeId) {
         DatColumn values = this.requirementIndex;
 
-        return unitTypeIdentifier >= 0 && unitTypeIdentifier < values.getLength()
-               ? values.get(unitTypeIdentifier)
-               : this.readOutside(Column.REQUIREMENT_INDEX, unitTypeIdentifier, unitTypeIdentifier);
+        return unitTypeId >= 0 && unitTypeId < values.getLength()
+               ? values.get(unitTypeId)
+               : this.readOutside(Column.REQUIREMENT_INDEX, unitTypeId, unitTypeId);
     }
 
     /**
-     * @param unitTypeIdentifier the units.dat entry
+     * @param unitTypeId the units.dat entry
      * @return the group flags ({@link UnitGroupFlags})
      */
-    public int getGroupFlags(int unitTypeIdentifier) {
+    public int getGroupFlags(int unitTypeId) {
         DatColumn values = this.groupFlags;
 
-        return unitTypeIdentifier >= 0 && unitTypeIdentifier < values.getLength()
-               ? values.get(unitTypeIdentifier)
-               : this.readOutside(Column.GROUP_FLAGS, unitTypeIdentifier, unitTypeIdentifier);
+        return unitTypeId >= 0 && unitTypeId < values.getLength()
+               ? values.get(unitTypeId)
+               : this.readOutside(Column.GROUP_FLAGS, unitTypeId, unitTypeId);
     }
 
     /**
-     * @param unitTypeIdentifier the units.dat entry
+     * @param unitTypeId the units.dat entry
      * @return the supply provided in half units
      */
-    public int getSupplyProvided(int unitTypeIdentifier) {
+    public int getSupplyProvided(int unitTypeId) {
         DatColumn values = this.supplyProvided;
 
-        return unitTypeIdentifier >= 0 && unitTypeIdentifier < values.getLength()
-               ? values.get(unitTypeIdentifier)
-               : this.readOutside(Column.SUPPLY_PROVIDED, unitTypeIdentifier, unitTypeIdentifier);
+        return unitTypeId >= 0 && unitTypeId < values.getLength()
+               ? values.get(unitTypeId)
+               : this.readOutside(Column.SUPPLY_PROVIDED, unitTypeId, unitTypeId);
     }
 
     /**
-     * @param unitTypeIdentifier the units.dat entry
+     * @param unitTypeId the units.dat entry
      * @return the supply required in half units
      */
-    public int getSupplyRequired(int unitTypeIdentifier) {
+    public int getSupplyRequired(int unitTypeId) {
         DatColumn values = this.supplyRequired;
 
-        return unitTypeIdentifier >= 0 && unitTypeIdentifier < values.getLength()
-               ? values.get(unitTypeIdentifier)
-               : this.readOutside(Column.SUPPLY_REQUIRED, unitTypeIdentifier, unitTypeIdentifier);
+        return unitTypeId >= 0 && unitTypeId < values.getLength()
+               ? values.get(unitTypeId)
+               : this.readOutside(Column.SUPPLY_REQUIRED, unitTypeId, unitTypeId);
     }
 
     /**
-     * @param unitTypeIdentifier the units.dat entry
+     * @param unitTypeId the units.dat entry
      * @return the transport space the unit occupies
      */
-    public int getSpaceRequired(int unitTypeIdentifier) {
+    public int getSpaceRequired(int unitTypeId) {
         DatColumn values = this.spaceRequired;
 
-        return unitTypeIdentifier >= 0 && unitTypeIdentifier < values.getLength()
-               ? values.get(unitTypeIdentifier)
-               : this.readOutside(Column.SPACE_REQUIRED, unitTypeIdentifier, unitTypeIdentifier);
+        return unitTypeId >= 0 && unitTypeId < values.getLength()
+               ? values.get(unitTypeId)
+               : this.readOutside(Column.SPACE_REQUIRED, unitTypeId, unitTypeId);
     }
 
     /**
-     * @param unitTypeIdentifier the units.dat entry
+     * @param unitTypeId the units.dat entry
      * @return the transport space the unit provides
      */
-    public int getSpaceProvided(int unitTypeIdentifier) {
+    public int getSpaceProvided(int unitTypeId) {
         DatColumn values = this.spaceProvided;
 
-        return unitTypeIdentifier >= 0 && unitTypeIdentifier < values.getLength()
-               ? values.get(unitTypeIdentifier)
-               : this.readOutside(Column.SPACE_PROVIDED, unitTypeIdentifier, unitTypeIdentifier);
+        return unitTypeId >= 0 && unitTypeId < values.getLength()
+               ? values.get(unitTypeId)
+               : this.readOutside(Column.SPACE_PROVIDED, unitTypeId, unitTypeId);
     }
 
     /**
-     * @param unitTypeIdentifier the units.dat entry
+     * @param unitTypeId the units.dat entry
      * @return the score for producing the unit
      */
-    public int getBuildScore(int unitTypeIdentifier) {
+    public int getBuildScore(int unitTypeId) {
         DatColumn values = this.buildScore;
 
-        return unitTypeIdentifier >= 0 && unitTypeIdentifier < values.getLength()
-               ? values.get(unitTypeIdentifier)
-               : this.readOutside(Column.BUILD_SCORE, unitTypeIdentifier, unitTypeIdentifier);
+        return unitTypeId >= 0 && unitTypeId < values.getLength()
+               ? values.get(unitTypeId)
+               : this.readOutside(Column.BUILD_SCORE, unitTypeId, unitTypeId);
     }
 
     /**
-     * @param unitTypeIdentifier the units.dat entry
+     * @param unitTypeId the units.dat entry
      * @return the score for destroying the unit
      */
-    public int getDestroyScore(int unitTypeIdentifier) {
+    public int getDestroyScore(int unitTypeId) {
         DatColumn values = this.destroyScore;
 
-        return unitTypeIdentifier >= 0 && unitTypeIdentifier < values.getLength()
-               ? values.get(unitTypeIdentifier)
-               : this.readOutside(Column.DESTROY_SCORE, unitTypeIdentifier, unitTypeIdentifier);
+        return unitTypeId >= 0 && unitTypeId < values.getLength()
+               ? values.get(unitTypeId)
+               : this.readOutside(Column.DESTROY_SCORE, unitTypeId, unitTypeId);
     }
 
     /**
-     * @param unitTypeIdentifier the units.dat entry
+     * @param unitTypeId the units.dat entry
      * @return the map string index of the unit name, {@code 0} for the default name
      */
-    public int getMapStringIndex(int unitTypeIdentifier) {
+    public int getMapStringIndex(int unitTypeId) {
         DatColumn values = this.mapStringIndex;
 
-        return unitTypeIdentifier >= 0 && unitTypeIdentifier < values.getLength()
-               ? values.get(unitTypeIdentifier)
-               : this.readOutside(Column.MAP_STRING_INDEX, unitTypeIdentifier, unitTypeIdentifier);
+        return unitTypeId >= 0 && unitTypeId < values.getLength()
+               ? values.get(unitTypeId)
+               : this.readOutside(Column.MAP_STRING_INDEX, unitTypeId, unitTypeId);
     }
 
     /**
-     * @param unitTypeIdentifier the units.dat entry
+     * @param unitTypeId the units.dat entry
      * @return non-zero if the unit belongs to Brood War
      */
-    public int getBroodWarFlag(int unitTypeIdentifier) {
+    public int getBroodWarFlag(int unitTypeId) {
         DatColumn values = this.broodWarFlag;
 
-        return unitTypeIdentifier >= 0 && unitTypeIdentifier < values.getLength()
-               ? values.get(unitTypeIdentifier)
-               : this.readOutside(Column.BROOD_WAR_FLAG, unitTypeIdentifier, unitTypeIdentifier);
+        return unitTypeId >= 0 && unitTypeId < values.getLength()
+               ? values.get(unitTypeId)
+               : this.readOutside(Column.BROOD_WAR_FLAG, unitTypeId, unitTypeId);
     }
 
     /**
-     * @param unitTypeIdentifier the units.dat entry
+     * @param unitTypeId the units.dat entry
      * @return the editor availability flags
      */
-    public int getAvailabilityFlags(int unitTypeIdentifier) {
+    public int getAvailabilityFlags(int unitTypeId) {
         DatColumn values = this.availabilityFlags;
 
-        return unitTypeIdentifier >= 0 && unitTypeIdentifier < values.getLength()
-               ? values.get(unitTypeIdentifier)
-               : this.readOutside(Column.AVAILABILITY_FLAGS, unitTypeIdentifier, unitTypeIdentifier);
+        return unitTypeId >= 0 && unitTypeId < values.getLength()
+               ? values.get(unitTypeId)
+               : this.readOutside(Column.AVAILABILITY_FLAGS, unitTypeId, unitTypeId);
     }
 
     /**
      * Reads the trait mask of a unit type, the bits of {@link UnitTraitFlags}. A type outside the column has no trait.
      *
-     * @param unitTypeIdentifier the units.dat entry
+     * @param unitTypeId the units.dat entry
      * @return the trait mask, {@code 0} for a type outside the column
      */
-    public int getTraits(int unitTypeIdentifier) {
+    public int getTraits(int unitTypeId) {
         DatColumn values = this.traits;
 
-        return unitTypeIdentifier >= 0 && unitTypeIdentifier < values.getLength()
-               ? values.get(unitTypeIdentifier)
-               : this.readAddedTrait(TraitColumn.TRAITS, unitTypeIdentifier, 0);
+        return unitTypeId >= 0 && unitTypeId < values.getLength()
+               ? values.get(unitTypeId)
+               : this.readAddedTrait(TraitColumn.TRAITS, unitTypeId, 0);
     }
 
     /**
-     * @param unitTypeIdentifier the units.dat entry
+     * @param unitTypeId the units.dat entry
      * @return {@code true} if the type is a Ghost type ({@link UnitTraitFlags#GHOST}), {@code false} otherwise
      */
-    public boolean isGhost(int unitTypeIdentifier) {
-        return (this.getTraits(unitTypeIdentifier) & UnitTraitFlags.GHOST) != 0;
+    public boolean isGhost(int unitTypeId) {
+        return (this.getTraits(unitTypeId) & UnitTraitFlags.GHOST) != 0;
     }
 
     /**
-     * @param unitTypeIdentifier the units.dat entry
+     * @param unitTypeId the units.dat entry
      * @return {@code true} if a Zerg building morphs into the type ({@link UnitTraitFlags#BUILDING_MORPH_RESULT}), {@code false} otherwise
      */
-    public boolean isBuildingMorphType(int unitTypeIdentifier) {
-        return (this.getTraits(unitTypeIdentifier) & UnitTraitFlags.BUILDING_MORPH_RESULT) != 0;
+    public boolean isBuildingMorphType(int unitTypeId) {
+        return (this.getTraits(unitTypeId) & UnitTraitFlags.BUILDING_MORPH_RESULT) != 0;
     }
 
     /**
-     * @param unitTypeIdentifier the units.dat entry
+     * @param unitTypeId the units.dat entry
      * @return {@code true} if the type has a hangar ({@link UnitTraitFlags#HANGAR}), {@code false} otherwise
      */
-    public boolean hasHangar(int unitTypeIdentifier) {
-        return (this.getTraits(unitTypeIdentifier) & UnitTraitFlags.HANGAR) != 0;
+    public boolean hasHangar(int unitTypeId) {
+        return (this.getTraits(unitTypeId) & UnitTraitFlags.HANGAR) != 0;
     }
 
     /**
-     * @param unitTypeIdentifier the units.dat entry
+     * @param unitTypeId the units.dat entry
      * @return {@code true} if the hangar of the type holds Interceptors ({@link UnitTraitFlags#INTERCEPTOR_HANGAR}), {@code false} otherwise
      */
-    public boolean isCarrier(int unitTypeIdentifier) {
-        return (this.getTraits(unitTypeIdentifier) & UnitTraitFlags.INTERCEPTOR_HANGAR) != 0;
+    public boolean isCarrier(int unitTypeId) {
+        return (this.getTraits(unitTypeId) & UnitTraitFlags.INTERCEPTOR_HANGAR) != 0;
     }
 
     /**
-     * @param unitTypeIdentifier the units.dat entry
+     * @param unitTypeId the units.dat entry
      * @return {@code true} if the hangar of the type holds Scarabs ({@link UnitTraitFlags#SCARAB_HANGAR}), {@code false} otherwise
      */
-    public boolean isReaver(int unitTypeIdentifier) {
-        return (this.getTraits(unitTypeIdentifier) & UnitTraitFlags.SCARAB_HANGAR) != 0;
+    public boolean isReaver(int unitTypeId) {
+        return (this.getTraits(unitTypeId) & UnitTraitFlags.SCARAB_HANGAR) != 0;
     }
 
     /**
-     * @param unitTypeIdentifier the units.dat entry
+     * @param unitTypeId the units.dat entry
      * @return {@code true} if the type is an egg that morphs into the queued type ({@link UnitTraitFlags#EGG}), {@code false} otherwise
      */
-    public boolean isEgg(int unitTypeIdentifier) {
-        return (this.getTraits(unitTypeIdentifier) & UnitTraitFlags.EGG) != 0;
+    public boolean isEgg(int unitTypeId) {
+        return (this.getTraits(unitTypeId) & UnitTraitFlags.EGG) != 0;
     }
 
     /**
-     * @param unitTypeIdentifier the units.dat entry
+     * @param unitTypeId the units.dat entry
      * @return {@code true} if the type is a gas structure ({@link UnitTraitFlags#GAS_STRUCTURE}), {@code false} otherwise
      */
-    public boolean isGasStructure(int unitTypeIdentifier) {
-        return (this.getTraits(unitTypeIdentifier) & UnitTraitFlags.GAS_STRUCTURE) != 0;
+    public boolean isGasStructure(int unitTypeId) {
+        return (this.getTraits(unitTypeId) & UnitTraitFlags.GAS_STRUCTURE) != 0;
     }
 
     /**
-     * @param unitTypeIdentifier the units.dat entry
+     * @param unitTypeId the units.dat entry
      * @return {@code true} if the type is the Larva or an egg ({@link UnitTraitFlags#LARVA_OR_EGG}), {@code false} otherwise
      */
-    public boolean isLarvaOrEgg(int unitTypeIdentifier) {
-        return (this.getTraits(unitTypeIdentifier) & UnitTraitFlags.LARVA_OR_EGG) != 0;
+    public boolean isLarvaOrEgg(int unitTypeId) {
+        return (this.getTraits(unitTypeId) & UnitTraitFlags.LARVA_OR_EGG) != 0;
     }
 
     /**
-     * @param unitTypeIdentifier the units.dat entry
+     * @param unitTypeId the units.dat entry
      * @return {@code true} if the type is a mineral field ({@link UnitTraitFlags#MINERAL_FIELD}), {@code false} otherwise
      */
-    public boolean isMineralField(int unitTypeIdentifier) {
-        return (this.getTraits(unitTypeIdentifier) & UnitTraitFlags.MINERAL_FIELD) != 0;
+    public boolean isMineralField(int unitTypeId) {
+        return (this.getTraits(unitTypeId) & UnitTraitFlags.MINERAL_FIELD) != 0;
     }
 
     /**
-     * @param unitTypeIdentifier the units.dat entry
+     * @param unitTypeId the units.dat entry
      * @return {@code true} if the type is a rally producer ({@link UnitTraitFlags#RALLY_PRODUCER}), {@code false} otherwise
      */
-    public boolean isRallyProducer(int unitTypeIdentifier) {
-        return (this.getTraits(unitTypeIdentifier) & UnitTraitFlags.RALLY_PRODUCER) != 0;
+    public boolean isRallyProducer(int unitTypeId) {
+        return (this.getTraits(unitTypeId) & UnitTraitFlags.RALLY_PRODUCER) != 0;
     }
 
     /**
-     * @param unitTypeIdentifier the units.dat entry
+     * @param unitTypeId the units.dat entry
      * @return {@code true} if the type is a beacon ({@link UnitTraitFlags#BEACON}), {@code false} otherwise
      */
-    public boolean isBeacon(int unitTypeIdentifier) {
-        return (this.getTraits(unitTypeIdentifier) & UnitTraitFlags.BEACON) != 0;
+    public boolean isBeacon(int unitTypeId) {
+        return (this.getTraits(unitTypeId) & UnitTraitFlags.BEACON) != 0;
     }
 
     /**
-     * @param unitTypeIdentifier the units.dat entry
+     * @param unitTypeId the units.dat entry
      * @return {@code true} if the type is a Vulture type ({@link UnitTraitFlags#VULTURE}), {@code false} otherwise
      */
-    public boolean isVulture(int unitTypeIdentifier) {
-        return (this.getTraits(unitTypeIdentifier) & UnitTraitFlags.VULTURE) != 0;
+    public boolean isVulture(int unitTypeId) {
+        return (this.getTraits(unitTypeId) & UnitTraitFlags.VULTURE) != 0;
     }
 
     /**
-     * @param unitTypeIdentifier the units.dat entry
+     * @param unitTypeId the units.dat entry
      * @return {@code true} if the type is a map doodad unit ({@link UnitTraitFlags#MAP_DOODAD}), {@code false} otherwise
      */
-    public boolean isMapDoodad(int unitTypeIdentifier) {
-        return (this.getTraits(unitTypeIdentifier) & UnitTraitFlags.MAP_DOODAD) != 0;
+    public boolean isMapDoodad(int unitTypeId) {
+        return (this.getTraits(unitTypeId) & UnitTraitFlags.MAP_DOODAD) != 0;
     }
 
     /**
-     * @param unitTypeIdentifier the units.dat entry
+     * @param unitTypeId the units.dat entry
      * @return {@code true} if the type is a trap ({@link UnitTraitFlags#TRAP}), {@code false} otherwise
      */
-    public boolean isTrap(int unitTypeIdentifier) {
-        return (this.getTraits(unitTypeIdentifier) & UnitTraitFlags.TRAP) != 0;
+    public boolean isTrap(int unitTypeId) {
+        return (this.getTraits(unitTypeId) & UnitTraitFlags.TRAP) != 0;
     }
 
     /**
-     * @param unitTypeIdentifier the units.dat entry
+     * @param unitTypeId the units.dat entry
      * @return {@code true} if the type is a map revealer ({@link UnitTraitFlags#MAP_REVEALER}), {@code false} otherwise
      */
-    public boolean isMapRevealer(int unitTypeIdentifier) {
-        return (this.getTraits(unitTypeIdentifier) & UnitTraitFlags.MAP_REVEALER) != 0;
+    public boolean isMapRevealer(int unitTypeId) {
+        return (this.getTraits(unitTypeId) & UnitTraitFlags.MAP_REVEALER) != 0;
     }
 
     /**
-     * @param unitTypeIdentifier the units.dat entry
+     * @param unitTypeId the units.dat entry
      * @return {@code true} if the type is a hangar unit ({@link UnitTraitFlags#HANGAR_UNIT}), {@code false} otherwise
      */
-    public boolean isHangarUnit(int unitTypeIdentifier) {
-        return (this.getTraits(unitTypeIdentifier) & UnitTraitFlags.HANGAR_UNIT) != 0;
+    public boolean isHangarUnit(int unitTypeId) {
+        return (this.getTraits(unitTypeId) & UnitTraitFlags.HANGAR_UNIT) != 0;
     }
 
     /**
-     * @param unitTypeIdentifier the units.dat entry
+     * @param unitTypeId the units.dat entry
      * @return {@code true} if the type never collides with other units ({@link UnitTraitFlags#COLLISION_FREE}), {@code false} otherwise
      */
-    public boolean isCollisionFree(int unitTypeIdentifier) {
-        return (this.getTraits(unitTypeIdentifier) & UnitTraitFlags.COLLISION_FREE) != 0;
+    public boolean isCollisionFree(int unitTypeId) {
+        return (this.getTraits(unitTypeId) & UnitTraitFlags.COLLISION_FREE) != 0;
     }
 
     /**
-     * @param unitTypeIdentifier the units.dat entry
-     * @return {@code true} if the sprite visibility of the type follows the building rules ({@link UnitTraitFlags#BUILDING_VISIBILITY}),
-     * {@code false} otherwise
+     * @param unitTypeId the units.dat entry
+     * @return {@code true} if the sprite visibility of the type follows the building rules ({@link UnitTraitFlags#BUILDING_VISIBILITY}), {@code false} otherwise
      */
-    public boolean hasBuildingVisibility(int unitTypeIdentifier) {
-        return (this.getTraits(unitTypeIdentifier) & UnitTraitFlags.BUILDING_VISIBILITY) != 0;
+    public boolean hasBuildingVisibility(int unitTypeId) {
+        return (this.getTraits(unitTypeId) & UnitTraitFlags.BUILDING_VISIBILITY) != 0;
     }
 
     /**
-     * @param unitTypeIdentifier the units.dat entry
+     * @param unitTypeId the units.dat entry
      * @return {@code true} if the type has no sight of its own ({@link UnitTraitFlags#SIGHTLESS}), {@code false} otherwise
      */
-    public boolean isSightless(int unitTypeIdentifier) {
-        return (this.getTraits(unitTypeIdentifier) & UnitTraitFlags.SIGHTLESS) != 0;
+    public boolean isSightless(int unitTypeId) {
+        return (this.getTraits(unitTypeId) & UnitTraitFlags.SIGHTLESS) != 0;
     }
 
     /**
-     * @param unitTypeIdentifier the units.dat entry
+     * Marks a unit type as sightless ({@link UnitTraitFlags#SIGHTLESS}) or clears the mark, in the trait column of this view: a unit of a sightless
+     * type reveals no tile, also not to its owner, whatever its sight range. The mark changes only the game whose columns this view reads, and a
+     * saved game does not hold it.
+     *
+     * @param unitTypeId the units.dat entry, a native or an added unit type
+     * @param sightless  {@code true} to mark the type sightless, {@code false} to clear the mark
+     * @throws IndexOutOfBoundsException if the id is neither a native nor an added unit type
+     */
+    public void setSightless(int unitTypeId, boolean sightless) {
+        int added = unitTypeId - FIRST_ADDED_TYPE;
+        DatColumn values;
+        int element;
+
+        if (unitTypeId >= 0 && unitTypeId < this.traits.getLength()) {
+            values  = this.traits;
+            element = unitTypeId;
+        } else if (added >= 0 && added < this.addedCount) {
+            values  = this.addedTraitColumns[TraitColumn.TRAITS.ordinal()];
+            element = added;
+        } else {
+            throw Exceptions.newIndexOutOfBoundsException("The unit type {0} is neither a native nor an added unit type.", unitTypeId);
+        }
+
+        int traits = values.get(element);
+
+        values.set(element, sightless ? traits | UnitTraitFlags.SIGHTLESS : traits & ~UnitTraitFlags.SIGHTLESS);
+    }
+
+    /**
+     * @param unitTypeId the units.dat entry
      * @return {@code true} if a cloaking field never cloaks the type ({@link UnitTraitFlags#CLOAK_FIELD_EXEMPT}), {@code false} otherwise
      */
-    public boolean isCloakFieldExempt(int unitTypeIdentifier) {
-        return (this.getTraits(unitTypeIdentifier) & UnitTraitFlags.CLOAK_FIELD_EXEMPT) != 0;
+    public boolean isCloakFieldExempt(int unitTypeId) {
+        return (this.getTraits(unitTypeId) & UnitTraitFlags.CLOAK_FIELD_EXEMPT) != 0;
     }
 
     /**
-     * @param unitTypeIdentifier the units.dat entry
-     * @return {@code true} if the order timer of the type restarts whenever its ground weapon cooldown is over
-     * ({@link UnitTraitFlags#COOLDOWN_ORDER_TIMER}), {@code false} otherwise
+     * @param unitTypeId the units.dat entry
+     * @return {@code true} if the order timer of the type restarts whenever its ground weapon cooldown is over ({@link UnitTraitFlags#COOLDOWN_ORDER_TIMER}), {@code false} otherwise
      */
-    public boolean hasCooldownOrderTimer(int unitTypeIdentifier) {
-        return (this.getTraits(unitTypeIdentifier) & UnitTraitFlags.COOLDOWN_ORDER_TIMER) != 0;
+    public boolean hasCooldownOrderTimer(int unitTypeId) {
+        return (this.getTraits(unitTypeId) & UnitTraitFlags.COOLDOWN_ORDER_TIMER) != 0;
     }
 
     /**
-     * @param unitTypeIdentifier the units.dat entry
+     * @param unitTypeId the units.dat entry
      * @return {@code true} if the type takes no part in the flyer repulsion ({@link UnitTraitFlags#NO_AIR_REPULSION}), {@code false} otherwise
      */
-    public boolean isAirRepulsionExempt(int unitTypeIdentifier) {
-        return (this.getTraits(unitTypeIdentifier) & UnitTraitFlags.NO_AIR_REPULSION) != 0;
+    public boolean isAirRepulsionExempt(int unitTypeId) {
+        return (this.getTraits(unitTypeId) & UnitTraitFlags.NO_AIR_REPULSION) != 0;
     }
 
     /**
-     * @param unitTypeIdentifier the units.dat entry
+     * @param unitTypeId the units.dat entry
      * @return {@code true} if the type never blocks a local path ({@link UnitTraitFlags#PATH_TRANSPARENT}), {@code false} otherwise
      */
-    public boolean isPathTransparent(int unitTypeIdentifier) {
-        return (this.getTraits(unitTypeIdentifier) & UnitTraitFlags.PATH_TRANSPARENT) != 0;
+    public boolean isPathTransparent(int unitTypeId) {
+        return (this.getTraits(unitTypeId) & UnitTraitFlags.PATH_TRANSPARENT) != 0;
     }
 
     /**
      * Reads the energy a unit type starts with when it is initialized.
      *
-     * @param unitTypeIdentifier the units.dat entry
-     * @return the initial energy with eight fraction bits, or {@link #DEFAULT_INITIAL_ENERGY} for a type that starts with its default share of
-     * its maximum energy, also outside the column
+     * @param unitTypeId the units.dat entry
+     * @return the initial energy with eight fraction bits, or {@link #DEFAULT_INITIAL_ENERGY} for a type that starts with its default share of its maximum energy, also outside the column
      */
-    public int getInitialEnergy(int unitTypeIdentifier) {
+    public int getInitialEnergy(int unitTypeId) {
         DatColumn values = this.initialEnergy;
 
-        return unitTypeIdentifier >= 0 && unitTypeIdentifier < values.getLength()
-               ? values.get(unitTypeIdentifier)
-               : this.readAddedTrait(TraitColumn.INITIAL_ENERGY, unitTypeIdentifier, DEFAULT_INITIAL_ENERGY);
+        return unitTypeId >= 0 && unitTypeId < values.getLength()
+               ? values.get(unitTypeId)
+               : this.readAddedTrait(TraitColumn.INITIAL_ENERGY, unitTypeId, DEFAULT_INITIAL_ENERGY);
     }
 
     /**
      * Reads the ammunition (Spider Mines) a unit type starts with when its storage is created.
      *
-     * @param unitTypeIdentifier the units.dat entry
+     * @param unitTypeId the units.dat entry
      * @return the initial ammunition, {@code 0} for a type that starts with none or outside the column
      */
-    public int getInitialAmmunition(int unitTypeIdentifier) {
+    public int getInitialAmmunition(int unitTypeId) {
         DatColumn values = this.initialAmmunition;
 
-        return unitTypeIdentifier >= 0 && unitTypeIdentifier < values.getLength()
-               ? values.get(unitTypeIdentifier)
-               : this.readAddedTrait(TraitColumn.INITIAL_AMMUNITION, unitTypeIdentifier, 0);
+        return unitTypeId >= 0 && unitTypeId < values.getLength()
+               ? values.get(unitTypeId)
+               : this.readAddedTrait(TraitColumn.INITIAL_AMMUNITION, unitTypeId, 0);
     }
 
     /**
      * Reads the top speed a unit type moves at with a net speed bonus instead of the raised speed of other types.
      *
-     * @param unitTypeIdentifier the units.dat entry
+     * @param unitTypeId the units.dat entry
      * @return the upgraded top speed with eight fraction bits, {@code 0} for a type without one or outside the column
      */
-    public int getUpgradedTopSpeed(int unitTypeIdentifier) {
+    public int getUpgradedTopSpeed(int unitTypeId) {
         DatColumn values = this.upgradedTopSpeed;
 
-        return unitTypeIdentifier >= 0 && unitTypeIdentifier < values.getLength()
-               ? values.get(unitTypeIdentifier)
-               : this.readAddedTrait(TraitColumn.UPGRADED_TOP_SPEED, unitTypeIdentifier, 0);
+        return unitTypeId >= 0 && unitTypeId < values.getLength()
+               ? values.get(unitTypeId)
+               : this.readAddedTrait(TraitColumn.UPGRADED_TOP_SPEED, unitTypeId, 0);
     }
 
     /**
      * Reads the hangar capacity of a unit type before its stat modifiers.
      *
-     * @param unitTypeIdentifier the units.dat entry
+     * @param unitTypeId the units.dat entry
      * @return the base hangar capacity, {@code 0} for a type without a hangar or outside the column
      */
-    public int getHangarCapacity(int unitTypeIdentifier) {
+    public int getHangarCapacity(int unitTypeId) {
         DatColumn values = this.hangarCapacity;
 
-        return unitTypeIdentifier >= 0 && unitTypeIdentifier < values.getLength()
-               ? values.get(unitTypeIdentifier)
-               : this.readAddedTrait(TraitColumn.HANGAR_CAPACITY, unitTypeIdentifier, 0);
+        return unitTypeId >= 0 && unitTypeId < values.getLength()
+               ? values.get(unitTypeId)
+               : this.readAddedTrait(TraitColumn.HANGAR_CAPACITY, unitTypeId, 0);
     }
 
     /**
      * Reads the upgrade the owner of a unit type needs before the type carries units in its transport space.
      *
-     * @param unitTypeIdentifier the units.dat entry
+     * @param unitTypeId the units.dat entry
      * @return the upgrades.dat entry, {@link ScrUpgradeIds#NONE} for a type that needs none or outside the column
      */
-    public int getTransportUpgrade(int unitTypeIdentifier) {
+    public int getTransportUpgrade(int unitTypeId) {
         DatColumn values = this.transportUpgrade;
 
-        return unitTypeIdentifier >= 0 && unitTypeIdentifier < values.getLength()
-               ? values.get(unitTypeIdentifier)
-               : this.readAddedTrait(TraitColumn.TRANSPORT_UPGRADE, unitTypeIdentifier, ScrUpgradeIds.NONE);
+        return unitTypeId >= 0 && unitTypeId < values.getLength()
+               ? values.get(unitTypeId)
+               : this.readAddedTrait(TraitColumn.TRANSPORT_UPGRADE, unitTypeId, ScrUpgradeIds.NONE);
     }
 
     /**
@@ -1641,13 +1677,13 @@ public final class ScrUnitTypeView {
     /**
      * Reads a column value of an id outside the column: the added column for an added unit type, the overrun reader for every other id.
      *
-     * @param column             the column
-     * @param unitTypeIdentifier the unit type id
-     * @param element            the element of the id in the column, outside it
+     * @param column     the column
+     * @param unitTypeId the unit type id
+     * @param element    the element of the id in the column, outside it
      * @return the value
      */
-    private int readOutside(@NotNull Column column, int unitTypeIdentifier, int element) {
-        int added = unitTypeIdentifier - FIRST_ADDED_TYPE;
+    private int readOutside(@NotNull Column column, int unitTypeId, int element) {
+        int added = unitTypeId - FIRST_ADDED_TYPE;
 
         return added >= 0 && added < this.addedCount ? this.addedColumns[column.ordinal()].get(added) : this.overrunReader.read(column, element);
     }
@@ -1655,13 +1691,13 @@ public final class ScrUnitTypeView {
     /**
      * Reads a trait column value of an id outside the trait column: the added trait column for an added unit type, the default for every other id.
      *
-     * @param column             the trait column
-     * @param unitTypeIdentifier the unit type id
-     * @param defaultValue       the value of an id that is not an added type
+     * @param column       the trait column
+     * @param unitTypeId   the unit type id
+     * @param defaultValue the value of an id that is not an added type
      * @return the value
      */
-    private int readAddedTrait(@NotNull TraitColumn column, int unitTypeIdentifier, int defaultValue) {
-        int added = unitTypeIdentifier - FIRST_ADDED_TYPE;
+    private int readAddedTrait(@NotNull TraitColumn column, int unitTypeId, int defaultValue) {
+        int added = unitTypeId - FIRST_ADDED_TYPE;
 
         return added >= 0 && added < this.addedCount ? this.addedTraitColumns[column.ordinal()].get(added) : defaultValue;
     }

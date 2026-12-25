@@ -4,13 +4,14 @@ import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 
 /**
- * Checks byte and word truncation in image storage and the unsigned byte wait.
+ * Checks BYTE and WORD truncation in image storage and the unsigned BYTE wait.
  */
 final class SpriteImageTest {
     /**
      * The image type of the fixture image, which the field widths do not depend on.
      */
     private static final int IMAGE_TYPE = 0;
+
     /**
      * An int with every bit set, which a signed byte field also reads back.
      */
@@ -39,22 +40,24 @@ final class SpriteImageTest {
      * A value past the byte range whose low byte is {@code 1}.
      */
     private static final int BYTE_OVERFLOW = 257;
+
     /**
-     * The largest unsigned word.
+     * The largest unsigned WORD.
      */
     private static final int UNSIGNED_WORD_MAXIMUM = 65535;
     /**
-     * A value past the word range whose low word is {@code 1}.
+     * A value past the WORD range whose low WORD is {@code 1}.
      */
     private static final int WORD_OVERFLOW = 65537;
     /**
-     * The low byte of {@link #BYTE_OVERFLOW} and the low word of {@link #WORD_OVERFLOW}.
+     * The low byte of {@link #BYTE_OVERFLOW} and the low WORD of {@link #WORD_OVERFLOW}.
      */
     private static final int OVERFLOW_LOW_BITS = 1;
     /**
-     * The frame index of the largest unsigned word base plus offset {@code 1}, which wraps to a word.
+     * The frame index of the largest unsigned WORD base plus offset {@code 1}, which wraps to a WORD.
      */
     private static final int WRAPPED_FRAME_INDEX = 0;
+
     /**
      * The largest wait byte.
      */

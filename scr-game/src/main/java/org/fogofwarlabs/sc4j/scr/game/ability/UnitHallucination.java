@@ -6,7 +6,6 @@ import org.fogofwarlabs.sc4j.scr.content.ScrUnitIds;
 import org.fogofwarlabs.sc4j.scr.data.type.ScrUnitTypeView;
 import org.fogofwarlabs.sc4j.scr.data.type.constant.ButtonSetIds;
 import org.fogofwarlabs.sc4j.scr.data.type.constant.UnitTypeFlags;
-import org.fogofwarlabs.sc4j.scr.game.ai.UnitStrengthTable;
 import org.fogofwarlabs.sc4j.scr.game.order.ScrOrderSystem;
 import org.fogofwarlabs.sc4j.scr.game.player.UnitAccounting;
 import org.fogofwarlabs.sc4j.scr.game.production.UnitMorphing;
@@ -14,15 +13,16 @@ import org.fogofwarlabs.sc4j.scr.game.sprite.Sprite;
 import org.fogofwarlabs.sc4j.scr.game.sprite.SpriteImage;
 import org.fogofwarlabs.sc4j.scr.game.state.Game;
 import org.fogofwarlabs.sc4j.scr.game.unit.Unit;
+import org.fogofwarlabs.sc4j.scr.game.unit.UnitCreationContext;
 import org.fogofwarlabs.sc4j.scr.game.unit.UnitStatusFlags;
 import org.jetbrains.annotations.NotNull;
 
 /**
  * Initializes newly constructed hallucinations and converts preplaced units into hallucinations.
  * <p>
- * Created hallucinations leave ordinary accounting and become completed at full hit points before receiving their human idle order. Preplaced
- * conversion also removes completed accounting, updates drawing and strengths, sets the secondary order and converts turrets and stored Scarabs or
- * releases Interceptors.
+ * A created hallucination and its subunit leave ordinary accounting and become completed at full hit points before receiving their human idle
+ * order; then drawing, strengths and the secondary order are updated. Preplaced conversion also removes completed accounting and sets the removal
+ * timer, keeps the hit points and the completion state, and converts stored Scarabs or releases Interceptors.
  */
 public final class UnitHallucination {
     /**
@@ -70,41 +70,66 @@ public final class UnitHallucination {
     }
 
     /**
-     * Initializes a newly constructed unit as a completed hallucination with full hit points and its human idle order.
+     * @param unit the hallucination
+     * @return {@code true} if the local view draws the hallucination as one: a replay or observer view, or the local player owns it, {@code false} otherwise
+     */
+    public boolean isDrawnAsHallucination(@NotNull Unit unit) {
+        UnitCreationContext creation = this.game.getUnitSystem().getUnitCreationContext();
+
+        return this.game.getLocalVision().isReplayOrObserver() || (creation != null && unit.getOwnerIndex() == creation.getLocalPlayer());
+    }
+
+    /**
+     * Initializes a newly constructed unit, then its subunit, as a completed hallucination with full hit points and its human idle order.
+     * <p>
+     * Each one takes the hallucination draw function when the local view draws it as a hallucination ({@link #isDrawnAsHallucination}). A unit
+     * that is no subunit then refreshes its strengths and receives the {@link ScrOrderIds#HALLUCINATION2} secondary order.
      *
      * @param unit                       the newly constructed unit
      * @param preserveNegativeTypeCounts the accounting compatibility flag
      * @param instructionLimit           the idle order budget
-     * @throws UnsupportedOperationException if initialized unit accounting is absent
+     * @throws UnsupportedOperationException if initialized unit accounting or the strength tables are absent, or a hallucination drawn as one has no sprite
      * @throws NullPointerException          if the world was built without game data
      */
     public void initializeCreatedHallucination(@NotNull Unit unit, boolean preserveNegativeTypeCounts, int instructionLimit) {
         ScrUnitTypeView units = this.game.requireGameData().getUnitTypes();
         UnitAccounting accounting = this.game.getPlayerTable().requireUnitAccounting();
 
-        accounting.update(unit, units, -1, preserveNegativeTypeCounts);
-        UnitMorphing.writeButtonSet(units, unit, ButtonSetIds.MIXED_UNITS);
+        for (Unit current = unit; current != null; current = current.getSubunit()) {
+            accounting.update(current, units, -1, preserveNegativeTypeCounts);
+            UnitMorphing.writeButtonSet(units, current, ButtonSetIds.MIXED_UNITS);
 
-        int hitPoints = units.getHitPoints(unit.getUnitId());
+            int hitPoints = this.game.getUnitHealth().getMaximumHitPoints(current);
 
-        unit.setStatus(unit.getStatus() | UnitStatusFlags.HALLUCINATION | UnitStatusFlags.COMPLETED);
-        unit.setHitPoints(hitPoints);
-        accounting.update(unit, units, 1, preserveNegativeTypeCounts);
-        accounting.updateCompleted(unit, units, 1, false, this.game.getPlayerTable().getProductionStatistics());
-        this.game.getOrders().issueUntargeted(unit, units.getHumanIdleOrder(unit.getUnitId()), instructionLimit);
+            current.setStatus(current.getStatus() | UnitStatusFlags.HALLUCINATION | UnitStatusFlags.COMPLETED);
+            current.setHitPoints(hitPoints);
+            accounting.update(current, units, 1, preserveNegativeTypeCounts);
+            accounting.updateCompleted(current, units, 1, false, this.game.getPlayerTable().getProductionStatistics());
+            this.game.getOrders().issueUntargeted(current, units.getHumanIdleOrder(current.getUnitId()), instructionLimit);
+
+            if (this.isDrawnAsHallucination(current)) {
+                this.applyHallucinationDrawing(current);
+            }
+
+            if ((units.getFlags(current.getUnitId()) & UnitTypeFlags.SUBUNIT) != 0) {
+                return;
+            }
+
+            this.game.requireUnitStrengthTable().update(this.game, current, units);
+
+            ScrOrderSystem.setSecondaryOrder(current, ScrOrderIds.HALLUCINATION2);
+        }
     }
 
     /**
-     * Converts a unit, its subunit and a Reaver's stored Scarabs into hallucinations.
+     * Converts a unit, its subunit and a Reaver's stored Scarabs into hallucinations. A Carrier releases its Interceptors.
      *
      * @param unit                       the unit to convert
      * @param preserveNegativeTypeCounts the accounting compatibility flag
      * @param replayObservation          whether the game is observed as a replay (every player is seen)
-     * @param localPlayer                the local player
+     * @param localPlayer                the player slot of the local player
      * @param instructionLimit           the order budget of killed Interceptors
-     * @throws UnsupportedOperationException if the unit type is past {@link ScrUnitIds#NONE}, the unit accounting or the strength tables are absent,
-     *                                       the unit's sprite is missing when the unit is drawn, or a Reaver's hangar count exceeds its stored
-     *                                       Scarabs
+     * @throws UnsupportedOperationException if the unit type is past {@link ScrUnitIds#NONE} and is no added type, required state is absent or a Reaver has fewer stored Scarabs than its hangar count
      * @throws NullPointerException          if the world was built without game data
      */
     public void convertToHallucination(@NotNull Unit unit,
@@ -118,8 +143,7 @@ public final class UnitHallucination {
         int unitType = unit.getUnitId();
 
         if (unitType > ScrUnitIds.NONE && !units.isAddedType(unitType)) {
-            throw Exceptions.newUnsupportedOperationException("Hallucination of unit type {0} past {1} is not modeled.",
-                                                              unitType, ScrUnitIds.NONE);
+            throw Exceptions.newUnsupportedOperationException("Hallucination of unit type {0} past {1} is not modeled.", unitType, ScrUnitIds.NONE);
         }
 
         int specialFlags = units.getFlags(unitType);
@@ -134,22 +158,7 @@ public final class UnitHallucination {
         accounting.updateCompleted(unit, units, 1, false, this.game.getPlayerTable().getProductionStatistics());
 
         if (replayObservation || unit.getOwnerIndex() == localPlayer) {
-            Sprite sprite = unit.getSpriteOrNull();
-
-            if (sprite == null) {
-                throw Exceptions.newUnsupportedOperationException("Hallucination drawing requires the unit sprite.");
-            }
-
-            for (SpriteImage image : sprite.getImages()) {
-                if ((image.getModifier() & KEPT_MODIFIER_MASK) != 0) {
-                    continue;
-                }
-
-                // The first modifier data is cleared with the modifier.
-                image.setFlags(image.getFlags() | SpriteImage.FLAG_REDRAW);
-                image.setModifier(SpriteImage.MODIFIER_HALLUCINATION);
-                image.setModifierData1(0);
-            }
+            this.applyHallucinationDrawing(unit);
         }
 
         if ((specialFlags & UnitTypeFlags.SUBUNIT) != 0) {
@@ -158,13 +167,7 @@ public final class UnitHallucination {
 
         setRemovalTimer(unit, HALLUCINATION_REMOVAL_TIMER);
 
-        UnitStrengthTable strength = this.game.getUnitStrengthTable();
-
-        if (strength == null) {
-            throw Exceptions.newUnsupportedOperationException("Hallucination strength refresh requires the strength tables.");
-        }
-
-        strength.update(this.game, unit, units);
+        this.game.requireUnitStrengthTable().update(this.game, unit, units);
 
         ScrOrderSystem.setSecondaryOrder(unit, ScrOrderIds.HALLUCINATION2);
 
@@ -188,6 +191,31 @@ public final class UnitHallucination {
             }
         } else if (this.game.requireGameData().getUnitTypes().isCarrier(unitType)) {
             this.game.getUnitHangar().releaseHangar(unit, instructionLimit);
+        }
+    }
+
+    /**
+     * Gives every image of the unit's sprite whose draw function is ordinary or the hallucination one the hallucination draw function, with
+     * redraw and cleared first modifier data.
+     *
+     * @param unit the hallucination
+     * @throws UnsupportedOperationException if the unit has no sprite
+     */
+    private void applyHallucinationDrawing(@NotNull Unit unit) {
+        Sprite sprite = unit.getSpriteOrNull();
+
+        if (sprite == null) {
+            throw Exceptions.newUnsupportedOperationException("Hallucination drawing requires the unit sprite.");
+        }
+
+        for (SpriteImage image : sprite.getImages()) {
+            if ((image.getModifier() & KEPT_MODIFIER_MASK) != 0) {
+                continue;
+            }
+
+            image.setFlags(image.getFlags() | SpriteImage.FLAG_REDRAW);
+            image.setModifier(SpriteImage.MODIFIER_HALLUCINATION);
+            image.setModifierData1(0);
         }
     }
 }

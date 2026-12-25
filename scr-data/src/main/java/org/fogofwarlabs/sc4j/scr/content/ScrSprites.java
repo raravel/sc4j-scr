@@ -1,7 +1,6 @@
 package org.fogofwarlabs.sc4j.scr.content;
 
 import org.fogofwarlabs.sc4j.base.exception.Exceptions;
-import org.fogofwarlabs.sc4j.engine.content.type.SpriteType;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
@@ -18,123 +17,123 @@ public final class ScrSprites {
      */
     public static final int COUNT = 517;
 
-    private static final @Nullable SpriteType @NotNull [] TYPES = new SpriteType[COUNT];
+    private static final @Nullable ScrSpriteType @NotNull [] TYPES = new ScrSpriteType[COUNT];
 
     /**
      * Drone (sprites.dat entry {@code 140}).
      */
-    public static final @NotNull SpriteType DRONE = create(140, "Drone");
+    public static final @NotNull ScrSpriteType DRONE = create(140, "Drone");
     /**
      * Extractor (sprites.dat entry {@code 178}).
      */
-    public static final @NotNull SpriteType EXTRACTOR = create(178, "Extractor");
+    public static final @NotNull ScrSpriteType EXTRACTOR = create(178, "Extractor");
     /**
      * Zerg Building Spawn Small (sprites.dat entry {@code 182}).
      */
-    public static final @NotNull SpriteType ZERG_BUILDING_SPAWN_SMALL = create(182, "Zerg Building Spawn Small");
+    public static final @NotNull ScrSpriteType ZERG_BUILDING_SPAWN_SMALL = create(182, "Zerg Building Spawn Small");
     /**
      * Probe (sprites.dat entry {@code 194}).
      */
-    public static final @NotNull SpriteType PROBE = create(194, "Probe");
+    public static final @NotNull ScrSpriteType PROBE = create(194, "Probe");
     /**
      * Assimilator (sprites.dat entry {@code 204}).
      */
-    public static final @NotNull SpriteType ASSIMILATOR = create(204, "Assimilator");
+    public static final @NotNull ScrSpriteType ASSIMILATOR = create(204, "Assimilator");
     /**
      * Nuke Target Dot (sprites.dat entry {@code 231}).
      */
-    public static final @NotNull SpriteType NUKE_TARGET_DOT = create(231, "Nuke Target Dot");
+    public static final @NotNull ScrSpriteType NUKE_TARGET_DOT = create(231, "Nuke Target Dot");
     /**
      * Scv (sprites.dat entry {@code 239}).
      */
-    public static final @NotNull SpriteType SCV = create(239, "Scv");
+    public static final @NotNull ScrSpriteType SCV = create(239, "Scv");
     /**
      * Refinery (sprites.dat entry {@code 263}).
      */
-    public static final @NotNull SpriteType REFINERY = create(263, "Refinery");
+    public static final @NotNull ScrSpriteType REFINERY = create(263, "Refinery");
     /**
      * Vespene Geyser (sprites.dat entry {@code 275}).
      */
-    public static final @NotNull SpriteType VESPENE_GEYSER = create(275, "Vespene Geyser");
+    public static final @NotNull ScrSpriteType VESPENE_GEYSER = create(275, "Vespene Geyser");
     /**
      * Mineral Field Type1 (sprites.dat entry {@code 279}).
      */
-    public static final @NotNull SpriteType MINERAL_FIELD_TYPE1 = create(279, "Mineral Field Type1");
+    public static final @NotNull ScrSpriteType MINERAL_FIELD_TYPE1 = create(279, "Mineral Field Type1");
     /**
      * Mineral Field Type2 (sprites.dat entry {@code 280}).
      */
-    public static final @NotNull SpriteType MINERAL_FIELD_TYPE2 = create(280, "Mineral Field Type2");
+    public static final @NotNull ScrSpriteType MINERAL_FIELD_TYPE2 = create(280, "Mineral Field Type2");
     /**
      * Mineral Field Type3 (sprites.dat entry {@code 281}).
      */
-    public static final @NotNull SpriteType MINERAL_FIELD_TYPE3 = create(281, "Mineral Field Type3");
+    public static final @NotNull ScrSpriteType MINERAL_FIELD_TYPE3 = create(281, "Mineral Field Type3");
     /**
      * White Circle Invisible (sprites.dat entry {@code 300}).
      */
-    public static final @NotNull SpriteType WHITE_CIRCLE_INVISIBLE = create(300, "White Circle Invisible");
+    public static final @NotNull ScrSpriteType WHITE_CIRCLE_INVISIBLE = create(300, "White Circle Invisible");
     /**
      * Cursor Marker (sprites.dat entry {@code 318}).
      */
-    public static final @NotNull SpriteType CURSOR_MARKER = create(318, "Cursor Marker");
+    public static final @NotNull ScrSpriteType CURSOR_MARKER = create(318, "Cursor Marker");
     /**
      * Psi Field Right Upper (sprites.dat entry {@code 321}).
      */
-    public static final @NotNull SpriteType PSI_FIELD_RIGHT_UPPER = create(321, "Psi Field Right Upper");
+    public static final @NotNull ScrSpriteType PSI_FIELD_RIGHT_UPPER = create(321, "Psi Field Right Upper");
     /**
      * Building Landing Dust Type1 (sprites.dat entry {@code 323}).
      */
-    public static final @NotNull SpriteType BUILDING_LANDING_DUST_TYPE1 = create(323, "Building Landing Dust Type1");
+    public static final @NotNull ScrSpriteType BUILDING_LANDING_DUST_TYPE1 = create(323, "Building Landing Dust Type1");
     /**
      * Stasis Field Hit (sprites.dat entry {@code 361}).
      */
-    public static final @NotNull SpriteType STASIS_FIELD_HIT = create(361, "Stasis Field Hit");
+    public static final @NotNull ScrSpriteType STASIS_FIELD_HIT = create(361, "Stasis Field Hit");
     /**
      * Ensnare (sprites.dat entry {@code 364}).
      */
-    public static final @NotNull SpriteType ENSNARE = create(364, "Ensnare");
+    public static final @NotNull ScrSpriteType ENSNARE = create(364, "Ensnare");
     /**
      * Hallucination Death1 (sprites.dat entry {@code 374}).
      */
-    public static final @NotNull SpriteType HALLUCINATION_DEATH1 = create(374, "Hallucination Death1");
+    public static final @NotNull ScrSpriteType HALLUCINATION_DEATH1 = create(374, "Hallucination Death1");
     /**
      * Bunker Overlay (sprites.dat entry {@code 377}).
      */
-    public static final @NotNull SpriteType BUNKER_OVERLAY = create(377, "Bunker Overlay");
+    public static final @NotNull ScrSpriteType BUNKER_OVERLAY = create(377, "Bunker Overlay");
     /**
      * Flame Thrower (sprites.dat entry {@code 378}).
      */
-    public static final @NotNull SpriteType FLAME_THROWER = create(378, "Flame Thrower");
+    public static final @NotNull ScrSpriteType FLAME_THROWER = create(378, "Flame Thrower");
     /**
      * Recall Field (sprites.dat entry {@code 379}).
      */
-    public static final @NotNull SpriteType RECALL_FIELD = create(379, "Recall Field");
+    public static final @NotNull ScrSpriteType RECALL_FIELD = create(379, "Recall Field");
     /**
      * Medic (sprites.dat entry {@code 489}).
      */
-    public static final @NotNull SpriteType MEDIC = create(489, "Medic");
+    public static final @NotNull ScrSpriteType MEDIC = create(489, "Medic");
     /**
      * Feedback Hit Small (sprites.dat entry {@code 500}).
      */
-    public static final @NotNull SpriteType FEEDBACK_HIT_SMALL = create(500, "Feedback Hit Small");
+    public static final @NotNull ScrSpriteType FEEDBACK_HIT_SMALL = create(500, "Feedback Hit Small");
     /**
      * White Circle2 (sprites.dat entry {@code 504}).
      */
-    public static final @NotNull SpriteType WHITE_CIRCLE2 = create(504, "White Circle2");
+    public static final @NotNull ScrSpriteType WHITE_CIRCLE2 = create(504, "White Circle2");
     /**
      * Halo Rockets Trail (sprites.dat entry {@code 505}).
      */
-    public static final @NotNull SpriteType HALO_ROCKETS_TRAIL = create(505, "Halo Rockets Trail");
+    public static final @NotNull ScrSpriteType HALO_ROCKETS_TRAIL = create(505, "Halo Rockets Trail");
     /**
      * Maelstrom Hit (sprites.dat entry {@code 514}).
      */
-    public static final @NotNull SpriteType MAELSTROM_HIT = create(514, "Maelstrom Hit");
+    public static final @NotNull ScrSpriteType MAELSTROM_HIT = create(514, "Maelstrom Hit");
 
-    private static final @NotNull List<@NotNull SpriteType> TYPE_LIST;
+    private static final @NotNull List<@NotNull ScrSpriteType> TYPE_LIST;
 
     static {
         for (int nativeId = 0; nativeId < COUNT; nativeId++) {
             if (TYPES[nativeId] == null) {
-                TYPES[nativeId] = new SpriteType("sprite " + nativeId);
+                TYPES[nativeId] = new ScrSpriteType(ScrContentIds.of("sprite " + nativeId));
             }
         }
 
@@ -148,7 +147,7 @@ public final class ScrSprites {
      * @return the identity
      * @throws IllegalArgumentException if the entry is outside the table
      */
-    public static @NotNull SpriteType get(int nativeId) {
+    public static @NotNull ScrSpriteType get(int nativeId) {
         if (nativeId < 0 || nativeId >= COUNT) {
             throw Exceptions.newIllegalArgumentException("Invalid sprites.dat entry: {0}", nativeId);
         }
@@ -159,12 +158,12 @@ public final class ScrSprites {
     /**
      * @return every identity in sprites.dat order, as the mod registers them
      */
-    public static @NotNull List<@NotNull SpriteType> getTypes() {
+    public static @NotNull List<@NotNull ScrSpriteType> getTypes() {
         return TYPE_LIST;
     }
 
-    private static @NotNull SpriteType create(int nativeId, @NotNull String debugName) {
-        SpriteType type = new SpriteType(debugName);
+    private static @NotNull ScrSpriteType create(int nativeId, @NotNull String identityName) {
+        ScrSpriteType type = new ScrSpriteType(ScrContentIds.of(identityName));
 
         TYPES[nativeId] = type;
 

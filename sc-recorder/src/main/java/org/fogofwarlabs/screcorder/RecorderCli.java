@@ -98,7 +98,7 @@ public final class RecorderCli {
      * Runs one command without terminating the calling virtual machine.
      *
      * @param arguments the command arguments
-     * @return {@code 0} on successful completion, or a capture quality/termination status
+     * @return {@code 0} on success, {@code 1} for an invalid file, {@code 2} for a capture that did not end normally, {@code 3} for a partial capture or file
      * @throws IOException              if files, the target or the launcher fail
      * @throws IllegalArgumentException if the command, an option or an option value is unknown or malformed
      */
@@ -137,7 +137,7 @@ public final class RecorderCli {
                 throw Exceptions.newIllegalArgumentException("Unknown sample: {0}", arguments[1]);
             }
 
-            System.out.println(definition.getName() + " (identifier " + definition.getIdentifier() + ")");
+            System.out.println(definition.getName() + " (identifier " + definition.getId() + ")");
             System.out.println("Data: " + definition.getSampleClass().getName());
 
             return EXIT_SUCCESS;
@@ -334,6 +334,7 @@ public final class RecorderCli {
                 Thread.currentThread().interrupt();
             }
         }, "recorder-shutdown");
+
         Path directory = Path.of(options.getOrDefault("--out", "recordings")).toAbsolutePath();
 
         Files.createDirectories(directory);
@@ -350,8 +351,8 @@ public final class RecorderCli {
                 ownedProcess = launcher.start();
             }
 
-            long processIdentifier = ownedProcess == null ? findProcess(options.get("--process-id")) : ownedProcess.pid();
-            Path image = Path.of(ProcessHandle.of(processIdentifier).flatMap(process -> process.info().command())
+            long processId = ownedProcess == null ? findProcess(options.get("--process-id")) : ownedProcess.pid();
+            Path image = Path.of(ProcessHandle.of(processId).flatMap(process -> process.info().command())
                                               .orElseThrow(() -> Exceptions.newIOException("Cannot find target executable path")));
 
             if (mockText == null) {
@@ -360,7 +361,7 @@ public final class RecorderCli {
                 throw Exceptions.newIllegalArgumentException("--mock-base requires an explicitly selected scr-recorder-mock.exe process");
             }
 
-            try (WindowsProcess target = WindowsProcess.open(processIdentifier)) {
+            try (WindowsProcess target = WindowsProcess.open(processId)) {
                 long moduleBase = mockText == null ? target.readModuleBase() : parseModuleBase(mockText);
 
                 target.checkModule(moduleBase);
@@ -387,14 +388,14 @@ public final class RecorderCli {
                     metadata.setRequestedReplayDigest(HexFormat.of().parseHex(replayHash));
                 }
 
-                System.out.println("Recording process " + processIdentifier + " to " + partialRecording);
+                System.out.println("Recording process " + processId + " to " + partialRecording);
 
                 byte[] expectedHeader = replayHeader;
                 RecordSummary summary = runOnCaptureThread(() -> recorder.record(partialRecording, metadata, storageMode, expectedHeader));
 
                 statistics = new LinkedHashMap<>();
                 statistics.put("termination", summary.getTermination().name());
-                statistics.put("process_id", Long.toString(processIdentifier));
+                statistics.put("process_id", Long.toString(processId));
                 statistics.put("frames", Long.toString(summary.getFrameCount()));
                 statistics.put("first", Long.toString(summary.getFirstFrame()));
                 statistics.put("last", Long.toString(summary.getLastFrame()));
@@ -470,12 +471,11 @@ public final class RecorderCli {
     }
 
     /**
-     * Validates a recording file completely: header, metadata, every frame chunk (CRC32C, sequence, identifiers and
+     * Validates a recording file completely: header, metadata, every frame chunk (CRC32C, sequence, IDs and
      * exact payload consumption), the {@code END} summary and physical end of file.
      *
      * @param path the recording file
-     * @return {@code 0} if the file is valid and satisfies its coverage requirements, {@code 3} if it is valid but
-     * partial, {@code 1} if it is invalid
+     * @return {@code 0} if the file is valid and satisfies its coverage requirements, {@code 3} if it is valid but partial, {@code 1} if it is invalid
      */
     public static int validate(@NotNull Path path) {
         try (RecordReader reader = RecordReader.open(path)) {
@@ -597,13 +597,13 @@ public final class RecorderCli {
 
     private static long findProcess(@Nullable String selected) throws IOException {
         if (selected != null) {
-            long identifier = Long.parseLong(selected);
+            long id = Long.parseLong(selected);
 
-            if (!ProcessHandle.of(identifier).map(ProcessHandle::isAlive).orElse(false)) {
+            if (!ProcessHandle.of(id).map(ProcessHandle::isAlive).orElse(false)) {
                 throw Exceptions.newIOException("Target process is not running: {0}", selected);
             }
 
-            return identifier;
+            return id;
         }
 
         List<ProcessHandle> candidates;

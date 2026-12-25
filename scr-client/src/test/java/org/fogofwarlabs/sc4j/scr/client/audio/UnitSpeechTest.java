@@ -7,6 +7,7 @@ import org.fogofwarlabs.sc4j.scr.client.world.ScrPresentation;
 import org.fogofwarlabs.sc4j.scr.content.ScrUnitIds;
 import org.fogofwarlabs.sc4j.scr.core.test.ExternalInput;
 import org.fogofwarlabs.sc4j.scr.core.test.RequiresInstallation;
+import org.fogofwarlabs.sc4j.scr.core.test.TestWorkUtils;
 import org.fogofwarlabs.sc4j.scr.data.format.dat.DatTable;
 import org.fogofwarlabs.sc4j.scr.game.state.Game;
 import org.fogofwarlabs.sc4j.scr.game.state.GameData;
@@ -54,6 +55,9 @@ final class UnitSpeechTest {
     private static final int RUNTIME_RANDOM_MULTIPLIER = 214013;
     private static final int RUNTIME_RANDOM_INCREMENT = 2531011;
 
+    /**
+     * Records the sounds and talks a {@link UnitSpeech} requests.
+     */
     private static final class Recorder implements UnitSpeech.Output {
         private static final int SOUND_LENGTH_MILLISECONDS = 2500;
 
@@ -108,13 +112,13 @@ final class UnitSpeechTest {
         }
     }
 
-    private static @NotNull Unit requireUnit(@NotNull Game game, int unitTypeIdentifier) {
+    private static @NotNull Unit requireUnit(@NotNull Game game, int unitTypeId) {
         UnitPool pool = game.getUnitSystem().getUnitPool();
 
         Assertions.assertNotNull(pool);
 
         for (int index = 1; index <= pool.getCapacity(); index++) {
-            if (pool.isAllocated(index) && pool.getUnit(index).getOwnerIndex() == LOCAL_PLAYER && pool.getUnit(index).getUnitId() == unitTypeIdentifier) {
+            if (pool.isAllocated(index) && pool.getUnit(index).getOwnerIndex() == LOCAL_PLAYER && pool.getUnit(index).getUnitId() == unitTypeId) {
                 return pool.getUnit(index);
             }
         }
@@ -125,7 +129,7 @@ final class UnitSpeechTest {
 
     @Test
     void alert_mark_cadence_follows_host_ticks_across_session_restart() throws IOException {
-        try (ClientSession session = ClientSession.load(ExternalInput.INSTALLATION.getPath(),
+        try (ClientSession session = ClientSession.load(TestWorkUtils.getScope(), ExternalInput.INSTALLATION.getPath(),
                                                         GameTestResources.getPath(GameTestResources.REPLAY_TVT_BAEKDUDAEGAN))) {
             session.getCamera().setViewportSize(RunningGameScenario.VIEWPORT_WIDTH, RunningGameScenario.VIEWPORT_HEIGHT);
             session.startReplay();
@@ -137,7 +141,7 @@ final class UnitSpeechTest {
             Assertions.assertNotEquals(0, pool.getFirstCreatedIndex(true));
 
             Unit active = pool.getUnit(pool.getFirstCreatedIndex(true));
-            UnitSpeech speech = new UnitSpeech(SoundTable.load(session.getStorage()));
+            UnitSpeech speech = new UnitSpeech(SoundTable.load(session.getResources()));
 
             active.setAlertMark(MAXIMUM_ALERT_MARK);
             speech.tick(1000, original.getLocalInterfaceEffects());
@@ -192,7 +196,7 @@ final class UnitSpeechTest {
 
             settings.setUnitSpeech(false);
 
-            UnitSpeech muted = new UnitSpeech(SoundTable.load(session.getStorage()), settings);
+            UnitSpeech muted = new UnitSpeech(SoundTable.load(session.getResources()), settings);
             Recorder output = new Recorder();
 
             muted.requestAttackAlert(restartedActive, ZERG_RACE, output);
@@ -215,7 +219,7 @@ final class UnitSpeechTest {
 
     @Test
     void selection_cycles_what_then_pissed_and_acknowledges_with_yes() throws IOException {
-        try (ClientSession session = ClientSession.load(ExternalInput.INSTALLATION.getPath(),
+        try (ClientSession session = ClientSession.load(TestWorkUtils.getScope(), ExternalInput.INSTALLATION.getPath(),
                                                         GameTestResources.getPath(GameTestResources.REPLAY_TVT_BAEKDUDAEGAN))) {
             session.getCamera().setViewportSize(RunningGameScenario.VIEWPORT_WIDTH, RunningGameScenario.VIEWPORT_HEIGHT);
             session.startReplay();
@@ -234,7 +238,7 @@ final class UnitSpeechTest {
             int whatEnd = units.get("What Sound End", ScrUnitIds.TERRAN_SCV);
             int pissStart = units.get("Piss Sound Start", ScrUnitIds.TERRAN_SCV);
             int pissEnd = units.get("Piss Sound End", ScrUnitIds.TERRAN_SCV);
-            UnitSpeech speech = new UnitSpeech(SoundTable.load(session.getStorage()));
+            UnitSpeech speech = new UnitSpeech(SoundTable.load(session.getResources()));
             Recorder output = new Recorder();
             long now = 0;
 
@@ -285,7 +289,7 @@ final class UnitSpeechTest {
 
             quiet.setUnitAcknowledgments(false);
 
-            UnitSpeech muted = new UnitSpeech(SoundTable.load(session.getStorage()), quiet);
+            UnitSpeech muted = new UnitSpeech(SoundTable.load(session.getResources()), quiet);
             Recorder silent = new Recorder();
 
             muted.requestSelectionResponse(new ScrGameView(game), new ScrPresentation(game), worker, LOCAL_PLAYER, false, silent);
@@ -298,7 +302,7 @@ final class UnitSpeechTest {
 
     @Test
     void selection_response_draws_from_the_game_generator_that_creep_shares() throws IOException {
-        try (ClientSession session = ClientSession.load(ExternalInput.INSTALLATION.getPath(),
+        try (ClientSession session = ClientSession.load(TestWorkUtils.getScope(), ExternalInput.INSTALLATION.getPath(),
                                                         GameTestResources.getPath(GameTestResources.REPLAY_TVT_BAEKDUDAEGAN))) {
             session.getCamera().setViewportSize(RunningGameScenario.VIEWPORT_WIDTH, RunningGameScenario.VIEWPORT_HEIGHT);
             session.startReplay();
@@ -306,7 +310,7 @@ final class UnitSpeechTest {
 
             Game game = session.getGame();
             Unit worker = requireUnit(game, ScrUnitIds.TERRAN_SCV);
-            UnitSpeech speech = new UnitSpeech(SoundTable.load(session.getStorage()));
+            UnitSpeech speech = new UnitSpeech(SoundTable.load(session.getResources()));
             RuntimeRandom runtimeRandom = game.getRuntimeRandom();
             int state = runtimeRandom.getState();
             int draws = runtimeRandom.getDrawCount();
@@ -321,7 +325,7 @@ final class UnitSpeechTest {
 
     @Test
     void building_response_reads_negative_hit_points_as_not_heavily_damaged() throws IOException {
-        try (ClientSession session = ClientSession.load(ExternalInput.INSTALLATION.getPath(),
+        try (ClientSession session = ClientSession.load(TestWorkUtils.getScope(), ExternalInput.INSTALLATION.getPath(),
                                                         GameTestResources.getPath(GameTestResources.REPLAY_TVT_BAEKDUDAEGAN))) {
             session.getCamera().setViewportSize(RunningGameScenario.VIEWPORT_WIDTH, RunningGameScenario.VIEWPORT_HEIGHT);
             session.startReplay();
@@ -329,8 +333,8 @@ final class UnitSpeechTest {
 
             Game game = session.getGame();
             Unit commandCenter = requireUnit(game, ScrUnitIds.TERRAN_COMMAND_CENTER);
-            UnitSpeech speech = new UnitSpeech(SoundTable.load(session.getStorage()));
-            int burning = speech.getSoundIdentifier("SND_BIG_ON_FIRE");
+            UnitSpeech speech = new UnitSpeech(SoundTable.load(session.getResources()));
+            int burning = speech.getSoundId("SND_BIG_ON_FIRE");
             Recorder output = new Recorder();
             long now = 0;
 

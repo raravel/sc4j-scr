@@ -1,9 +1,9 @@
 package org.fogofwarlabs.sc4j.scr.game.unit;
 
 import org.fogofwarlabs.sc4j.scr.content.ScrUnitIds;
-import org.fogofwarlabs.sc4j.scr.core.LcgRandom;
 import org.fogofwarlabs.sc4j.scr.core.test.ExternalInput;
 import org.fogofwarlabs.sc4j.scr.core.test.RequiresInstallation;
+import org.fogofwarlabs.sc4j.scr.core.test.TestWorkUtils;
 import org.fogofwarlabs.sc4j.scr.data.format.replay.ReplayFile;
 import org.fogofwarlabs.sc4j.scr.game.frame.GameExecutionScope;
 import org.fogofwarlabs.sc4j.scr.game.player.PlayerTable;
@@ -35,9 +35,12 @@ import java.nio.file.Files;
 final class UnitCreationTest {
     private static final int MAP_DIMENSION = 64;
     private static final int MAP_TILE_COUNT = MAP_DIMENSION * MAP_DIMENSION;
+
     private static final int IMAGE_CAPACITY = 2;
     private static final int MINERAL_IMAGE_CAPACITY = 4;
+
     private static final int INSTRUCTION_LIMIT = 512;
+
     private static final int CREATION_X = 321;
     private static final int CREATION_Y = 654;
     private static final int OWNER = 3;
@@ -46,29 +49,36 @@ final class UnitCreationTest {
      * The creation tag WORD that the slot keeps from {@link #CREATION_TAG}.
      */
     private static final int STORED_CREATION_TAG = 0x5678;
-    private static final int LARVA_SIDE_COUNT = 4;
-    private static final int OWNER_COUNTER_OFFSET = 0x3234;
-    private static final int CONSTRUCTION_START_DIVISOR = 10;
-    private static final int PRIMARY_ORDER_OFFSET = 0x69;
-    private static final int SECONDARY_ORDER_OFFSET = 0xEA;
-    private static final int DETECTION_FLAGS_OFFSET = 0x148;
-    private static final int NOTHING_ORDER = 23;
-    private static final int DIE_ORDER = 0;
-    private static final int SPRITE_HIDDEN_FLAG = 0x20;
-    private static final int CREATION_RANDOM_SOURCE = 14;
-    private static final int STORAGE_RANDOM_SOURCE = 15;
-    private static final int STORAGE_RANDOM_DRAWS = 2;
+    private static final int MARINE_CREATION_TAG = 123;
     /**
      * The owner that an invalid owner of {@code -1} becomes.
      */
     private static final int NORMALIZED_OWNER = 11;
-    private static final int MARINE_CREATION_TAG = 123;
+
+    private static final int LARVA_SIDE_COUNT = 4;
+    private static final int CONSTRUCTION_START_DIVISOR = 10;
+
+    private static final int OWNER_COUNTER_OFFSET = 0x3234;
+    private static final int PRIMARY_ORDER_OFFSET = 0x69;
+    private static final int SECONDARY_ORDER_OFFSET = 0xEA;
+    private static final int STATUS_OFFSET = 0x140;
+    private static final int DETECTION_FLAGS_OFFSET = 0x148;
+
+    private static final int NOTHING_ORDER = 23;
+    private static final int DIE_ORDER = 0;
+
+    private static final int SPRITE_HIDDEN_FLAG = 0x20;
+
+    private static final int CREATION_RANDOM_SOURCE = 14;
+    private static final int STORAGE_RANDOM_SOURCE = 15;
+    private static final int STORAGE_RANDOM_DRAWS = 2;
 
     private static final int MINERAL_X = 320;
     private static final int MINERAL_Y = 640;
+
     private static final int EDGES_PER_UNIT = 2;
-    private static final int STATUS_OFFSET = 0x140;
     private static final int MINERAL_STATUS_FLAGS = 0x40002;
+
     /**
      * The two tiles under a mineral field at {@link #MINERAL_X} and {@link #MINERAL_Y}.
      */
@@ -80,7 +90,7 @@ final class UnitCreationTest {
     private static final int TURRET_FAILURE_X = 3600;
     private static final int TURRET_FAILURE_Y = 2400;
     /**
-     * The creation tag of the human player's units: the player in both BYTEs.
+     * The creation tag of the human player's units: the player slot in both bytes.
      */
     private static final int HUMAN_CREATION_TAG = RunningGameScenario.HUMAN | RunningGameScenario.HUMAN << Byte.SIZE;
 
@@ -88,7 +98,7 @@ final class UnitCreationTest {
 
     @BeforeAll
     static void loadGameData() throws IOException {
-        gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath());
+        gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute());
     }
 
     @AfterAll
@@ -101,7 +111,7 @@ final class UnitCreationTest {
 
     @Test
     void create_storage_should_reset_retained_slot_and_fail_without_free_slot() {
-        Game game = Game.create(gameData, new GameMap(MAP_DIMENSION, MAP_DIMENSION, 0, new int[MAP_TILE_COUNT]), new LcgRandom(0));
+        Game game = Game.create(gameData, new GameMap(MAP_DIMENSION, MAP_DIMENSION, 0, new int[MAP_TILE_COUNT]), 0);
 
         game.getUnitSystem().initializeUnitPool(1);
         game.getSpriteSystem().initializeSpritePool(1);
@@ -129,7 +139,7 @@ final class UnitCreationTest {
 
         UnitStorageConstructor storageConstructor = game.getUnitStorageConstructor();
         int creationUnitType = ScrUnitIds.TERRAN_MARINE;
-        UnitCreationContext creationInputs = new UnitCreationContext(false, false, false, false, false, 0);
+        UnitCreationContext creationInputs = new UnitCreationContext(false, false, false, false, 0);
 
         Unit unit = storageConstructor.createStorage(creationInputs, accounting, creationUnitType, CREATION_X, CREATION_Y, OWNER, CREATION_TAG,
                                                      INSTRUCTION_LIMIT);
@@ -182,7 +192,7 @@ final class UnitCreationTest {
 
         UnitStorageConstructor nextStorageConstructor = game.getUnitStorageConstructor();
         int nextCreationUnitType = ScrUnitIds.TERRAN_MARINE;
-        UnitCreationContext nextCreationInputs = new UnitCreationContext(false, false, false, false, false, 0);
+        UnitCreationContext nextCreationInputs = new UnitCreationContext(false, false, false, false, 0);
 
         Assertions.assertNull(nextStorageConstructor.createStorage(nextCreationInputs, accounting, nextCreationUnitType, CREATION_X, CREATION_Y,
                                                                    OWNER, 0, INSTRUCTION_LIMIT));
@@ -193,7 +203,7 @@ final class UnitCreationTest {
 
     @Test
     void create_should_link_marine_and_consume_random_source_fourteen_even_on_failure() {
-        Game game = Game.create(gameData, new GameMap(MAP_DIMENSION, MAP_DIMENSION, 0, new int[MAP_TILE_COUNT]), new LcgRandom(0));
+        Game game = Game.create(gameData, new GameMap(MAP_DIMENSION, MAP_DIMENSION, 0, new int[MAP_TILE_COUNT]), 0);
 
         game.getUnitSystem().initializeUnitPool(1);
         game.getSpriteSystem().initializeSpritePool(1);
@@ -203,7 +213,7 @@ final class UnitCreationTest {
 
         UnitStorageConstructor storageConstructor = game.getUnitStorageConstructor();
         int creationUnitType = ScrUnitIds.TERRAN_MARINE;
-        UnitCreationContext creationInputs = new UnitCreationContext(false, false, false, false, false, 0);
+        UnitCreationContext creationInputs = new UnitCreationContext(false, false, false, false, 0);
 
         Unit unit = storageConstructor.create(creationInputs, accounting, creationUnitType, CREATION_X, CREATION_Y, -1, MARINE_CREATION_TAG,
                                               INSTRUCTION_LIMIT);
@@ -224,7 +234,7 @@ final class UnitCreationTest {
 
         UnitStorageConstructor nextStorageConstructor = game.getUnitStorageConstructor();
         int nextCreationUnitType = ScrUnitIds.TERRAN_MARINE;
-        UnitCreationContext nextCreationInputs = new UnitCreationContext(false, false, false, false, false, 0);
+        UnitCreationContext nextCreationInputs = new UnitCreationContext(false, false, false, false, 0);
 
         Assertions.assertNull(nextStorageConstructor.create(nextCreationInputs, accounting, nextCreationUnitType, CREATION_X, CREATION_Y, -1,
                                                             MARINE_CREATION_TAG, INSTRUCTION_LIMIT));
@@ -237,7 +247,7 @@ final class UnitCreationTest {
     void create_should_insert_mineral_fields_into_spatial_index_and_mark_their_tiles() {
         for (int unitType = ScrUnitIds.RESOURCE_MINERAL_FIELD; unitType <= ScrUnitIds.RESOURCE_MINERAL_FIELD_TYPE_3; unitType++) {
             GameMap map = new GameMap(MAP_DIMENSION, MAP_DIMENSION, 0, new int[MAP_TILE_COUNT], new int[MAP_TILE_COUNT]);
-            Game game = Game.create(gameData, map, new LcgRandom(0));
+            Game game = Game.create(gameData, map, 0);
 
             game.getUnitSystem().initializeUnitPool(1);
             game.getSpriteSystem().initializeSpritePool(1);
@@ -250,7 +260,7 @@ final class UnitCreationTest {
             game.getPlayerTable().setUnitAccounting(accounting);
 
             UnitStorageConstructor storageConstructor = game.getUnitStorageConstructor();
-            UnitCreationContext creationInputs = new UnitCreationContext(false, false, false, false, false, 0);
+            UnitCreationContext creationInputs = new UnitCreationContext(false, false, false, false, 0);
 
             Unit unit = storageConstructor.create(creationInputs, accounting, unitType, MINERAL_X, MINERAL_Y, PlayerTable.NEUTRAL_PLAYER_ID, unitType,
                                                   INSTRUCTION_LIMIT);
@@ -295,12 +305,12 @@ final class UnitCreationTest {
 
         ReplayRuntime runtime = RunningGameScenario.createRuntime(replay, gameData);
 
-        runtime.start(0, 0);
+        runtime.start(0);
 
         Game game = runtime.getGame();
 
         while (game.getCurrentFrame() < TURRET_FAILURE_START_FRAME) {
-            Assertions.assertTrue(runtime.step(0, game.getCurrentFrame() * runtime.getFrameDuration()));
+            Assertions.assertTrue(runtime.step(0));
         }
 
         GameExecutionScope scope = game.getExecutionScope();

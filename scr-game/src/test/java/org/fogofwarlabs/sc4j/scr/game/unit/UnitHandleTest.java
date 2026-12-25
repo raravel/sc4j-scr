@@ -4,7 +4,7 @@ import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 
 /**
- * Tests native handle arithmetic independently of unit allocation and memory lookup.
+ * Checks the index, generation and capacity layout arithmetic of {@link UnitHandle}.
  */
 final class UnitHandleTest {
     /**
@@ -12,7 +12,9 @@ final class UnitHandleTest {
      */
     private static final int CLASSIC_CAPACITY = 1700;
     private static final int EXTENDED_CAPACITY = 1701;
+
     private static final int RECORDED_HANDLE = 0x0E26;
+
     private static final int GENERATION_COUNT = 32;
     private static final int GENERATION_SAMPLES = 256;
 

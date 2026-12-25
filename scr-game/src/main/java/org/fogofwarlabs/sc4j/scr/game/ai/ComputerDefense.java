@@ -1,10 +1,7 @@
 package org.fogofwarlabs.sc4j.scr.game.ai;
 
 import org.fogofwarlabs.sc4j.base.exception.Exceptions;
-import org.fogofwarlabs.sc4j.scr.content.ScrOrderIds;
-import org.fogofwarlabs.sc4j.scr.content.ScrTechIds;
-import org.fogofwarlabs.sc4j.scr.content.ScrUnitIds;
-import org.fogofwarlabs.sc4j.scr.content.ScrWeaponIds;
+import org.fogofwarlabs.sc4j.scr.content.*;
 import org.fogofwarlabs.sc4j.scr.data.type.ScrUnitTypeView;
 import org.fogofwarlabs.sc4j.scr.data.type.constant.UnitTypeFlags;
 import org.fogofwarlabs.sc4j.scr.game.combat.UnitTargeting;
@@ -27,7 +24,7 @@ import org.jetbrains.annotations.Nullable;
  */
 public final class ComputerDefense {
     /**
-     * An incomplete building hit below this fraction (one divided by it) of its life is canceled.
+     * An incomplete building hit below this fraction (one divided by it) of its life is cancelled.
      */
     private static final int CANCEL_LIFE_DIVISOR = 4;
     /**
@@ -165,7 +162,7 @@ public final class ComputerDefense {
      * Applies the computer reaction to a hit of a computer-owned unit.
      * <p>
      * A hit building with a record stores the owner's building hit clock and marks its town; an incomplete building below
-     * a quarter of its life hit directly by a non-worker is canceled, which ends the reaction. An Interceptor attacker is
+     * a quarter of its life hit directly by a non-worker is cancelled, which ends the reaction. An Interceptor attacker is
      * resolved to its Carrier, a loaded attacker to its Bunker, and an attacker cloaked by an Arbiter to the nearest enemy
      * Arbiter. A unit hit directly cloaks when it can, a Lurker burrows, and a transport unloads or returns. Then the unit
      * calls for help, the regions escalate, the attacker region's strength is recorded and the unit responds.
@@ -174,8 +171,7 @@ public final class ComputerDefense {
      * @param unit   the unit that was hit or is called to help
      * @param source the attacking unit, or {@code null}
      * @param direct {@code true} for the unit that was hit itself, {@code false} for a unit called to help
-     * @param nested {@code true} for a helper call, which neither calls for further help nor records the attacker
-     *               region's strength, {@code false} otherwise
+     * @param nested {@code true} for a helper call, which neither calls for further help nor records the attacker region's strength, {@code false} otherwise
      * @throws UnsupportedOperationException if a hit building has a non-building record or no town
      * @throws NullPointerException          if the world was built without game data
      */
@@ -209,14 +205,14 @@ public final class ComputerDefense {
 
             if (direct && source != null && !this.game.getComputerUnits().isWorker(source) && !ComputerUnits.isDeadOrHidden(unit) &&
                 (unit.getStatus() & UnitStatusFlags.COMPLETED) == 0 &&
-                UnitQueries.getLife(units, unit) < UnitQueries.getMaximumLife(units, unit) / CANCEL_LIFE_DIVISOR) {
+                UnitQueries.getLife(units, unit) < this.game.getUnitQueries().getMaximumLife(unit) / CANCEL_LIFE_DIVISOR) {
                 this.game.getUnitConstruction().cancelBuildingUnit(unit, limit);
 
                 return;
             }
         }
 
-        Unit attacker = this.resolveAttacker(unit, source);
+        Unit attacker = this.game.getComputerCombat().resolveCarrier(unit, source);
 
         if (attacker == null) {
             return;
@@ -249,7 +245,7 @@ public final class ComputerDefense {
 
             if (this.game.requireGameData().getBaseType(unit) == ScrUnitIds.ZERG_LURKER && (unit.getStatus() & UnitStatusFlags.BURROWED) == 0 &&
                 unit.getPrimaryOrder() != ScrOrderIds.BURROWING) {
-                phase.issueOrder(unit, ScrOrderIds.BURROWING);
+                phase.assignOrder(unit, ScrOrders.BURROWING);
             }
         }
 
@@ -275,7 +271,7 @@ public final class ComputerDefense {
         if (direct && this.game.getUnitQueries().isTransport(unit) && (unit.getStatus() & UnitStatusFlags.CAN_MOVE) != 0) {
             if (this.game.getUnitTransport().hasLoadedUnits(unit)) {
                 if (unit.getPrimaryOrder() != ScrOrderIds.UNLOAD) {
-                    phase.issueOrder(unit, ScrOrderIds.UNLOAD);
+                    phase.assignOrder(unit, ScrOrders.UNLOAD);
                 }
 
                 return;
@@ -347,6 +343,7 @@ public final class ComputerDefense {
         }
 
         regions.setFlags(unitIndex, regions.getFlags(unitIndex) | ComputerRegionStates.FLAG_HIT);
+
         this.respond(phase, unit, attacker, direct, limit);
     }
 
@@ -405,7 +402,7 @@ public final class ComputerDefense {
             if ((attacker.getStatus() & UnitStatusFlags.CAN_MOVE) == 0 && !computer.isCampaign()) {
                 ScrUnitTypeView units = this.game.requireGameData().getUnitTypes();
                 int life = UnitQueries.getLife(units, unit);
-                int maximum = UnitQueries.getMaximumLife(units, unit);
+                int maximum = this.game.getUnitQueries().getMaximumLife(unit);
 
                 if (life <= maximum * LIGHT_RETURN_LIFE_NUMERATOR / LIGHT_RETURN_LIFE_DENOMINATOR &&
                     (type == ScrUnitIds.TERRAN_WRAITH || type == ScrUnitIds.ZERG_MUTALISK || type == ScrUnitIds.PROTOSS_ARBITER) &&
@@ -481,7 +478,7 @@ public final class ComputerDefense {
             Sprite sprite = unit.requireSprite();
 
             if (position[0] != (short) sprite.getX() || position[1] != (short) sprite.getY()) {
-                this.game.getOrders().issue(unit, ScrOrderIds.MOVE, null, position[0], position[1], ScrUnitIds.NONE, false, limit);
+                this.game.getComputerOrders().assignOrder(unit, ScrOrders.MOVE, null, position[0], position[1], limit);
 
                 return;
             }
@@ -500,9 +497,8 @@ public final class ComputerDefense {
     }
 
     /**
-     * Exposes a disabled unit, or an immobile unit that cannot attack, to the computer units around it. The order
-     * dispatcher runs it for such a unit (a disabled unit then does nothing else); each time the main order timer
-     * expires (every {@code 15} frames) a locked-down, maelstrommed or unarmed unit runs the first pass of {@link #alertAround}.
+     * Exposes a disabled unit, or an immobile unit that cannot attack, to the computer units around it: each time the main
+     * order timer expires (every {@code 15} frames), a locked-down, maelstrommed or unarmed unit runs the first exposure pass.
      *
      * @param unit the exposed unit
      */
@@ -518,10 +514,9 @@ public final class ComputerDefense {
 
     /**
      * Exposes a unit when its order timer restarts: a unit carrying four or more acid spores exposes itself to the
-     * computer units around it; otherwise the first Interceptor processed in the frame (the flag is cleared at the start
-     * of the unit phase) exposes its Carrier.
+     * computer units around it; otherwise the first Interceptor processed in the frame exposes its Carrier.
      * <p>
-     * The Interceptor alert flag is set only after both Carrier passes return.
+     * The Interceptor alert mark holds the current frame and is set only after both Carrier passes return.
      *
      * @param unit the unit whose order timer restarted
      */
@@ -724,29 +719,9 @@ public final class ComputerDefense {
             return false;
         }
 
-        this.game.getOrders().issue(unit, ScrOrderIds.MOVE, null, position[0], position[1], ScrUnitIds.NONE, false, limit);
+        this.game.getComputerOrders().assignOrder(unit, ScrOrders.MOVE, null, position[0], position[1], limit);
 
         return true;
-    }
-
-    /**
-     * Returns the attacker to react to: an Interceptor resolves to its Carrier when the Carrier is in reach or the unit
-     * can move.
-     */
-    private @Nullable Unit resolveAttacker(@NotNull Unit unit, @Nullable Unit source) {
-        if (source == null) {
-            return null;
-        }
-
-        if (this.game.requireGameData().getBaseType(source) == ScrUnitIds.PROTOSS_INTERCEPTOR && source.getHangarParent() != null) {
-            Unit carrier = source.getHangarParent();
-
-            if (this.game.getUnitTargeting().isInWeaponMovementRange(unit, carrier) || (unit.getStatus() & UnitStatusFlags.CAN_MOVE) != 0) {
-                return carrier;
-            }
-        }
-
-        return source;
     }
 
     /**
@@ -791,7 +766,7 @@ public final class ComputerDefense {
             if (patrol != null) {
                 Sprite sprite = unit.requireSprite();
 
-                this.game.getOrders().issue(patrol, ScrOrderIds.AI_PATROL, unit, sprite.getX(), sprite.getY(), ScrUnitIds.NONE, false, limit);
+                this.game.getComputerOrders().assignOrder(patrol, ScrOrders.AI_PATROL, unit, sprite.getX(), sprite.getY(), limit);
 
                 return;
             }
@@ -862,13 +837,9 @@ public final class ComputerDefense {
                     continue;
                 }
 
-                this.game.getOrders().issue(candidate,
-                                            ScrOrderIds.CAST_SCANNER_SWEEP,
-                                            attacker,
-                                            attackerSprite.getX(), attackerSprite.getY(),
-                                            ScrUnitIds.NONE,
-                                            false,
-                                            limit);
+                this.game.getComputerOrders().assignOrder(candidate, ScrOrders.CAST_SCANNER_SWEEP,
+                                                          attacker, attackerSprite.getX(), attackerSprite.getY(),
+                                                          limit);
 
                 return;
             } else {
@@ -895,23 +866,11 @@ public final class ComputerDefense {
         }
 
         if (detector != null) {
-            this.game.getOrders().issue(detector,
-                                        ScrOrderIds.COMPUTER_RETURN,
-                                        null,
-                                        unitSprite.getX(), unitSprite.getY(),
-                                        ScrUnitIds.NONE,
-                                        false,
-                                        limit);
+            this.game.getComputerOrders().assignOrder(detector, ScrOrders.COMPUTER_RETURN, null, unitSprite.getX(), unitSprite.getY(), limit);
         }
 
         if (queen != null) {
-            this.game.getOrders().issue(queen,
-                                        ScrOrderIds.CAST_ENSNARE,
-                                        null,
-                                        attackerSprite.getX(), attackerSprite.getY(),
-                                        ScrUnitIds.NONE,
-                                        false,
-                                        limit);
+            this.game.getComputerOrders().assignOrder(queen, ScrOrders.CAST_ENSNARE, null, attackerSprite.getX(), attackerSprite.getY(), limit);
         }
     }
 }

@@ -6,11 +6,16 @@ import org.fogofwarlabs.sc4j.engine.animation.AnimationSet;
 import org.fogofwarlabs.sc4j.engine.content.registry.ContentDefinition;
 import org.fogofwarlabs.sc4j.engine.content.registry.ContentRegistry;
 import org.fogofwarlabs.sc4j.engine.content.table.GameContent;
-import org.fogofwarlabs.sc4j.engine.content.table.PlayerProgressTable;
+import org.fogofwarlabs.sc4j.engine.content.type.ContentId;
+import org.fogofwarlabs.sc4j.engine.content.type.TechType;
+import org.fogofwarlabs.sc4j.engine.content.type.UnitType;
+import org.fogofwarlabs.sc4j.engine.content.type.UpgradeType;
 import org.fogofwarlabs.sc4j.scr.content.ScrAddedGraphics;
 import org.fogofwarlabs.sc4j.scr.content.ScrAddedUnitTypes;
+import org.fogofwarlabs.sc4j.scr.content.ScrContentIds;
 import org.fogofwarlabs.sc4j.scr.content.load.ScrContentImporter;
 import org.fogofwarlabs.sc4j.scr.data.format.dat.*;
+import org.fogofwarlabs.sc4j.scr.data.format.text.TblFile;
 import org.fogofwarlabs.sc4j.scr.game.player.*;
 import org.fogofwarlabs.sc4j.scr.game.state.ContextExpansion;
 import org.fogofwarlabs.sc4j.scr.game.state.GameContextBytes;
@@ -22,32 +27,41 @@ import java.util.List;
 import java.util.function.Supplier;
 
 /**
- * Creates the per-player storage views for tests that need them outside a game: every view serves an engine progress table, so each call creates
- * a progress table of its own with the SC:R shape (twelve players, every DAT entry of zeroed DAT tables and the SC:R per-player columns).
+ * Creates per-player storage views for tests that run outside a game.
+ * <p>
+ * Each call creates its own engine content of the SC:R shape: twelve players, every DAT entry of zeroed DAT tables and the SC:R per-player
+ * properties.
  */
 public final class PlayerProgressTestUtils {
     /**
      * The animation library of the empty DAT tables: one set without animations, which every image entry {@code 0} names.
      */
-    private static final @NotNull AnimationLibrary ANIMATIONS = new AnimationLibrary(List.of(), List.of(),
-                                                                                     List.of(new AnimationSet.Builder(0, "Empty").build()));
+    private static final @NotNull AnimationLibrary ANIMATIONS = new AnimationLibrary(
+            List.of(), List.of(), List.of(new AnimationSet.Builder(ContentId.of(ScrContentIds.NAMESPACE, "empty")).build())
+    );
     /**
-     * The content of the progress tables, built once from zeroed DAT tables.
+     * An {@code images.tbl} without strings: its string count only.
      */
-    private static final @NotNull ContentDefinition CONTENT = createContent();
+    private static final byte @NotNull [] EMPTY_IMAGE_NAMES = new byte[Short.BYTES];
 
     /**
-     * Creates a {@link PlayerProgressTable} instance of the SC:R shape with every value at its initial value.
-     *
-     * @return the created {@link PlayerProgressTable} instance
+     * The definition of the per-player tables, built once from zeroed DAT tables.
      */
-    public static @NotNull PlayerProgressTable createProgressTable() {
-        return GameContent.create(CONTENT, CONTENT.getPlayerCount()).getProgress();
+    private static final @NotNull ContentDefinition DEFINITION = createDefinition();
+
+    /**
+     * Creates a {@link GameContent} instance of the SC:R shape with every value at its initial value.
+     *
+     * @return the created {@link GameContent} instance
+     */
+    public static @NotNull GameContent createGameContent() {
+        return GameContent.create(DEFINITION, ScrContentImporter.PLAYER_COUNT);
     }
 
     /**
-     * Creates a {@link PlayerUpgrades} instance over a new progress table with its own expansion BYTE and no game context: an access that addresses
-     * a byte outside the upgrade tables stops.
+     * Creates a {@link PlayerUpgrades} instance over the per-player tables of a new content with its own expansion BYTE and no game context.
+     * <p>
+     * An access that addresses a byte outside the upgrade tables stops.
      *
      * @param expansionEnabled whether the expansion BYTE of the game context is nonzero
      * @return the created {@link PlayerUpgrades} instance
@@ -57,19 +71,21 @@ public final class PlayerProgressTestUtils {
     }
 
     /**
-     * Creates a {@link PlayerUpgrades} instance over a new progress table.
+     * Creates a {@link PlayerUpgrades} instance over the per-player tables of a new content.
      *
      * @param expansion the expansion BYTE of the game context
      * @param context   supplies the view of the whole game context, or {@code null} when no game context exists
      * @return the created {@link PlayerUpgrades} instance
      */
     public static @NotNull PlayerUpgrades createPlayerUpgrades(@NotNull ContextExpansion expansion, @Nullable Supplier<GameContextBytes> context) {
-        return new PlayerUpgrades(createProgressTable(), expansion, context);
+        return new PlayerUpgrades(createGameContent().getPlayerTable(UpgradeType.KIND), expansion, context);
     }
 
     /**
-     * Creates a {@link PlayerTechnology} instance over a new progress table with the normal game defaults, its own expansion BYTE and no game
-     * context: an access that addresses a byte outside the technology tables stops.
+     * Creates a {@link PlayerTechnology} instance over the per-player tables of a new content with the normal game defaults, its own expansion
+     * BYTE and no game context.
+     * <p>
+     * An access that addresses a byte outside the technology tables stops.
      *
      * @param expansionEnabled whether the expansion BYTE of the game context is nonzero
      * @return the created {@link PlayerTechnology} instance
@@ -79,53 +95,54 @@ public final class PlayerProgressTestUtils {
     }
 
     /**
-     * Creates a {@link PlayerTechnology} instance over a new progress table with the normal game defaults.
+     * Creates a {@link PlayerTechnology} instance over the per-player tables of a new content with the normal game defaults.
      *
      * @param expansion the expansion BYTE of the game context
      * @param context   supplies the view of the whole game context, or {@code null} when no game context exists
      * @return the created {@link PlayerTechnology} instance
      */
-    public static @NotNull PlayerTechnology createPlayerTechnology(@NotNull ContextExpansion expansion, @Nullable Supplier<GameContextBytes> context) {
-        return new PlayerTechnology(createProgressTable(), expansion, context);
+    public static @NotNull PlayerTechnology createPlayerTechnology(@NotNull ContextExpansion expansion,
+                                                                   @Nullable Supplier<GameContextBytes> context) {
+        return new PlayerTechnology(createGameContent().getPlayerTable(TechType.KIND), expansion, context);
     }
 
     /**
-     * Creates a {@link PlayerUnitAvailability} instance over a new progress table, allowing every unit type for every player.
+     * Creates a {@link PlayerUnitAvailability} instance over the per-player tables of a new content, allowing every unit type for every player.
      *
      * @return the created {@link PlayerUnitAvailability} instance
      */
     public static @NotNull PlayerUnitAvailability createPlayerUnitAvailability() {
-        return new PlayerUnitAvailability(createProgressTable());
+        return new PlayerUnitAvailability(createGameContent().getPlayerTable(UnitType.KIND));
     }
 
     /**
-     * Creates a {@link PlayerUnitCounts} instance over the unit counts of a new progress table, every counter zero and no linked successor.
+     * Creates a {@link PlayerUnitCounts} instance over the unit counts of a new content, every counter zero and no linked successor.
      *
      * @return the created {@link PlayerUnitCounts} instance
      */
     public static @NotNull PlayerUnitCounts createPlayerUnitCounts() {
-        return PlayerUnitCounts.ofUnitCounts(createProgressTable());
+        return PlayerUnitCounts.ofUnitCounts(createGameContent().getPlayerTable(UnitType.KIND));
     }
 
     /**
-     * Creates a {@link UnitAccounting} instance over a new progress table with zeroed per-player state.
+     * Creates a {@link UnitAccounting} instance over the per-player tables of a new content with zeroed per-player state.
      *
      * @return the created {@link UnitAccounting} instance
      */
     public static @NotNull UnitAccounting createUnitAccounting() {
-        return new UnitAccounting(createProgressTable());
+        return new UnitAccounting(createGameContent().getPlayerTable(UnitType.KIND));
     }
 
     /**
-     * Creates a {@link PlayerScores} instance over a new progress table with every counter zero.
+     * Creates a {@link PlayerScores} instance over the per-player tables of a new content with every counter zero.
      *
      * @return the created {@link PlayerScores} instance
      */
     public static @NotNull PlayerScores createPlayerScores() {
-        return new PlayerScores(createProgressTable());
+        return new PlayerScores(createGameContent().getPlayerTable(UnitType.KIND));
     }
 
-    private static @NotNull ContentDefinition createContent() {
+    private static @NotNull ContentDefinition createDefinition() {
         ContentRegistry registry = new ContentRegistry();
 
         try {
@@ -134,7 +151,8 @@ public final class PlayerProgressTestUtils {
                                    createTable(ImagesDat.createSchema()), createTable(OrdersDat.createSchema()),
                                    createTable(UpgradesDat.createSchema()), createTable(TechdataDat.createSchema()),
                                    createTable(SfxdataDat.createSchema()),
-                                   ANIMATIONS, new ScrAddedUnitTypes(), new ScrAddedGraphics(ANIMATIONS.getSets().size()))
+                                   ANIMATIONS, TblFile.parse(EMPTY_IMAGE_NAMES), new ScrAddedUnitTypes(),
+                                   new ScrAddedGraphics(ANIMATIONS.getSets().getCount()))
                     .register(registry);
         } catch (IOException exception) {
             throw Exceptions.newUncheckedIOException(exception);

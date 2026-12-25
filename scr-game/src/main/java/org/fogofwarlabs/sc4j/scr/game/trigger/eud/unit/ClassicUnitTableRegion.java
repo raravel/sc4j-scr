@@ -2,6 +2,8 @@ package org.fogofwarlabs.sc4j.scr.game.trigger.eud.unit;
 
 import org.fogofwarlabs.sc4j.base.binary.LittleEndianUtils;
 import org.fogofwarlabs.sc4j.base.exception.Exceptions;
+import org.fogofwarlabs.sc4j.engine.state.snapshot.StateSnapshotReader;
+import org.fogofwarlabs.sc4j.engine.state.snapshot.StateSnapshotWriter;
 import org.fogofwarlabs.sc4j.scr.content.ScrUnitIds;
 import org.fogofwarlabs.sc4j.scr.data.type.ScrUnitTypeView;
 import org.fogofwarlabs.sc4j.scr.game.player.PlayerScores;
@@ -10,26 +12,23 @@ import org.fogofwarlabs.sc4j.scr.game.sprite.SpritePool;
 import org.fogofwarlabs.sc4j.scr.game.trigger.TriggerModifiers;
 import org.fogofwarlabs.sc4j.scr.game.trigger.eud.ClassicAccessFailure;
 import org.fogofwarlabs.sc4j.scr.game.trigger.eud.ClassicRegion;
+import org.fogofwarlabs.sc4j.scr.game.trigger.eud.ClassicSnapshotUtils;
 import org.fogofwarlabs.sc4j.scr.game.unit.NativeUnitFields;
 import org.fogofwarlabs.sc4j.scr.game.unit.Unit;
 import org.fogofwarlabs.sc4j.scr.game.unit.UnitPool;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
+import java.io.IOException;
 import java.util.Arrays;
 
 /**
  * Translates the classic unit table to {@link Unit} fields, pointers and kind-dependent union members.
  * Classic slots use one-based unit pool indices. Invalid pointer values remain in per-slot shadows; zero and exact
- * entry addresses update the represented pointer and clear its shadow. Unsupported fields stop trigger access.
+ * entry addresses update the represented pointer and clear its shadow. An access to an unsupported field throws.
  * The timer pair write also updates the following DWORD after applying its modifier a second time.
  */
 public final class ClassicUnitTableRegion implements ClassicRegion {
-    /**
-     * The mask that reads a DWORD as an unsigned value.
-     */
-    private static final long DWORD_MASK = 0xFFFFFFFFL;
-
     /**
      * The classic address of the unit table.
      */
@@ -42,6 +41,11 @@ public final class ClassicUnitTableRegion implements ClassicRegion {
      * The number of classic entries.
      */
     public static final int ENTRY_COUNT = 1700;
+
+    /**
+     * The mask that reads a DWORD as an unsigned value.
+     */
+    private static final long DWORD_MASK = 0xFFFFFFFFL;
 
     /**
      * {classic DWORD offset, native offset}: the classic DWORDs that copy four native bytes, a native layout transcription.
@@ -138,6 +142,11 @@ public final class ClassicUnitTableRegion implements ClassicRegion {
      */
     private static final int RALLY_UNIT_SHADOW = 2;
     private static final int PYLON_TYPE = ScrUnitIds.PROTOSS_PYLON;
+
+    /**
+     * The multiplier that combines state values into a hash.
+     */
+    private static final int HASH_MULTIPLIER = 31;
 
 
     static {
@@ -239,13 +248,23 @@ public final class ClassicUnitTableRegion implements ClassicRegion {
 
     private final int @NotNull [] spriteShadowValues;
     private final boolean @NotNull [] spriteShadowSet;
+
     private final int @NotNull [] unionShadowValues;
     private final boolean @NotNull [] unionShadowSet;
+
     private final int @NotNull [] kindShadowValues;
     private final boolean @NotNull [] kindShadowSet;
+
     private final int @NotNull [] pointerShadowValues;
     private final boolean @NotNull [] pointerShadowSet;
+
     private final byte @NotNull [] paddingBytes;
+
+    /**
+     * The hash of the shadows and the padding bytes ({@link #computeStateHash}), kept until the next write or snapshot read.
+     */
+    private int stateHash;
+    private boolean stateHashCurrent;
 
 
     /**
@@ -269,15 +288,22 @@ public final class ClassicUnitTableRegion implements ClassicRegion {
         this.unitTypes = unitTypes;
         this.sprites   = sprites;
 
-        this.spriteShadowValues  = new int[ENTRY_COUNT];
-        this.spriteShadowSet     = new boolean[ENTRY_COUNT];
-        this.unionShadowValues   = new int[ENTRY_COUNT * UNION_MEMBERS];
-        this.unionShadowSet      = new boolean[ENTRY_COUNT * UNION_MEMBERS];
-        this.kindShadowValues    = new int[ENTRY_COUNT * KIND_SHADOWS];
-        this.kindShadowSet       = new boolean[ENTRY_COUNT * KIND_SHADOWS];
+        this.spriteShadowValues = new int[ENTRY_COUNT];
+        this.spriteShadowSet    = new boolean[ENTRY_COUNT];
+
+        this.unionShadowValues = new int[ENTRY_COUNT * UNION_MEMBERS];
+        this.unionShadowSet    = new boolean[ENTRY_COUNT * UNION_MEMBERS];
+
+        this.kindShadowValues = new int[ENTRY_COUNT * KIND_SHADOWS];
+        this.kindShadowSet    = new boolean[ENTRY_COUNT * KIND_SHADOWS];
+
         this.pointerShadowValues = new int[ENTRY_COUNT * POINTERS.length];
         this.pointerShadowSet    = new boolean[ENTRY_COUNT * POINTERS.length];
-        this.paddingBytes        = new byte[ENTRY_COUNT * NATIVE_PADDING.length];
+
+        this.paddingBytes = new byte[ENTRY_COUNT * NATIVE_PADDING.length];
+
+        this.stateHash        = 0;
+        this.stateHashCurrent = false;
     }
 
 
@@ -417,6 +443,9 @@ public final class ClassicUnitTableRegion implements ClassicRegion {
             return;
         }
 
+        // Every write of the region's own state reaches this aligned store.
+        this.stateHashCurrent = false;
+
         Unit unit = this.getUnit(offset);
         int field = offset % ENTRY_SIZE;
 
@@ -500,8 +529,9 @@ public final class ClassicUnitTableRegion implements ClassicRegion {
     }
 
     /**
-     * Applies a SetDeaths modifier to the current aligned DWORD. For the timer pair, applies the modifier to that result
-     * a second time and stores it in the following DWORD.
+     * Applies a SetDeaths modification to an aligned DWORD. Set To stores the amount without reading the current value;
+     * other modifiers read and modify it. For the timer pair, applies the modifier to that result a second time and stores
+     * it in the following DWORD.
      *
      * @param offset   the byte offset of the DWORD, with four bytes inside the region
      * @param modifier the trigger modifier ({@link TriggerModifiers})
@@ -521,6 +551,65 @@ public final class ClassicUnitTableRegion implements ClassicRegion {
         int second = modifier == TriggerModifiers.SET_TO ? amount : PlayerScores.modify(first, modifier, amount);
 
         writeTimerPair(unit, first, second);
+    }
+
+    /**
+     * Adds the region's own state, which {@link #writeSnapshot} writes, to a diagnostic hash.
+     * <p>
+     * Adds the flagged sprite, union, kind and pointer shadows ({@link ClassicSnapshotUtils#computeShadowsHash}) and the nonzero padding bytes;
+     * the units are the pool's. Their hash is computed again only after a write or a snapshot read.
+     *
+     * @param hash the hash so far
+     * @return the hash with the region's own state mixed in
+     */
+    @Override
+    public int computeStateHash(int hash) {
+        if (!this.stateHashCurrent) {
+            int state = ClassicSnapshotUtils.computeShadowsHash(0, this.spriteShadowValues, this.spriteShadowSet);
+
+            state = ClassicSnapshotUtils.computeShadowsHash(state, this.unionShadowValues, this.unionShadowSet);
+            state = ClassicSnapshotUtils.computeShadowsHash(state, this.kindShadowValues, this.kindShadowSet);
+            state = ClassicSnapshotUtils.computeShadowsHash(state, this.pointerShadowValues, this.pointerShadowSet);
+
+            this.stateHash        = ClassicSnapshotUtils.computeNonZeroHash(state, this.paddingBytes);
+            this.stateHashCurrent = true;
+        }
+
+        return HASH_MULTIPLIER * hash + this.stateHash;
+    }
+
+    /**
+     * Writes this part of the simulation state.
+     * <p>
+     * Writes the flagged sprite, union, kind and pointer shadows ({@link ClassicSnapshotUtils#writeShadows}) and the nonzero padding bytes; the
+     * units are the pool's.
+     *
+     * @param writer the writer of the snapshot
+     */
+    @Override
+    public void writeSnapshot(@NotNull StateSnapshotWriter writer) {
+        ClassicSnapshotUtils.writeShadows(writer, this.spriteShadowValues, this.spriteShadowSet);
+        ClassicSnapshotUtils.writeShadows(writer, this.unionShadowValues, this.unionShadowSet);
+        ClassicSnapshotUtils.writeShadows(writer, this.kindShadowValues, this.kindShadowSet);
+        ClassicSnapshotUtils.writeShadows(writer, this.pointerShadowValues, this.pointerShadowSet);
+        ClassicSnapshotUtils.writeNonZero(writer, this.paddingBytes);
+    }
+
+    /**
+     * Reads this part of the simulation state back, replacing the current values.
+     *
+     * @param reader the reader of the snapshot
+     * @throws IOException if the snapshot ends early or its values do not fit this part
+     */
+    @Override
+    public void readSnapshot(@NotNull StateSnapshotReader reader) throws IOException {
+        this.stateHashCurrent = false;
+
+        ClassicSnapshotUtils.readShadows(reader, this.spriteShadowValues, this.spriteShadowSet);
+        ClassicSnapshotUtils.readShadows(reader, this.unionShadowValues, this.unionShadowSet);
+        ClassicSnapshotUtils.readShadows(reader, this.kindShadowValues, this.kindShadowSet);
+        ClassicSnapshotUtils.readShadows(reader, this.pointerShadowValues, this.pointerShadowSet);
+        ClassicSnapshotUtils.readNonZero(reader, this.paddingBytes);
     }
 
     private int readKind(int offset, @NotNull Unit unit, int field) {

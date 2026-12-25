@@ -6,9 +6,7 @@ import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 
 /**
- * Checks that a memory source serves memory only where the SC:R mod serves no game state: it replaces whole emulation storage regions, unbound
- * buffers among them, and covers addresses without a native region; it is refused over game state, part of an emulation storage region, native
- * memory without a region and the map-dependent range; and its bytes enter the state hash.
+ * Verifies where a {@link ClassicMemorySink} may provide memory and that the provided bytes enter the state hash.
  */
 final class ClassicMemorySinkTest {
     /**
@@ -19,20 +17,23 @@ final class ClassicMemorySinkTest {
      * The first DWORD of a write-protected emulation storage table wider than a DWORD.
      */
     private static final int STORAGE_TABLE = 0x51F2A8;
+
     /**
      * An address in the range no native region serves.
      */
     private static final int NATIVE_GAP = 0x0F000000;
+    private static final int GAP_SIZE = 0x100;
     /**
      * An address a native region serves that the test address space leaves without a region.
      */
     private static final int NATIVE_WITHOUT_REGION = 0x6D1200;
-    private static final int GAP_SIZE = 0x100;
+
     /**
      * An unbound buffer followed by addresses without a native region.
      */
     private static final int UNBOUND_BUFFER = 0xE770B0;
     private static final int UNBOUND_SIZE = 0x12DA;
+
     /**
      * The first node of a node list and its size.
      */
@@ -42,6 +43,7 @@ final class ClassicMemorySinkTest {
      * The offset of the buffer address in a node.
      */
     private static final int NODE_BUFFER = 0x10;
+
     private static final int VALUE = 0x12345678;
     private static final int HASH_SEED = 7;
 
@@ -53,6 +55,7 @@ final class ClassicMemorySinkTest {
 
         return space;
     }
+
 
     @Test
     void a_provided_region_replaces_whole_emulation_storage_and_is_writable() {

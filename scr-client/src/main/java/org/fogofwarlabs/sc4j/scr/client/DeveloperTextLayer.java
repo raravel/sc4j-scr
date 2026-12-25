@@ -8,12 +8,12 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Holds the developer text lines of the client frame (the replay load failure, the drop prompt, the loading caption, status lines) and
- * draws them in interface-font text after the world frame, then forgets them: a part of the SC:R HUD frame with its own owner.
+ * Holds the developer text lines of the client frame (the replay load failure, the drop prompt, the loading caption, status lines), draws them
+ * in interface-font text over the drawn world and then forgets them.
  */
 final class DeveloperTextLayer {
     /**
-     * The pixel height of a developer text line per former vector-font scale unit (cap height {@code 7} of {@code 12} units).
+     * The pixel height of a developer text line per text scale unit (cap height {@code 7} of {@code 12} units).
      */
     private static final float TEXT_UNITS = 9f;
 
@@ -22,8 +22,10 @@ final class DeveloperTextLayer {
      */
     private static final class Line {
         private final @NotNull String text;
+
         private final float x;
         private final float y;
+
         private final float height;
         private final int color;
 
@@ -34,12 +36,14 @@ final class DeveloperTextLayer {
          * @param x      the left screen coordinate
          * @param y      the top screen coordinate
          * @param height the text height
-         * @param color  the packed color
+         * @param color  the packed colour
          */
         private Line(@NotNull String text, float x, float y, float height, int color) {
-            this.text   = text;
-            this.x      = x;
-            this.y      = y;
+            this.text = text;
+
+            this.x = x;
+            this.y = y;
+
             this.height = height;
             this.color  = color;
         }
@@ -56,13 +60,13 @@ final class DeveloperTextLayer {
 
 
     /**
-     * Queues interface-font text to draw after the world frame.
+     * Queues interface-font text to draw over the world in this client frame.
      *
      * @param text  the displayed text
      * @param x     the left screen coordinate
      * @param y     the top screen coordinate
      * @param size  the scale multiplied by {@value #TEXT_UNITS} to obtain the text height
-     * @param color the packed color
+     * @param color the packed colour
      */
     void queue(@NotNull String text, float x, float y, float size, int color) {
         this.lines.add(new Line(text, x, y, size * TEXT_UNITS, color));

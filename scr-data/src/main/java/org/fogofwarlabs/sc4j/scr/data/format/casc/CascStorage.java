@@ -1,6 +1,7 @@
 package org.fogofwarlabs.sc4j.scr.data.format.casc;
 
 import org.fogofwarlabs.sc4j.base.exception.Exceptions;
+import org.fogofwarlabs.sc4j.base.work.ComputeLane;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
@@ -31,6 +32,7 @@ public final class CascStorage implements AutoCloseable {
      */
     private static final @NotNull String DATA_FILE_NAME_FORMAT = "data.%03d";
     private static final @NotNull String READ_ONLY_MODE = "r";
+
     /**
      * The build configuration key of the encoding file.
      */
@@ -39,6 +41,7 @@ public final class CascStorage implements AutoCloseable {
      * The build configuration key of the root file.
      */
     private static final @NotNull String ROOT_CONFIGURATION_KEY = "root";
+
     private static final int LOCAL_HEADER_SIZE = 30;
 
     /**
@@ -62,10 +65,11 @@ public final class CascStorage implements AutoCloseable {
      * Creates a {@link CascStorage} instance by opening the CASC storage of the given game installation.
      *
      * @param gameRoot the game installation directory that holds {@code .build.info}, or the {@code Data} directory itself
+     * @param compute  the compute lane that inflates the chunks of large files in parallel
      * @return the created {@link CascStorage} instance
      * @throws IOException if the storage cannot be opened
      */
-    public static @NotNull CascStorage open(@NotNull Path gameRoot) throws IOException {
+    public static @NotNull CascStorage open(@NotNull Path gameRoot, @NotNull ComputeLane compute) throws IOException {
         Path dataRoot = Files.isDirectory(gameRoot.resolve(DATA_DIRECTORY_NAME)) ? gameRoot.resolve(DATA_DIRECTORY_NAME) : gameRoot;
         Path buildInfoFile = gameRoot.resolve(BuildInfo.FILE_NAME);
 
@@ -76,7 +80,7 @@ public final class CascStorage implements AutoCloseable {
         BuildInfo buildInfo = BuildInfo.readFrom(buildInfoFile);
         BuildConfig buildConfig = BuildConfig.readFrom(dataRoot.resolve(CONFIGURATION_DIRECTORY_NAME), buildInfo.getBuildKey());
         CascIndex cascIndex = CascIndex.loadFrom(dataRoot.resolve(DATA_FILES_DIRECTORY_NAME));
-        CascStorage storage = new CascStorage(dataRoot, buildInfo, cascIndex);
+        CascStorage storage = new CascStorage(dataRoot, buildInfo, cascIndex, compute);
 
         try {
             // The encoding entry holds the content key and the encoding key of the encoding file.
@@ -102,9 +106,13 @@ public final class CascStorage implements AutoCloseable {
 
     private @Nullable CascIndex cascIndex;
     private final @NotNull Map<Integer, RandomAccessFile> dataFiles;
+
     private @Nullable EncodingFile encodingFile;
     private @Nullable RootFile rootFile;
+
     private final @NotNull Map<String, Object> parsedFiles;
+
+    private final @NotNull ComputeLane compute;
 
     /**
      * Creates a {@link CascStorage} instance.
@@ -112,16 +120,21 @@ public final class CascStorage implements AutoCloseable {
      * @param dataRoot  the CASC {@code Data} directory
      * @param buildInfo the build information
      * @param cascIndex the loaded index files
+     * @param compute   the compute lane that inflates the chunks of large files in parallel
      */
-    private CascStorage(@NotNull Path dataRoot, @NotNull BuildInfo buildInfo, @NotNull CascIndex cascIndex) {
+    private CascStorage(@NotNull Path dataRoot, @NotNull BuildInfo buildInfo, @NotNull CascIndex cascIndex, @NotNull ComputeLane compute) {
         this.dataRoot  = dataRoot;
         this.buildInfo = buildInfo;
 
-        this.cascIndex    = cascIndex;
-        this.dataFiles    = new HashMap<>();
+        this.cascIndex = cascIndex;
+        this.dataFiles = new HashMap<>();
+
         this.encodingFile = null;
         this.rootFile     = null;
-        this.parsedFiles  = new HashMap<>();
+
+        this.parsedFiles = new HashMap<>();
+
+        this.compute = compute;
     }
 
     /**
@@ -290,11 +303,11 @@ public final class CascStorage implements AutoCloseable {
             throw Exceptions.newIOException("The local data is too small: {0}", localData.length);
         }
 
-        return BlteUtils.decode(localData, LOCAL_HEADER_SIZE, localData.length - LOCAL_HEADER_SIZE);
+        return BlteUtils.decode(localData, LOCAL_HEADER_SIZE, localData.length - LOCAL_HEADER_SIZE, this.compute);
     }
 
     private @NotNull RandomAccessFile openDataFile(int dataFileIndex) throws IOException {
-        // The HD image loader threads read concurrently; each data file handle serializes its own seek and read.
+        // Each data file handle serializes its own seek and read.
         synchronized (this.dataFiles) {
             RandomAccessFile dataFile = this.dataFiles.get(dataFileIndex);
 
@@ -316,51 +329,50 @@ public final class CascStorage implements AutoCloseable {
      * {@code try}-with-resources statement.
      *
      * @apiNote While this interface method is declared to throw {@code
-     * Exception}, implementers are <em>strongly</em> encouraged to
-     * declare concrete implementations of the {@code close} method to
-     * throw more specific exceptions, or to throw no exception at all
-     * if the close operation cannot fail.
+     *         Exception}, implementers are <em>strongly</em> encouraged to
+     *         declare concrete implementations of the {@code close} method to
+     *         throw more specific exceptions, or to throw no exception at all
+     *         if the close operation cannot fail.
      *
-     * <p>
-     * Cases where the close operation may fail require careful
-     * attention by implementers. It is strongly advised to relinquish
-     * the underlying resources and to internally <em>mark</em> the
-     * resource as closed, prior to throwing the exception. The {@code
-     * close} method is unlikely to be invoked more than once and so
-     * this ensures that the resources are released in a timely manner.
-     * Furthermore it reduces problems that could arise when the resource
-     * wraps, or is wrapped, by another resource.
+     *         <p>
+     *         Cases where the close operation may fail require careful
+     *         attention by implementers. It is strongly advised to relinquish
+     *         the underlying resources and to internally <em>mark</em> the
+     *         resource as closed, prior to throwing the exception. The {@code
+     *         close} method is unlikely to be invoked more than once and so
+     *         this ensures that the resources are released in a timely manner.
+     *         Furthermore it reduces problems that could arise when the resource
+     *         wraps, or is wrapped, by another resource.
      *
-     * <p>
-     * <em>Implementers of this interface are also strongly advised
-     * to not have the {@code close} method throw {@link
-     * InterruptedException}.</em>
+     *         <p>
+     *         <em>Implementers of this interface are also strongly advised
+     *         to not have the {@code close} method throw {@link
+     *         InterruptedException}.</em>
      *
-     * <p>
-     * This exception interacts with a thread's interrupted status,
-     * and runtime misbehavior is likely to occur if an {@code
-     * InterruptedException} is {@linkplain Throwable#addSuppressed
-     * suppressed}.
+     *         <p>
+     *         This exception interacts with a thread's interrupted status,
+     *         and runtime misbehavior is likely to occur if an {@code
+     *         InterruptedException} is {@linkplain Throwable#addSuppressed
+     *         suppressed}.
      *
-     * <p>
-     * More generally, if it would cause problems for an
-     * exception to be suppressed, the {@code AutoCloseable.close}
-     * method should not throw it.
+     *         <p>
+     *         More generally, if it would cause problems for an
+     *         exception to be suppressed, the {@code AutoCloseable.close}
+     *         method should not throw it.
      *
-     * <p>
-     * Note that unlike the {@link java.io.Closeable#close close}
-     * method of {@link java.io.Closeable}, this {@code close} method
-     * is <em>not</em> required to be idempotent.  In other words,
-     * calling this {@code close} method more than once may have some
-     * visible side effect, unlike {@code Closeable.close} which is
-     * required to have no effect if called more than once.
+     *         <p>
+     *         Note that unlike the {@link java.io.Closeable#close close}
+     *         method of {@link java.io.Closeable}, this {@code close} method
+     *         is <em>not</em> required to be idempotent.  In other words,
+     *         calling this {@code close} method more than once may have some
+     *         visible side effect, unlike {@code Closeable.close} which is
+     *         required to have no effect if called more than once.
      *
-     * <p>
-     * However, implementers of this interface are strongly encouraged
-     * to make their {@code close} methods idempotent.
+     *         <p>
+     *         However, implementers of this interface are strongly encouraged
+     *         to make their {@code close} methods idempotent.
      * @implSpec Closes the storage: releases the parsed files, the root and encoding tables, the data file handles and the index, in
-     * the reverse order of their acquisition. A closed storage reads no file, so an object that keeps a reference to it
-     * after closing does not keep its tables alive.
+     *         the reverse order of their acquisition. A closed storage reads no file.
      */
     @Override
     public void close() {

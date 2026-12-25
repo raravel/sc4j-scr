@@ -11,7 +11,7 @@ import java.nio.charset.Charset;
 import java.util.List;
 
 /**
- * Covers structured command descriptions for the opcodes {@link ReplayCommandExecutor} dispatches.
+ * Verifies the {@link ReplayCommandDescription} of the opcodes {@link ReplayCommandExecutor} dispatches.
  */
 final class ReplayCommandDescriptionTest {
     private static final int @NotNull [] HANDLED_FIXED_OPCODES = {

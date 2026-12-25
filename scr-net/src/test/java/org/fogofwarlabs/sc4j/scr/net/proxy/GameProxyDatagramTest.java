@@ -18,7 +18,7 @@ final class GameProxyDatagramTest {
     private static final int TYPE_RELAYED_PROBE = 8;
     private static final int TYPE_PROBE_ANSWER = 9;
     /**
-     * The type value the type enum does not define; the values {@link #TYPE_DATA}..{@link #LAST_TYPE} otherwise are.
+     * The only type value in {@link #TYPE_DATA}..{@link #LAST_TYPE} that the type enum does not define.
      */
     private static final int UNDEFINED_TYPE = 4;
     private static final int LAST_TYPE = 9;

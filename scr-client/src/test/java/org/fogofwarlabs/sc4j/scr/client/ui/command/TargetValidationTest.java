@@ -1,5 +1,6 @@
 package org.fogofwarlabs.sc4j.scr.client.ui.command;
 
+import org.fogofwarlabs.sc4j.engine.command.CommandSink;
 import org.fogofwarlabs.sc4j.scr.client.ClientSession;
 import org.fogofwarlabs.sc4j.scr.client.ClientSessionScenario;
 import org.fogofwarlabs.sc4j.scr.client.ui.console.ConsoleModel;
@@ -10,9 +11,13 @@ import org.fogofwarlabs.sc4j.scr.content.ScrTechIds;
 import org.fogofwarlabs.sc4j.scr.content.ScrUnitIds;
 import org.fogofwarlabs.sc4j.scr.core.test.ExternalInput;
 import org.fogofwarlabs.sc4j.scr.core.test.RequiresInstallation;
+import org.fogofwarlabs.sc4j.scr.core.test.TestWorkUtils;
 import org.fogofwarlabs.sc4j.scr.data.format.terrain.TerrainTileset;
+import org.fogofwarlabs.sc4j.scr.data.type.button.ButtonAction;
+import org.fogofwarlabs.sc4j.scr.data.type.button.ButtonDefinition;
 import org.fogofwarlabs.sc4j.scr.game.frame.GameExecutionScope;
 import org.fogofwarlabs.sc4j.scr.game.frame.GameSpeed;
+import org.fogofwarlabs.sc4j.scr.game.replay.ReplayCommandExecutor;
 import org.fogofwarlabs.sc4j.scr.game.session.setup.MeleeGameSetup;
 import org.fogofwarlabs.sc4j.scr.game.state.Game;
 import org.fogofwarlabs.sc4j.scr.game.test.RunningGameScenario;
@@ -26,11 +31,12 @@ import java.io.IOException;
 import java.nio.file.Path;
 
 /**
- * Checks that a ground click of a technology targeting mode in a live melee game passes the target test and sends the order.
+ * Verifies that a ground click of a technology targeting mode in a live melee game passes the target test and sends the order.
  */
 @RequiresInstallation
 final class TargetValidationTest {
     private static final int CENTER_DIVISOR = 2;
+
     private static final @NotNull String MAP = "(2)Bottleneck.scm";
     private static final @NotNull String PLAYER_NAME = "tester";
     private static final @NotNull String PLAYER_RACE = "terran";
@@ -38,6 +44,7 @@ final class TargetValidationTest {
     private static final int START_SLOT = 0;
     private static final int GAME_SPEED_SETTING = 4;
     private static final int REPLAY_SPEED = 1;
+
     private static final int SETTLE_FRAMES = 2;
     private static final int COMMAND_FRAMES = 3;
 
@@ -62,13 +69,11 @@ final class TargetValidationTest {
      */
     private static @NotNull ClientSession startMelee() throws IOException {
         Path installationDirectory = ExternalInput.INSTALLATION.getPath();
-
-        Assertions.assertNotNull(installationDirectory);
-
         Path map = ExternalInput.INSTALLATION.resolveFile(ExternalInput.MAPS_FOLDER, MAP);
-
         MeleeGameSetup setup = MeleeGameSetup.load(map, PLAYER_NAME, PLAYER_RACE, COMPUTER_RACE, START_SLOT, GameSpeed.FASTEST);
-        ClientSession session = ClientSession.startMelee(installationDirectory, map, setup, ClientSessionScenario.GAME_SEED, null);
+        ClientSession session = ClientSession.startMelee(TestWorkUtils.getScope(), installationDirectory,
+                                                         map, setup, ClientSessionScenario.GAME_SEED,
+                                                         null);
 
         session.getCamera().setViewportSize(RunningGameScenario.VIEWPORT_WIDTH, RunningGameScenario.VIEWPORT_HEIGHT);
         session.startReplay();
@@ -123,7 +128,8 @@ final class TargetValidationTest {
         Game game = session.getGame();
         int player = session.getLocalPlayer();
         ConsoleModel console = new ConsoleModel(new ScrGameView(game), new ScrPresentation(game));
-        WorldInterface world = new WorldInterface(console, (owner, opcode, payload) -> session.submitLocalCommand(owner, opcode, payload), true);
+        CommandSink sink = new EncodedCommandSink(session::submitLocalCommand);
+        WorldInterface world = new WorldInterface(console, sink, new ReplayCommandExecutor().getCommandTypes(), true, () -> 0L);
 
         game.getInterfaceLink().setLocalSelection(world);
         console.setOwnLocalSelection(player);
@@ -147,8 +153,8 @@ final class TargetValidationTest {
     /**
      * Moves a coordinate by an offset toward the center of the map.
      *
-     * @param position  the coordinate in pixels
-     * @param offset    the offset in pixels
+     * @param position  the coordinate in map pixels
+     * @param offset    the offset in map pixels
      * @param tileCount the map size in tiles along the axis
      * @return the moved coordinate
      */
@@ -188,7 +194,6 @@ final class TargetValidationTest {
             session.stepFrame(false);
         }
     }
-
 
     @Test
     void spider_mines_ground_click_sends_the_place_mine_order() throws IOException {

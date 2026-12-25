@@ -15,8 +15,8 @@ import java.util.Arrays;
 
 /**
  * Retains the selection-panel values read for one unit.
- * Hit points and energy use domain fixed-point values. Queue entries start at the current build slot.
- * Each read refreshes production progress while reusing the existing queue array.
+ * Hit points and energy are in {@code 1/256} units. Queue entries start at the current build slot.
+ * Each {@link #read} replaces every value.
  */
 public final class UnitStatus {
     /**
@@ -33,15 +33,18 @@ public final class UnitStatus {
 
     private int unitType;
     private int owner;
+
     private int hitPoints;
     private int energy;
     private boolean building;
     private boolean armed;
     private int resources;
     private int status;
+
     private int queueCount;
     private int research;
     private int upgrade;
+
     private int progress;
     private int progressTotal;
 
@@ -51,30 +54,33 @@ public final class UnitStatus {
     public UnitStatus() {
         this.queue = new int[Unit.BUILD_QUEUE_SLOTS];
 
-        this.unitType      = 0;
-        this.owner         = 0;
-        this.hitPoints     = 0;
-        this.energy        = 0;
-        this.building      = false;
-        this.armed         = false;
-        this.resources     = 0;
-        this.status        = 0;
-        this.queueCount    = 0;
-        this.research      = 0;
-        this.upgrade       = 0;
+        this.unitType = 0;
+        this.owner    = 0;
+
+        this.hitPoints = 0;
+        this.energy    = 0;
+        this.building  = false;
+        this.armed     = false;
+        this.resources = 0;
+        this.status    = 0;
+
+        this.queueCount = 0;
+        this.research   = 0;
+        this.upgrade    = 0;
+
         this.progress      = NO_PROGRESS;
         this.progressTotal = 0;
     }
 
     /**
-     * @return the units.dat type
+     * @return the unit type id
      */
     public int getUnitType() {
         return this.unitType;
     }
 
     /**
-     * @return the owning player
+     * @return the owning player slot
      */
     public int getOwner() {
         return this.owner;
@@ -95,7 +101,7 @@ public final class UnitStatus {
     }
 
     /**
-     * @return {@code true} if the unit type is a building (units.dat flag {@code 1}), {@code false} otherwise
+     * @return {@code true} if the unit type is a building ({@code units.dat} flag {@code 1}), {@code false} otherwise
      */
     public boolean isBuilding() {
         return this.building;
@@ -131,21 +137,21 @@ public final class UnitStatus {
 
     /**
      * @param index the queue position from {@code 0}, the entry in production
-     * @return the queued units.dat type
+     * @return the queued unit type id
      */
     public int getQueuedType(int index) {
         return this.queue[index];
     }
 
     /**
-     * @return the technology a building researches, or {@code 44}
+     * @return the technology a building researches, or {@link ScrTechIds#NONE}
      */
     public int getResearch() {
         return this.research;
     }
 
     /**
-     * @return the upgrade a building researches, or {@code 61}
+     * @return the upgrade a building researches, or {@link ScrUpgradeIds#NONE}
      */
     public int getUpgrade() {
         return this.upgrade;

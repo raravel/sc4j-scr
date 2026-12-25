@@ -1,11 +1,12 @@
 package org.fogofwarlabs.sc4j.scr.client.cursor;
 
 import org.fogofwarlabs.sc4j.engine.client.host.SystemPointerSpeed;
-import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.Nullable;
 
 /**
  * Tracks the original system pointer speed and applies the configured sensitivity while the window is active. Inactive windows and restoration use
- * the original speed; each distinct written speed is sent to the platform's pointer speed ({@link SystemPointerSpeed}) without saving it.
+ * the original speed; each distinct written speed is sent to the platform's pointer speed ({@link SystemPointerSpeed}) without saving it. On a
+ * platform without a pointer speed the original speed is the default and nothing is written.
  */
 public final class PointerSpeed {
     /**
@@ -31,7 +32,7 @@ public final class PointerSpeed {
      */
     private static final float FACTOR_PER_SENSITIVITY = 2.0f / 100.0f;
 
-    private final @NotNull SystemPointerSpeed backend;
+    private final @Nullable SystemPointerSpeed backend;
     private final int originalSpeed;
 
     private int appliedSpeed;
@@ -40,10 +41,10 @@ public final class PointerSpeed {
     /**
      * Creates a {@link PointerSpeed} instance and reads the original speed.
      *
-     * @param backend the platform's pointer speed ({@link SystemPointerSpeed#getDefault}; one that reads no speed changes nothing)
+     * @param backend the platform's pointer speed (one that reads no speed changes nothing), or {@code null} if the platform has none
      */
-    public PointerSpeed(@NotNull SystemPointerSpeed backend) {
-        int speed = backend.readSpeed();
+    public PointerSpeed(@Nullable SystemPointerSpeed backend) {
+        int speed = backend == null ? DEFAULT_SPEED : backend.readSpeed();
 
         this.backend       = backend;
         this.originalSpeed = speed <= 0 ? DEFAULT_SPEED : speed;
@@ -81,7 +82,7 @@ public final class PointerSpeed {
     }
 
     /**
-     * Gives the original speed back (the window went away or the program ends).
+     * Writes the original speed back, for example when the window closes or the program ends.
      */
     public void restore() {
         this.writeSpeedIfChanged(this.originalSpeed);
@@ -97,8 +98,13 @@ public final class PointerSpeed {
             return;
         }
 
+        SystemPointerSpeed system = this.backend;
+
         // A refused speed is not tried again until the wanted speed changes.
         this.writtenSpeed = speed;
-        this.backend.writeSpeed(speed);
+
+        if (system != null) {
+            system.writeSpeed(speed);
+        }
     }
 }

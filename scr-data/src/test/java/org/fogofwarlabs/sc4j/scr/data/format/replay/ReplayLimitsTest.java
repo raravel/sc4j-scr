@@ -12,7 +12,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
 
 /**
- * Tests synthetic {@code seRS} extensions against the bounded original {@code LMTS} reader contract.
+ * Checks the {@code LMTS} limit extension reading of {@link ReplayFile} with synthetic {@code seRS} replays.
  */
 final class ReplayLimitsTest {
     private static final int @NotNull [] LOWER_VALUES = {5000, 2500, 500, 1700, 100, 2000, 500};

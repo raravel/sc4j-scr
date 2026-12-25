@@ -9,6 +9,7 @@ import org.fogofwarlabs.sc4j.scr.game.terrain.TerrainContours;
 import org.fogofwarlabs.sc4j.scr.game.unit.Unit;
 import org.fogofwarlabs.sc4j.scr.game.unit.UnitStatusFlags;
 import org.fogofwarlabs.sc4j.scr.game.unit.finder.UnitCollisionRules;
+import org.fogofwarlabs.sc4j.scr.game.unit.finder.UnitCollisionSearch;
 import org.fogofwarlabs.sc4j.scr.game.unit.finder.UnitSpatialIndex;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
@@ -66,7 +67,7 @@ public final class MovementCollision {
      */
     private static final int HORIZONTAL_DIRECTION_BIT = 1;
     /**
-     * The terrain start search compares coordinates times this, so that its direction bias of one orders a coordinate equal to a boundary before or
+     * The terrain start search compares coordinates times this; its direction bias of one then orders a coordinate equal to a boundary before or
      * after that boundary.
      */
     private static final int BOUNDARY_COMPARE_SCALE = 2;
@@ -134,8 +135,8 @@ public final class MovementCollision {
     private static final int BYTE_MASK = 0xFF;
 
     /**
-     * Shrinks a terrain collision rectangle to the terrain boundaries around a position, each boundary expanded by the unit dimensions, so that a
-     * unit inside the rectangle crosses no boundary.
+     * Shrinks a terrain collision rectangle to the terrain boundaries around a position, each boundary expanded by the unit dimensions; a unit
+     * inside the rectangle crosses no boundary.
      *
      * @param terrain    the terrain contours whose collision footprint is initialized for the unit type
      * @param dimensions the unit dimensions as four packed WORDs (up, negated right, negated down, left)
@@ -223,8 +224,7 @@ public final class MovementCollision {
      * @param currentY   the current vertical position
      * @param positionX  the target horizontal position
      * @param positionY  the target vertical position
-     * @return {@code true} if the unit moves from the current to the target position along both axes without crossing a terrain boundary,
-     * {@code false} otherwise
+     * @return {@code true} if the unit moves from the current to the target position along both axes without crossing a terrain boundary, {@code false} otherwise
      */
     public static boolean isTerrainSegmentClear(@NotNull TerrainContours terrain,
                                                 long dimensions,
@@ -317,8 +317,7 @@ public final class MovementCollision {
     }
 
     /**
-     * Returns the ground unit the step to a position collides with: only a mover with the ground-unit status collides. Used by AtRest, LumpWannabe
-     * and the first FollowPath check.
+     * Returns the ground unit the step to a position collides with: only a mover with the ground-unit status collides.
      *
      * @param unit      the moving unit
      * @param positionX the prospective horizontal position
@@ -335,8 +334,8 @@ public final class MovementCollision {
 
     /**
      * Returns the ground unit the step to a position collides with. The mover's ground-unit status is not tested, so a unit that cleared it (an
-     * Archon warp) still collides with ground units while sliding, waiting, getting free or following its path. The search is the engine step
-     * search ({@link org.fogofwarlabs.sc4j.engine.collision.UnitCollisionSearch#findStepBlocker}) with the ground movement blocking rule
+     * Archon warp) still collides with ground units while sliding, waiting, getting free or following its path. The search is the step
+     * search ({@link UnitCollisionSearch#findStepBlocker}) with the ground movement blocking rule
      * ({@link UnitCollisionRules#getGroundMovementTest}); a hidden mover steps nowhere.
      *
      * @param unit      the moving unit
@@ -369,7 +368,7 @@ public final class MovementCollision {
 
     /**
      * Checks whether the step to a position hits the terrain: an air unit leaves the map, a ground unit outside its terrain collision rectangle
-     * crosses a terrain boundary on the way. A ground unit refreshes its rectangle around its current position first.
+     * crosses a terrain boundary on the way. A ground unit outside its rectangle refreshes the rectangle around its current position first.
      *
      * @param unit      the moving unit
      * @param positionX the prospective horizontal position

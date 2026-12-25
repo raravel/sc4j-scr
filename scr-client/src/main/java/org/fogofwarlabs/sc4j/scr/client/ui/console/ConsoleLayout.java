@@ -3,10 +3,11 @@ package org.fogofwarlabs.sc4j.scr.client.ui.console;
 import org.fogofwarlabs.sc4j.base.exception.Exceptions;
 import org.fogofwarlabs.sc4j.engine.client.display.LetterboxFit;
 import org.fogofwarlabs.sc4j.engine.client.display.UiSurface;
+import org.fogofwarlabs.sc4j.engine.client.host.AspectRange;
 import org.fogofwarlabs.sc4j.scr.client.ui.dialog.ScrControl;
 import org.fogofwarlabs.sc4j.scr.client.ui.dialog.ScrDialog;
 import org.fogofwarlabs.sc4j.scr.client.world.GameViewport;
-import org.fogofwarlabs.sc4j.scr.data.format.casc.CascStorage;
+import org.fogofwarlabs.sc4j.scr.data.resource.ScrResourceProvider;
 import org.fogofwarlabs.sc4j.scr.render.ui.InterfaceTransform;
 import org.jetbrains.annotations.NotNull;
 
@@ -43,52 +44,53 @@ public final class ConsoleLayout implements InterfaceTransform {
     /**
      * Creates a {@link ConsoleLayout} instance from the installed console dialogs of a race.
      *
-     * @param storage the installed game storage
-     * @param race    the race: {@code 0} Zerg, {@code 1} Terran, {@code 2} Protoss; other values use the default buttons
+     * @param resources the resources the console dialogs are read from
+     * @param race      the race: {@code 0} Zerg, {@code 1} Terran, {@code 2} Protoss; other values use the default buttons
      * @return the created {@link ConsoleLayout} instance
      * @throws IOException if a dialog file is missing or malformed
      */
-    public static @NotNull ConsoleLayout load(@NotNull CascStorage storage, int race) throws IOException {
-        return load(storage, race, false);
+    public static @NotNull ConsoleLayout load(@NotNull ScrResourceProvider resources, int race) throws IOException {
+        return load(resources, race, false);
     }
 
     /**
      * Creates a {@link ConsoleLayout} instance from the installed console dialogs of a race; in a replay the command card is {@code statbtnn}, which
      * also holds the replay panel (controls {@code -45..-48} and {@code 10}).
      *
-     * @param storage the installed game storage
-     * @param race    the race: {@code 0} Zerg, {@code 1} Terran, {@code 2} Protoss
-     * @param replay  whether the replay command card is loaded
+     * @param resources the resources the console dialogs are read from
+     * @param race      the race: {@code 0} Zerg, {@code 1} Terran, {@code 2} Protoss; other values use the default buttons
+     * @param replay    whether the replay command card is loaded
      * @return the created {@link ConsoleLayout} instance
      * @throws IOException if a dialog file is missing or malformed
      */
-    public static @NotNull ConsoleLayout load(@NotNull CascStorage storage, int race, boolean replay) throws IOException {
-        return load(storage, race, replay, false);
+    public static @NotNull ConsoleLayout load(@NotNull ScrResourceProvider resources, int race, boolean replay) throws IOException {
+        return load(resources, race, replay, false);
     }
 
     /**
      * Creates a {@link ConsoleLayout} instance from the installed console dialogs of a race for the classic or the remastered console art. The
-     * command card file is {@code rez\statbtn%s.ui.json} with the console's name: the race letter for the classic console, the console skin name for
-     * the remastered consoles, {@code default} without a purchased skin. The Zerg classic card ({@code statbtnz}) is shifted by ({@code -5, +3})
-     * against the others; the remastered consoles of all three races use {@code statbtndefault}.
+     * command card file is {@code rez\statbtn%s.ui.json}: {@code statbtnn} in a replay, {@code statbtndefault} for the remastered console of every
+     * race and for a race outside {@code 0..2}, otherwise the race letter of the classic console. The Zerg classic card ({@code statbtnz}) is
+     * shifted by ({@code -5, +3}) against the others.
      *
-     * @param storage    the installed game storage
-     * @param race       the race: {@code 0} Zerg, {@code 1} Terran, {@code 2} Protoss
+     * @param resources  the resources the console dialogs are read from
+     * @param race       the race: {@code 0} Zerg, {@code 1} Terran, {@code 2} Protoss; other values use the default buttons
      * @param replay     whether the replay command card ({@code statbtnn}) is loaded
      * @param remastered whether the remastered console art is shown (HD and HD2)
      * @return the created {@link ConsoleLayout} instance
      * @throws IOException if a dialog file is missing or malformed
      */
-    public static @NotNull ConsoleLayout load(@NotNull CascStorage storage, int race, boolean replay, boolean remastered) throws IOException {
-        String buttons = replay ? "statbtnn" : remastered || race < 0 || race >= RACE_LETTERS.length() ? "statbtn" + DEFAULT_CONSOLE
-                                                                                                       : "statbtn" + RACE_LETTERS.charAt(race);
+    public static @NotNull ConsoleLayout load(@NotNull ScrResourceProvider resources, int race, boolean replay, boolean remastered) throws IOException {
+        String buttons = replay ? "statbtnn"
+                                : remastered || race < 0 || race >= RACE_LETTERS.length() ? "statbtn" + DEFAULT_CONSOLE
+                                                                                          : "statbtn" + RACE_LETTERS.charAt(race);
 
-        return new ConsoleLayout(DialogLayout.load(storage, buttons),
-                                 DialogLayout.load(storage, "statdata"),
-                                 DialogLayout.load(storage, "statres"),
-                                 DialogLayout.load(storage, "statport"),
-                                 DialogLayout.load(storage, "minimap"),
-                                 DialogLayout.load(storage, "stat_f10"));
+        return new ConsoleLayout(DialogLayout.load(resources, buttons),
+                                 DialogLayout.load(resources, "statdata"),
+                                 DialogLayout.load(resources, "statres"),
+                                 DialogLayout.load(resources, "statport"),
+                                 DialogLayout.load(resources, "minimap"),
+                                 DialogLayout.load(resources, "stat_f10"));
     }
 
     private float interfaceWidth;
@@ -157,8 +159,7 @@ public final class ConsoleLayout implements InterfaceTransform {
     }
 
     /**
-     * @return the console dialogs as open dialogs: {@code statbtn}, {@code statdata}, {@code statres},
-     * {@code statport}, {@code minimap}, {@code stat_f10}
+     * @return the console dialogs as open dialogs: {@code statbtn}, {@code statdata}, {@code statres}, {@code statport}, {@code minimap}, {@code stat_f10}
      */
     public @NotNull List<ConsoleDialog> getDialogs() {
         return this.dialogs;
@@ -246,8 +247,7 @@ public final class ConsoleLayout implements InterfaceTransform {
     }
 
     /**
-     * @return the logical width {@code W} of the interface pixels the transform maps
-     * ({@link org.fogofwarlabs.sc4j.engine.client.host.AspectRange#getLogicalWidth}): {@code 640}, or wider for the widescreen interface
+     * @return the logical width {@code W} of the interface pixels the transform maps ({@link AspectRange#getLogicalWidth}): {@code 640}, or wider for the widescreen interface
      */
     @Override
     public float getLogicalWidth() {

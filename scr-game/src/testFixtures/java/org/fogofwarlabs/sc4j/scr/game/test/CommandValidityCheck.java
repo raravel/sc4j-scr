@@ -25,11 +25,9 @@ import java.util.List;
 /**
  * Counts, per player and per window of {@value #WINDOW_FRAMES} frames, the recorded commands that the simulated state does not explain.
  * <p>
- * A recording client only sends commands that its own game state allows. While the simulation agrees with the recording client, a command refers to
- * live units of its player, and the few exceptions come from units that died in the command latency. Once the simulation diverges, the players keep
- * commanding the units of the recorded game, and the simulation sees selections of missing, dead or foreign units, orders without a selection and
- * targets that do not exist. The observer reads the state before each command through the identities a recording uses (unit slot, generation and
- * owner, the player's selection and victory state) and changes nothing.
+ * The counted events are selections of missing, dead or foreign units, order commands without a selection and targets that do not exist. The observer
+ * reads the state before each command through the identities a recording uses (unit slot, generation and owner, the player's selection and
+ * victory state) and changes nothing.
  */
 public final class CommandValidityCheck implements ReplayCommandObserver {
     /**
@@ -38,9 +36,10 @@ public final class CommandValidityCheck implements ReplayCommandObserver {
     public static final int WINDOW_FRAMES = 960;
 
     private static final int COUNTER_COUNT = Counter.values().length;
-    private static final int MULTIPLE_SELECTION = 2;
-    private static final int LAST_ISSUER = 0xFF;
     private static final int NO_FRAME = -1;
+
+    private static final int LAST_ISSUER = 0xFF;
+    private static final int MULTIPLE_SELECTION = 2;
 
     /**
      * Names the counted command events.
@@ -68,11 +67,11 @@ public final class CommandValidityCheck implements ReplayCommandObserver {
          */
         SELECTED_FOREIGN,
         /**
-         * A unit order or production command, which the client only sends with a selection.
+         * A command that orders units or starts production, which the client only sends with a selection.
          */
         ORDERS,
         /**
-         * An order while the player's selection is empty.
+         * A command that orders units or starts production while the player's selection is empty.
          */
         ORDERS_WITHOUT_SELECTION,
         /**

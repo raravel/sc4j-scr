@@ -1,7 +1,7 @@
 package org.fogofwarlabs.sc4j.scr.game.trigger;
 
+import org.fogofwarlabs.sc4j.base.collection.FrozenSlotTable;
 import org.fogofwarlabs.sc4j.base.exception.Exceptions;
-import org.fogofwarlabs.sc4j.engine.trigger.TriggerRegistry;
 import org.fogofwarlabs.sc4j.scr.content.ScrUnitIds;
 import org.fogofwarlabs.sc4j.scr.data.format.chk.ChkFile;
 import org.fogofwarlabs.sc4j.scr.data.format.chk.ChkSection;
@@ -129,10 +129,11 @@ public final class BriefingSession {
      * The divisor of the text box height that gives its rounded-up half, the least scroll divisor.
      */
     private static final int HALF_BOX_DIVISOR = 2;
+
     /**
      * The handler of every briefing action type, the briefing action table: a frozen registry indexed by the type.
      */
-    private static final @NotNull TriggerRegistry<BriefingAction> ACTIONS = createActions();
+    private static final @NotNull FrozenSlotTable<BriefingAction> ACTIONS = createActions();
 
     /**
      * Executes one briefing action type of a session; a briefing action is a {@link TriggerDefinition.Action} of an {@code MBRF} record.
@@ -148,7 +149,7 @@ public final class BriefingSession {
          * @param now     the host millisecond DWORD of the pump
          * @return {@code true} if the action completed, {@code false} otherwise
          */
-        boolean execute(@NotNull BriefingSession session, @NotNull RunningTrigger record, TriggerDefinition.@NotNull Action action, int now);
+        boolean execute(@NotNull BriefingSession session, @NotNull ScrRunningTrigger record, TriggerDefinition.@NotNull Action action, int now);
     }
 
     /**
@@ -184,12 +185,12 @@ public final class BriefingSession {
     }
 
     /**
-     * Receives the portrait video ticks: the 50 ms timer {@code 1} of each portrait control, whose callback advances the
+     * Receives the portrait video frames: the 50 ms timer {@code 1} of each portrait control, whose callback advances the
      * video and picks the next clip; it fires in the order of the shared timer list.
      */
     public interface PortraitVideo {
         /**
-         * Receives one video tick of a portrait slot.
+         * Receives one video frame of a portrait slot.
          *
          * @param slot       the portrait slot
          * @param portrait   the slot's portrait index, or {@code -1} before any Show Portrait
@@ -230,9 +231,10 @@ public final class BriefingSession {
         }
 
         /**
-         * @return a copy of the raw path bytes the action builds: the map string's own (CP949) bytes, prefixed with the
-         * campaign directory and a backslash in a campaign mission, at most 259 bytes; the bytes the archive
-         * lookup hashes; empty for a stop
+         * Returns a copy of the raw path bytes the action builds, which the archive lookup hashes: the map string's own (CP949) bytes, prefixed
+         * with the campaign directory and a backslash in a campaign mission, at most 259 bytes.
+         *
+         * @return the path bytes, empty for a stop
          */
         public byte @NotNull [] getPathBytes() {
             return this.pathBytes.clone();
@@ -250,8 +252,8 @@ public final class BriefingSession {
 
     /**
      * The session's timers in the interface timer list: one owner key object per control (the dialog, the text
-     * control, the four portrait controls), so that the session's timers keep their own identity in a list it shares with
-     * other dialogs, and the callbacks reach {@link #onTimer}.
+     * control, the four portrait controls), which keeps them apart from the timers of other dialogs in a shared list. The
+     * callbacks reach {@link #onTimer}.
      */
     private final class SessionTimers {
         private final @NotNull InterfaceTimers list;
@@ -293,16 +295,14 @@ public final class BriefingSession {
      * @param map                the scenario
      * @param units              the unit type table whose portrait column resolves Show Portrait
      * @param players            the first eight players, whose type and force decide Force owners
-     * @param localPlayer        the local player DWORD
+     * @param localPlayer        the player slot of the local player
      * @param campaignMission    the campaign mission WORD, {@code 0} outside campaigns
-     * @param campaignDirectory  the mission directory for the campaign mission, used by sound paths when the mission is
-     *                           not {@code 0}
-     * @param multiplayerSession the multiplayer session BYTE
-     * @param textLayout         the transmission text geometry, or {@code null} to leave text scrolling unmodeled
+     * @param campaignDirectory  the mission directory for the campaign mission, used by sound paths when the mission is not {@code 0}
+     * @param multiplayerSession {@code true} in a multiplayer game
+     * @param textLayout         the transmission text geometry, or {@code null} for no text scrolling
      * @param hostMillis         the host millisecond DWORD at the dialog initialization
      * @return the created {@link BriefingSession} instance
-     * @throws UnsupportedOperationException if an {@code MBRF} section is rejected or incomplete, whose load failure path
-     *                                       is not established
+     * @throws UnsupportedOperationException if an {@code MBRF} section is not a whole number of records or extends past the CHK data
      * @throws IllegalArgumentException      if fewer than eight players are supplied
      */
     public static @NotNull BriefingSession create(@NotNull ChkFile map,
@@ -323,16 +323,15 @@ public final class BriefingSession {
      * @param map                the scenario
      * @param units              the unit type table
      * @param players            the first eight players
-     * @param localPlayer        the local player DWORD
+     * @param localPlayer        the player slot of the local player
      * @param campaignMission    the campaign mission WORD, {@code 0} outside campaigns
      * @param campaignDirectory  the mission directory for campaign sound paths
-     * @param multiplayerSession the multiplayer session BYTE
+     * @param multiplayerSession {@code true} in a multiplayer game
      * @param textLayout         the transmission text geometry, or {@code null}
      * @param hostMillis         the host millisecond DWORD at the dialog initialization
      * @param timers             the client's interface timer list, or {@code null} for a list of the session's own
      * @return the created {@link BriefingSession} instance
-     * @throws UnsupportedOperationException if an {@code MBRF} section is rejected or incomplete, whose load failure path
-     *                                       is not established
+     * @throws UnsupportedOperationException if an {@code MBRF} section is not a whole number of records or extends past the CHK data
      * @throws IllegalArgumentException      if fewer than eight players are supplied
      */
     public static @NotNull BriefingSession create(@NotNull ChkFile map,
@@ -347,7 +346,7 @@ public final class BriefingSession {
             throw Exceptions.newIllegalArgumentException("Briefing force owners require eight players.");
         }
 
-        List<RunningTrigger> records = new ArrayList<>();
+        List<ScrRunningTrigger> records = new ArrayList<>();
 
         for (ChkSection section : map.getSections(ChkFile.BRIEFING_SECTION)) {
             int size = section.getDeclaredSize();
@@ -371,7 +370,7 @@ public final class BriefingSession {
             }
         }
 
-        BriefingSession session = new BriefingSession(records.toArray(new RunningTrigger[0]),
+        BriefingSession session = new BriefingSession(records.toArray(new ScrRunningTrigger[0]),
                                                       map.getStrings(), map.getStringBytes(),
                                                       units,
                                                       campaignMission & WORD_MASK, campaignDirectory,
@@ -398,12 +397,11 @@ public final class BriefingSession {
      * @param offset      the record offset in the payload
      * @param records     the registered records
      * @param players     the first eight players
-     * @param localPlayer the local player
+     * @param localPlayer the player slot of the local player
      */
     private static void registerRecord(byte @NotNull [] payload, int offset,
-                                       @NotNull List<RunningTrigger> records,
-                                       Player @NotNull [] players,
-                                       int localPlayer) {
+                                       @NotNull List<ScrRunningTrigger> records,
+                                       Player @NotNull [] players, int localPlayer) {
         TriggerDefinition definition = null;
 
         for (int selector = 0; selector < TriggerPlayerSelectors.COUNT; selector++) {
@@ -416,7 +414,7 @@ public final class BriefingSession {
             if (selector == localPlayer || selector == TriggerPlayerSelectors.ALL_PLAYERS) {
                 selected = true;
             } else if (selector >= TriggerPlayerSelectors.FORCE_1 && selector <= TriggerPlayerSelectors.FORCE_4) {
-                // The active-player walk, which has no team leaders in a map-settings game: only the local player of the force
+                // The active-player walk, which has no team leaders in a Use Map Settings game: only the local player of the force
                 // registers, when active.
                 selected = localPlayer >= 0 && localPlayer < PlayerTable.PLAYABLE_PLAYER_SLOTS && players[localPlayer].isActive() &&
                            (players[localPlayer].getTeam() & BYTE_MASK) == selector - TriggerPlayersUtils.FORCE_BASE;
@@ -437,22 +435,22 @@ public final class BriefingSession {
     }
 
     /**
-     * Creates the registry of the briefing actions, one execution per briefing action identifier.
+     * Creates the registry of the briefing actions, one execution per briefing action ID.
      *
-     * @return the created, frozen {@link TriggerRegistry} instance
+     * @return the created, frozen {@link FrozenSlotTable} instance
      */
-    private static @NotNull TriggerRegistry<BriefingAction> createActions() {
-        TriggerRegistry<BriefingAction> actions = new TriggerRegistry<>(BriefingActionIds.COUNT);
+    private static @NotNull FrozenSlotTable<BriefingAction> createActions() {
+        FrozenSlotTable<BriefingAction> actions = new FrozenSlotTable<>(BriefingActionIds.COUNT);
 
-        actions.register(BriefingActionIds.WAIT, BriefingSession::executeWait);
-        actions.register(BriefingActionIds.PLAY_WAV, BriefingSession::executePlayWav);
-        actions.register(BriefingActionIds.TEXT_MESSAGE, BriefingSession::executeTextMessage);
-        actions.register(BriefingActionIds.MISSION_OBJECTIVES, BriefingSession::executeMissionObjectives);
-        actions.register(BriefingActionIds.SHOW_PORTRAIT, BriefingSession::executeShowPortrait);
-        actions.register(BriefingActionIds.HIDE_PORTRAIT, BriefingSession::executeHidePortrait);
-        actions.register(BriefingActionIds.DISPLAY_SPEAKING_PORTRAIT, BriefingSession::executeDisplaySpeakingPortrait);
-        actions.register(BriefingActionIds.TRANSMISSION, BriefingSession::transmit);
-        actions.register(BriefingActionIds.SKIP_TUTORIAL_ENABLED, BriefingSession::executeSkipTutorialEnabled);
+        actions.set(BriefingActionIds.WAIT, BriefingSession::executeWait);
+        actions.set(BriefingActionIds.PLAY_WAV, BriefingSession::executePlayWav);
+        actions.set(BriefingActionIds.TEXT_MESSAGE, BriefingSession::executeTextMessage);
+        actions.set(BriefingActionIds.MISSION_OBJECTIVES, BriefingSession::executeMissionObjectives);
+        actions.set(BriefingActionIds.SHOW_PORTRAIT, BriefingSession::executeShowPortrait);
+        actions.set(BriefingActionIds.HIDE_PORTRAIT, BriefingSession::executeHidePortrait);
+        actions.set(BriefingActionIds.DISPLAY_SPEAKING_PORTRAIT, BriefingSession::executeDisplaySpeakingPortrait);
+        actions.set(BriefingActionIds.TRANSMISSION, BriefingSession::transmit);
+        actions.set(BriefingActionIds.SKIP_TUTORIAL_ENABLED, BriefingSession::executeSkipTutorialEnabled);
         actions.freeze();
 
         return actions;
@@ -481,16 +479,18 @@ public final class BriefingSession {
     }
 
 
-    private final @NotNull RunningTrigger @NotNull [] records;
+    private final @NotNull ScrRunningTrigger @NotNull [] records;
     private final @NotNull List<String> strings;
     private final @NotNull List<byte[]> stringBytes;
     private final @NotNull ScrUnitTypeView units;
+
     private final int campaignMission;
     private final @NotNull String campaignDirectory;
     private final boolean multiplayerSession;
-    private final @Nullable TextLayout textLayout;
 
+    private final @Nullable TextLayout textLayout;
     private final @NotNull SessionTimers timers;
+
     private int currentRecord;
     private boolean waiting;
 
@@ -508,28 +508,31 @@ public final class BriefingSession {
     private int missionObjectivesIndex;
     private @NotNull String missionObjectives;
     private boolean missionObjectivesVisible;
+
     private boolean skipTutorialEnabled;
 
     private final @NotNull List<SoundEvent> soundEvents;
     private @Nullable PortraitVideo portraitVideo;
 
-    private BriefingSession(@NotNull RunningTrigger @NotNull [] records,
+    private BriefingSession(@NotNull ScrRunningTrigger @NotNull [] records,
                             @NotNull List<String> strings, @NotNull List<byte[]> stringBytes,
                             @NotNull ScrUnitTypeView units,
                             int campaignMission, @NotNull String campaignDirectory,
                             boolean multiplayerSession,
                             @Nullable TextLayout textLayout,
                             @NotNull InterfaceTimers timerList, boolean pumped) {
-        this.records            = records;
-        this.strings            = strings;
-        this.stringBytes        = stringBytes;
-        this.units              = units;
+        this.records     = records;
+        this.strings     = strings;
+        this.stringBytes = stringBytes;
+        this.units       = units;
+
         this.campaignMission    = campaignMission;
         this.campaignDirectory  = campaignDirectory;
         this.multiplayerSession = multiplayerSession;
-        this.textLayout         = textLayout;
 
-        this.timers        = new SessionTimers(timerList, pumped);
+        this.textLayout = textLayout;
+        this.timers     = new SessionTimers(timerList, pumped);
+
         this.currentRecord = -1;
         this.waiting       = false;
 
@@ -551,7 +554,8 @@ public final class BriefingSession {
         this.missionObjectivesIndex   = 0;
         this.missionObjectives        = "";
         this.missionObjectivesVisible = false;
-        this.skipTutorialEnabled      = false;
+
+        this.skipTutorialEnabled = false;
 
         this.soundEvents   = new ArrayList<>();
         this.portraitVideo = null;
@@ -627,8 +631,7 @@ public final class BriefingSession {
     }
 
     /**
-     * @return the display duration of the shown text in milliseconds, an unsigned DWORD: the action duration; a
-     * Transmission uses its unmodified duration here
+     * @return the display duration of the shown text in milliseconds, an unsigned DWORD: the action duration; a Transmission uses its unmodified duration here
      * @throws IllegalStateException if no text is shown
      */
     public int getTransmissionTextDuration() {
@@ -656,8 +659,7 @@ public final class BriefingSession {
     }
 
     /**
-     * @return the mission objectives text that control {@code -11} shows (the map string of the objectives WORD stored
-     * for the local player), or {@code null} while the control is hidden
+     * @return the mission objectives text that control {@code -11} shows (the map string of the objectives WORD stored for the local player), or {@code null} while the control is hidden
      */
     public @Nullable String getMissionObjectives() {
         return this.missionObjectivesVisible ? this.missionObjectives : null;
@@ -671,8 +673,7 @@ public final class BriefingSession {
     }
 
     /**
-     * @return {@code true} if Skip Tutorial Enabled showed the Skip Tutorial button {@code 19} and control {@code -13},
-     * {@code false} otherwise
+     * @return {@code true} if Skip Tutorial Enabled showed the Skip Tutorial button {@code 19} and control {@code -13}, {@code false} otherwise
      */
     public boolean isSkipTutorialEnabled() {
         return this.skipTutorialEnabled;
@@ -686,8 +687,7 @@ public final class BriefingSession {
     }
 
     /**
-     * @return {@code true} if no record was registered, so the dialog shows "No briefing data" (control {@code -14}),
-     * {@code false} otherwise
+     * @return {@code true} if no record was registered, so the dialog shows "No briefing data" (control {@code -14}), {@code false} otherwise
      */
     public boolean isEmpty() {
         return this.records.length == 0;
@@ -701,9 +701,9 @@ public final class BriefingSession {
     }
 
     /**
-     * Sets the receiver of the portrait video ticks.
+     * Sets the receiver of the portrait video frames.
      *
-     * @param portraitVideo the receiver, or {@code null} to ignore the ticks
+     * @param portraitVideo the receiver, or {@code null} to ignore the frames
      */
     public void setPortraitVideo(@Nullable PortraitVideo portraitVideo) {
         this.portraitVideo = portraitVideo;
@@ -806,7 +806,7 @@ public final class BriefingSession {
         this.timers.kill(OWNER_DIALOG, WAIT_TIMER);
 
         if (this.currentRecord >= 0) {
-            RunningTrigger record = this.records[this.currentRecord];
+            ScrRunningTrigger record = this.records[this.currentRecord];
 
             // The index byte selects the action whose started flag is cleared; the index is below 64 at rest.
             record.startedActions &= ~(1L << (record.currentActionIndex & (TriggerRecordCodec.ACTION_COUNT - 1)));
@@ -886,7 +886,7 @@ public final class BriefingSession {
      * @param now    the host millisecond DWORD of the pump
      * @return {@code true} if the record finished or does not run, {@code false} otherwise
      */
-    private boolean evaluate(@NotNull RunningTrigger record, int now) {
+    private boolean evaluate(@NotNull ScrRunningTrigger record, int now) {
         if (record.definition.getCondition(0).getType() != TriggerConditionIds.MISSION_BRIEFING) {
             return true;
         }
@@ -926,10 +926,9 @@ public final class BriefingSession {
      * @param action the action
      * @param now    the host millisecond DWORD of the pump
      * @return {@code true} if the action completed, {@code false} otherwise
-     * @throws UnsupportedOperationException if the action type has no briefing action handler or the portrait slot is not
-     *                                       a portrait slot
+     * @throws UnsupportedOperationException if the action type has no briefing action handler or the portrait slot is not a portrait slot
      */
-    private boolean execute(@NotNull RunningTrigger record, TriggerDefinition.@NotNull Action action, int now) {
+    private boolean execute(@NotNull ScrRunningTrigger record, TriggerDefinition.@NotNull Action action, int now) {
         BriefingAction handler = ACTIONS.find(action.getType());
 
         if (handler == null) {
@@ -942,7 +941,7 @@ public final class BriefingSession {
     /**
      * Executes a briefing Wait: a waiting briefing fails; a started wait clears its flag; otherwise the wait timer starts.
      */
-    private boolean executeWait(@NotNull RunningTrigger record, TriggerDefinition.@NotNull Action action, int now) {
+    private boolean executeWait(@NotNull ScrRunningTrigger record, TriggerDefinition.@NotNull Action action, int now) {
         long started = 1L << record.currentActionIndex;
 
         if (this.waiting) {
@@ -966,7 +965,7 @@ public final class BriefingSession {
     /**
      * Executes a briefing Play WAV: a nonzero DWORD sound string plays; no player or skip test.
      */
-    private boolean executePlayWav(@NotNull RunningTrigger record, TriggerDefinition.@NotNull Action action, int now) {
+    private boolean executePlayWav(@NotNull ScrRunningTrigger record, TriggerDefinition.@NotNull Action action, int now) {
         if (action.getSoundIndex() != 0) {
             this.soundEvents.add(this.createSoundEvent(action.getSoundIndex(), false));
         }
@@ -977,7 +976,7 @@ public final class BriefingSession {
     /**
      * Executes a briefing Text Message: the WORD string shows for the duration regardless of the subtitle option.
      */
-    private boolean executeTextMessage(@NotNull RunningTrigger record, TriggerDefinition.@NotNull Action action, int now) {
+    private boolean executeTextMessage(@NotNull ScrRunningTrigger record, TriggerDefinition.@NotNull Action action, int now) {
         this.showText(this.getMapString(action.getStringIndex() & WORD_MASK), action.getDuration(), now);
 
         return true;
@@ -986,7 +985,7 @@ public final class BriefingSession {
     /**
      * Executes a briefing Mission Objectives: the DWORD is stored; the objectives control shows the map string of its WORD.
      */
-    private boolean executeMissionObjectives(@NotNull RunningTrigger record, TriggerDefinition.@NotNull Action action, int now) {
+    private boolean executeMissionObjectives(@NotNull ScrRunningTrigger record, TriggerDefinition.@NotNull Action action, int now) {
         this.missionObjectivesIndex   = action.getStringIndex();
         this.missionObjectives        = this.getMapString(action.getStringIndex() & WORD_MASK);
         this.missionObjectivesVisible = true;
@@ -997,7 +996,7 @@ public final class BriefingSession {
     /**
      * Executes a briefing Show Portrait: the portrait replaces the slot's clip; the flags become the show-pending flag.
      */
-    private boolean executeShowPortrait(@NotNull RunningTrigger record, TriggerDefinition.@NotNull Action action, int now) {
+    private boolean executeShowPortrait(@NotNull ScrRunningTrigger record, TriggerDefinition.@NotNull Action action, int now) {
         int slot = requireSlot(action);
         int unitType = action.getUnitType() & WORD_MASK;
         int portrait = this.resolvePortrait(unitType);
@@ -1013,7 +1012,7 @@ public final class BriefingSession {
     /**
      * Executes a briefing Hide Portrait.
      */
-    private boolean executeHidePortrait(@NotNull RunningTrigger record, TriggerDefinition.@NotNull Action action, int now) {
+    private boolean executeHidePortrait(@NotNull ScrRunningTrigger record, TriggerDefinition.@NotNull Action action, int now) {
         this.hidePortrait(requireSlot(action));
 
         return true;
@@ -1022,16 +1021,16 @@ public final class BriefingSession {
     /**
      * Executes a briefing Display Speaking Portrait.
      */
-    private boolean executeDisplaySpeakingPortrait(@NotNull RunningTrigger record, TriggerDefinition.@NotNull Action action, int now) {
+    private boolean executeDisplaySpeakingPortrait(@NotNull ScrRunningTrigger record, TriggerDefinition.@NotNull Action action, int now) {
         this.speak(requireSlot(action), action.getDuration(), now);
 
         return true;
     }
 
     /**
-     * Executes a briefing Skip Tutorial Enabled: only outside a multiplayer session and in a campaign mission.
+     * Executes a briefing Skip Tutorial Enabled: only outside a multiplayer game and in a campaign mission.
      */
-    private boolean executeSkipTutorialEnabled(@NotNull RunningTrigger record, TriggerDefinition.@NotNull Action action, int now) {
+    private boolean executeSkipTutorialEnabled(@NotNull ScrRunningTrigger record, TriggerDefinition.@NotNull Action action, int now) {
         if (!this.multiplayerSession && this.campaignMission != 0) {
             this.skipTutorialEnabled = true;
         }
@@ -1050,7 +1049,7 @@ public final class BriefingSession {
      * @return {@code true} if a started Transmission completed, {@code false} otherwise
      * @throws UnsupportedOperationException if the portrait slot is not a portrait slot
      */
-    private boolean transmit(@NotNull RunningTrigger record, TriggerDefinition.@NotNull Action action, int now) {
+    private boolean transmit(@NotNull ScrRunningTrigger record, TriggerDefinition.@NotNull Action action, int now) {
         long started = 1L << record.currentActionIndex;
 
         if (this.waiting) {
@@ -1165,7 +1164,7 @@ public final class BriefingSession {
      *
      * @param unitType the unit type
      * @return the portrait index
-     * @throws UnsupportedOperationException if the portrait of the unit type lies outside the units.dat memory
+     * @throws UnsupportedOperationException if the unit type table cannot read the portrait of the unit type
      */
     private int resolvePortrait(int unitType) {
         int portrait = this.units.getPortrait(unitType);

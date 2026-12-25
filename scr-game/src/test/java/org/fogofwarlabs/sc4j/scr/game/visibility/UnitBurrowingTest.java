@@ -3,6 +3,7 @@ package org.fogofwarlabs.sc4j.scr.game.visibility;
 import org.fogofwarlabs.sc4j.scr.content.ScrUnitIds;
 import org.fogofwarlabs.sc4j.scr.core.test.ExternalInput;
 import org.fogofwarlabs.sc4j.scr.core.test.RequiresInstallation;
+import org.fogofwarlabs.sc4j.scr.core.test.TestWorkUtils;
 import org.fogofwarlabs.sc4j.scr.game.sprite.Sprite;
 import org.fogofwarlabs.sc4j.scr.game.state.Game;
 import org.fogofwarlabs.sc4j.scr.game.state.GameData;
@@ -30,6 +31,7 @@ final class UnitBurrowingTest {
      * The pool index of the created unit.
      */
     private static final int UNIT_POOL_INDEX = SelectedUnitScenario.UNIT_POOL_INDEX;
+
     /**
      * The selected sprite flag, which unburrowing keeps.
      */
@@ -43,7 +45,7 @@ final class UnitBurrowingTest {
 
     @BeforeAll
     static void loadGameData() throws IOException {
-        gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath());
+        gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute());
     }
 
     @AfterAll
@@ -65,6 +67,7 @@ final class UnitBurrowingTest {
 
         return SelectedUnitScenario.createGame(gameData, unitType);
     }
+
 
     @Test
     void update_unburrowing_should_clear_only_the_burrowed_sprite_flag() {

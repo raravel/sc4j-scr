@@ -1,13 +1,17 @@
 package org.fogofwarlabs.sc4j.scr.game.trigger.eud.unit;
 
+import org.fogofwarlabs.sc4j.engine.state.snapshot.StateSnapshotReader;
+import org.fogofwarlabs.sc4j.engine.state.snapshot.StateSnapshotWriter;
 import org.fogofwarlabs.sc4j.scr.game.order.UnitSelection;
 import org.fogofwarlabs.sc4j.scr.game.player.PlayerTable;
 import org.fogofwarlabs.sc4j.scr.game.presentation.LocalSelection;
 import org.fogofwarlabs.sc4j.scr.game.trigger.eud.ClassicRegion;
+import org.fogofwarlabs.sc4j.scr.game.trigger.eud.ClassicSnapshotUtils;
 import org.fogofwarlabs.sc4j.scr.game.trigger.eud.region.LocalInterfaceState;
 import org.fogofwarlabs.sc4j.scr.game.unit.UnitPool;
 import org.jetbrains.annotations.NotNull;
 
+import java.io.IOException;
 import java.util.function.IntUnaryOperator;
 import java.util.function.Supplier;
 
@@ -81,8 +85,7 @@ public final class ClassicUnitPointerRegion implements ClassicRegion {
 
     /**
      * Creates a {@link ClassicUnitPointerRegion} instance for the unit-list heads {@link #UNIT_LISTS}: first hidden unit, last dying unit, first
-     * active unit, first map revealer, first free slot and last free slot (the tail that the initialization clears and the free-list insertion and
-     * removal then keep, {@link UnitPool#getLastFreeIndex()}).
+     * active unit, first map revealer, first free slot and last free slot ({@link UnitPool#getLastFreeIndex()}).
      *
      * @param pool the unit pool of at least 1700 slots
      * @return the created {@link ClassicUnitPointerRegion} instance
@@ -102,8 +105,7 @@ public final class ClassicUnitPointerRegion implements ClassicRegion {
     }
 
     /**
-     * Creates a {@link ClassicUnitPointerRegion} instance for the owner-list heads {@link #OWNER_LISTS}: the first unit of each owner's list (the
-     * game start clears the twelve pointers; storage initialization prepends).
+     * Creates a {@link ClassicUnitPointerRegion} instance for the owner-list heads {@link #OWNER_LISTS}: the first unit of each owner's list.
      *
      * @param pool the unit pool of at least 1700 slots
      * @return the created {@link ClassicUnitPointerRegion} instance
@@ -162,6 +164,7 @@ public final class ClassicUnitPointerRegion implements ClassicRegion {
 
 
     private final @NotNull UnitPool pool;
+
     private final int base;
     private final @NotNull IntUnaryOperator reader;
     private final @NotNull SlotWriter writer;
@@ -171,7 +174,8 @@ public final class ClassicUnitPointerRegion implements ClassicRegion {
 
 
     private ClassicUnitPointerRegion(@NotNull UnitPool pool, int base, int slotCount, @NotNull IntUnaryOperator reader, @NotNull SlotWriter writer) {
-        this.pool   = pool;
+        this.pool = pool;
+
         this.base   = base;
         this.reader = reader;
         this.writer = writer;
@@ -271,5 +275,41 @@ public final class ClassicUnitPointerRegion implements ClassicRegion {
         if (poolIndex != 0) {
             this.shadowSet[slot] = false;
         }
+    }
+
+    /**
+     * Adds the region's own state, which {@link #writeSnapshot} writes, to a diagnostic hash.
+     * <p>
+     * Adds the flagged shadows ({@link ClassicSnapshotUtils#computeShadowsHash}); the unit slots are their owner's.
+     *
+     * @param hash the hash so far
+     * @return the hash with the region's own state mixed in
+     */
+    @Override
+    public int computeStateHash(int hash) {
+        return ClassicSnapshotUtils.computeShadowsHash(hash, this.shadowValues, this.shadowSet);
+    }
+
+    /**
+     * Writes this part of the simulation state.
+     * <p>
+     * Writes the flagged shadows ({@link ClassicSnapshotUtils#writeShadows}); the unit slots are their owner's.
+     *
+     * @param writer the writer of the snapshot
+     */
+    @Override
+    public void writeSnapshot(@NotNull StateSnapshotWriter writer) {
+        ClassicSnapshotUtils.writeShadows(writer, this.shadowValues, this.shadowSet);
+    }
+
+    /**
+     * Reads this part of the simulation state back, replacing the current values.
+     *
+     * @param reader the reader of the snapshot
+     * @throws IOException if the snapshot ends early or its values do not fit this part
+     */
+    @Override
+    public void readSnapshot(@NotNull StateSnapshotReader reader) throws IOException {
+        ClassicSnapshotUtils.readShadows(reader, this.shadowValues, this.shadowSet);
     }
 }

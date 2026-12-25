@@ -2,19 +2,24 @@ package org.fogofwarlabs.sc4j.scr.client.ui.text;
 
 import org.fogofwarlabs.sc4j.base.exception.Exceptions;
 import org.fogofwarlabs.sc4j.base.json.JsonReader;
+import org.fogofwarlabs.sc4j.engine.resource.ResourceKey;
+import org.fogofwarlabs.sc4j.scr.client.extension.ScrClientExtension;
+import org.fogofwarlabs.sc4j.scr.client.extension.ScrClientExtensionUtils;
 import org.fogofwarlabs.sc4j.scr.data.format.casc.AssetResolver;
-import org.fogofwarlabs.sc4j.scr.data.format.casc.CascStorage;
+import org.fogofwarlabs.sc4j.scr.data.format.casc.GameLocaleUtils;
+import org.fogofwarlabs.sc4j.scr.data.resource.ScrResourceKeys;
+import org.fogofwarlabs.sc4j.scr.data.resource.ScrResourceProvider;
 import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.Nullable;
 
 import java.io.IOException;
-import java.util.ArrayList;
-import java.util.HashMap;
-import java.util.List;
-import java.util.Map;
+import java.util.*;
+import java.util.function.Function;
 
 /**
  * Holds localized keyed interface strings and their file order.
- * The installed tables include {@code gluAll.json}, {@code network.json} and {@code RC3.json}.
+ * The installed tables include {@code gluAll.json}, {@code network.json} and {@code RC3.json}. A key a loaded table lacks is the running mod's
+ * text of the key in the table's language ({@link ScrClientExtension#findText}), such as the text of a control the mod adds to a dialog.
  */
 public final class GluText {
     /**
@@ -24,38 +29,38 @@ public final class GluText {
                                                                         "gameFAST", "gameFASTER", "gameFASTEST");
 
     private static final @NotNull String REZ_FOLDER = "rez/";
+    /**
+     * The texts of a table without texts besides its own.
+     */
+    private static final @NotNull Function<@NotNull String, @Nullable String> NO_TEXTS = key -> null;
 
     /**
      * Loads the strings of a locale.
      *
-     * @param storage the installed game storage
-     * @param locale  the locale such as {@code enUS}
+     * @param resources the resource provider of the installation
+     * @param locale    the locale such as {@code enUS}
      * @return the loaded strings
      * @throws IOException if the file is missing or malformed
      */
-    public static @NotNull GluText load(@NotNull CascStorage storage, @NotNull String locale) throws IOException {
-        return load(storage, locale, "gluAll.json");
+    public static @NotNull GluText load(@NotNull ScrResourceProvider resources, @NotNull String locale) throws IOException {
+        return load(resources, locale, "gluAll.json");
     }
 
     /**
      * Loads a keyed string file of a locale, for example {@code RC3.json} (the dialog control texts such as {@code stat_f10-1}).
      *
-     * @param storage the installed game storage
-     * @param locale  the locale such as {@code enUS}
-     * @param file    the file name under {@code rez}
-     * @return the loaded strings, shared by every caller with the same storage
+     * @param resources the resource provider of the installation
+     * @param locale    the locale such as {@code enUS}
+     * @param file      the file name under {@code rez}
+     * @return the loaded strings, which answer the keys they lack with the running mod's texts in the locale's language
      * @throws IOException if the file is missing or malformed
      */
-    public static @NotNull GluText load(@NotNull CascStorage storage, @NotNull String locale, @NotNull String file) throws IOException {
-        // Loaded once per storage: the glue screens, the console and the message lines share one instance.
-        // The localized resolver (with locales/%s/assets/%s): the locale, then enUS, then the unlocalized file.
-        String path = new AssetResolver(storage, AssetResolver.AssetSet.HD, "", locale).resolveLocalized(REZ_FOLDER + file);
-
-        if (path == null) {
-            throw Exceptions.newIOException("Missing localized {0}{1} for {2}", REZ_FOLDER, file, locale);
-        }
-
-        return storage.readParsed(path, GluText.class, contents -> {
+    public static @NotNull GluText load(@NotNull ScrResourceProvider resources, @NotNull String locale, @NotNull String file) throws IOException {
+        // Parsed once per storage: the glue screens, the console and the message lines share the strings.
+        // The localized asset (with locales/%s/assets/%s): the locale, then enUS, then the unlocalized file.
+        Locale target = GameLocaleUtils.toLocale(locale);
+        ResourceKey asset = ScrResourceKeys.ofAsset(AssetResolver.AssetSet.HD, null, locale, REZ_FOLDER + file);
+        GluText installed = resources.readParsed(asset, GluText.class, contents -> {
             if (!(JsonReader.parse(contents) instanceof List<?> entries)) {
                 throw Exceptions.newIOException("{0} must be a list of entries.", file);
             }
@@ -72,26 +77,38 @@ public final class GluText {
                 }
             }
 
-            return new GluText(values, ordered);
+            return new GluText(values, ordered, NO_TEXTS);
         });
+
+        return installed.withTexts(key -> ScrClientExtensionUtils.findText(key, target));
     }
 
     private final @NotNull Map<String, String> values;
     private final @NotNull List<String> ordered;
+    private final @NotNull Function<@NotNull String, @Nullable String> texts;
 
-    private GluText(@NotNull Map<String, String> values, @NotNull List<String> ordered) {
+    private GluText(@NotNull Map<String, String> values, @NotNull List<String> ordered, @NotNull Function<@NotNull String, @Nullable String> texts) {
         this.values  = values;
         this.ordered = ordered;
+        this.texts   = texts;
     }
 
     /**
-     * Reads the requested entry.
+     * Reads the requested entry: the table's string of the key, otherwise the text of the key it gets besides its own ({@link #withTexts}).
      *
      * @param key the string key
      * @return the string, or an empty string for an unknown key
      */
     public @NotNull String get(@NotNull String key) {
-        return this.values.getOrDefault(key, "");
+        String value = this.values.get(key);
+
+        if (value != null) {
+            return value;
+        }
+
+        String text = this.texts.apply(key);
+
+        return text == null ? "" : text;
     }
 
     /**
@@ -112,5 +129,15 @@ public final class GluText {
      */
     public boolean contains(@NotNull String key) {
         return this.values.containsKey(key);
+    }
+
+    /**
+     * Creates a table of the same strings that answers the keys it lacks with other texts.
+     *
+     * @param texts finds the text of a key the table lacks, {@code null} for none
+     * @return the created {@link GluText} instance
+     */
+    public @NotNull GluText withTexts(@NotNull Function<@NotNull String, @Nullable String> texts) {
+        return new GluText(this.values, this.ordered, texts);
     }
 }

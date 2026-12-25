@@ -2,7 +2,6 @@ package org.fogofwarlabs.sc4j.scr.game.order;
 
 import org.fogofwarlabs.sc4j.scr.content.ScrOrderIds;
 import org.fogofwarlabs.sc4j.scr.content.ScrUnitIds;
-import org.fogofwarlabs.sc4j.scr.core.LcgRandom;
 import org.fogofwarlabs.sc4j.scr.data.format.replay.SelectionRequest;
 import org.fogofwarlabs.sc4j.scr.game.player.Player;
 import org.fogofwarlabs.sc4j.scr.game.player.PlayerRelations;
@@ -21,8 +20,8 @@ import org.jetbrains.annotations.NotNull;
 import org.junit.jupiter.api.Assertions;
 
 /**
- * Builds the worker command world of the command tests: a map of {@code 32} by {@code 32} tiles, one human player, a completed worker of that
- * player that guards its position and is selected, and a Mineral Field beside it.
+ * Builds the worker command world: a map of {@code 32} by {@code 32} tiles, one human player, a selected, completed and guarding worker of
+ * that player, and a Mineral Field beside it.
  */
 public final class WorkerCommandScenario {
     /**
@@ -30,23 +29,25 @@ public final class WorkerCommandScenario {
      */
     public static final int WORKER_POSITION = 200;
     /**
-     * The pool index of the worker.
+     * The pool slot of the worker.
      */
     public static final int WORKER_POOL_INDEX = 1;
     /**
-     * The pool index of the Mineral Field.
+     * The pool slot of the Mineral Field.
      */
     public static final int RESOURCE_POOL_INDEX = 2;
 
     private static final int MAP_DIMENSION = 32;
     private static final int MAP_TILE_COUNT = MAP_DIMENSION * MAP_DIMENSION;
+
     private static final int RANDOM_SEED = 1;
+    private static final int LOCAL_PLAYER_INDEX = 8;
+    private static final int INSTRUCTION_LIMIT = 10000;
+
     private static final int UNIT_CAPACITY = 2;
     private static final int SPRITE_CAPACITY = 4;
     private static final int IMAGE_CAPACITY = 32;
     private static final int ORDER_CAPACITY = 100;
-    private static final int LOCAL_PLAYER_INDEX = 8;
-    private static final int INSTRUCTION_LIMIT = 10000;
 
     private static final int RESOURCE_POSITION = 320;
     private static final int RESOURCE_ELEVATION = 11;
@@ -60,13 +61,14 @@ public final class WorkerCommandScenario {
      * @return the created {@link Game} instance
      */
     public static @NotNull Game createGame(@NotNull GameData gameData, int workerType) {
-        Game game = Game.create(gameData, new GameMap(MAP_DIMENSION, MAP_DIMENSION, 0, new int[MAP_TILE_COUNT]), new LcgRandom(RANDOM_SEED));
+        Game game = Game.create(gameData, new GameMap(MAP_DIMENSION, MAP_DIMENSION, 0, new int[MAP_TILE_COUNT]), RANDOM_SEED);
 
         game.getUnitSystem().initializeUnitPool(UNIT_CAPACITY);
         game.getSpriteSystem().initializeSpritePool(SPRITE_CAPACITY);
         game.getSpriteSystem().initializeImagePool(IMAGE_CAPACITY);
         game.initializeOrderPool(ORDER_CAPACITY);
         game.initializeExecutionScope();
+
         game.getPlayerTable().setUnitAccounting(PlayerProgressTestUtils.createUnitAccounting());
         game.getPlayerTable().setPlayerUpgrades(PlayerProgressTestUtils.createPlayerUpgrades(true));
         game.getPlayerTable().setPlayerRelations(new PlayerRelations(new int[PlayerTable.PLAYER_SLOTS], false, false, false));
@@ -92,7 +94,7 @@ public final class WorkerCommandScenario {
         Unit resource = resourceUnitPool.getUnit(RESOURCE_POOL_INDEX);
 
         resource.setUnitId(ScrUnitIds.RESOURCE_MINERAL_FIELD);
-        resource.setSprite(SpriteScenario.createSprite(0, RESOURCE_POSITION, RESOURCE_POSITION, RESOURCE_ELEVATION));
+        resource.setSprite(SpriteScenario.createUnitSprite(game, 0, RESOURCE_POSITION, RESOURCE_POSITION, RESOURCE_ELEVATION));
 
         UnitSelection selection = new UnitSelection(workerPool, false, 0, LOCAL_PLAYER_INDEX);
 

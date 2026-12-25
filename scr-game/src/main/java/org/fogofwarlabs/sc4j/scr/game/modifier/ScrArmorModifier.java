@@ -1,6 +1,7 @@
 package org.fogofwarlabs.sc4j.scr.game.modifier;
 
-import org.fogofwarlabs.sc4j.engine.content.modifier.Stat;
+import org.fogofwarlabs.sc4j.engine.content.type.Stat;
+import org.fogofwarlabs.sc4j.engine.content.type.TypeRegistry;
 import org.fogofwarlabs.sc4j.scr.content.ScrUnitIds;
 import org.fogofwarlabs.sc4j.scr.content.ScrUpgradeIds;
 import org.fogofwarlabs.sc4j.scr.data.type.ScrUnitTypeView;
@@ -37,9 +38,9 @@ public final class ScrArmorModifier extends ScrStatModifier {
     /**
      * Applies this modifier to a value, on the native values.
      *
-     * @param player          the player slot index of the owner
-     * @param unitTypeIndex   the index of the unit type, its units.dat entry
-     * @param weaponTypeIndex unused, {@link org.fogofwarlabs.sc4j.engine.content.type.ContentType#NO_INDEX}
+     * @param player          the player DWORD of the owner, its slot index or any value EUD wrote
+     * @param unitTypeIndex   the units.dat entry of the unit type
+     * @param weaponTypeIndex unused, {@link TypeRegistry#NO_INDEX}
      * @param value           the armor of the unit type with eight fraction bits
      * @return the armor with the upgrades
      * @throws NullPointerException          if the world was built without game data

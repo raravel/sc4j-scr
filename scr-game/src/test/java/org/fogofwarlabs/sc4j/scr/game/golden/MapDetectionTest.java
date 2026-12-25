@@ -41,19 +41,23 @@ final class MapDetectionTest {
     private static final @NotNull String MELEE_ARCHIVE_EXTENSION = ".scm";
     private static final @NotNull String EXPANSION_ARCHIVE_EXTENSION = ".scx";
     private static final @NotNull String RAW_SCENARIO_EXTENSION = ".chk";
+    private static final char PATH_SEPARATOR = '/';
+    private static final char EXTENSION_SEPARATOR = '.';
+
     private static final @NotNull String INSTALLATION_SOURCE = "blizzard";
     private static final @NotNull String LADDER_SOURCE = "ladder";
     private static final @NotNull List<String> INSTALLATION_MAP_FILES = List.of("(2)Bottleneck.scm", "(4)Cyclone.scm", "(8)The Hunters.scm");
-    private static final @NotNull String SCENARIO_ENTRY = "staredit\\scenario.chk";
-    private static final @NotNull String DIMENSIONS_SECTION = "DIM ";
-    private static final @NotNull String TILESET_SECTION = "ERA ";
+
     private static final @NotNull String RESULTS_FILE = "map-detection.tsv";
     private static final @NotNull String KEY_COLUMN = "map";
     private static final @NotNull List<String> SCENARIO_COLUMNS = List.of("chk.size", "chk.sections", "chk.width", "chk.height", "chk.tileset",
                                                                           "chk.strict");
-    private static final char PATH_SEPARATOR = '/';
-    private static final char EXTENSION_SEPARATOR = '.';
+
     private static final @NotNull Duration CASE_TIMEOUT = Duration.ofMinutes(5);
+
+    private static final @NotNull String SCENARIO_ENTRY = "staredit\\scenario.chk";
+    private static final @NotNull String DIMENSIONS_SECTION = "DIM ";
+    private static final @NotNull String TILESET_SECTION = "ERA ";
     private static final int SECTION_NAME_SIZE = 4;
     private static final int SECTION_HEADER_SIZE = 8;
     private static final int HEIGHT_OFFSET = 2;
@@ -66,15 +70,19 @@ final class MapDetectionTest {
      */
     private static final class SectionWalk {
         private final @NotNull List<String> sections;
+
         private final int dimensionsOffset;
         private final int tilesetOffset;
+
         private final boolean strictlyValid;
 
         private SectionWalk(@NotNull List<String> sections, int dimensionsOffset, int tilesetOffset, boolean strictlyValid) {
-            this.sections         = sections;
+            this.sections = sections;
+
             this.dimensionsOffset = dimensionsOffset;
             this.tilesetOffset    = tilesetOffset;
-            this.strictlyValid    = strictlyValid;
+
+            this.strictlyValid = strictlyValid;
         }
 
         /**
@@ -99,8 +107,7 @@ final class MapDetectionTest {
         }
 
         /**
-         * @return {@code true} if every section has a printable name and a complete payload and the last one ends at the end of the scenario,
-         * {@code false} otherwise
+         * @return {@code true} if every section has a printable name and a complete payload and the last ends the scenario, {@code false} otherwise
          */
         private boolean isStrictlyValid() {
             return this.strictlyValid;

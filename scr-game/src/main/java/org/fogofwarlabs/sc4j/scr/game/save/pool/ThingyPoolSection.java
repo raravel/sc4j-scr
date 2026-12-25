@@ -18,7 +18,8 @@ import java.nio.ByteOrder;
  * Per list a plain WORD counts the thingies with a sprite; a section then holds one 18-byte entry per such thingy in slot
  * order: the WORD slot, the one-based list links, the life DWORD and the one-based sprite. The reader clears each list
  * and restores the saved thingies, then rebuilds every free and active list in ascending slot order
- * ({@link SpriteEffectPool#rebuildLists}).
+ * ({@link SpriteEffectPool#rebuildLists}). The reader registers the fog metadata of the allocated sprite of every restored secondary thingy:
+ * the unit type WORD of the thingy's life, without a creation tag ({@link SpritePool#registerFogMetadata}).
  */
 public final class ThingyPoolSection implements SaveSection {
     private static final int ENTRY_PREVIOUS = 0x02;
@@ -32,6 +33,10 @@ public final class ThingyPoolSection implements SaveSection {
     public static final int ENTRY_SIZE = ENTRY_SPRITE + Integer.BYTES;
 
     private static final int WORD_MASK = 0xFFFF;
+    /**
+     * The creation tag of the fog metadata of a loaded fog sprite: a saved game does not keep it.
+     */
+    private static final int NO_CREATION_TAG = 0;
 
     private static void writeList(@NotNull SaveFileWriter output, @NotNull SpriteEffectPool thingies) {
         int count = 0;
@@ -112,6 +117,19 @@ public final class ThingyPoolSection implements SaveSection {
         return sprites.getSprite(poolIndex);
     }
 
+    private static void registerFogMetadata(@NotNull SpriteEffectPool secondarySpriteEffects, @NotNull SpritePool sprites) {
+        for (int poolIndex = 0; poolIndex < secondarySpriteEffects.getCapacity(); poolIndex++) {
+            SpriteEffect thingy = secondarySpriteEffects.getSpriteEffect(poolIndex);
+            Sprite sprite = thingy.getSpriteOrNull();
+
+            if (sprite == null || !sprites.isAllocated(sprite.getPoolIndex())) {
+                continue;
+            }
+
+            sprites.registerFogMetadata(sprite, thingy.getLife() & WORD_MASK, NO_CREATION_TAG);
+        }
+    }
+
 
     /**
      * Creates a {@link ThingyPoolSection} instance.
@@ -138,8 +156,9 @@ public final class ThingyPoolSection implements SaveSection {
      *
      * @param context the restored game
      * @param input   the file input
-     * @throws IllegalStateException if the game has no sprite pool, sprite effect pool or game frame
-     * @throws UncheckedIOException  if a saved sprite effect count, sprite effect slot or sprite slot does not fit its pool
+     * @throws IllegalStateException         if the game has no sprite pool, sprite effect pool or game frame
+     * @throws UnsupportedOperationException if the secondary sprite effect pool of the game is not initialized
+     * @throws UncheckedIOException          if a saved sprite effect count, sprite effect slot or sprite slot does not fit its pool
      */
     @Override
     public void read(@NotNull SaveGameContext context, @NotNull SaveFileReader input) {
@@ -153,5 +172,7 @@ public final class ThingyPoolSection implements SaveSection {
 
         thingies.rebuildLists();
         secondarySpriteEffects.rebuildLists();
+
+        registerFogMetadata(secondarySpriteEffects, sprites);
     }
 }

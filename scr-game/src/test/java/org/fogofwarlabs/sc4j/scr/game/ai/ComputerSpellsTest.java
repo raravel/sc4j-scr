@@ -1,9 +1,9 @@
 package org.fogofwarlabs.sc4j.scr.game.ai;
 
 import org.fogofwarlabs.sc4j.scr.content.ScrOrderIds;
-import org.fogofwarlabs.sc4j.scr.core.LcgRandom;
 import org.fogofwarlabs.sc4j.scr.core.test.ExternalInput;
 import org.fogofwarlabs.sc4j.scr.core.test.RequiresInstallation;
+import org.fogofwarlabs.sc4j.scr.core.test.TestWorkUtils;
 import org.fogofwarlabs.sc4j.scr.game.state.Game;
 import org.fogofwarlabs.sc4j.scr.game.state.GameData;
 import org.fogofwarlabs.sc4j.scr.game.terrain.GameMap;
@@ -24,7 +24,7 @@ final class ComputerSpellsTest {
 
     @BeforeAll
     static void loadGameData() throws IOException {
-        gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath());
+        gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute());
     }
 
     @AfterAll
@@ -37,7 +37,7 @@ final class ComputerSpellsTest {
 
     @Test
     void get_order_energy_cost_should_return_order_technology_energy_shifted_by_eight() {
-        Game game = Game.create(gameData, new GameMap(32, 32, 0, new int[1024]), new LcgRandom(0));
+        Game game = Game.create(gameData, new GameMap(32, 32, 0, new int[1024]), 0);
 
         Assertions.assertNotNull(gameData);
 

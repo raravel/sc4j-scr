@@ -1,9 +1,10 @@
 package org.fogofwarlabs.sc4j.scr.client.ui.input;
 
 import org.fogofwarlabs.sc4j.base.exception.Exceptions;
+import org.fogofwarlabs.sc4j.engine.client.command.CommandIssuer;
 import org.fogofwarlabs.sc4j.engine.client.command.CommandTarget;
 import org.fogofwarlabs.sc4j.engine.client.command.TargetPicker;
-import org.fogofwarlabs.sc4j.engine.client.world.UnitPickOrder;
+import org.fogofwarlabs.sc4j.engine.client.world.pick.UnitPickOrder;
 import org.fogofwarlabs.sc4j.scr.client.world.ScrGameView;
 import org.fogofwarlabs.sc4j.scr.client.world.SpriteDrawOrder;
 import org.fogofwarlabs.sc4j.scr.content.ScrUnitIds;
@@ -36,7 +37,7 @@ import java.util.Map;
  * Rectangle collection retains spatial-finder order. Decoded image bounds are cached by image type and frame.
  * <p>
  * It is the SC:R pick order of the engine ({@link UnitPickOrder}) and the engine {@link TargetPicker} of the SC:R map input: the map input hands
- * the engine {@link org.fogofwarlabs.sc4j.engine.client.command.CommandTranslator} its presses in map pixels, and the target is the pressed point
+ * the engine {@link CommandIssuer} its presses in map pixels, and the target is the pressed point
  * with the unit picked there.
  */
 public final class UnitPicker implements UnitPickOrder, TargetPicker {
@@ -46,7 +47,7 @@ public final class UnitPicker implements UnitPickOrder, TargetPicker {
     private static final int CANVAS_HEIGHT_INDEX = 5;
 
     /**
-     * The remembered building's type is the low WORD of the thingy life DWORD.
+     * The mask of the low WORD of a remembered building's life value, which holds its type.
      */
     private static final int WORD_MASK = 0xFFFF;
     /**
@@ -54,7 +55,7 @@ public final class UnitPicker implements UnitPickOrder, TargetPicker {
      */
     private static final int IMAGE_TYPE_SHIFT = 16;
     /**
-     * The pixels the pointer's candidate query reaches before the point, and past it beyond the minimum query dimensions.
+     * The map pixels the pointer's candidate query reaches before the point, and past it beyond the minimum query dimensions.
      */
     private static final int PICK_MARGIN = 0x20;
     /**
@@ -123,6 +124,7 @@ public final class UnitPicker implements UnitPickOrder, TargetPicker {
         };
     }
 
+
     private final @NotNull ScrGameView view;
     private final @NotNull Map<Long, int[]> frameBounds;
 
@@ -164,7 +166,7 @@ public final class UnitPicker implements UnitPickOrder, TargetPicker {
     }
 
     /**
-     * Tests every clickable image for flag {@code 0x100}, and the main image for other units.
+     * Tests whether the decoded images of a unit cover a point: every clickable image for a type with flag {@code 0x100}, else the main image.
      *
      * @throws NullPointerException if the world was built without game data
      */
@@ -236,8 +238,8 @@ public final class UnitPicker implements UnitPickOrder, TargetPicker {
         if (frame == null) {
             GrpFile.Frame decoded = grp.decodeFrame(frameIndex);
 
-            frame = new int[]{decoded.getXOffset(), decoded.getYOffset(), decoded.getFrameWidth(), decoded.getFrameHeight(), grp.getWidth(),
-                              grp.getHeight()};
+            frame = new int[]{decoded.getXOffset(), decoded.getYOffset(), decoded.getFrameWidth(), decoded.getFrameHeight(),
+                              grp.getWidth(), grp.getHeight()};
 
             this.frameBounds.put(key, frame);
         }
@@ -347,7 +349,7 @@ public final class UnitPicker implements UnitPickOrder, TargetPicker {
     }
 
     /**
-     * Finds the unit picked at a world position ({@link #pickUnit}).
+     * Finds the unit picked at a world position.
      *
      * @param x the world x
      * @param y the world y
@@ -382,13 +384,12 @@ public final class UnitPicker implements UnitPickOrder, TargetPicker {
     }
 
     /**
-     * Finds the remembered building under a map position: the first entry of the remembered building list (the active list of {@link
-     * GameFrame#getSecondarySpriteEffects}) whose type (thingy WORD) can be selected ({@link #canBeSelected(int)}) and whose fog sprite covers the
-     * point. The covered box is measured from the sprite position plus half the units.dat placement box (signed WORDs halved toward zero) and spans
-     * the sprite's width and height bytes toward the top-left, both differences compared unsigned.
+     * Finds the remembered building under a map position: the first entry of the remembered building list (the active list of
+     * {@link GameFrame#getSecondarySpriteEffects}) whose type (the life value's low WORD) can be selected ({@link #canBeSelected(int)}) and whose
+     * fog sprite covers the point. The covered box is measured from the sprite position plus half the units.dat placement box (signed WORDs halved
+     * toward zero) and spans the sprite's width and height bytes toward the top-left, both differences compared unsigned.
      * <p>
-     * Its callers are the click marker (targeted orders, the rally point shown on selection) and the right click; no left-click selection reads the
-     * list, so a remembered building is never selected.
+     * A left-click selection never reads the list.
      *
      * @param x the map x coordinate
      * @param y the map y coordinate

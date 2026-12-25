@@ -3,7 +3,7 @@ package org.fogofwarlabs.screcorder.binary;
 import org.jetbrains.annotations.NotNull;
 
 /**
- * Reads little-endian values from byte arrays: the byte order of every StarCraft file format and native structure.
+ * Reads little-endian values from byte arrays: the byte order of every StarCraft: Remastered file format and native structure.
  * <p>
  * The readers do not check bounds beyond the array access itself.
  */

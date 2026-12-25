@@ -3,9 +3,10 @@ package org.fogofwarlabs.sc4j.scr.render.ui;
 import org.fogofwarlabs.sc4j.base.binary.BigEndianUtils;
 import org.fogofwarlabs.sc4j.base.exception.Exceptions;
 import org.fogofwarlabs.sc4j.base.exception.IgnoreException;
-import org.fogofwarlabs.sc4j.engine.client.render.GlyphAtlas;
+import org.fogofwarlabs.sc4j.engine.client.render.Texture;
+import org.fogofwarlabs.sc4j.engine.client.text.GlyphAtlas;
 import org.fogofwarlabs.sc4j.engine.client.text.TextColorHook;
-import org.fogofwarlabs.sc4j.scr.data.format.casc.CascStorage;
+import org.fogofwarlabs.sc4j.scr.data.resource.ScrResourceProvider;
 import org.fogofwarlabs.sc4j.scr.render.OverlayPass;
 import org.fogofwarlabs.sc4j.scr.render.RenderAssets;
 import org.fogofwarlabs.sc4j.scr.render.WorldRenderer;
@@ -18,7 +19,6 @@ import org.lwjgl.stb.STBTruetype;
 import org.lwjgl.system.MemoryStack;
 import org.lwjgl.system.MemoryUtil;
 
-import java.io.Closeable;
 import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.IntBuffer;
@@ -47,6 +47,7 @@ public final class TrueTypeText implements AutoCloseable {
      * The font slot Bigger ({@code font16x}).
      */
     public static final int BIGGER = 3;
+
     /**
      * The web family {@code eurostile-reg} of {@link #getWebSlot}.
      */
@@ -61,11 +62,11 @@ public final class TrueTypeText implements AutoCloseable {
     public static final int WEB_ARIAL_FAMILY = 2;
 
     /**
-     * The largest render scale {@code k}.
+     * The largest render scale {@code k}, the render scale of the glyphs at the full HD asset scale.
      */
-    static final int MAXIMUM_RENDER_SCALE = 4;
+    public static final int MAXIMUM_RENDER_SCALE = 4;
     /**
-     * The value the smallest glyph top offset is reset to before a layout, and the result when no glyph is drawn ({@link #getMinimumTop}).
+     * The start value of the smallest glyph top of {@link #getMinimumTop}, and its result when no glyph is drawn.
      */
     static final float NO_GLYPH_TOP = 32639.5f;
 
@@ -73,6 +74,7 @@ public final class TrueTypeText implements AutoCloseable {
      * The font slots of the game and glue sets.
      */
     private static final int FONT_SLOT_COUNT = 4;
+
     /**
      * The chain entries by language: Latin, Korean, CJK, Japanese, Traditional Chinese.
      */
@@ -81,12 +83,14 @@ public final class TrueTypeText implements AutoCloseable {
     private static final int CJK = 2;
     private static final int JAPANESE = 3;
     private static final int TRADITIONAL_CHINESE = 4;
+
     /**
      * The locale prefixes of the Korean and Japanese fallback orders, and the Traditional Chinese locale ({@link #setLocale}).
      */
     private static final @NotNull String KOREAN_LOCALE_PREFIX = "ko";
     private static final @NotNull String JAPANESE_LOCALE_PREFIX = "ja";
     private static final @NotNull String TRADITIONAL_CHINESE_LOCALE = "zhTW";
+
     /**
      * The face files of the chain entries (Latin, KR, CJK, JP, TW).
      */
@@ -94,6 +98,7 @@ public final class TrueTypeText implements AutoCloseable {
             "font/BLIZZARD-REGULAR.TTF", "font/Kostar.ttf", "font/bl.ttf",
             "font/UDTypos58B_P_H.ttf", "font/arudjingxiheiu20_b.ttf"
     };
+
     /**
      * The Latin faces of the game slots.
      */
@@ -109,8 +114,9 @@ public final class TrueTypeText implements AutoCloseable {
      * The {@code .fnt} files of the game slots.
      */
     private static final @NotNull String @NotNull [] GAME_FNT = {"font8", "font10", "font16", "font16x"};
+
     /**
-     * The menu font filenames and point sizes by slot and language.
+     * The {@code .fnt} files, Latin faces and point sizes of the glue slots by slot and language, and the Japanese face of the glue Bigger slot.
      */
     private static final @NotNull String @NotNull [] GLUE_FNT = {"font10", "font14", "font16", "font16x"};
     private static final @NotNull String @NotNull [] GLUE_LATIN = {
@@ -119,11 +125,13 @@ public final class TrueTypeText implements AutoCloseable {
     };
     private static final int @NotNull [][] GLUE_POINTS = {{10, 9, 10, 8, 8}, {14, 10, 14, 10, 10}, {16, 10, 16, 10, 10}, {16, 10, 16, 11, 12}};
     private static final @NotNull String GLUE_BIGGER_JAPANESE = "font/UDTypos510B_P_H.ttf";
+
     /**
      * The pixels per inch and points per inch of a point size: a point is {@code 4/3} pixels.
      */
     private static final float SCREEN_DOTS_PER_INCH = 96f;
     private static final float POINTS_PER_INCH = 72f;
+
     /**
      * Installed web font faces and system-font fallbacks.
      */
@@ -149,6 +157,7 @@ public final class TrueTypeText implements AutoCloseable {
      * order.
      */
     private static final int @NotNull [] WEB_ORDER = {LATIN, KOREAN};
+
     /**
      * The Unicode ranges of Hangul: syllables, Jamo, compatibility Jamo, Jamo extended A and B.
      */
@@ -162,6 +171,7 @@ public final class TrueTypeText implements AutoCloseable {
     private static final int HANGUL_JAMO_EXTENDED_A_LAST = 0xA97F;
     private static final int HANGUL_JAMO_EXTENDED_B_FIRST = 0xD7B0;
     private static final int HANGUL_JAMO_EXTENDED_B_LAST = 0xD7FF;
+
     /**
      * The space character: it advances the pen but draws no glyph.
      */
@@ -184,9 +194,10 @@ public final class TrueTypeText implements AutoCloseable {
      */
     private static final float SHADOW_POWER = 0.75f;
     /**
-     * The drop shadow offset setting of the Latin entries; applied times {@code k} atlas texels.
+     * The drop shadow offset factor: the drawn offset is this value times {@code k} atlas texels.
      */
     private static final float SHADOW_OFFSET = 1f;
+
     /**
      * The flatness of the coverage rasterizer ({@code stbtt_GetGlyphBitmap}'s {@code 0.35} pixels).
      */
@@ -195,10 +206,12 @@ public final class TrueTypeText implements AutoCloseable {
      * The coverage of a fully covered pixel.
      */
     private static final int FULL_COVERAGE = 0xFF;
+
     /**
      * The line gap of a face whose {@code hhea} line gap is {@code 0}, in interface pixels.
      */
     private static final float DEFAULT_LINE_GAP = 2;
+
     /**
      * The asset scale of the SD graphics.
      */
@@ -207,6 +220,7 @@ public final class TrueTypeText implements AutoCloseable {
      * The asset scale of the HD graphics, whose render scale the SD text keeps.
      */
     private static final int HD_ASSET_SCALE = 4;
+
     /**
      * The positions in a glyph header box ({@link #getHeaderBox}).
      */
@@ -257,6 +271,7 @@ public final class TrueTypeText implements AutoCloseable {
     private static final int KERNING_FORMAT_SHIFT = 8;
     private static final int KERNING_HORIZONTAL_FLAG = 1;
     private static final int KERNING_GLYPH_INDEX_SHIFT = 16;
+
     private static final int BYTE_MASK = 0xFF;
 
     /**
@@ -270,6 +285,7 @@ public final class TrueTypeText implements AutoCloseable {
         private final int descender;
         private final int lineGap;
         private final int unitsPerEm;
+
         /**
          * The {@code OS/2} Windows ascent and descent used for web line metrics.
          */
@@ -329,7 +345,7 @@ public final class TrueTypeText implements AutoCloseable {
     }
 
     /**
-     * Holds a chain face at its configured pixel height, using point sizes or bitmap maximum heights.
+     * A chain face at its pixel height, which comes from a point size, a {@code .fnt} maximum height or a CSS font size.
      */
     private static final class Entry {
         private final @NotNull Face face;
@@ -346,7 +362,8 @@ public final class TrueTypeText implements AutoCloseable {
     }
 
     /**
-     * A glyph entry of the face map: its atlas slot, and its quad offset from the pen and the line top and its size, in interface pixels.
+     * A cached distance-field glyph: its atlas slot, none for a glyph without an outline, and its quad offset from the pen and the line top and
+     * its size, in interface pixels.
      */
     private static final class Glyph {
         private final GlyphAtlas.@Nullable Slot slot;
@@ -369,10 +386,11 @@ public final class TrueTypeText implements AutoCloseable {
     }
 
     /**
-     * A coverage glyph bitmap: its texture, its offset from the pen and the baseline and its size, in device pixels.
+     * A coverage glyph bitmap: its texture, none for a glyph without an outline, and its offset from the pen and the baseline and its size, in
+     * device pixels.
      */
     private static final class CoverageGlyph {
-        private final int texture;
+        private final @Nullable Texture texture;
 
         private final int x;
         private final int y;
@@ -380,7 +398,7 @@ public final class TrueTypeText implements AutoCloseable {
         private final int width;
         private final int height;
 
-        private CoverageGlyph(int texture, int x, int y, int width, int height) {
+        private CoverageGlyph(@Nullable Texture texture, int x, int y, int width, int height) {
             this.texture = texture;
 
             this.x = x;
@@ -392,14 +410,13 @@ public final class TrueTypeText implements AutoCloseable {
     }
 
     /**
-     * Returns the render scale {@code k = clamp(ceil(A / 480), 1, 4)}, where {@code A} is the height of the world render target: the game size times
-     * the world render scale ({@link WorldRenderer#getRenderScale}), i.e. {@code A = 480 * renderScale} for the {@code 480}-line game view. At
-     * {@code 1080} lines {@code k} is {@code 4} with the HD assets and {@code 2} with HD2. SD text keeps the {@code k} of the HD render scale, while
-     * its glyphs are drawn on the {@code 1280x960} compose target ({@code WorldRenderer.beginSdInterface}).
+     * Returns the render scale {@code k = clamp(ceil(A / 480), 1, 4)}, where {@code A = 480 * renderScale} is the height of the world render
+     * target with the world render scale of {@link WorldRenderer#getRenderScale}. SD text keeps the {@code k} of the HD render scale; its glyphs
+     * are drawn on the {@code 1280x960} compose target.
      *
      * @param outputWidth  the output width in pixels
      * @param outputHeight the output height in pixels
-     * @param scaleLimit   the asset set's scale ({@code 1} SD, {@code 2} HD2, {@code 4} HD), the render scale's cap
+     * @param scaleLimit   the asset set's scale ({@code 1} SD, {@code 2} HD2, {@code 4} HD), the render scale's cap; SD takes the HD cap
      * @return {@code k}
      */
     public static int calculateRenderScale(float outputWidth, float outputHeight, int scaleLimit) {
@@ -425,8 +442,8 @@ public final class TrueTypeText implements AutoCloseable {
     }
 
     /**
-     * Rasterizes a glyph's coverage over the bounds of its outline points (the glyph headers of some installed fonts, for example the Hangul
-     * syllables of {@code Kostar.ttf}, state a box that misses the lowest contours).
+     * Rasterizes a glyph's coverage over the bounds of its outline points rather than the box of its glyph header, which can miss the lowest
+     * contours.
      *
      * @param fontInformation the face
      * @param glyph           the glyph index
@@ -442,7 +459,7 @@ public final class TrueTypeText implements AutoCloseable {
         STBTTVertex.Buffer shape = STBTruetype.stbtt_GetGlyphShape(fontInformation, glyph);
 
         if (shape == null) {
-            return new CoverageGlyph(0, 0, 0, 0, 0);
+            return new CoverageGlyph(null, 0, 0, 0, 0);
         }
 
         try {
@@ -462,7 +479,7 @@ public final class TrueTypeText implements AutoCloseable {
             }
 
             if (minimumX > maximumX) {
-                return new CoverageGlyph(0, 0, 0, 0, 0);
+                return new CoverageGlyph(null, 0, 0, 0, 0);
             }
 
             int left = (int) Math.floor(minimumX * pixelScale);
@@ -498,8 +515,7 @@ public final class TrueTypeText implements AutoCloseable {
                 MemoryUtil.memFree(pixels);
             }
         } finally {
-            // A glyph without vertices still owns its shape allocation; the checked binding refuses an empty buffer, so it is
-            // freed through the unchecked call.
+            // The unchecked call also frees the shape of a glyph without vertices.
             STBTruetype.nstbtt_FreeShape(fontInformation.address(), shape.address());
         }
     }
@@ -588,6 +604,7 @@ public final class TrueTypeText implements AutoCloseable {
     private final @NotNull InterfaceRenderer renderer;
 
     private final @NotNull GlyphAtlas atlas;
+
     private final @NotNull List<Face> faces;
     private final @NotNull List<Entry[]> chains;
 
@@ -596,7 +613,7 @@ public final class TrueTypeText implements AutoCloseable {
      */
     private final @Nullable Face @NotNull [] webFaces;
     /**
-     * The web chains by family, size and line height ({@link #getWebSlot}).
+     * The web slots by family, size, line height, fallback flag and web zoom ({@link #getWebSlot}).
      */
     private final @NotNull Map<String, Integer> webSlots;
     /**
@@ -610,12 +627,13 @@ public final class TrueTypeText implements AutoCloseable {
 
     private final @NotNull Map<String, Glyph> glyphs;
     /**
-     * The coverage glyph bitmaps of the SD path ({@link #setFieldGlyphs}), by face, code point and render scale.
+     * The coverage glyph bitmaps of the SD path ({@link #setFieldGlyphs}) and the web slots, in creation order, by chain entry, code point,
+     * device scale and contrast.
      */
     private final @NotNull SequencedMap<String, CoverageGlyph> coverageGlyphs;
 
     /**
-     * The fallback order of the chain entries.
+     * The fallback order of the chain entries of the font slots ({@link #setLocale}).
      */
     private int @NotNull [] order;
 
@@ -636,27 +654,30 @@ public final class TrueTypeText implements AutoCloseable {
     /**
      * Creates a {@link TrueTypeText} instance with the face chains of the four font slots of the game set.
      *
-     * @param storage  the installed game storage
-     * @param renderer the interface renderer that owns glyph textures
-     * @throws IOException if a Latin font is missing or malformed
+     * @param resources the resource provider of the installation, which the faces and the {@code .fnt} files are read from
+     * @param renderer  the interface renderer that owns glyph textures
+     * @throws IOException if a Latin face or a {@code .fnt} file is missing, or a face cannot be read or parsed
      */
-    public TrueTypeText(@NotNull CascStorage storage, @NotNull InterfaceRenderer renderer) throws IOException {
-        this(storage, renderer, false, List.of());
+    public TrueTypeText(@NotNull ScrResourceProvider resources, @NotNull InterfaceRenderer renderer) throws IOException {
+        this(resources, renderer, false, List.of());
     }
 
     /**
-     * Creates a {@link TrueTypeText} instance with the face chains of the four font slots of the game set or the glue set.
+     * Creates a {@link TrueTypeText} instance with the face chains of the four font slots of the game set or the glue set. The glue set also
+     * loads the web faces.
      *
-     * @param storage         the installed game storage
+     * @param resources       the resource provider of the installation, which the faces and the {@code .fnt} files are read from
      * @param renderer        the interface renderer that owns glyph textures
      * @param glue            whether the glue (menu) set is loaded
      * @param fontDirectories the permitted machine-wide font directories in search order
-     * @throws IOException if a Latin font is missing or malformed
+     * @throws IOException if a Latin face or a {@code .fnt} file is missing, or a face cannot be read or parsed
      */
-    public TrueTypeText(@NotNull CascStorage storage, @NotNull InterfaceRenderer renderer, boolean glue, @NotNull List<Path> fontDirectories) throws IOException {
+    public TrueTypeText(@NotNull ScrResourceProvider resources, @NotNull InterfaceRenderer renderer, boolean glue,
+                        @NotNull List<Path> fontDirectories) throws IOException {
         this.renderer = renderer;
 
-        this.atlas  = new GlyphAtlas(renderer);
+        this.atlas = new GlyphAtlas(renderer.getDevice());
+
         this.faces  = new ArrayList<>();
         this.chains = new ArrayList<>();
 
@@ -677,10 +698,10 @@ public final class TrueTypeText implements AutoCloseable {
 
         // A face that cannot be loaded closes the text, which releases the faces loaded before it.
         try {
-            this.loadChains(storage, glue);
+            this.loadChains(resources, glue);
 
             if (glue) {
-                this.loadWebFaces(storage, List.copyOf(fontDirectories));
+                this.loadWebFaces(resources, List.copyOf(fontDirectories));
             }
         } catch (IOException | RuntimeException exception) {
             this.close();
@@ -690,8 +711,8 @@ public final class TrueTypeText implements AutoCloseable {
     }
 
     /**
-     * @param slot the font slot
-     * @return the baseline below the line top in interface pixels; game slots share the Latin face ascender at its pixel height
+     * @param slot the font slot or a web slot ({@link #getWebSlot})
+     * @return the baseline below the line top in interface pixels; a font slot uses the Latin entry's ascender at its pixel height
      */
     public float getBaseline(int slot) {
         Entry latin = this.chains.get(slot)[LATIN];
@@ -704,8 +725,8 @@ public final class TrueTypeText implements AutoCloseable {
     }
 
     /**
-     * @param slot the font slot
-     * @return the line height in interface pixels before the final {@code - 3}
+     * @param slot the font slot or a web slot ({@link #getWebSlot})
+     * @return the line step in interface pixels; the text height is this less {@link InterfaceText#LINE_GAP}
      */
     public float getLineHeight(int slot) {
         if (slot >= FIRST_WEB_SLOT) {
@@ -748,8 +769,8 @@ public final class TrueTypeText implements AutoCloseable {
     }
 
     /**
-     * Returns the lowest glyph quad bottom of a laid-out line (the bottom word the glyph emit keeps: {@code max(trunc(penY + yoff + h / k))}), which
-     * is the measured text height of a one-line layout: {@code (ceil(-yMinHeader * s) + 13 + asc0px) / k}.
+     * Returns the lowest glyph quad bottom of a laid-out line, which is the measured text height of a one-line layout:
+     * {@code (ceil(-yMinHeader * s) + 13 + asc0px) / k}.
      *
      * @param slot        the font slot
      * @param text        the text
@@ -773,36 +794,6 @@ public final class TrueTypeText implements AutoCloseable {
         }
 
         return maximum;
-    }
-
-    /**
-     * Returns the ink extent of a line below its top (diagnostics): the outline tops and bottoms under the shared Latin baseline,
-     * {@code (asc0px - yMax * s) / k} and {@code (asc0px - yMin * s) / k}.
-     *
-     * @param slot        the font slot
-     * @param text        the text
-     * @param renderScale the render scale
-     * @return {@code {top, bottom}}, or {@code null} when no glyph is drawn
-     */
-    public float @Nullable [] getInkBounds(int slot, @NotNull String text, int renderScale) {
-        float top = Float.MAX_VALUE;
-        float bottom = -Float.MAX_VALUE;
-
-        for (int codePoint : text.codePoints().toArray()) {
-            float[] box = this.getHeaderBox(slot, codePoint);
-
-            if (box == null) {
-                continue;
-            }
-
-            float scale = box[BOX_UNIT_SCALE] * renderScale;
-            float baseline = this.getBaseline(slot) * renderScale;
-
-            top    = Math.min(top, (baseline - box[BOX_Y_MAX] * scale) / renderScale);
-            bottom = Math.max(bottom, (baseline - box[BOX_Y_MIN] * scale) / renderScale);
-        }
-
-        return top == Float.MAX_VALUE ? null : new float[]{top, bottom};
     }
 
     /**
@@ -839,10 +830,10 @@ public final class TrueTypeText implements AutoCloseable {
     }
 
     /**
-     * Returns the chain entry of a code point: Hangul from the KR face when it has the glyph, else the order list; the Latin face last, also when it
-     * lacks the glyph.
+     * Returns the chain entry of a code point: Hangul from the Korean face when it has the glyph, else the first face of the fallback order (the
+     * web order for a web slot) that has it, else the Latin entry.
      *
-     * @param slot      the font slot
+     * @param slot      the font slot or a web slot
      * @param codePoint the code point
      * @return the chain entry, or {@code null} when no Hangul or ordered face has the glyph and the chain has no Latin face
      */
@@ -859,8 +850,7 @@ public final class TrueTypeText implements AutoCloseable {
             }
         }
 
-        // A code point no face has is rasterized from face 0 anyway, so the line goes on with face 0's glyph (.notdef,
-        // glyph index 0) instead of ending.
+        // A code point no face has is drawn with the Latin face's .notdef glyph.
         return chain[LATIN];
     }
 
@@ -884,7 +874,7 @@ public final class TrueTypeText implements AutoCloseable {
     /**
      * Sets the zoom the web pages are drawn at, whose device pixels their font metrics are rounded to: the window's pixels per interface pixel for
      * the remastered pages, {@code 1} for the classic ones (drawn at the {@code 640x480} size and scaled up). Chains made at another zoom stay valid
-     * for it; {@link #getWebSlot} makes new ones.
+     * for it; {@link #getWebSlot} makes new ones. Zooms below {@code 1} are clamped to {@code 1}.
      *
      * @param zoom the device pixels per CSS pixel
      */
@@ -907,7 +897,7 @@ public final class TrueTypeText implements AutoCloseable {
     /**
      * Tests whether a glyph of a line comes from the second face of a web chain.
      *
-     * @param slot a web chain ({@link #getWebSlot})
+     * @param slot a web slot ({@link #getWebSlot})
      * @param text a line
      * @return {@code true} if a glyph of the line comes from the chain's second face, {@code false} otherwise
      */
@@ -932,14 +922,15 @@ public final class TrueTypeText implements AutoCloseable {
     }
 
     /**
-     * Returns or creates a cached web font slot at the requested size and line height. Rounded {@code OS/2} ascent and descent provide normal or
-     * explicit-height line boxes at the current zoom.
+     * Returns the web slot of a family, size and line height at the current web zoom, and creates it on first use. The line box holds the
+     * faces' {@code OS/2} ascent and descent rounded to device pixels. A {@code normal} line adds half of the rest of the {@code hhea} line
+     * height above and below. An explicit line height centers the box.
      *
      * @param family     the family, {@link #WEB_REGULAR_FAMILY}, {@link #WEB_EXTENDED_FAMILY} or {@link #WEB_ARIAL_FAMILY}
      * @param size       the CSS font size in interface pixels
      * @param lineHeight the CSS line height in interface pixels, or {@code 0} for {@code normal}
      * @param fallback   whether a {@code normal} line's metrics hold the second face's too
-     * @return the slot, or {@code -1} when the web faces are missing
+     * @return the slot, or {@code -1} when the family face or the Hangul face is missing
      */
     public int getWebSlot(int family, float size, float lineHeight, boolean fallback) {
         Face first = this.webFaces[family];
@@ -990,7 +981,8 @@ public final class TrueTypeText implements AutoCloseable {
 
 
     /**
-     * Measures one line: the sum of the advances; color codes {@code 1..31} do not advance.
+     * Measures one line: the sum of the advances. Control codes below {@code 0x20} do not advance. At render scale {@code 1} each advance is
+     * rounded up and not kerned.
      *
      * @param slot        the font slot
      * @param text        the text
@@ -998,10 +990,25 @@ public final class TrueTypeText implements AutoCloseable {
      * @return the width in interface pixels
      */
     public float measure(int slot, @NotNull String text, int renderScale) {
-        float width = 0;
-        int[] codePoints = text.codePoints().toArray();
+        return this.measure(slot, text, text.length(), renderScale);
+    }
 
-        for (int index = 0; index < codePoints.length; index++) {
+    /**
+     * Measures the first characters of a line as the line draws them: the advances of the code points before {@code end}, the last of them
+     * kerned with the glyph after it in the line.
+     *
+     * @param slot        the font slot
+     * @param line        the line
+     * @param end         the UTF-16 index after the measured characters
+     * @param renderScale the render scale
+     * @return the width in interface pixels
+     */
+    public float measure(int slot, @NotNull String line, int end, int renderScale) {
+        float width = 0;
+        int[] codePoints = line.codePoints().toArray();
+        int count = line.codePointCount(0, Math.clamp(end, 0, line.length()));
+
+        for (int index = 0; index < count; index++) {
             width += this.calculateAdvance(slot, codePoints, index, renderScale);
         }
 
@@ -1060,7 +1067,8 @@ public final class TrueTypeText implements AutoCloseable {
 
 
     /**
-     * Draws one line with its top at {@code y}; color codes switch the tint and code {@code 1} restores the previous one.
+     * Draws one line with its top at {@code y} in the game's text colour codes. A colour code switches the colour, and code {@code 1} restores
+     * the previous one.
      *
      * @param slot         the font slot
      * @param text         the text
@@ -1068,9 +1076,8 @@ public final class TrueTypeText implements AutoCloseable {
      * @param y            the top screen coordinate of the line
      * @param screenScale  the screen pixels per interface pixel
      * @param renderScale  the render scale
-     * @param defaultColor the starting color code
-     * @param shadow       whether the face has the drop shadow (drawn when {@code renderScale != 1}: {@code renderScale} atlas texels, weight
-     *                     {@code 0.75})
+     * @param defaultColor the starting colour code
+     * @param shadow       whether the drop shadow is drawn, which happens only for distance-field glyphs above render scale {@code 1}
      * @return the advance in screen pixels
      */
     public float draw(int slot, @NotNull String text, float x, float y, float screenScale, int renderScale, int defaultColor, boolean shadow) {
@@ -1082,8 +1089,8 @@ public final class TrueTypeText implements AutoCloseable {
     }
 
     /**
-     * Draws one line with an explicit starting color and color hook (glue screens: {@link InterfaceCodeColors} over the screen's table, whose code
-     * {@code 1} restores the previous color).
+     * Draws one line with its top at {@code y}, a starting colour and a colour hook, such as an {@link InterfaceCodeColors} over a glue screen's
+     * table.
      *
      * @param slot         the font slot
      * @param text         the text
@@ -1091,9 +1098,9 @@ public final class TrueTypeText implements AutoCloseable {
      * @param y            the top screen coordinate of the line
      * @param screenScale  the screen pixels per interface pixel
      * @param renderScale  the render scale
-     * @param color        the packed {@code 0xRRGGBBAA} starting color
-     * @param colors       the color codes
-     * @param shadow       whether the drop shadow is drawn
+     * @param color        the packed {@code 0xRRGGBBAA} starting colour
+     * @param colors       the colour hook of the colour codes
+     * @param shadow       whether the drop shadow is drawn, which happens only for distance-field glyphs above render scale {@code 1}
      * @param pixelSnapped whether each glyph is placed on whole screen pixels
      * @return the advance in screen pixels
      */
@@ -1110,7 +1117,7 @@ public final class TrueTypeText implements AutoCloseable {
                              float screenScale, int renderScale,
                              int startColor, @NotNull TextColorHook colors,
                              boolean shadow, boolean pixelSnapped) {
-        // Web text uses coverage glyphs at the page device scale.
+        // Web text always uses coverage glyphs: at the screen scale on the distance field path, else at the coverage scale.
         if (slot >= FIRST_WEB_SLOT) {
             return this.drawCoverageGlyphs(slot, text,
                                            x, y,
@@ -1175,13 +1182,12 @@ public final class TrueTypeText implements AutoCloseable {
                     top  = Math.round(top);
                 }
 
-                this.renderer.drawSdfTexture(placed.getTexture(),
-                                             left, top,
-                                             glyph.width * screenScale, glyph.height * screenScale,
-                                             placed.getX() * texel, placed.getY() * texel,
-                                             (placed.getX() + placed.getWidth()) * texel, (placed.getY() + placed.getHeight()) * texel,
-                                             color,
-                                             shadowOffset, shadowPower);
+                this.renderer.drawDistanceField(placed.getPage(),
+                                                left, top, glyph.width * screenScale, glyph.height * screenScale,
+                                                placed.getX() * texel, placed.getY() * texel,
+                                                (placed.getX() + placed.getWidth()) * texel, (placed.getY() + placed.getHeight()) * texel,
+                                                color,
+                                                shadowOffset, shadowPower);
             }
 
             pen += this.calculateAdvance(slot, codePoints, index, renderScale);
@@ -1223,8 +1229,9 @@ public final class TrueTypeText implements AutoCloseable {
 
             if (entry != null) {
                 CoverageGlyph glyph = this.getCoverageGlyph(entry, codePoint, scale, slot >= FIRST_WEB_SLOT);
+                Texture coverage = glyph.texture;
 
-                if (glyph.texture != 0) {
+                if (coverage != null) {
                     float left = x + pen * screenScale + glyph.x / scale * screenScale;
                     float top = y + baseline * screenScale + glyph.y / scale * screenScale;
 
@@ -1236,7 +1243,7 @@ public final class TrueTypeText implements AutoCloseable {
                         top  = Math.round(top);
                     }
 
-                    this.renderer.drawTexture(glyph.texture, left, top, glyph.width / scale * screenScale, glyph.height / scale * screenScale, color);
+                    this.renderer.drawTexture(coverage, left, top, glyph.width / scale * screenScale, glyph.height / scale * screenScale, color);
                 }
             }
 
@@ -1352,14 +1359,14 @@ public final class TrueTypeText implements AutoCloseable {
     }
 
 
-    private void loadChains(@NotNull CascStorage storage, boolean glue) throws IOException {
+    private void loadChains(@NotNull ScrResourceProvider resources, boolean glue) throws IOException {
         Map<String, Face> loaded = new HashMap<>();
         String[] fonts = glue ? GLUE_FNT : GAME_FNT;
         int[][] points = glue ? GLUE_POINTS : GAME_POINTS;
 
         for (int slot = 0; slot < FONT_SLOT_COUNT; slot++) {
             Entry[] chain = new Entry[FILES.length];
-            byte[] fontData = storage.readFile("font/" + fonts[slot] + ".fnt");
+            byte[] fontData = resources.readFile("font/" + fonts[slot] + ".fnt");
             int maximumHeight = fontData.length > InterfaceFont.MAXIMUM_HEIGHT_OFFSET ? fontData[InterfaceFont.MAXIMUM_HEIGHT_OFFSET] & BYTE_MASK : 0;
 
             for (int language = 0; language < FILES.length; language++) {
@@ -1368,7 +1375,7 @@ public final class TrueTypeText implements AutoCloseable {
                 Face face = loaded.get(file);
 
                 if (face == null) {
-                    if (!storage.hasFile(file)) {
+                    if (!resources.containsFile(file)) {
                         if (language == LATIN) {
                             throw Exceptions.newIOException("Missing font {0}", file);
                         }
@@ -1376,12 +1383,12 @@ public final class TrueTypeText implements AutoCloseable {
                         continue;
                     }
 
-                    face = new Face(storage.readFile(file));
+                    face = new Face(resources.readFile(file));
                     loaded.put(file, face);
                     this.faces.add(face);
                 }
 
-                // Use bitmap maximum heights for the selected Latin and CJK slots.
+                // The Latin and CJK entries take the .fnt maximum height as pixel height, except in the game Small slot.
                 boolean original = (glue || slot > SMALL) && (language == LATIN || language == CJK) && maximumHeight > 0;
 
                 chain[language] = new Entry(face, original ? maximumHeight : points[slot][language] * SCREEN_DOTS_PER_INCH / POINTS_PER_INCH);
@@ -1391,15 +1398,15 @@ public final class TrueTypeText implements AutoCloseable {
         }
     }
 
-    private void loadWebFaces(@NotNull CascStorage storage, @NotNull List<Path> fontDirectories) throws IOException {
+    private void loadWebFaces(@NotNull ScrResourceProvider resources, @NotNull List<Path> fontDirectories) throws IOException {
         String[] webFiles = {WEB_REGULAR, WEB_EXTENDED};
 
         for (int index = 0; index < webFiles.length; index++) {
-            if (!storage.hasFile(webFiles[index])) {
+            if (!resources.containsFile(webFiles[index])) {
                 continue;
             }
 
-            this.webFaces[index] = new Face(storage.readFile(webFiles[index]));
+            this.webFaces[index] = new Face(resources.readFile(webFiles[index]));
             this.faces.add(this.webFaces[index]);
         }
 
@@ -1407,8 +1414,8 @@ public final class TrueTypeText implements AutoCloseable {
 
         if (system != null) {
             this.webFaces[WEB_HANGUL_FACE] = new Face(Files.readAllBytes(system));
-        } else if (storage.hasFile(WEB_GLOBAL)) {
-            this.webFaces[WEB_HANGUL_FACE] = new Face(storage.readFile(WEB_GLOBAL));
+        } else if (resources.containsFile(WEB_GLOBAL)) {
+            this.webFaces[WEB_HANGUL_FACE] = new Face(resources.readFile(WEB_GLOBAL));
         }
 
         if (this.webFaces[WEB_HANGUL_FACE] != null) {
@@ -1427,61 +1434,16 @@ public final class TrueTypeText implements AutoCloseable {
 
 
     /**
-     * Closes this resource, relinquishing any underlying resources.
-     * This method is invoked automatically on objects managed by the
-     * {@code try}-with-resources statement.
-     *
-     * @apiNote While this interface method is declared to throw {@code
-     * Exception}, implementers are <em>strongly</em> encouraged to
-     * declare concrete implementations of the {@code close} method to
-     * throw more specific exceptions, or to throw no exception at all
-     * if the close operation cannot fail.
-     *
-     * <p>
-     * Cases where the close operation may fail require careful
-     * attention by implementers. It is strongly advised to relinquish
-     * the underlying resources and to internally <em>mark</em> the
-     * resource as closed, prior to throwing the exception. The {@code
-     * close} method is unlikely to be invoked more than once and so
-     * this ensures that the resources are released in a timely manner.
-     * Furthermore it reduces problems that could arise when the resource
-     * wraps, or is wrapped, by another resource.
-     *
-     * <p>
-     * <em>Implementers of this interface are also strongly advised
-     * to not have the {@code close} method throw {@link
-     * InterruptedException}.</em>
-     *
-     * <p>
-     * This exception interacts with a thread's interrupted status,
-     * and runtime misbehavior is likely to occur if an {@code
-     * InterruptedException} is {@linkplain Throwable#addSuppressed
-     * suppressed}.
-     *
-     * <p>
-     * More generally, if it would cause problems for an
-     * exception to be suppressed, the {@code AutoCloseable.close}
-     * method should not throw it.
-     *
-     * <p>
-     * Note that unlike the {@link Closeable#close close}
-     * method of {@link Closeable}, this {@code close} method
-     * is <em>not</em> required to be idempotent.  In other words,
-     * calling this {@code close} method more than once may have some
-     * visible side effect, unlike {@code Closeable.close} which is
-     * required to have no effect if called more than once.
-     *
-     * <p>
-     * However, implementers of this interface are strongly encouraged
-     * to make their {@code close} methods idempotent.
-     * @implSpec Releases the glyph textures, the faces and the glyph atlas.
+     * Disposes resources: releases the glyph textures, the faces and the glyph atlas.
      */
     @Override
     public void close() {
         for (CoverageGlyph glyph : this.coverageGlyphs.reversed().values()) {
-            if (glyph.texture != 0) {
+            Texture coverage = glyph.texture;
+
+            if (coverage != null) {
                 IgnoreException.execute(
-                        () -> this.renderer.deleteTexture(glyph.texture)
+                        coverage::close
                 );
             }
         }

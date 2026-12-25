@@ -12,27 +12,28 @@ import java.nio.ByteOrder;
 import java.util.Arrays;
 
 /**
- * Converts the original {@code 488}-byte scalar layout to the unit's authoritative fields.
- * Reference imports are authoritative unresolved identities, never an independent mirror of a resolved reference.
+ * Maps the {@code 488}-byte classic unit memory layout to the unit's fields and to the references retained by {@link UnitMemoryScenario}.
  * <p>
- * The offsets are the native classic unit memory that EUD triggers read and write, a layout contract rather than an
- * implementation detail.
+ * The layout is the unit memory that EUD triggers read and write, so its offsets are a contract.
  */
 final class UnitMemoryCheck {
     static final int SIZE = 488;
     static final int UNMAPPED_SIZE;
 
-    // Invalid accesses use the same JDK operation and length for its exception contract.
+    // Out-of-range accesses run against this image to throw the JDK's own bounds exceptions.
     private static final byte @NotNull [] BOUNDS_IMAGE = new byte[SIZE];
     private static final @NotNull VarHandle WORDS = MethodHandles.byteArrayViewVarHandle(short[].class, ByteOrder.LITTLE_ENDIAN);
     private static final @NotNull VarHandle INTEGERS = MethodHandles.byteArrayViewVarHandle(int[].class, ByteOrder.LITTLE_ENDIAN);
+
     private static final int @NotNull [] FIELD_START = new int[SIZE];
     private static final int @NotNull [] FIELD_WIDTH = new int[SIZE];
     private static final int @NotNull [] REFERENCE_START = new int[SIZE];
     private static final int @NotNull [] UNMAPPED_INDEX = new int[SIZE];
     private static final int REFERENCE_WIDTH = Long.BYTES;
+
     private static final int BYTE_MASK = 0xFF;
     private static final long REFERENCE_BYTE_MASK = 0xFFL;
+
     private static final int @NotNull [] UNIT_TRAITS = ScrUnitTraits.createValues(ScrUnitTypeView.TraitColumn.TRAITS);
 
     static {
@@ -91,7 +92,7 @@ final class UnitMemoryCheck {
     }
 
     /**
-     * Tests the Vulture trait with the trait values of the installed content, for the captures of the type views' games.
+     * Tests whether a unit type has the Vulture trait.
      *
      * @param unitType the unit type
      * @return {@code true} if the type is a Vulture type, {@code false} otherwise
@@ -142,7 +143,9 @@ final class UnitMemoryCheck {
             int reference = REFERENCE_START[address];
             int component = reference >= 0
                             ? (int) (UnitMemoryScenario.of(unit).readReference(reference) >>> ((address - reference) * Byte.SIZE))
-                            : start < 0 ? unmapped[UNMAPPED_INDEX[address]] : readField(unit, start) >>> ((address - start) * Byte.SIZE);
+                            : start < 0
+                              ? unmapped[UNMAPPED_INDEX[address]]
+                              : readField(unit, start) >>> ((address - start) * Byte.SIZE);
 
             value |= (component & BYTE_MASK) << (byteIndex * Byte.SIZE);
         }
@@ -157,7 +160,7 @@ final class UnitMemoryCheck {
      * @param unmapped the retained opaque bytes
      * @param offset   the byte offset in the unit image
      * @param width    the number of bytes to write
-     * @param value    the encoded value
+     * @param value    the value to write
      */
     static void write(@NotNull Unit unit, byte @NotNull [] unmapped, int offset, int width, int value) {
         if (offset < 0 || offset > SIZE - width) {
@@ -199,7 +202,7 @@ final class UnitMemoryCheck {
     }
 
     /**
-     * Clears a unit-image range through the same typed and opaque write paths.
+     * Clears a unit image range by writing zero to each covered field and opaque byte.
      *
      * @param unit     the unit that owns mapped domain fields
      * @param unmapped the retained opaque bytes
@@ -275,7 +278,7 @@ final class UnitMemoryCheck {
     }
 
     /**
-     * Reads the authoritative unit field that starts at the supplied offset.
+     * Reads the unit field that starts at the supplied offset.
      *
      * @param unit   the unit that owns the field
      * @param offset the mapped field start offset
@@ -410,7 +413,7 @@ final class UnitMemoryCheck {
     }
 
     /**
-     * Writes the authoritative unit field that starts at the supplied offset.
+     * Writes the unit field that starts at the supplied offset.
      *
      * @param unit   the unit that owns the field
      * @param offset the mapped field start offset

@@ -1,8 +1,8 @@
 package org.fogofwarlabs.sc4j.scr.game.sprite.script;
 
-import org.fogofwarlabs.sc4j.scr.core.LcgRandom;
 import org.fogofwarlabs.sc4j.scr.core.test.ExternalInput;
 import org.fogofwarlabs.sc4j.scr.core.test.RequiresInstallation;
+import org.fogofwarlabs.sc4j.scr.core.test.TestWorkUtils;
 import org.fogofwarlabs.sc4j.scr.game.sprite.Sprite;
 import org.fogofwarlabs.sc4j.scr.game.sprite.SpriteImage;
 import org.fogofwarlabs.sc4j.scr.game.sprite.SpriteScenario;
@@ -37,6 +37,7 @@ final class IscriptImageCreationTest {
      * An image type outside {@code images.dat}.
      */
     private static final int MISSING_IMAGE_TYPE = 65535;
+
     /**
      * The capacity of an image pool with room for a single image.
      */
@@ -61,6 +62,7 @@ final class IscriptImageCreationTest {
      * The instruction limit of a single instruction.
      */
     private static final int SINGLE_INSTRUCTION_LIMIT = 1;
+
     /**
      * The initial horizontal offset byte {@code 255}, a signed {@code -1}.
      */
@@ -85,6 +87,7 @@ final class IscriptImageCreationTest {
      * The frame offset of {@link #DIRECTION}.
      */
     private static final int DIRECTION_FRAME_OFFSET = 15;
+
     /**
      * The shadow draw function.
      */
@@ -118,6 +121,19 @@ final class IscriptImageCreationTest {
      */
     private static final int IMAGES_WITH_SHADOW = 2;
     /**
+     * The image list position of the marine's shadow, after the marine image.
+     */
+    private static final int SHADOW_POSITION = 1;
+    /**
+     * The frame offset of the marine's shadow: the post-Init direction applies to the marine image only.
+     */
+    private static final int SHADOW_FRAME_OFFSET = 0;
+    /**
+     * The random calls of a marine creation: the {@code waitrand} of the marine's Init script.
+     */
+    private static final int MARINE_INIT_RANDOM_CALLS = 1;
+
+    /**
      * The iscript whose Death animation reaches {@code end}.
      */
     private static final int END_SCRIPT = 33;
@@ -145,18 +161,7 @@ final class IscriptImageCreationTest {
      * The Death animation.
      */
     private static final int DEATH_ANIMATION = 1;
-    /**
-     * The image list position of the marine's shadow, after the marine image.
-     */
-    private static final int SHADOW_POSITION = 1;
-    /**
-     * The frame offset of the marine's shadow: the post-Init direction applies to the marine image only.
-     */
-    private static final int SHADOW_FRAME_OFFSET = 0;
-    /**
-     * The random calls of a marine creation: the {@code waitrand} of the marine's Init script.
-     */
-    private static final int MARINE_INIT_RANDOM_CALLS = 1;
+
     /**
      * The width and height of the test map in tiles.
      */
@@ -177,6 +182,7 @@ final class IscriptImageCreationTest {
      * The sprite type of the owning sprites, which the image creation does not depend on.
      */
     private static final int SPRITE_TYPE = 0;
+
     /**
      * The {@code images.dat} column block of the Draw Function bytes, after the GRP, turns, clickable, full iscript and draw if cloaked blocks.
      */
@@ -186,7 +192,7 @@ final class IscriptImageCreationTest {
      */
     private static final int MODIFIER_IMAGE_TYPE = 969;
     /**
-     * The sprite owner, which the player color draw function keeps as its modifier data.
+     * The sprite owner, which the player colour draw function keeps as its modifier data.
      */
     private static final int OWNER = 3;
     /**
@@ -210,7 +216,7 @@ final class IscriptImageCreationTest {
      */
     private static final int CLEARED_MODIFIER_DATA = 0;
     /**
-     * The draw function that copies the color remapping of the image type.
+     * The draw function that copies the colour remapping of the image type.
      */
     private static final int REMAPPING_DRAW_FUNCTION = 9;
     /**
@@ -226,7 +232,7 @@ final class IscriptImageCreationTest {
 
     @BeforeAll
     static void loadGameData() throws IOException {
-        gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath());
+        gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute());
     }
 
     @AfterAll
@@ -239,7 +245,7 @@ final class IscriptImageCreationTest {
 
     @Test
     void create_image_should_require_pool_and_report_exhaustion_before_type_lookup_or_init() throws IOException {
-        Game game = Game.create(gameData, new GameMap(MAP_DIMENSION, MAP_DIMENSION, TILESET, new int[MAP_TILE_COUNT]), new LcgRandom(RANDOM_SEED));
+        Game game = Game.create(gameData, new GameMap(MAP_DIMENSION, MAP_DIMENSION, TILESET, new int[MAP_TILE_COUNT]), RANDOM_SEED);
         Sprite sprite = SpriteScenario.createSprite(game, SPRITE_TYPE, 0, 0, 0);
 
         Assertions.assertThrows(IllegalStateException.class,
@@ -270,18 +276,18 @@ final class IscriptImageCreationTest {
 
         Assertions.assertSame(gameData.getGrpFile(SHADOW_IMAGE), image.getGraphics());
 
-        long initialHash = game.computeStateHash();
+        long initialHash = game.getEngineGame().computeStateHash();
 
         Assertions.assertNull(game.getIscriptExecutor().createImage(sprite, null, MISSING_IMAGE_TYPE, 0, 0, 0, null, INSTRUCTION_LIMIT));
 
-        Assertions.assertEquals(initialHash, game.computeStateHash());
+        Assertions.assertEquals(initialHash, game.getEngineGame().computeStateHash());
         Assertions.assertEquals(0, game.getRandom().getTotalRandomCounts());
     }
 
     @Test
     void create_image_should_run_child_init_before_parent_direction_and_honor_exhaustion() {
         for (int capacity : new int[]{SINGLE_IMAGE_POOL_CAPACITY, SHADOW_IMAGE_POOL_CAPACITY}) {
-            Game game = Game.create(gameData, new GameMap(MAP_DIMENSION, MAP_DIMENSION, TILESET, new int[MAP_TILE_COUNT]), new LcgRandom(RANDOM_SEED));
+            Game game = Game.create(gameData, new GameMap(MAP_DIMENSION, MAP_DIMENSION, TILESET, new int[MAP_TILE_COUNT]), RANDOM_SEED);
 
             game.getSpriteSystem().initializeImagePool(capacity);
 
@@ -308,7 +314,7 @@ final class IscriptImageCreationTest {
 
     @Test
     void end_opcode_recycles_image_storage_but_keeps_main_pointer_and_next_counter() throws IOException {
-        Game game = Game.create(gameData, new GameMap(MAP_DIMENSION, MAP_DIMENSION, TILESET, new int[MAP_TILE_COUNT]), new LcgRandom(RANDOM_SEED));
+        Game game = Game.create(gameData, new GameMap(MAP_DIMENSION, MAP_DIMENSION, TILESET, new int[MAP_TILE_COUNT]), RANDOM_SEED);
 
         game.getSpriteSystem().initializeImagePool(SINGLE_IMAGE_POOL_CAPACITY);
 
@@ -350,7 +356,7 @@ final class IscriptImageCreationTest {
 
     @Test
     void create_image_should_share_instruction_budget_with_child_init_and_accept_unit_overlay() {
-        Game game = Game.create(gameData, new GameMap(MAP_DIMENSION, MAP_DIMENSION, TILESET, new int[MAP_TILE_COUNT]), new LcgRandom(RANDOM_SEED));
+        Game game = Game.create(gameData, new GameMap(MAP_DIMENSION, MAP_DIMENSION, TILESET, new int[MAP_TILE_COUNT]), RANDOM_SEED);
 
         game.getSpriteSystem().initializeImagePool(SHADOW_IMAGE_POOL_CAPACITY);
 
@@ -363,7 +369,7 @@ final class IscriptImageCreationTest {
         Assertions.assertEquals(SHADOW_INTERRUPTED_PROGRAM_COUNTER, sprite.getImages().get(SHADOW_POSITION).getProgramCounter());
         Assertions.assertEquals(0, game.getRandom().getTotalRandomCounts());
 
-        Game unitGame = Game.create(gameData, new GameMap(MAP_DIMENSION, MAP_DIMENSION, TILESET, new int[MAP_TILE_COUNT]), new LcgRandom(RANDOM_SEED));
+        Game unitGame = Game.create(gameData, new GameMap(MAP_DIMENSION, MAP_DIMENSION, TILESET, new int[MAP_TILE_COUNT]), RANDOM_SEED);
 
         unitGame.getSpriteSystem().initializeImagePool(SHADOW_IMAGE_POOL_CAPACITY);
 
@@ -394,7 +400,7 @@ final class IscriptImageCreationTest {
 
             Assertions.assertEquals(drawFunction, copy.getImages().get("Draw Function", MODIFIER_IMAGE_TYPE));
 
-            Game game = Game.create(copy, new GameMap(MAP_DIMENSION, MAP_DIMENSION, TILESET, new int[MAP_TILE_COUNT]), new LcgRandom(RANDOM_SEED));
+            Game game = Game.create(copy, new GameMap(MAP_DIMENSION, MAP_DIMENSION, TILESET, new int[MAP_TILE_COUNT]), RANDOM_SEED);
 
             game.getSpriteSystem().initializeImagePool(IMAGE_POOL_CAPACITY);
 

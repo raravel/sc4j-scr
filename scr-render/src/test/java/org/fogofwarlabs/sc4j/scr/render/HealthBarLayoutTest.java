@@ -48,7 +48,7 @@ final class HealthBarLayoutTest {
 
         layout.emit((left, top, width, height, colorIndex) -> rectangles.add(new int[]{left, top, width, height, colorIndex}));
 
-        // Health rows 0..6 of the with-shield table at 50% use colors {18, 3, 3, 4, 4, 5, 18} over 15 pixels.
+        // Health rows 0..6 of the with-shield table at 50% use colours {18, 3, 3, 4, 4, 5, 18} over 15 pixels.
         Assertions.assertArrayEquals(new int[]{0, 1, 15, 1, 3}, rectangles.get(2));
         Assertions.assertArrayEquals(new int[]{15, 1, 16, 1, 15}, rectangles.get(3));
         // Shield rows follow and overwrite rows 0..3; 97% of (33 - 1) = 31 rounds down to 30 of 31 pixels.

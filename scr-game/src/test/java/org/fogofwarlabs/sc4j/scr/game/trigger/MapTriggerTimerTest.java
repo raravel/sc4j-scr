@@ -1,10 +1,14 @@
 package org.fogofwarlabs.sc4j.scr.game.trigger;
 
+import org.fogofwarlabs.sc4j.engine.game.GameOutcome;
+import org.fogofwarlabs.sc4j.engine.game.PlayerOutcome;
 import org.fogofwarlabs.sc4j.scr.game.frame.GameSpeed;
 import org.fogofwarlabs.sc4j.scr.game.player.Player;
 import org.fogofwarlabs.sc4j.scr.game.player.PlayerRelations;
 import org.fogofwarlabs.sc4j.scr.game.player.PlayerTable;
 import org.fogofwarlabs.sc4j.scr.game.player.PlayerTypes;
+import org.fogofwarlabs.sc4j.scr.game.state.Game;
+import org.fogofwarlabs.sc4j.scr.game.terrain.GameMap;
 import org.fogofwarlabs.sc4j.scr.game.test.PlayerProgressTestUtils;
 import org.jetbrains.annotations.NotNull;
 import org.junit.jupiter.api.Assertions;
@@ -17,6 +21,7 @@ import java.nio.ByteBuffer;
  */
 final class MapTriggerTimerTest {
     private static final int FRAME_DURATION = GameSpeed.FASTEST_DURATION;
+
     /**
      * The replay mode argument while replaying.
      */
@@ -35,8 +40,9 @@ final class MapTriggerTimerTest {
      * The further update calls after the countdown expiry that let the expiry trigger run.
      */
     private static final int SETTLE_CALLS = 40;
+
     /**
-     * The draw result.
+     * The player result stored by the draw action.
      */
     private static final int DRAW_RESULT = 5;
 
@@ -86,10 +92,10 @@ final class MapTriggerTimerTest {
      * @param players   the initialized player slots
      * @return the initialized trigger context
      */
-    private static @NotNull TriggerContext createContext(@NotNull PlayerRelations relations,
-                                                         byte @NotNull [] records,
-                                                         @NotNull Player @NotNull [] players) {
-        TriggerContext context = new TriggerContext();
+    private static @NotNull ScrTriggerContext createContext(@NotNull PlayerRelations relations,
+                                                            byte @NotNull [] records,
+                                                            @NotNull Player @NotNull [] players) {
+        ScrTriggerContext context = new ScrTriggerContext();
 
         context.initializeClassicPlayerRecords(players);
         context.loadRecords(records);
@@ -134,7 +140,7 @@ final class MapTriggerTimerTest {
         expired.put(TriggerRecordCodec.OWNERS_OFFSET, (byte) 1);
 
         Player[] players = createPlayers(types);
-        TriggerContext context = createContext(new PlayerRelations(types, false, false, false), records, players);
+        ScrTriggerContext context = createContext(new PlayerRelations(types, false, false, false), records, players);
 
         ScrTriggerSystem.update(context, FRAME_DURATION, REPLAY_GAME, 0, 0);
         ScrTriggerSystem.update(context, FRAME_DURATION, REPLAY_GAME, 0, 0);
@@ -170,7 +176,7 @@ final class MapTriggerTimerTest {
         selectors.put(TriggerRecordCodec.OWNERS_OFFSET, (byte) 1);
 
         Player[] players = createPlayers(types);
-        TriggerContext context = createContext(relations, records, players);
+        ScrTriggerContext context = createContext(relations, records, players);
 
         ScrTriggerSystem.update(context, FRAME_DURATION, REPLAY_GAME, 0, 0);
         ScrTriggerSystem.update(context, FRAME_DURATION, REPLAY_GAME, 0, 0);
@@ -182,7 +188,7 @@ final class MapTriggerTimerTest {
     }
 
     @Test
-    void draw_stores_result_five_for_the_player() {
+    void draw_stores_result_five_and_decides_a_draw_for_the_player() {
         int[] types = {PlayerTypes.HUMAN, PlayerTypes.NONE, PlayerTypes.NONE, PlayerTypes.NONE, PlayerTypes.NONE, PlayerTypes.NONE,
                        PlayerTypes.NONE, PlayerTypes.NONE, PlayerTypes.NONE, PlayerTypes.NONE, PlayerTypes.NONE, PlayerTypes.NONE};
         byte[] records = new byte[TriggerRecordCodec.RECORD_SIZE];
@@ -193,12 +199,16 @@ final class MapTriggerTimerTest {
         draw.put(TriggerRecordCodec.OWNERS_OFFSET, (byte) 1);
 
         Player[] players = createPlayers(types);
-        TriggerContext context = createContext(new PlayerRelations(types, false, false, false), records, players);
+        ScrTriggerContext context = createContext(new PlayerRelations(types, false, false, false), records, players);
+        Game world = Game.create(null, new GameMap(1, 1, 0, new int[1]), 0);
+        GameOutcome outcome = world.getEngineGame().getOutcome();
 
-        ScrTriggerSystem.update(context, FRAME_DURATION, REPLAY_GAME, 0, 0);
-        ScrTriggerSystem.update(context, FRAME_DURATION, REPLAY_GAME, 0, 0);
+        ScrTriggerSystem.update(context, FRAME_DURATION, REPLAY_GAME, 0, 0, world, 0);
+        ScrTriggerSystem.update(context, FRAME_DURATION, REPLAY_GAME, 0, 0, world, 0);
 
         Assertions.assertEquals(DRAW_RESULT, context.getPlayerResult(0), "Draw stores result 5.");
         Assertions.assertEquals(DRAW_RESULT, players[0].getVictoryState());
+        Assertions.assertEquals(PlayerOutcome.DRAW, outcome.getOutcome(world.getEngineGame().getPlayer(0)));
+        Assertions.assertEquals(PlayerOutcome.PLAYING, outcome.getOutcome(world.getEngineGame().getPlayer(1)), "Only the drawing player is decided.");
     }
 }

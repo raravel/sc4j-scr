@@ -9,7 +9,7 @@ import org.jetbrains.annotations.Nullable;
 
 /**
  * Gives the parts of a saved game the objects they write or restore: the game, the runtime that runs it and the
- * live session that issues its commands.
+ * live game that issues its commands.
  */
 public final class SaveGameContext {
     private final @NotNull ReplayRuntime runtime;
@@ -19,7 +19,7 @@ public final class SaveGameContext {
      * Creates a {@link SaveGameContext} instance.
      *
      * @param runtime  the started runtime of the game
-     * @param liveGame the live session, or {@code null} for a game without one (a replay restored in tests)
+     * @param liveGame the live game, or {@code null} for a game without one (a replay restored in tests)
      * @throws IllegalArgumentException if the runtime has not started successfully
      */
     public SaveGameContext(@NotNull ReplayRuntime runtime, @Nullable LiveGame liveGame) {
@@ -46,7 +46,7 @@ public final class SaveGameContext {
     }
 
     /**
-     * @return the live session, or {@code null} for a game without one
+     * @return the live game, or {@code null} for a game without one
      */
     public @Nullable LiveGame getLiveGame() {
         return this.liveGame;

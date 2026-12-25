@@ -1,8 +1,8 @@
 package org.fogofwarlabs.sc4j.scr.game.ai;
 
-import org.fogofwarlabs.sc4j.scr.core.LcgRandom;
 import org.fogofwarlabs.sc4j.scr.core.test.ExternalInput;
 import org.fogofwarlabs.sc4j.scr.core.test.RequiresInstallation;
+import org.fogofwarlabs.sc4j.scr.core.test.TestWorkUtils;
 import org.fogofwarlabs.sc4j.scr.data.format.casc.CascStorage;
 import org.fogofwarlabs.sc4j.scr.data.format.terrain.TerrainTileset;
 import org.fogofwarlabs.sc4j.scr.game.player.PlayerTable;
@@ -35,8 +35,8 @@ import java.nio.ByteOrder;
 import java.nio.ReadOnlyBufferException;
 
 /**
- * Checks scheduler counters, region strength, independent state snapshots, and the computer saved-format bytes, owned buffer ranges and
- * retained prefix after a typed restoration fails, and the computer orders, unit status and random state of a recorded Terran-versus-computer replay.
+ * Checks the scheduler counters, regional strength and state snapshots of the computer-player phase, the computer save sections, and the orders,
+ * unit status and random state of a recorded Terran-versus-computer replay.
  */
 final class ComputerPlayerPhaseTest {
     /**
@@ -128,15 +128,15 @@ final class ComputerPlayerPhaseTest {
      */
     private static final int UNIT_MARKER_OFFSET = 0x140;
     /**
-     * The marker value before the unit index is mixed into it.
+     * The marker value before the position of the unit in the case's unit array is mixed into it.
      */
     private static final int UNIT_MARKER = 0xFEDCBA82;
     /**
-     * The shift of the unit index that is mixed into the marker value.
+     * The shift of the array position of the unit that is mixed into the marker value.
      */
     private static final int UNIT_MARKER_SHIFT = 12;
     /**
-     * The elapsed clock ticks of the scheduler updates.
+     * The elapsed trigger clock ticks of the scheduler updates.
      */
     private static final int @NotNull [] SCHEDULER_CLOCKS = {0, 359, 360, 4500, -1};
     /**
@@ -214,6 +214,9 @@ final class ComputerPlayerPhaseTest {
 
     private static @Nullable GameData saveGameData;
 
+    private @Nullable ComputerPlayerPhase phase;
+    private @Nullable SaveReferences references;
+
     private enum ComputerSaveRange {
         MILITARY,
         GUARDS,
@@ -228,24 +231,30 @@ final class ComputerPlayerPhaseTest {
     private static final class ComputerSaveBuffers {
         private final @NotNull ByteBuffer military;
         private final @NotNull ByteBuffer @NotNull [] regions;
+
         private final @NotNull ByteBuffer guards;
         private final @NotNull ByteBuffer guardHeads;
+
         private final @NotNull ByteBuffer workers;
         private final @NotNull ByteBuffer buildings;
         private final @NotNull ByteBuffer towns;
         private final @NotNull ByteBuffer townHeads;
+
         private final @NotNull ByteBuffer scripts;
         private final @NotNull ByteBuffer scriptHead;
 
         private ComputerSaveBuffers(boolean direct, byte fill) {
-            this.military   = createBuffer(ComputerPlayerPhase.SAVED_MILITARY_SIZE, direct, fill);
-            this.regions    = new ByteBuffer[PlayerTable.PLAYABLE_PLAYER_SLOTS];
+            this.military = createBuffer(ComputerPlayerPhase.SAVED_MILITARY_SIZE, direct, fill);
+            this.regions  = new ByteBuffer[PlayerTable.PLAYABLE_PLAYER_SLOTS];
+
             this.guards     = createBuffer(ComputerPlayerPhase.SAVED_GUARDS_SIZE, direct, fill);
             this.guardHeads = createBuffer(ComputerPlayerPhase.SAVED_GUARD_HEADS_SIZE, direct, fill);
-            this.workers    = createBuffer(ComputerPlayerPhase.SAVED_WORKERS_SIZE, direct, fill);
-            this.buildings  = createBuffer(ComputerPlayerPhase.SAVED_BUILDINGS_SIZE, direct, fill);
-            this.towns      = createBuffer(ComputerPlayerPhase.SAVED_TOWNS_SIZE, direct, fill);
-            this.townHeads  = createBuffer(ComputerPlayerPhase.SAVED_TOWN_HEADS_SIZE, direct, fill);
+
+            this.workers   = createBuffer(ComputerPlayerPhase.SAVED_WORKERS_SIZE, direct, fill);
+            this.buildings = createBuffer(ComputerPlayerPhase.SAVED_BUILDINGS_SIZE, direct, fill);
+            this.towns     = createBuffer(ComputerPlayerPhase.SAVED_TOWNS_SIZE, direct, fill);
+            this.townHeads = createBuffer(ComputerPlayerPhase.SAVED_TOWN_HEADS_SIZE, direct, fill);
+
             this.scripts    = createBuffer(ComputerPlayerPhase.SAVED_SCRIPTS_SIZE, direct, fill);
             this.scriptHead = createBuffer(ComputerPlayerPhase.SAVED_SCRIPT_HEAD_SIZE, direct, fill);
 
@@ -262,6 +271,7 @@ final class ComputerPlayerPhaseTest {
         }
     }
 
+
     /**
      * Returns the installed game data of the computer save tests, which the first call loads.
      *
@@ -270,7 +280,7 @@ final class ComputerPlayerPhaseTest {
      */
     private static @NotNull GameData getGameData() throws IOException {
         if (saveGameData == null) {
-            saveGameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath());
+            saveGameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute());
         }
 
         return saveGameData;
@@ -313,9 +323,6 @@ final class ComputerPlayerPhaseTest {
         }
     }
 
-    private @Nullable ComputerPlayerPhase phase;
-    private @Nullable SaveReferences references;
-
     /**
      * Creates the computer-player phase and the save references that the computer save tests write and read, on the installed game data.
      *
@@ -323,7 +330,7 @@ final class ComputerPlayerPhaseTest {
      */
     private void createPhase() throws IOException {
         GameData installed = getGameData();
-        Game game = Game.create(installed, new GameMap(1, 1, 0, new int[1]), new LcgRandom(0));
+        Game game = Game.create(installed, new GameMap(1, 1, 0, new int[1]), 0);
 
         game.getUnitSystem().initializeUnitPool(1);
         game.getSpriteSystem().initializeSpritePool(1);
@@ -364,7 +371,8 @@ final class ComputerPlayerPhaseTest {
         byte[] capture = GameTestResources.readNativeCapture(GameTestResources.CAPTURE_COMPUTER_PHASE_SCHEDULER, SCHEDULER_CAPTURE_HASH);
         ByteBuffer expected = ByteBuffer.wrap(capture).order(ByteOrder.LITTLE_ENDIAN);
 
-        try (CascStorage storage = CascStorage.open(ExternalInput.INSTALLATION.getPath()); GameData gameData = GameData.load(storage)) {
+        try (CascStorage storage = CascStorage.open(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute());
+             GameData gameData = GameData.load(storage)) {
             TerrainTileset terrain = TerrainTileset.load(storage, SCHEDULER_TILESET);
             GameMap map = new GameMap(SCHEDULER_MAP_SIZE, SCHEDULER_MAP_SIZE, 0, new int[SCHEDULER_MAP_SIZE * SCHEDULER_MAP_SIZE],
                                       terrain.expandTileFlags(new int[SCHEDULER_MAP_SIZE * SCHEDULER_MAP_SIZE]));
@@ -372,7 +380,7 @@ final class ComputerPlayerPhaseTest {
 
             for (int regionCount : SCHEDULER_REGION_COUNTS) {
                 for (int caseIndex = 0; caseIndex < SCHEDULER_CASE_COUNT; caseIndex++) {
-                    Game game = Game.create(gameData, map, new LcgRandom(0));
+                    Game game = Game.create(gameData, map, 0);
 
                     game.getUnitSystem().initializeUnitPool(SCHEDULER_UNIT_CAPACITY);
                     game.getPathSystem().setTerrainContours(collision);
@@ -449,7 +457,7 @@ final class ComputerPlayerPhaseTest {
     @Test
     void scheduler_state_does_not_share_constructor_or_snapshot_arrays() {
         int[] counters = {60, 15, 6, 0, 1, 2499, 3, 4};
-        ComputerPlayerPhase schedulerPhase = new ComputerPlayerPhase(Game.create(null, new GameMap(1, 1, 0, new int[1]), new LcgRandom(0)),
+        ComputerPlayerPhase schedulerPhase = new ComputerPlayerPhase(Game.create(null, new GameMap(1, 1, 0, new int[1]), 0),
                                                                      1,
                                                                      counters,
                                                                      new int[PlayerTable.PLAYABLE_PLAYER_SLOTS]);

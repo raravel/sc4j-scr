@@ -20,7 +20,7 @@ import java.util.List;
  * Defines explicit trigger wait and session flag capture.
  */
 public final class TriggersSampleDefinition extends SampleDefinition<TriggersSample> {
-    private static final int SAMPLE_IDENTIFIER = 9;
+    private static final int SAMPLE_ID = 9;
     private static final int PLAYER_COUNT = 8;
 
     private static final int MAXIMUM_UNSIGNED_BYTE = 0xFF;
@@ -50,8 +50,8 @@ public final class TriggersSampleDefinition extends SampleDefinition<TriggersSam
         int cycle = Short.toUnsignedInt(input.getShort());
         List<TriggerWaitState> waits = new ArrayList<>(PLAYER_COUNT);
 
-        for (int playerIdentifier = 0; playerIdentifier < PLAYER_COUNT; playerIdentifier++) {
-            waits.add(new TriggerWaitState(playerIdentifier, Byte.toUnsignedInt(input.get()), Integer.toUnsignedLong(input.getInt())));
+        for (int playerId = 0; playerId < PLAYER_COUNT; playerId++) {
+            waits.add(new TriggerWaitState(playerId, Byte.toUnsignedInt(input.get()), Integer.toUnsignedLong(input.getInt())));
         }
 
         return new TriggersSample(cycle, waits, input.getInt(), input.getInt(), Byte.toUnsignedInt(input.get()), Byte.toUnsignedInt(input.get()));
@@ -66,9 +66,9 @@ public final class TriggersSampleDefinition extends SampleDefinition<TriggersSam
 
         output.order(ByteOrder.LITTLE_ENDIAN).putShort((short) sample.getCycle());
 
-        for (int playerIdentifier = 0; playerIdentifier < PLAYER_COUNT; playerIdentifier++) {
+        for (int playerId = 0; playerId < PLAYER_COUNT; playerId++) {
             for (TriggerWaitState wait : sample.getWaits()) {
-                if (wait.getPlayerIdentifier() == playerIdentifier) {
+                if (wait.getPlayerId() == playerId) {
                     output.put((byte) wait.getWaiting()).putInt((int) wait.getTimer());
 
                     break;
@@ -90,14 +90,14 @@ public final class TriggersSampleDefinition extends SampleDefinition<TriggersSam
         int seenPlayers = 0;
 
         for (TriggerWaitState wait : sample.getWaits()) {
-            int playerIdentifier = wait.getPlayerIdentifier();
+            int playerId = wait.getPlayerId();
 
-            if (playerIdentifier < 0 || playerIdentifier >= PLAYER_COUNT || (seenPlayers & 1 << playerIdentifier) != 0 ||
+            if (playerId < 0 || playerId >= PLAYER_COUNT || (seenPlayers & 1 << playerId) != 0 ||
                 wait.getWaiting() < 0 || wait.getWaiting() > MAXIMUM_UNSIGNED_BYTE || (wait.getTimer() & ~DWORD_MASK) != 0) {
                 throw Exceptions.newIOException("Invalid or duplicate trigger wait state");
             }
 
-            seenPlayers |= 1 << playerIdentifier;
+            seenPlayers |= 1 << playerId;
         }
     }
 
@@ -106,7 +106,7 @@ public final class TriggersSampleDefinition extends SampleDefinition<TriggersSam
      * Creates a {@link TriggersSampleDefinition} instance.
      */
     public TriggersSampleDefinition() {
-        super(SAMPLE_IDENTIFIER, "triggers", TriggersSample.class, PAYLOAD_BYTES);
+        super(SAMPLE_ID, "triggers", TriggersSample.class, PAYLOAD_BYTES);
     }
 
 
@@ -154,6 +154,7 @@ public final class TriggersSampleDefinition extends SampleDefinition<TriggersSam
         byte[] localStorage = new byte[LOCAL_BYTES];
         byte[] multiplayerStorage = new byte[Byte.BYTES];
         byte[] replayStorage = new byte[Byte.BYTES];
+
         ByteBuffer cycle = ByteBuffer.wrap(cycleStorage).order(ByteOrder.LITTLE_ENDIAN);
         ByteBuffer waits = ByteBuffer.wrap(waitStorage).order(ByteOrder.LITTLE_ENDIAN);
         ByteBuffer local = ByteBuffer.wrap(localStorage).order(ByteOrder.LITTLE_ENDIAN);
@@ -169,9 +170,9 @@ public final class TriggersSampleDefinition extends SampleDefinition<TriggersSam
 
             List<TriggerWaitState> states = new ArrayList<>(PLAYER_COUNT);
 
-            for (int playerIdentifier = 0; playerIdentifier < PLAYER_COUNT; playerIdentifier++) {
-                states.add(new TriggerWaitState(playerIdentifier, Byte.toUnsignedInt(waits.get(playerIdentifier)),
-                                                Integer.toUnsignedLong(waits.getInt(WAIT_TIMER_OFFSET + playerIdentifier * Integer.BYTES))));
+            for (int playerId = 0; playerId < PLAYER_COUNT; playerId++) {
+                states.add(new TriggerWaitState(playerId, Byte.toUnsignedInt(waits.get(playerId)),
+                                                Integer.toUnsignedLong(waits.getInt(WAIT_TIMER_OFFSET + playerId * Integer.BYTES))));
             }
 
             return new TriggersSample(Short.toUnsignedInt(cycle.getShort(0)), states, local.getInt(0), local.getInt(STORM_PLAYER_OFFSET),

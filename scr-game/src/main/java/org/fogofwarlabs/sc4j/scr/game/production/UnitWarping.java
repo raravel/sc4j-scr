@@ -14,7 +14,7 @@ import org.fogofwarlabs.sc4j.scr.game.visibility.UnitCloaking;
 import org.jetbrains.annotations.NotNull;
 
 /**
- * Advances Protoss construction through its retained animation signals and completion phases.
+ * Advances the warp-in of incomplete Protoss buildings and of warping units through their animation signals and completion.
  */
 public final class UnitWarping {
     /**
@@ -50,7 +50,7 @@ public final class UnitWarping {
     /**
      * Executes {@link ScrOrderIds#INCOMPLETE_WARPING} before disabled-state and order-countdown processing: the countdown state plays the warp end
      * sound when the build time has elapsed, the texture and warp-in states wait for the order signal, and the completion state completes the
-     * building.
+     * building once the signal arrives. The countdown state and the completing update also advance the build time and add hit points and shields.
      *
      * @param unit             the incomplete building
      * @param instructionLimit the animation, completion and hit point budget
@@ -65,7 +65,7 @@ public final class UnitWarping {
         if (phase == WARPING_STATE_COUNTDOWN) {
             if (unit.getRemainingBuildTime() == 0) {
                 this.game.getIscriptExecutor().runSpriteAnimation(sprite, unit, IscriptExecutor.ANIMATION_SPECIAL_STATE_1, 1, instructionLimit);
-                this.game.getInterfaceLink().getSoundEvents().add(SoundIds.PROTOSS_BUILDING_WARP_END, sprite.getX(), sprite.getY(), unit.getUnitId());
+                this.game.getUnitSounds().play(SoundIds.PROTOSS_BUILDING_WARP_END, unit);
                 unit.setPrimaryOrderState(WARPING_STATE_TEXTURE);
             }
         } else if (phase == WARPING_STATE_TEXTURE || phase == WARPING_STATE_WARP_IN) {
@@ -123,10 +123,9 @@ public final class UnitWarping {
     }
 
     /**
-     * Executes {@link ScrOrderIds#WARP_IN} before the disabled test and the order timer. The first state waits for the order signal, clears it,
-     * rebuilds the sprite from its {@code sprites.dat} image in the unit's heading, runs the {@link IscriptExecutor#ANIMATION_WARP_IN} animation and
-     * enters the second state. The second state waits for the signal again, clears it, cloaks a unit with the {@code units.dat} initially-cloaked
-     * flag ({@link UnitCloaking#cloakUnit}, which plays the cloak sound) and finishes the order.
+     * Executes {@link ScrOrderIds#WARP_IN} before the disabled test and the order timer. Each state waits for and clears the order signal: the
+     * first rebuilds the sprite from its {@code sprites.dat} image in the unit's heading and runs {@link IscriptExecutor#ANIMATION_WARP_IN}, the
+     * second cloaks a unit with the {@code units.dat} permanent cloak flag ({@link UnitCloaking#cloakUnit}) and finishes the order.
      *
      * @param unit             the warping unit
      * @param instructionLimit the animation and order budget
@@ -154,7 +153,7 @@ public final class UnitWarping {
         }
 
         if ((this.game.requireGameData().getUnitTypes().getFlags(unit.getUnitId()) & UnitTypeFlags.PERMANENT_CLOAK) != 0) {
-            this.game.getEngineGame().getVisibility().setCloaked(unit, true);
+            this.game.getUnitCloaking().cloakUnit(unit);
         }
 
         this.game.getOrders().completeOrder(unit, instructionLimit);

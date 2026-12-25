@@ -3,6 +3,7 @@ package org.fogofwarlabs.sc4j.scr.game.trigger.eud;
 import org.fogofwarlabs.sc4j.scr.content.ScrUnitIds;
 import org.fogofwarlabs.sc4j.scr.core.test.ExternalInput;
 import org.fogofwarlabs.sc4j.scr.core.test.RequiresInstallation;
+import org.fogofwarlabs.sc4j.scr.core.test.TestWorkUtils;
 import org.fogofwarlabs.sc4j.scr.game.state.GameData;
 import org.fogofwarlabs.sc4j.scr.game.trigger.eud.region.ClassicDatRegion;
 import org.junit.jupiter.api.Assertions;
@@ -23,7 +24,7 @@ final class EudDatRegionTest {
 
     @Test
     void dat_arrays_write_the_game_copy_and_shadow_invalid_values() throws IOException {
-        try (GameData installed = GameData.loadFrom(ExternalInput.INSTALLATION.getPath())) {
+        try (GameData installed = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute())) {
             GameData game = installed.createGameCopy();
             ClassicAddressSpace space = new ClassicAddressSpace();
 
@@ -36,7 +37,6 @@ final class EudDatRegionTest {
             Assertions.assertEquals(100 << 8, game.getUnits().get("Hit Points", ScrUnitIds.TERRAN_MARINE), "The write changes the game's array.");
             Assertions.assertEquals(40 << 8, installed.getUnits().get("Hit Points", ScrUnitIds.TERRAN_MARINE),
                                     "The installed tables stay unchanged.");
-
             Assertions.assertEquals(game.getUnits().get("Placement Box Width", ScrUnitIds.TERRAN_MARINE) |
                                     game.getUnits().get("Placement Box Height", ScrUnitIds.TERRAN_MARINE) << 16,
                                     space.readDword(UNITS_PLACEMENT_BOX));

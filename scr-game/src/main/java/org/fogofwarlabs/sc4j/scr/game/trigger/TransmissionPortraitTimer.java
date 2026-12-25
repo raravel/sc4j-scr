@@ -33,8 +33,7 @@ public final class TransmissionPortraitTimer {
      * Arms the timer, replacing a running one.
      *
      * @param now      the host millisecond DWORD at the Transmission
-     * @param duration the Transmission duration in milliseconds (the {@link TriggerEvents#TRANSMISSION} fourth value), a
-     *                 DWORD
+     * @param duration the Transmission duration in milliseconds (the {@link TriggerEvents#TRANSMISSION} fourth value), a DWORD
      */
     public void arm(int now, int duration) {
         this.armed    = true;
@@ -50,10 +49,10 @@ public final class TransmissionPortraitTimer {
     }
 
     /**
-     * Pumps the timer: an armed timer whose {@code now - interval - start} is positive fires once and is killed.
+     * Checks the timer: an armed timer whose {@code now - interval - start} is positive fires once and disarms.
      *
      * @param now the host millisecond DWORD of this interface loop
-     * @return {@code true} if the timer fired, so the caller applies the portrait callback, {@code false} otherwise
+     * @return {@code true} if the timer fired, {@code false} otherwise
      */
     public boolean expire(int now) {
         if (!this.armed || now - this.interval - this.start <= 0) {

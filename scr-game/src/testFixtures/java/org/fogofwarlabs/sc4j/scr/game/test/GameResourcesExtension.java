@@ -9,8 +9,10 @@ import org.junit.jupiter.api.extension.ParameterResolver;
 
 /**
  * Injects one {@link InstallationTestResources} instance per test JVM into {@link InstallationTestResources} parameters of test, test factory and
- * lifecycle methods, so that the installed data is loaded once and shared replay runs ({@link SharedReplayRunScenario}) are shared between test
- * classes. The instance lives in the root extension context and is closed when the test run ends.
+ * lifecycle methods.
+ * <p>
+ * The installed data and the runs of {@link SharedReplayRunScenario} are shared by all test classes. The instance lives in the root extension
+ * context and is closed when the test run ends.
  */
 public final class GameResourcesExtension implements ParameterResolver {
     private static final @NotNull Namespace NAMESPACE = Namespace.create(GameResourcesExtension.class);

@@ -12,6 +12,7 @@ public final class WeaponDamageDecision extends SimulationDecision {
     private final int weapon;
     private final @Nullable SimulationUnit source;
     private final int sourcePlayer;
+
     private final @NotNull SimulationUnit target;
 
     private int damage;
@@ -20,7 +21,7 @@ public final class WeaponDamageDecision extends SimulationDecision {
     /**
      * Creates a {@link WeaponDamageDecision} instance that is not cancelled.
      *
-     * @param weapon       the weapons.dat entry
+     * @param weapon       the weapons.dat entry, or {@code -1} for damage without a weapon
      * @param source       the attacking unit, or {@code null} for none
      * @param sourcePlayer the attacking player slot
      * @param target       the hit unit
@@ -30,14 +31,15 @@ public final class WeaponDamageDecision extends SimulationDecision {
         this.weapon       = weapon;
         this.source       = source;
         this.sourcePlayer = sourcePlayer;
-        this.target       = target;
+
+        this.target = target;
 
         this.damage    = damage;
         this.cancelled = false;
     }
 
     /**
-     * @return the weapons.dat entry
+     * @return the weapons.dat entry, or {@code -1} for damage without a weapon
      */
     public int getWeapon() {
         return this.weapon;

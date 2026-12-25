@@ -1,5 +1,7 @@
 package org.fogofwarlabs.sc4j.scr.game.save.section;
 
+import org.fogofwarlabs.sc4j.base.exception.Exceptions;
+import org.fogofwarlabs.sc4j.scr.data.format.replay.ReplayFile;
 import org.fogofwarlabs.sc4j.scr.game.map.MapStringSection;
 import org.fogofwarlabs.sc4j.scr.game.save.*;
 import org.fogofwarlabs.sc4j.scr.game.sprite.SpritePool;
@@ -14,8 +16,10 @@ import org.jetbrains.annotations.Nullable;
 import java.io.UncheckedIOException;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 
 /**
  * Writes and restores tagged trailer parts after the foliage.
@@ -32,6 +36,8 @@ import java.util.List;
  * <li>{@code STR } or {@code STRx} ({@code STRx} for an extended string section): the map string section bytes as they
  * are, not a section.</li>
  * </ul>
+ * The parts a saved-game layout adds ({@link SaveLayout#createModParts}) follow the string section, each under its own tag
+ * ({@link #isModPartTag}) as two sections, the data size DWORD and the data; a read skips them, and {@link #readModPart} finds one.
  */
 public final class TrailerSection implements SaveSection {
     /**
@@ -73,11 +79,12 @@ public final class TrailerSection implements SaveSection {
      *
      * @param input the file input at the trailer
      * @return the seven limits, or {@code null} when the trailer has no {@code LMTS} part
+     * @throws UncheckedIOException if a part is malformed
      */
     public static int @Nullable [] readLimits(@NotNull SaveFileReader input) {
         while (input.getRemaining() > 0) {
             int tag = input.readDword();
-            int size = input.readDword();
+            int end = readPartEnd(input);
 
             if (tag == LIMITS_TAG) {
                 ByteBuffer limits = ByteBuffer.wrap(input.readSection(GameSetup.LIMIT_COUNT * Integer.BYTES)).order(ByteOrder.LITTLE_ENDIAN);
@@ -90,7 +97,7 @@ public final class TrailerSection implements SaveSection {
                 return values;
             }
 
-            input.seek(input.getPosition() + size);
+            input.seek(end);
         }
 
         return null;
@@ -101,26 +108,141 @@ public final class TrailerSection implements SaveSection {
      *
      * @param input the file input at the trailer
      * @return the string section, or {@code null} when the trailer has none
+     * @throws UncheckedIOException if a part is malformed
      */
     public static @Nullable MapStringSection readStrings(@NotNull SaveFileReader input) {
         while (input.getRemaining() > 0) {
             int tag = input.readDword();
-            int size = input.readDword();
+            int end = readPartEnd(input);
 
             if (tag == STRING_TAG || tag == EXTENDED_STRING_TAG) {
-                return new MapStringSection(input.readBytes(size), tag == EXTENDED_STRING_TAG);
+                return new MapStringSection(input.readBytes(end - input.getPosition()), tag == EXTENDED_STRING_TAG);
             }
 
-            input.seek(input.getPosition() + size);
+            input.seek(end);
         }
 
         return null;
+    }
+
+    /**
+     * Checks whether a text can tag a part a saved-game layout adds: a mod section tag of the replays ({@link ReplayFile#isModSectionTag}) other
+     * than the tags of the trailer's own parts ({@code SHDR}, {@code SOWN}, {@code STR } and {@code STRx}).
+     *
+     * @param tag the text
+     * @return {@code true} if the text can tag a part of a layout, {@code false} otherwise
+     */
+    public static boolean isModPartTag(@NotNull String tag) {
+        if (!ReplayFile.isModSectionTag(tag)) {
+            return false;
+        }
+
+        int encoded = encodeTag(tag);
+
+        return encoded != HEADER_TAG && encoded != OWNER_TAG && encoded != STRING_TAG && encoded != EXTENDED_STRING_TAG;
+    }
+
+    /**
+     * Reads the data of a part a saved-game layout added from a trailer.
+     *
+     * @param input the file input at the trailer
+     * @param tag   the part's tag ({@link #isModPartTag})
+     * @return the data, or {@code null} when the trailer has no part of the tag
+     * @throws UncheckedIOException     if the part is malformed
+     * @throws IllegalArgumentException if the text cannot tag a part of a layout
+     */
+    public static byte @Nullable [] readModPart(@NotNull SaveFileReader input, @NotNull String tag) {
+        int wanted = requireModPartTag(tag);
+
+        while (input.getRemaining() > 0) {
+            int partTag = input.readDword();
+            int end = readPartEnd(input);
+            int start = input.getPosition();
+
+            if (partTag == wanted) {
+                int dataSize = ByteBuffer.wrap(input.readSection(Integer.BYTES)).order(ByteOrder.LITTLE_ENDIAN).getInt();
+                byte[] data = input.readSection(dataSize);
+
+                if (input.getPosition() != end) {
+                    throw SaveFileReader.createFailure("The saved trailer part {0} has {1} stored bytes but {2} were read.",
+                                                       tag, end - start, input.getPosition() - start);
+                }
+
+                return data;
+            }
+
+            input.seek(end);
+        }
+
+        return null;
+    }
+
+    /**
+     * Reads the plain DWORD stored size of a trailer part.
+     *
+     * @param input the file input after the part's tag
+     * @return the offset after the part's stored bytes
+     * @throws UncheckedIOException if the size is negative or the stored bytes pass the end of the file
+     */
+    private static int readPartEnd(@NotNull SaveFileReader input) {
+        int size = input.readDword();
+
+        if (size < 0 || size > input.getRemaining()) {
+            throw SaveFileReader.createFailure("The saved trailer part has {0} stored bytes, and {1} bytes follow.", size, input.getRemaining());
+        }
+
+        return input.getPosition() + size;
+    }
+
+    /**
+     * Encodes a tag as the DWORD the file stores, its characters in order.
+     *
+     * @param tag the four-character tag
+     * @return the stored DWORD of the tag
+     */
+    private static int encodeTag(@NotNull String tag) {
+        return ByteBuffer.wrap(tag.getBytes(StandardCharsets.US_ASCII)).order(ByteOrder.LITTLE_ENDIAN).getInt();
+    }
+
+    /**
+     * Encodes the tag of a part a saved-game layout adds.
+     *
+     * @param tag the text
+     * @return the stored DWORD of the tag
+     * @throws IllegalArgumentException if the text cannot tag a part of a layout
+     */
+    private static int requireModPartTag(@NotNull String tag) {
+        if (!isModPartTag(tag)) {
+            throw Exceptions.newIllegalArgumentException("\"{0}\" cannot tag a part of a saved game.", tag);
+        }
+
+        return encodeTag(tag);
     }
 
     private static void writePart(@NotNull SaveFileWriter output, int tag, byte @NotNull [] payload) {
         SaveFileWriter part = new SaveFileWriter();
 
         part.writeSection(payload);
+
+        byte[] stored = part.toByteArray();
+
+        output.writeDword(tag);
+        output.writeDword(stored.length);
+        output.writeBytes(stored);
+    }
+
+    /**
+     * Writes a part a saved-game layout adds: its tag, the plain DWORD stored size, then two sections, the data size DWORD and the data.
+     *
+     * @param output the file output
+     * @param tag    the stored DWORD of the part's tag
+     * @param data   the part's data
+     */
+    private static void writeModPart(@NotNull SaveFileWriter output, int tag, byte @NotNull [] data) {
+        SaveFileWriter part = new SaveFileWriter();
+
+        part.writeSection(ByteBuffer.allocate(Integer.BYTES).order(ByteOrder.LITTLE_ENDIAN).putInt(data.length).array());
+        part.writeSection(data);
 
         byte[] stored = part.toByteArray();
 
@@ -140,8 +262,7 @@ public final class TrailerSection implements SaveSection {
     }
 
     /**
-     * Collects the units the skin map holds: every allocated unit, in key order (the map's entry is erased by the
-     * release).
+     * Collects the units the skin map holds: every allocated unit, in key order. A released unit has no entry.
      *
      * @param units the unit pool
      * @return the units with a skin entry
@@ -243,6 +364,8 @@ public final class TrailerSection implements SaveSection {
 
     /**
      * Writes the part from the saved game.
+     * <p>
+     * Writes the trailer's own parts and no part of a layout.
      *
      * @param context the saved game
      * @param output  the file output
@@ -250,6 +373,19 @@ public final class TrailerSection implements SaveSection {
      */
     @Override
     public void write(@NotNull SaveGameContext context, @NotNull SaveFileWriter output) {
+        this.write(context, output, Map.of());
+    }
+
+    /**
+     * Writes the trailer's own parts from the saved game, then the parts a saved-game layout adds in their order.
+     *
+     * @param context  the saved game
+     * @param output   the file output
+     * @param modParts the parts of the layout by tag ({@link #isModPartTag})
+     * @throws UnsupportedOperationException if the unit pool or the sprite pool is not initialized
+     * @throws IllegalArgumentException      if a tag cannot tag a part of a layout
+     */
+    public void write(@NotNull SaveGameContext context, @NotNull SaveFileWriter output, @NotNull Map<@NotNull String, byte @NotNull []> modParts) {
         Game game = context.getGame();
         List<Unit> skins = collectSkins(game.getUnitSystem().requireUnitPool());
         SpritePool sprites = game.getSpriteSystem().requireSpritePool();
@@ -269,6 +405,10 @@ public final class TrailerSection implements SaveSection {
         output.writeDword(strings.isExtended() ? EXTENDED_STRING_TAG : STRING_TAG);
         output.writeDword(strings.getSize());
         output.writeBytes(strings.toByteArray());
+
+        for (Map.Entry<String, byte[]> part : modParts.entrySet()) {
+            writeModPart(output, requireModPartTag(part.getKey()), part.getValue());
+        }
     }
 
     /**
@@ -276,7 +416,7 @@ public final class TrailerSection implements SaveSection {
      *
      * @param context the restored game
      * @param input   the file input
-     * @throws UncheckedIOException          if a part's stored size differs from the bytes read for it
+     * @throws UncheckedIOException          if a part's stored size is negative, passes the end of the file or differs from the bytes read for it
      * @throws UnsupportedOperationException if the unit pool or the sprite pool is not initialized
      */
     @Override
@@ -287,8 +427,8 @@ public final class TrailerSection implements SaveSection {
 
         while (input.getRemaining() > 0) {
             int tag = input.readDword();
-            int size = input.readDword();
-            int end = input.getPosition() + size;
+            int end = readPartEnd(input);
+            int start = input.getPosition();
 
             if (tag == HEADER_TAG) {
                 ByteBuffer header = ByteBuffer.wrap(input.readSection(HEADER_SIZE)).order(ByteOrder.LITTLE_ENDIAN);
@@ -309,7 +449,7 @@ public final class TrailerSection implements SaveSection {
 
             if (input.getPosition() != end) {
                 throw SaveFileReader.createFailure("The saved trailer part 0x{0} has {1} stored bytes but {2} were read.",
-                                                   Integer.toHexString(tag), size, input.getPosition() - end + size);
+                                                   Integer.toHexString(tag), end - start, input.getPosition() - start);
             }
         }
     }

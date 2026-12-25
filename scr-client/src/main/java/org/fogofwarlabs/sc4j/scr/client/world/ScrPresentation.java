@@ -10,7 +10,7 @@ import org.jetbrains.annotations.NotNull;
 
 /**
  * The SC:R presentation state of a running game that the client writes: the interface link (local interface, local view, message lines and
- * the event queues the client drains), the selection images of the local selection, the local interface effects, the C runtime generator
+ * the event queues the client presents), the selection images of the local selection, the local interface effects, the C runtime generator
  * the presentation draws from and the player departure rules of the vision dialog. It is kept apart from {@link ScrGameView}, which reads
  * the game only; a session holds one of each per game state.
  */

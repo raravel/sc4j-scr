@@ -10,6 +10,7 @@ import org.jetbrains.annotations.NotNull;
  */
 public final class IscriptExecution {
     private final @NotNull InstructionBudget budget;
+
     private int creationDepth;
 
     /**
@@ -18,7 +19,8 @@ public final class IscriptExecution {
      * @param instructionLimit the instruction budget of the invocation, at least {@code 0}
      */
     public IscriptExecution(int instructionLimit) {
-        this.budget        = new InstructionBudget(instructionLimit);
+        this.budget = new InstructionBudget(instructionLimit);
+
         this.creationDepth = 0;
     }
 

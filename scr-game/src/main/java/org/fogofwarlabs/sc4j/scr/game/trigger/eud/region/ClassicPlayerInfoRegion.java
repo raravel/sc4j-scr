@@ -1,6 +1,8 @@
 package org.fogofwarlabs.sc4j.scr.game.trigger.eud.region;
 
 import org.fogofwarlabs.sc4j.base.binary.LittleEndianUtils;
+import org.fogofwarlabs.sc4j.engine.state.snapshot.StateSnapshotReader;
+import org.fogofwarlabs.sc4j.engine.state.snapshot.StateSnapshotWriter;
 import org.fogofwarlabs.sc4j.scr.data.format.replay.ReplayHeaderBuilder;
 import org.fogofwarlabs.sc4j.scr.game.player.Player;
 import org.fogofwarlabs.sc4j.scr.game.player.PlayerTable;
@@ -8,11 +10,14 @@ import org.fogofwarlabs.sc4j.scr.game.trigger.eud.ClassicRegion;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
+import java.io.IOException;
+import java.util.Arrays;
+
 /**
  * The classic player table: twelve player records over the game's player records, byte for byte. A record has the layout
- * of the game header's player records ({@link ReplayHeaderBuilder#PLAYER_RECORD_SIZE} bytes): the command index DWORD,
- * the id DWORD, the type, race and force BYTEs and the name, which starts as the game header's record and is kept here
- * (only the interface reads it).
+ * of the game header's player records ({@link ReplayHeaderBuilder#PLAYER_RECORD_SIZE} bytes): the slot index DWORD
+ * ({@link Player#getSlotIndex}), the id DWORD, the type, race and force BYTEs and the name, which starts as the game header's
+ * record and is kept here (only the interface reads it).
  */
 public final class ClassicPlayerInfoRegion implements ClassicRegion {
     /**
@@ -25,6 +30,11 @@ public final class ClassicPlayerInfoRegion implements ClassicRegion {
      */
     private static final int RECORD_SIZE = ReplayHeaderBuilder.PLAYER_RECORD_SIZE;
 
+    /**
+     * The multiplier that combines state values into a hash.
+     */
+    private static final int HASH_MULTIPLIER = 31;
+
 
     private final @NotNull Player @NotNull [] players;
     private final byte @NotNull [] names;
@@ -34,8 +44,7 @@ public final class ClassicPlayerInfoRegion implements ClassicRegion {
      * Creates a {@link ClassicPlayerInfoRegion} instance.
      *
      * @param players the twelve players
-     * @param header  the game header section ({@link ReplayHeaderBuilder#HEADER_SIZE} bytes) whose records hold the names,
-     *                or {@code null}
+     * @param header  the game header section ({@link ReplayHeaderBuilder#HEADER_SIZE} bytes) whose records hold the names, or {@code null} for zero names
      */
     public ClassicPlayerInfoRegion(@NotNull Player @NotNull [] players, byte @Nullable [] header) {
         this.players = players;
@@ -84,7 +93,7 @@ public final class ClassicPlayerInfoRegion implements ClassicRegion {
         int field = offset % RECORD_SIZE;
 
         if (field < ReplayHeaderBuilder.PLAYER_ID_OFFSET) {
-            return player.getCommandPlayerIndex() >>> field * Byte.SIZE & BYTE_MASK;
+            return player.getSlotIndex() >>> field * Byte.SIZE & BYTE_MASK;
         }
 
         if (field < ReplayHeaderBuilder.PLAYER_TYPE_OFFSET) {
@@ -116,16 +125,20 @@ public final class ClassicPlayerInfoRegion implements ClassicRegion {
             return;
         }
 
-        int commandIndex = player.getCommandPlayerIndex();
+        int shift = (field % Integer.BYTES) * Byte.SIZE;
+
+        if (field < ReplayHeaderBuilder.PLAYER_ID_OFFSET) {
+            player.setSlotIndex(LittleEndianUtils.replaceByte(player.getSlotIndex(), shift, value));
+
+            return;
+        }
+
         int id = player.getId();
         int type = player.getType();
         int race = player.getRace();
         int team = player.getTeam();
-        int shift = (field % Integer.BYTES) * Byte.SIZE;
 
-        if (field < ReplayHeaderBuilder.PLAYER_ID_OFFSET) {
-            commandIndex = LittleEndianUtils.replaceByte(commandIndex, shift, value);
-        } else if (field < ReplayHeaderBuilder.PLAYER_TYPE_OFFSET) {
+        if (field < ReplayHeaderBuilder.PLAYER_TYPE_OFFSET) {
             id = LittleEndianUtils.replaceByte(id, shift, value);
         } else if (field == ReplayHeaderBuilder.PLAYER_TYPE_OFFSET) {
             type = value;
@@ -135,6 +148,42 @@ public final class ClassicPlayerInfoRegion implements ClassicRegion {
             team = value;
         }
 
-        player.setRecord(commandIndex, id, type, race, team);
+        player.setRecord(player.getCommandPlayerIndex(), id, type, race, team);
+    }
+
+    /**
+     * Adds the region's own state, which {@link #writeSnapshot} writes, to a diagnostic hash.
+     * <p>
+     * Adds the name bytes the region keeps; the other record fields are the players'.
+     *
+     * @param hash the hash so far
+     * @return the hash with the region's own state mixed in
+     */
+    @Override
+    public int computeStateHash(int hash) {
+        return HASH_MULTIPLIER * hash + Arrays.hashCode(this.names);
+    }
+
+    /**
+     * Writes this part of the simulation state.
+     * <p>
+     * Writes the name bytes the region keeps; the other record fields are the players'.
+     *
+     * @param writer the writer of the snapshot
+     */
+    @Override
+    public void writeSnapshot(@NotNull StateSnapshotWriter writer) {
+        writer.writeBytes(this.names);
+    }
+
+    /**
+     * Reads this part of the simulation state back, replacing the current values.
+     *
+     * @param reader the reader of the snapshot
+     * @throws IOException if the snapshot ends early or its values do not fit this part
+     */
+    @Override
+    public void readSnapshot(@NotNull StateSnapshotReader reader) throws IOException {
+        reader.readBytes(this.names);
     }
 }

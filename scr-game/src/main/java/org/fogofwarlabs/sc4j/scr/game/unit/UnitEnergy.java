@@ -7,7 +7,7 @@ import org.jetbrains.annotations.NotNull;
 /**
  * Tests and spends unit energy, honoring {@link GameCheats#THE_GATHERING}.
  * <p>
- * The cheat bypasses the sufficiency comparison and energy subtraction. Without an active frame the normal energy check and subtraction apply.
+ * The cheat bypasses the sufficiency comparison and energy subtraction.
  */
 public final class UnitEnergy {
     private final @NotNull Game game;
@@ -33,7 +33,7 @@ public final class UnitEnergy {
     }
 
     /**
-     * Subtracts the cost unless the cheat bit is set.
+     * Subtracts an energy cost from a unit's energy unless the cheat is on.
      *
      * @param unit the caster
      * @param cost the energy cost with eight fractional bits

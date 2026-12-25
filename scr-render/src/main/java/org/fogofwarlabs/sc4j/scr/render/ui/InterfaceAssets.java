@@ -2,11 +2,10 @@ package org.fogofwarlabs.sc4j.scr.render.ui;
 
 import org.fogofwarlabs.sc4j.base.binary.LittleEndianUtils;
 import org.fogofwarlabs.sc4j.base.exception.Exceptions;
-import org.fogofwarlabs.sc4j.engine.resource.graphics.Palette;
+import org.fogofwarlabs.sc4j.engine.resource.ResourceTypes;
 import org.fogofwarlabs.sc4j.engine.resource.graphics.SpriteSheet;
 import org.fogofwarlabs.sc4j.scr.content.ScrAddedGraphics;
 import org.fogofwarlabs.sc4j.scr.data.format.casc.AssetResolver;
-import org.fogofwarlabs.sc4j.scr.data.format.casc.CascStorage;
 import org.fogofwarlabs.sc4j.scr.data.format.image.DdsFile;
 import org.fogofwarlabs.sc4j.scr.data.format.image.DdsGrpFile;
 import org.fogofwarlabs.sc4j.scr.data.format.terrain.TerrainTileset;
@@ -24,7 +23,7 @@ import java.util.Locale;
 import java.util.Map;
 
 /**
- * Decodes interface images, command icons, wireframe colors and minimap colors from installed assets. Indexed images use the map tileset palette.
+ * Decodes interface images, command icons, wireframe colours and minimap colours from installed assets. Indexed images use the map tileset palette.
  */
 public final class InterfaceAssets {
     /**
@@ -37,9 +36,17 @@ public final class InterfaceAssets {
     public static final int BUTTON_DOWN = 1;
 
     /**
-     * Unlocalized interface assets resolve without a locale; {@link AssetResolver} needs one for localized lookups only.
+     * The separator after the skin folder in the cache key of a sheet.
      */
-    private static final @NotNull String ASSET_LOCALE = "enUS";
+    private static final @NotNull String SKIN_FOLDER_SUFFIX = "/";
+    /**
+     * The prefix of the cache key of a mod's sheet file, which no installed path starts with.
+     */
+    private static final @NotNull String ADDED_SHEET_KEY = "mod:";
+
+    /**
+     * The tileset file names by tileset index.
+     */
     private static final @NotNull String @NotNull [] TILESET_NAMES = {
             "badlands", "platform", "install", "ashworld",
             "jungle", "desert", "ice", "twilight"
@@ -52,13 +59,9 @@ public final class InterfaceAssets {
      * The console folders by race: Zerg, Terran, Protoss.
      */
     private static final @NotNull String @NotNull [] CONSOLE_FOLDERS = {"zerg", "terran", "protoss"};
-    /**
-     * The size of a {@code .wpe} palette: {@code 4} bytes per entry.
-     */
-    private static final int PALETTE_SIZE = RenderAssets.PALETTE_ENTRIES * RenderAssets.PALETTE_ENTRY_SIZE;
 
     /**
-     * The rows of {@code game/tblink.pcx} and the indices per row; entry {@code 1} of a row is the ping color.
+     * The rows of {@code game/tblink.pcx} and the indices per row; entry {@code 1} of a row is the ping colour.
      */
     private static final int BLINK_ROWS = 19;
     private static final int BLINK_ROW_SIZE = 8;
@@ -67,10 +70,7 @@ public final class InterfaceAssets {
      * The entries of {@code game/twire.pcx}.
      */
     private static final int WIREFRAME_COLORS = 24;
-    /**
-     * The prefix of the cache key of a mod's sheet file, which no installed path starts with.
-     */
-    private static final @NotNull String ADDED_SHEET_KEY = "mod:";
+
     /**
      * The sheet versions above this shift carry a texture scale in their low {@code 4} bits.
      */
@@ -80,24 +80,27 @@ public final class InterfaceAssets {
      */
     private static final int SCALE_MASK = 0xF;
     /**
-     * The DDS signature and header size, and the header DWORD whose low {@code 4} bits hold the texture scale.
+     * The DDS signature and header size, and the offset of the header DWORD whose low {@code 4} bits hold the texture scale.
      */
     private static final int DDS_HEADER_SIZE = 0x80;
     private static final int DDS_SCALE_OFFSET = 0x7C;
+
     /**
      * The VX4EX minitile reference bits below its VR4 index: the flip bit.
      */
     private static final int MINITILE_INDEX_SHIFT = 1;
+
     /**
-     * The mask of an unsigned byte, of a palette index and of a color channel.
+     * The mask of an unsigned byte, of a palette index and of a colour channel.
      */
     private static final int BYTE_MASK = 0xFF;
     /**
      * The squared RGB distance above every real distance ({@link #findNearestNonCyclingIndex}).
      */
     private static final long NO_DISTANCE = 0xFFFFFFFFL;
+
     /**
-     * The color-cycling ranges per tileset ({@code first, last}); Space Platform and Installation have none.
+     * The colour-cycling ranges per tileset ({@code first, last}); Space Platform and Installation have none.
      */
     private static final int @NotNull [][][] CYCLING_RANGES = {
             {{1, 6}, {7, 13}, {248, 254}}, {}, {}, {{1, 4}, {5, 8}, {9, 12}}, {{1, 6}, {7, 13}, {248, 254}},
@@ -159,60 +162,23 @@ public final class InterfaceAssets {
         }
 
         String prefix = "tileset/" + TILESET_NAMES[tileset];
-        CascStorage storage = resources.getStorage();
-        byte[] palette = copyPaletteEntries(resources.loadPalette(ScrResourceKeys.ofPalette(prefix + ".wpe")));
+        byte[] palette = RenderAssets.copyPaletteEntries(resources.load(ResourceTypes.PALETTE, ScrResourceKeys.ofTilesetPalette(tileset)));
 
-        return new InterfaceAssets(resources, storage,
+        return new InterfaceAssets(resources,
                                    tileset,
                                    palette,
-                                   storage.readFile(prefix + ".cv5"), storage.readFile(prefix + ".vx4ex"), storage.readFile(prefix + ".vr4"),
-                                   RenderAssets.copyIndices(resources.loadSpriteSheet(ScrResourceKeys.ofPcx("game/tminimap.pcx")),
+                                   resources.readFile(prefix + ".cv5"), resources.readFile(prefix + ".vx4ex"), resources.readFile(prefix + ".vr4"),
+                                   RenderAssets.copyIndices(resources.load(ResourceTypes.SPRITE_SHEET, ScrResourceKeys.ofPcx("game/tminimap.pcx")),
                                                             RenderAssets.REMAP_ROWS, 1),
-                                   resources.loadSpriteSheet(ScrResourceKeys.ofGrp("unit/cmdicons/cmdicons.grp")));
-    }
-
-    /**
-     * Copies the colors of a palette into the {@code .wpe} entry layout: red, green and blue bytes, then an unused byte.
-     *
-     * @param palette the palette of {@code 256} colors
-     * @return the {@code 1024} entry bytes
-     * @throws IOException if the palette does not have {@code 256} colors
-     */
-    private static byte @NotNull [] copyPaletteEntries(@NotNull Palette palette) throws IOException {
-        if (palette.getSize() != RenderAssets.PALETTE_ENTRIES) {
-            throw Exceptions.newIOException("The WPE palette must have 256 four-byte entries.");
-        }
-
-        byte[] entries = new byte[PALETTE_SIZE];
-
-        for (int index = 0; index < RenderAssets.PALETTE_ENTRIES; index++) {
-            int color = palette.getColor(index);
-            int offset = index * RenderAssets.PALETTE_ENTRY_SIZE;
-
-            entries[offset]                              = (byte) (color >>> OverlayPass.RGB_RED_SHIFT);
-            entries[offset + RenderAssets.PALETTE_GREEN] = (byte) (color >>> OverlayPass.RGB_GREEN_SHIFT);
-            entries[offset + RenderAssets.PALETTE_BLUE]  = (byte) color;
-        }
-
-        return entries;
-    }
-
-    /**
-     * Creates an {@link AssetResolver} instance for standard-definition console, cursor and command button images.
-     *
-     * @param storage the installed game storage
-     * @return the created {@link AssetResolver} instance
-     */
-    private static @NotNull AssetResolver createClassicResolver(@NotNull CascStorage storage) {
-        return new AssetResolver(storage, AssetResolver.AssetSet.SD, "", ASSET_LOCALE);
+                                   resources.load(ResourceTypes.SPRITE_SHEET, ScrResourceKeys.ofGrp("unit/cmdicons/cmdicons.grp")));
     }
 
     private final @NotNull ScrResourceProvider resources;
-    private final @NotNull CascStorage storage;
 
     private final int tileset;
 
     private final byte @NotNull [] palette;
+
     private final byte @NotNull [] tileGroups;
     private final byte @NotNull [] megatiles;
     private final byte @NotNull [] minitiles;
@@ -222,25 +188,26 @@ public final class InterfaceAssets {
     private final @NotNull SpriteSheet commandIcons;
 
     private AssetResolver.@NotNull AssetSet assetSet;
-    private @NotNull String skinFolder;
+    private @Nullable String skin;
+
     private final @NotNull Map<String, DdsGrpFile> sheets;
 
     private byte @Nullable [] wireframeColorTable;
     private byte @Nullable [] blinkColors;
     private int @Nullable [] minimapRemap;
 
-    private InterfaceAssets(@NotNull ScrResourceProvider resources, @NotNull CascStorage storage,
+    private InterfaceAssets(@NotNull ScrResourceProvider resources,
                             int tileset,
                             byte @NotNull [] palette,
                             byte @NotNull [] tileGroups, byte @NotNull [] megatiles, byte @NotNull [] minitiles,
                             byte @NotNull [] minimapColors,
                             @NotNull SpriteSheet commandIcons) {
         this.resources = resources;
-        this.storage   = storage;
 
         this.tileset = tileset;
 
-        this.palette    = palette;
+        this.palette = palette;
+
         this.tileGroups = tileGroups;
         this.megatiles  = megatiles;
         this.minitiles  = minitiles;
@@ -249,9 +216,10 @@ public final class InterfaceAssets {
 
         this.commandIcons = commandIcons;
 
-        this.assetSet   = AssetResolver.AssetSet.SD;
-        this.skinFolder = "";
-        this.sheets     = new HashMap<>();
+        this.assetSet = AssetResolver.AssetSet.SD;
+        this.skin     = null;
+
+        this.sheets = new HashMap<>();
 
         this.wireframeColorTable = null;
         this.blinkColors         = null;
@@ -274,8 +242,7 @@ public final class InterfaceAssets {
 
     /**
      * @param frame the icon frame
-     * @return the classic {@code cmdicons.grp} frame-header width byte without canvas margins, used to center SD command and stat icons; the SD
-     * width of an added icon
+     * @return the classic {@code cmdicons.grp} frame-header width byte without canvas margins; the SD width of an added icon
      * @throws IOException if the SD file of an added icon cannot be read
      */
     public int getClassicCommandIconWidth(int frame) throws IOException {
@@ -321,7 +288,7 @@ public final class InterfaceAssets {
      * @param skin the skin folder name without the separator, or {@code null} for none
      */
     public void setSkin(@Nullable String skin) {
-        this.skinFolder = skin == null ? "" : skin + "/";
+        this.skin = skin;
         this.sheets.clear();
     }
 
@@ -334,9 +301,8 @@ public final class InterfaceAssets {
      * @throws IOException if the image is missing or malformed
      */
     public @NotNull InterfaceImage decodeConsole(int race) throws IOException {
-        DdsFile image = DdsFile.parse(
-                createClassicResolver(this.storage).read("game/" + CONSOLE_PREFIXES[Math.clamp(race, 0, CONSOLE_PREFIXES.length - 1)] + "console.DDS")
-        );
+        String prefix = CONSOLE_PREFIXES[Math.clamp(race, 0, CONSOLE_PREFIXES.length - 1)];
+        DdsFile image = DdsFile.parse(this.readAsset(AssetResolver.AssetSet.SD, "game/" + prefix + "console.DDS"));
 
         return new InterfaceImage(image.getWidth(), image.getHeight(), image.decodeRgba());
     }
@@ -351,7 +317,7 @@ public final class InterfaceAssets {
      */
     public @NotNull InterfaceImage decodeButtonFrame(int race, int frame) throws IOException {
         String path = "game/consoles/" + CONSOLE_FOLDERS[Math.clamp(race, 0, CONSOLE_FOLDERS.length - 1)] + "/cmdbtns.dds.grp";
-        DdsGrpFile sheet = DdsGrpFile.parse(createClassicResolver(this.storage).read(path));
+        DdsGrpFile sheet = DdsGrpFile.parse(this.readAsset(AssetResolver.AssetSet.SD, path));
         DdsFile image = sheet.getFrame(frame);
 
         return new InterfaceImage(image.getWidth(), image.getHeight(), image.decodeRgba());
@@ -366,7 +332,7 @@ public final class InterfaceAssets {
      * @throws IOException if the cursor or frame is missing or malformed
      */
     public @NotNull InterfaceImage decodeCursor(@NotNull String name, int frame) throws IOException {
-        DdsGrpFile sheet = DdsGrpFile.parse(createClassicResolver(this.storage).read("cursor/" + name.toLowerCase(Locale.ROOT) + ".dds.grp"));
+        DdsGrpFile sheet = DdsGrpFile.parse(this.readAsset(AssetResolver.AssetSet.SD, "cursor/" + name.toLowerCase(Locale.ROOT) + ".dds.grp"));
         DdsFile image = sheet.getFrame(frame);
 
         return new InterfaceImage(image.getWidth(), image.getHeight(), image.decodeRgba());
@@ -380,7 +346,7 @@ public final class InterfaceAssets {
      * @throws IOException if the cursor is missing or malformed
      */
     public int getCursorFrameCount(@NotNull String name) throws IOException {
-        return DdsGrpFile.parse(createClassicResolver(this.storage).read("cursor/" + name.toLowerCase(Locale.ROOT) + ".dds.grp")).getFrameCount();
+        return DdsGrpFile.parse(this.readAsset(AssetResolver.AssetSet.SD, "cursor/" + name.toLowerCase(Locale.ROOT) + ".dds.grp")).getFrameCount();
     }
 
     /**
@@ -395,7 +361,7 @@ public final class InterfaceAssets {
      */
     public @NotNull InterfaceImage decodeHdConsolePiece(int race, @NotNull String piece, boolean hd2) throws IOException {
         String path = "game/consoles/" + CONSOLE_FOLDERS[Math.clamp(race, 0, CONSOLE_FOLDERS.length - 1)] + "/console_" + piece + ".DDS";
-        DdsFile image = DdsFile.parse(this.createResolver(hd2 ? AssetResolver.AssetSet.HD2 : AssetResolver.AssetSet.HD).read(path));
+        DdsFile image = DdsFile.parse(this.readAsset(hd2 ? AssetResolver.AssetSet.HD2 : AssetResolver.AssetSet.HD, path));
 
         return new InterfaceImage(image.getWidth(), image.getHeight(), image.decodeRgba());
     }
@@ -408,7 +374,7 @@ public final class InterfaceAssets {
      * @return {@code true} if a candidate exists, {@code false} otherwise
      */
     public boolean hasAsset(@NotNull String path) {
-        return this.createResolver(this.assetSet).resolve(path) != null;
+        return this.resources.containsFile(ScrResourceKeys.ofAsset(this.assetSet, this.skin, path));
     }
 
     /**
@@ -470,11 +436,11 @@ public final class InterfaceAssets {
     }
 
     private @NotNull DdsGrpFile getSheet(@NotNull String path) throws IOException {
-        String cacheKey = this.assetSet.getPrefix() + this.skinFolder + path;
+        String cacheKey = this.assetSet.getPrefix() + (this.skin == null ? "" : this.skin + SKIN_FOLDER_SUFFIX) + path;
         DdsGrpFile sheet = this.sheets.get(cacheKey);
 
         if (sheet == null) {
-            sheet = DdsGrpFile.parse(this.createResolver(this.assetSet).read(path));
+            sheet = DdsGrpFile.parse(this.readAsset(this.assetSet, path));
             this.sheets.put(cacheKey, sheet);
         }
 
@@ -489,32 +455,40 @@ public final class InterfaceAssets {
      * @throws IOException if neither file exists or the texture is malformed
      */
     public @NotNull ScaledImage decodeTexture(@NotNull String path) throws IOException {
-        byte[] data = this.createResolver(this.assetSet).read(path);
+        byte[] data = this.readAsset(this.assetSet, path);
         DdsFile image = DdsFile.parse(data);
         int scale = data.length > DDS_HEADER_SIZE ? Math.max(1, data[DDS_SCALE_OFFSET] & SCALE_MASK) : 1;
 
         return new ScaledImage(new InterfaceImage(image.getWidth(), image.getHeight(), image.decodeRgba()), scale);
     }
 
-    private @NotNull AssetResolver createResolver(AssetResolver.@NotNull AssetSet set) {
-        return new AssetResolver(this.storage, set, this.skinFolder, ASSET_LOCALE);
+    /**
+     * Reads an asset of a quality in the selected skin ({@link ScrResourceKeys#ofAsset}): its first locally available candidate.
+     *
+     * @param set  the asset quality
+     * @param path the path without the set prefix
+     * @return the asset contents
+     * @throws IOException if no candidate exists or it cannot be read
+     */
+    private byte @NotNull [] readAsset(AssetResolver.@NotNull AssetSet set, @NotNull String path) throws IOException {
+        return this.resources.readFile(ScrResourceKeys.ofAsset(set, this.skin, path));
     }
 
 
     /**
-     * Returns a minimap ping color without the player-color flag: {@code palette[tblink[row * 8 + 1]]}. {@code game/tblink.pcx} ({@code 152x1})
+     * Returns a minimap ping colour without the player-colour flag: {@code palette[tblink[row * 8 + 1]]}. {@code game/tblink.pcx} ({@code 152x1})
      * holds {@code 19} rows of {@code 8} indices; row {@code 16} is red (attack alerts), {@code 17} green (alerts, transmissions, trigger pings, own
      * pings) and {@code 18} yellow (allied pings).
      *
      * @param row the {@code tblink} row
-     * @return the packed opaque {@code 0xRRGGBBAA} color
+     * @return the packed opaque {@code 0xRRGGBBAA} colour
      * @throws IOException if {@code game/tblink.pcx} cannot be read
      */
     public int getBlinkColor(int row) throws IOException {
         byte[] colors = this.blinkColors;
 
         if (colors == null) {
-            colors           = RenderAssets.copyIndices(this.resources.loadSpriteSheet(ScrResourceKeys.ofPcx("game/tblink.pcx")),
+            colors           = RenderAssets.copyIndices(this.resources.load(ResourceTypes.SPRITE_SHEET, ScrResourceKeys.ofPcx("game/tblink.pcx")),
                                                         BLINK_ROWS * BLINK_ROW_SIZE, 1);
             this.blinkColors = colors;
         }
@@ -523,18 +497,19 @@ public final class InterfaceAssets {
     }
 
     /**
-     * Returns the color of a {@code game/twire.pcx} entry in the tileset palette.
+     * Returns the colour of a {@code game/twire.pcx} entry in the tileset palette.
      *
      * @param index the {@code twire} entry from {@code 0} through {@code 23}
-     * @return the packed {@code 0xRRGGBBAA} color
+     * @return the packed {@code 0xRRGGBBAA} colour
      * @throws IOException if {@code twire.pcx} is missing or malformed
      */
     public int getWireframeColor(int index) throws IOException {
         byte[] table = this.wireframeColorTable;
 
         if (table == null) {
-            table                    = RenderAssets.copyIndices(this.resources.loadSpriteSheet(ScrResourceKeys.ofPcx("game/twire.pcx")),
-                                                                WIREFRAME_COLORS, 1);
+            SpriteSheet picture = this.resources.load(ResourceTypes.SPRITE_SHEET, ScrResourceKeys.ofPcx("game/twire.pcx"));
+
+            table                    = RenderAssets.copyIndices(picture, WIREFRAME_COLORS, 1);
             this.wireframeColorTable = table;
         }
 
@@ -542,19 +517,19 @@ public final class InterfaceAssets {
     }
 
     /**
-     * Returns the minimap color of a player color, from {@code game/tminimap.pcx} and the palette.
+     * Returns the minimap colour of a player colour, from {@code game/tminimap.pcx} and the palette.
      *
-     * @param playerColor the player color index from {@code 0} through {@code 15}
-     * @return the packed {@code 0xRRGGBBAA} color
+     * @param playerColor the player colour index from {@code 0} through {@code 15}
+     * @return the packed {@code 0xRRGGBBAA} colour
      */
     public int getMinimapPlayerColor(int playerColor) {
         return this.getPaletteColor(this.getMinimapPlayerIndex(playerColor));
     }
 
     /**
-     * Returns the {@code game/tminimap.pcx} palette index of a player color slot.
+     * Returns the {@code game/tminimap.pcx} palette index of a player colour slot.
      *
-     * @param playerColor the player color index from {@code 0} through {@code 15}
+     * @param playerColor the player colour index from {@code 0} through {@code 15}
      * @return the palette index
      */
     public int getMinimapPlayerIndex(int playerColor) {
@@ -562,13 +537,13 @@ public final class InterfaceAssets {
     }
 
     /**
-     * Returns the VX4 megatile of a tile identifier: the CV5 megatile WORD of the identifier's group and variant.
+     * Returns the VX4 megatile of a tile ID: the CV5 megatile WORD of the ID's group and variant.
      *
-     * @param tileIdentifier the tile identifier
+     * @param tileId the tile ID
      * @return the megatile, or {@code 0} when the group is outside the tileset
      */
-    public int getMegatile(int tileIdentifier) {
-        int megatileOffset = TerrainTileset.getMegatileOffset(tileIdentifier);
+    public int getMegatile(int tileId) {
+        int megatileOffset = TerrainTileset.getMegatileOffset(tileId);
 
         if (megatileOffset + Short.BYTES > this.tileGroups.length) {
             return 0;
@@ -601,7 +576,7 @@ public final class InterfaceAssets {
     }
 
     /**
-     * Tests whether a palette index belongs to one of the tileset's color-cycling ranges.
+     * Tests whether a palette index belongs to one of the tileset's colour-cycling ranges.
      *
      * @param index the palette index
      * @return {@code true} if the index cycles, {@code false} otherwise
@@ -617,7 +592,7 @@ public final class InterfaceAssets {
     }
 
     /**
-     * Returns a minimap palette index with cycling colors replaced by their nearest non-cycling entry. The lazily built table retains other indices
+     * Returns a minimap palette index with cycling colours replaced by their nearest non-cycling entry. The lazily built table retains other indices
      * and selects the first strictly smaller squared RGB distance.
      *
      * @param index the palette index
@@ -667,11 +642,11 @@ public final class InterfaceAssets {
     }
 
     /**
-     * Returns the nearest non-cycling palette color by squared RGB distance. Indices {@code 1} through {@code 255} are searched, retaining the first
+     * Returns the nearest non-cycling palette colour by squared RGB distance. Indices {@code 1} through {@code 255} are searched, retaining the first
      * strictly smaller distance.
      *
-     * @param rgb the target color {@code 0xRRGGBB}
-     * @return the packed {@code 0xRRGGBBAA} color, opaque
+     * @param rgb the target colour {@code 0xRRGGBB}
+     * @return the packed {@code 0xRRGGBBAA} colour, opaque
      */
     public int getNearestPaletteColor(int rgb) {
         int red = rgb >>> OverlayPass.RGB_RED_SHIFT & BYTE_MASK;
@@ -704,7 +679,7 @@ public final class InterfaceAssets {
      * Returns a palette entry.
      *
      * @param index the palette index
-     * @return the packed opaque {@code 0xRRGGBBAA} color
+     * @return the packed opaque {@code 0xRRGGBBAA} colour
      */
     public int getPaletteColor(int index) {
         int offset = (index & BYTE_MASK) * RenderAssets.PALETTE_ENTRY_SIZE;

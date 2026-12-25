@@ -17,14 +17,16 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 
 /**
- * Plays one replay in replay mode and shares the run between the tests of one test JVM, so that a replay that several tests read is simulated once.
+ * Plays one replay in replay mode and shares the run between the tests of one test JVM.
  * <p>
  * {@link InstallationTestResources#getReplayRun(Path)} keeps one instance per replay. The run only moves forward: {@link #inspect(int, Inspection)}
  * advances it to a frame and hands the live {@link Game} to a check that must only read it. The check fails when the frame, the RNG or the observable
  * state ({@link StateDigestCheck}) changed while it ran, and the run is then discarded. A request for a frame the run has passed starts a new run
- * from frame {@code 0}. When the run reaches the replay's last frame it records its end values (those of {@link ReplayRunScenario} and
- * {@link CommandAcceptanceCheck}) and keeps the command validity counts of the run ({@link CommandValidityCheck}). Both stay available after
- * {@link InstallationTestResources} released the live run, so that the detection of the replay ({@link ReplaySurveyCheck#of}) reads the same run.
+ * from frame {@code 0}.
+ * <p>
+ * When the run reaches the replay's last frame it records its end values (those of {@link ReplayRunScenario} and {@link CommandAcceptanceCheck})
+ * and keeps its command validity counts ({@link CommandValidityCheck}). Both stay available after {@link InstallationTestResources} released the
+ * live run; {@link ReplaySurveyCheck#of} reads them.
  */
 public final class SharedReplayRunScenario {
     private static final @NotNull String MISSING_END_VALUES = "The replay run stopped before its last frame without end values.";
@@ -79,7 +81,9 @@ public final class SharedReplayRunScenario {
         }
     }
 
+
     private final @NotNull GameData gameData;
+
     private final @NotNull GameSourceFile sourceFile;
     private final @NotNull ReplayFile replay;
     private final int lastFrame;
@@ -105,7 +109,8 @@ public final class SharedReplayRunScenario {
     SharedReplayRunScenario(@NotNull GameData gameData, @NotNull Path replay) throws IOException {
         byte[] contents = Files.readAllBytes(replay);
 
-        this.gameData   = gameData;
+        this.gameData = gameData;
+
         this.sourceFile = GameSourceFile.create(replay, contents);
         this.replay     = ReplayFile.parse(contents);
         this.lastFrame  = (int) Math.min(Integer.MAX_VALUE, this.replay.getHeader().getFrames());
@@ -172,7 +177,7 @@ public final class SharedReplayRunScenario {
 
     /**
      * Returns the command validity counts of the run that recorded the end values, advancing the run to the replay's last frame first. A replay whose
-     * runtime cannot be constructed yields no counts.
+     * runtime cannot be constructed yields empty counts.
      *
      * @return the command validity counts, which must only be read
      * @throws IOException           if the installed resources of the run cannot be read
@@ -283,7 +288,7 @@ public final class SharedReplayRunScenario {
 
         this.runtime.setSourceFile(this.sourceFile);
         this.runtime.setCommandObserver(new RunObserver(this.acceptance, this.validity));
-        this.runtime.start(0, 0);
+        this.runtime.start(0);
 
         this.run = new ReplayRunScenario(this.runtime, 0);
     }

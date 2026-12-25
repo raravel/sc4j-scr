@@ -14,7 +14,7 @@ public interface BurrowedTimerHook {
      * Called when the order timer of a burrowed unit elapses.
      *
      * @param unit             the burrowed unit
-     * @param instructionLimit the instruction limit of each animation program run the hook starts
+     * @param instructionLimit the instruction limit of each iscript run the hook starts
      */
     void onBurrowedTimer(@NotNull Unit unit, int instructionLimit);
 }

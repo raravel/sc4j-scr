@@ -12,31 +12,31 @@ public final class AiRegionState {
      */
     public static final int MEMORY_BYTES = 80;
 
-    private final int identifier;
+    private final int id;
     private final byte @NotNull [] memory;
 
     /**
      * Creates a {@link AiRegionState} instance.
      *
-     * @param identifier the zero-based region index
-     * @param memory     the exact region memory bytes, copied on construction
+     * @param id     the zero-based region index
+     * @param memory the exact region memory bytes, copied on construction
      * @throws IllegalArgumentException if {@code memory} is not {@link #MEMORY_BYTES} bytes long
      */
-    public AiRegionState(int identifier, byte @NotNull [] memory) {
+    public AiRegionState(int id, byte @NotNull [] memory) {
         if (memory.length != MEMORY_BYTES) {
             throw Exceptions.newIllegalArgumentException("Invalid AI region memory size: {0}", memory.length);
         }
 
-        this.identifier = identifier;
-        this.memory     = memory.clone();
+        this.id     = id;
+        this.memory = memory.clone();
     }
 
 
     /**
      * @return the zero-based region index
      */
-    public int getIdentifier() {
-        return this.identifier;
+    public int getId() {
+        return this.id;
     }
 
     /**

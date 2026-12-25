@@ -1,7 +1,7 @@
 package org.fogofwarlabs.sc4j.scr.game.ai;
 
 import org.fogofwarlabs.sc4j.base.exception.Exceptions;
-import org.fogofwarlabs.sc4j.scr.content.ScrOrderIds;
+import org.fogofwarlabs.sc4j.scr.content.ScrOrders;
 import org.fogofwarlabs.sc4j.scr.content.ScrUnitIds;
 import org.fogofwarlabs.sc4j.scr.data.format.terrain.TerrainTileset;
 import org.fogofwarlabs.sc4j.scr.data.type.ScrUnitTypeView;
@@ -56,6 +56,7 @@ public final class ComputerResources {
      */
     private static final int REPAIR_SEARCH_RADIUS = 0x800;
 
+
     private final @NotNull Game game;
 
     /**
@@ -68,10 +69,10 @@ public final class ComputerResources {
     }
 
     /**
-     * Returns the VF4 ground height of the overlay tile under a pixel, or of the base tile without an overlay tile.
+     * Returns the VF4 ground height of the overlay tile under a position, or of the base tile without an overlay tile.
      *
-     * @param positionX the horizontal pixel position
-     * @param positionY the vertical pixel position
+     * @param positionX the x coordinate in map pixels
+     * @param positionY the y coordinate in map pixels
      * @return the ground height
      * @throws IllegalStateException if the terrain tables cannot be loaded or the map has no overlay tiles
      * @throws NullPointerException  if the world was built without game data
@@ -87,8 +88,8 @@ public final class ComputerResources {
     }
 
     /**
-     * Finds the nearest mineral field that the worker may gather and that no worker is gathering, within {@code 256} pixels
-     * of the search center, or {@code 512} pixels for a computer town with few workers. With few workers, the worker of a computer player
+     * Finds the nearest mineral field that the worker may gather and that no worker is gathering, within {@code 256} map
+     * pixels of the search center, or {@code 512} map pixels for a computer town with few workers. With few workers, the worker of a computer player
      * also skips the fields that computer workers claimed.
      * <p>
      * The worker may gather a mineral field whose surrounding tiles are not all {@link MapTileFlags#OCCUPIED}, that it reaches
@@ -131,7 +132,7 @@ public final class ComputerResources {
     }
 
     /**
-     * Finds the nearest mineral field that the worker may gather within {@code 384} pixels of the search center, whether or
+     * Finds the nearest mineral field that the worker may gather within {@code 384} map pixels of the search center, whether or
      * not a worker is gathering it. The worker may gather a mineral field as for {@link #findMineral}, with this search radius.
      *
      * @param worker    the worker
@@ -263,7 +264,9 @@ public final class ComputerResources {
     }
 
     /**
-     * Returns carried resources, or starts gathering the primary or else the fallback resource and claims it.
+     * Orders the worker to return carried resources. A worker that carries none gathers the primary resource, or the fallback when the
+     * primary is missing, a Vespene Geyser or not completed. A fallback that fails the same test gives no order. The gathered resource is
+     * marked as claimed by a computer worker.
      *
      * @param worker           the worker
      * @param primary          the preferred resource
@@ -275,13 +278,13 @@ public final class ComputerResources {
         int carrying = worker.getCarryingFlags();
 
         if ((carrying & CarryingFlags.MINERALS) != 0) {
-            this.game.getOrders().issueUntargeted(worker, ScrOrderIds.RETURN_MINERALS, instructionLimit);
+            this.game.getComputerOrders().assignOrder(worker, ScrOrders.RETURN_MINERALS, instructionLimit);
 
             return;
         }
 
         if ((carrying & CarryingFlags.GAS) != 0) {
-            this.game.getOrders().issueUntargeted(worker, ScrOrderIds.RETURN_GAS, instructionLimit);
+            this.game.getComputerOrders().assignOrder(worker, ScrOrders.RETURN_GAS, instructionLimit);
 
             return;
         }
@@ -304,7 +307,7 @@ public final class ComputerResources {
             throw Exceptions.newUnsupportedOperationException("Computer gather orders require a resource sprite.");
         }
 
-        this.game.getOrders().issue(worker, ScrOrderIds.HARVEST1, target, sprite.getX(), sprite.getY(), ScrUnitIds.NONE, false, instructionLimit);
+        this.game.getComputerOrders().assignOrder(worker, ScrOrders.HARVEST1, target, sprite.getX(), sprite.getY(), instructionLimit);
         target.setResourceClaimedByComputer(true);
     }
 
@@ -383,7 +386,7 @@ public final class ComputerResources {
 
             return terran && (units.getFlags(type) & UnitTypeFlags.MECHANICAL) != 0 &&
                    (candidate.getStatus() & UnitStatusFlags.COMPLETED) != 0 &&
-                   candidate.getHitPoints() < units.getHitPoints(type);
+                   candidate.getHitPoints() < this.game.getUnitHealth().getMaximumHitPoints(candidate);
         });
     }
 

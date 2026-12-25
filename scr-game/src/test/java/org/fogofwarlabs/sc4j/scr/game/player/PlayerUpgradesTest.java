@@ -13,12 +13,12 @@ import org.junit.jupiter.api.Test;
 import java.io.IOException;
 
 /**
- * Checks that player upgrade levels and maximum levels keep their byte width and take the {@code upgrades.dat} and upgrade section values, and that
- * a level, maximum level or upgrading bit access past the tables reads or writes the game-context byte it addresses.
+ * Verifies the byte width of player upgrade levels, their {@code upgrades.dat} and section values, and the game-context bytes that a read or write
+ * past the upgrade tables reaches.
  */
 final class PlayerUpgradesTest {
     /**
-     * The default level of upgrade {@code 0} in a created payload, decreasing with the upgrade identifier.
+     * The default level of upgrade {@code 0} in a created payload, decreasing with the upgrade ID.
      */
     private static final int DEFAULT_LEVEL_BASE = 255;
     /**
@@ -41,6 +41,7 @@ final class PlayerUpgradesTest {
      * The upgrade count of a classic upgrade section, whose levels classic storage keeps.
      */
     private static final int CLASSIC_UPGRADE_COUNT = 46;
+
     /**
      * The byte length of an {@code upgrades.dat} image.
      */
@@ -53,6 +54,7 @@ final class PlayerUpgradesTest {
      * The maximum level step between neighboring upgrades of the {@code upgrades.dat} image.
      */
     private static final int MAXIMUM_LEVEL_STEP = 17;
+
     /**
      * The largest level byte.
      */
@@ -66,15 +68,15 @@ final class PlayerUpgradesTest {
      */
     private static final int WIDE_LEVEL = 0x1FF;
     /**
-     * The range of a WORD upgrade identifier, by which an identifier wraps.
+     * The range of a WORD upgrade ID, by which an ID wraps.
      */
-    private static final int IDENTIFIER_RANGE = 0x10000;
+    private static final int ID_RANGE = 0x10000;
     /**
-     * An upgrade identifier outside the upgrades.
+     * An upgrade ID outside the upgrades.
      */
-    private static final int OUTSIDE_IDENTIFIER = 0xFFFF;
+    private static final int OUTSIDE_ID = 0xFFFF;
     /**
-     * A player index outside the player slots.
+     * A player argument outside the player slots.
      */
     private static final int OUTSIDE_PLAYER = 0x100;
     /**
@@ -86,7 +88,7 @@ final class PlayerUpgradesTest {
      */
     private static final int NEGATIVE_LEVEL = -1;
     /**
-     * A negative player index.
+     * A negative player argument.
      */
     private static final int NEGATIVE_PLAYER = -1;
     /**
@@ -94,13 +96,14 @@ final class PlayerUpgradesTest {
      */
     private static final int REJECTED_LEVEL = 1;
     /**
-     * The first upgrade identifier, which {@link #IDENTIFIER_RANGE} wraps to.
+     * The first upgrade ID, which {@link #ID_RANGE} wraps to.
      */
     private static final int FIRST_UPGRADE = 0;
     /**
      * The first player slot.
      */
     private static final int FIRST_PLAYER = 0;
+
     /**
      * The default maximum level of {@link ScrUpgradeIds#UNUSED_60} in a created payload.
      */
@@ -117,6 +120,7 @@ final class PlayerUpgradesTest {
      * The initial state hash of the hash comparison.
      */
     private static final int INITIAL_HASH = 1;
+
     /**
      * The first player past the player slots, whose classic levels lie on the legacy upgrading bits of player {@code 0}.
      */
@@ -167,6 +171,7 @@ final class PlayerUpgradesTest {
      * A player whose classic maximum level bytes lie outside the upgrade tables, from {@link #FORCES_PLAYER_OFFSET} on.
      */
     private static final int FORCES_MAXIMUM_PLAYER = 26;
+
     /**
      * The game-context offset of the expansion BYTE, on which the upgrading bits of upgrades {@code 0..7} of player {@code 12} lie.
      */
@@ -184,9 +189,9 @@ final class PlayerUpgradesTest {
      */
     private static final int SECOND_BIT = 2;
     /**
-     * The range of a BYTE upgrade identifier, by which an upgrading bit identifier wraps.
+     * The range of a BYTE upgrade ID, by which an upgrading bit ID wraps.
      */
-    private static final int BYTE_IDENTIFIER_RANGE = 0x100;
+    private static final int BYTE_ID_RANGE = 0x100;
 
     /**
      * Serves a whole game context from a byte array and records the last offset it served.
@@ -233,12 +238,13 @@ final class PlayerUpgradesTest {
         }
     }
 
+
     private static byte @NotNull [] createPayload(int upgradeCount) {
         byte[] payload = new byte[upgradeCount * PlayerTable.SETTINGS_ROWS];
 
-        for (int upgradeIdentifier = 0; upgradeIdentifier < upgradeCount; upgradeIdentifier++) {
-            payload[PlayerTable.SETTINGS_DEFAULT_FIRST_ROW * upgradeCount + upgradeIdentifier]  = (byte) upgradeIdentifier;
-            payload[PlayerTable.SETTINGS_DEFAULT_SECOND_ROW * upgradeCount + upgradeIdentifier] = (byte) (DEFAULT_LEVEL_BASE - upgradeIdentifier);
+        for (int upgradeId = 0; upgradeId < upgradeCount; upgradeId++) {
+            payload[PlayerTable.SETTINGS_DEFAULT_FIRST_ROW * upgradeCount + upgradeId]  = (byte) upgradeId;
+            payload[PlayerTable.SETTINGS_DEFAULT_SECOND_ROW * upgradeCount + upgradeId] = (byte) (DEFAULT_LEVEL_BASE - upgradeId);
         }
 
         for (int sourceIndex = 0; sourceIndex < PlayerTable.PLAYER_SLOTS * upgradeCount; sourceIndex++) {
@@ -258,18 +264,18 @@ final class PlayerUpgradesTest {
         PlayerUpgrades upgrades = PlayerProgressTestUtils.createPlayerUpgrades(true);
         byte[] data = new byte[UPGRADES_DAT_SIZE];
 
-        for (int upgradeIdentifier = 0; upgradeIdentifier < UpgradesDat.UPGRADE_COUNT; upgradeIdentifier++) {
-            data[MAXIMUM_LEVEL_COLUMN_OFFSET + upgradeIdentifier] = (byte) (upgradeIdentifier * MAXIMUM_LEVEL_STEP);
-            upgrades.setLevel(PlayerTable.NEUTRAL_PLAYER_ID, upgradeIdentifier, MAXIMUM_LEVEL);
+        for (int upgradeId = 0; upgradeId < UpgradesDat.UPGRADE_COUNT; upgradeId++) {
+            data[MAXIMUM_LEVEL_COLUMN_OFFSET + upgradeId] = (byte) (upgradeId * MAXIMUM_LEVEL_STEP);
+            upgrades.setLevel(PlayerTable.NEUTRAL_PLAYER_ID, upgradeId, MAXIMUM_LEVEL);
         }
 
         upgrades.initializeDefaults(UpgradesDat.createTypeTable(UpgradesDat.createSchema().parse(data)));
 
         for (int playerIndex = 0; playerIndex < PlayerTable.PLAYER_SLOTS; playerIndex++) {
-            for (int upgradeIdentifier = 0; upgradeIdentifier < UpgradesDat.UPGRADE_COUNT; upgradeIdentifier++) {
-                Assertions.assertEquals(0, upgrades.getLevel(playerIndex, upgradeIdentifier));
-                Assertions.assertEquals((upgradeIdentifier * MAXIMUM_LEVEL_STEP) & BYTE_MASK,
-                                        upgrades.getMaximumLevel(playerIndex, upgradeIdentifier));
+            for (int upgradeId = 0; upgradeId < UpgradesDat.UPGRADE_COUNT; upgradeId++) {
+                Assertions.assertEquals(0, upgrades.getLevel(playerIndex, upgradeId));
+                Assertions.assertEquals((upgradeId * MAXIMUM_LEVEL_STEP) & BYTE_MASK,
+                                        upgrades.getMaximumLevel(playerIndex, upgradeId));
             }
         }
     }
@@ -280,23 +286,23 @@ final class PlayerUpgradesTest {
         PlayerUpgrades expansion = PlayerProgressTestUtils.createPlayerUpgrades(true);
 
         for (int playerIndex = 0; playerIndex < PlayerTable.PLAYER_SLOTS; playerIndex++) {
-            for (int upgradeIdentifier = 0; upgradeIdentifier < UpgradesDat.UPGRADE_COUNT; upgradeIdentifier++) {
-                Assertions.assertEquals(0, expansion.getLevel(playerIndex, upgradeIdentifier));
+            for (int upgradeId = 0; upgradeId < UpgradesDat.UPGRADE_COUNT; upgradeId++) {
+                Assertions.assertEquals(0, expansion.getLevel(playerIndex, upgradeId));
 
-                classic.setLevel(playerIndex, upgradeIdentifier, WIDE_LEVEL);
-                expansion.setLevel(playerIndex, upgradeIdentifier + IDENTIFIER_RANGE, WIDE_LEVEL);
+                classic.setLevel(playerIndex, upgradeId, WIDE_LEVEL);
+                expansion.setLevel(playerIndex, upgradeId + ID_RANGE, WIDE_LEVEL);
 
-                Assertions.assertEquals(upgradeIdentifier < CLASSIC_UPGRADE_COUNT ? MAXIMUM_LEVEL : 0,
-                                        classic.getLevel(playerIndex, upgradeIdentifier));
-                Assertions.assertEquals(MAXIMUM_LEVEL, expansion.getLevel(playerIndex, upgradeIdentifier));
+                Assertions.assertEquals(upgradeId < CLASSIC_UPGRADE_COUNT ? MAXIMUM_LEVEL : 0,
+                                        classic.getLevel(playerIndex, upgradeId));
+                Assertions.assertEquals(MAXIMUM_LEVEL, expansion.getLevel(playerIndex, upgradeId));
             }
         }
 
-        expansion.setLevel(PlayerTable.NEUTRAL_PLAYER_ID, IDENTIFIER_RANGE, NEGATIVE_LEVEL);
+        expansion.setLevel(PlayerTable.NEUTRAL_PLAYER_ID, ID_RANGE, NEGATIVE_LEVEL);
 
         Assertions.assertEquals(MAXIMUM_LEVEL, expansion.getLevel(PlayerTable.NEUTRAL_PLAYER_ID, FIRST_UPGRADE));
 
-        classic.setLevel(NEGATIVE_PLAYER, OUTSIDE_IDENTIFIER, IGNORED_LEVEL);
+        classic.setLevel(NEGATIVE_PLAYER, OUTSIDE_ID, IGNORED_LEVEL);
 
         Assertions.assertThrows(UnsupportedOperationException.class, () -> expansion.setLevel(NEGATIVE_PLAYER, FIRST_UPGRADE, REJECTED_LEVEL));
         Assertions.assertThrows(UnsupportedOperationException.class, () -> expansion.getLevel(OUTSIDE_PLAYER, FIRST_UPGRADE));
@@ -311,14 +317,14 @@ final class PlayerUpgradesTest {
             Assertions.assertTrue(upgrades.applySection(payload, upgradeCount == UpgradesDat.UPGRADE_COUNT, true));
 
             for (int playerIndex = 0; playerIndex < PlayerTable.PLAYER_SLOTS; playerIndex++) {
-                for (int upgradeIdentifier = 0; upgradeIdentifier < upgradeCount; upgradeIdentifier++) {
-                    int sourceIndex = playerIndex * upgradeCount + upgradeIdentifier;
+                for (int upgradeId = 0; upgradeId < upgradeCount; upgradeId++) {
+                    int sourceIndex = playerIndex * upgradeCount + upgradeId;
                     boolean useDefault = sourceIndex % OWN_VALUE_PERIOD != 0;
 
-                    Assertions.assertEquals((useDefault ? DEFAULT_LEVEL_BASE - upgradeIdentifier : PLAYER_LEVEL_BASE + sourceIndex) & BYTE_MASK,
-                                            upgrades.getLevel(playerIndex, upgradeIdentifier));
-                    Assertions.assertEquals((useDefault ? upgradeIdentifier : sourceIndex) & BYTE_MASK,
-                                            upgrades.getMaximumLevel(playerIndex, upgradeIdentifier));
+                    Assertions.assertEquals((useDefault ? DEFAULT_LEVEL_BASE - upgradeId : PLAYER_LEVEL_BASE + sourceIndex) & BYTE_MASK,
+                                            upgrades.getLevel(playerIndex, upgradeId));
+                    Assertions.assertEquals((useDefault ? upgradeId : sourceIndex) & BYTE_MASK,
+                                            upgrades.getMaximumLevel(playerIndex, upgradeId));
                 }
             }
         }
@@ -374,7 +380,7 @@ final class PlayerUpgradesTest {
 
         Assertions.assertEquals(WRITTEN_LEVEL, upgrades.getLevel(PAST_PLAYER, PAST_PLAYER_UPGRADE), "the legacy upgrading bits of player 0");
         Assertions.assertEquals(WRITTEN_LEVEL, upgrades.getLevel(FIRST_PLAYER, PAST_UPGRADE), "the first expansion level of player 1");
-        Assertions.assertEquals(WRITTEN_LEVEL, upgrades.getLevel(FIRST_PLAYER, PAST_UPGRADE + IDENTIFIER_RANGE));
+        Assertions.assertEquals(WRITTEN_LEVEL, upgrades.getLevel(FIRST_PLAYER, PAST_UPGRADE + ID_RANGE));
     }
 
     @Test
@@ -454,7 +460,7 @@ final class PlayerUpgradesTest {
         Assertions.assertTrue(upgrades.isUpgrading(PAST_PLAYER, FIRST_UPGRADE), "the expansion BYTE is the first upgrading byte of player 12");
 
         upgrades.setUpgrading(PAST_PLAYER, FIRST_UPGRADE, false);
-        upgrades.setUpgrading(PAST_PLAYER, SECOND_BIT_UPGRADE + BYTE_IDENTIFIER_RANGE, true);
+        upgrades.setUpgrading(PAST_PLAYER, SECOND_BIT_UPGRADE + BYTE_ID_RANGE, true);
 
         Assertions.assertEquals(SECOND_BIT, context.readContextByte(EXPANSION_OFFSET));
         Assertions.assertFalse(upgrades.isUpgrading(PAST_PLAYER, FIRST_UPGRADE));

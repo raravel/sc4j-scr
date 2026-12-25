@@ -1,6 +1,6 @@
 package org.fogofwarlabs.sc4j.scr.net.lan;
 
-import org.fogofwarlabs.sc4j.engine.net.lobby.MapFolders;
+import org.fogofwarlabs.sc4j.engine.map.storage.MapFolders;
 import org.fogofwarlabs.sc4j.scr.content.ScrRaceIds;
 import org.fogofwarlabs.sc4j.scr.core.test.ExternalInput;
 import org.fogofwarlabs.sc4j.scr.core.test.RequiresInstallation;
@@ -15,6 +15,7 @@ import org.fogofwarlabs.sc4j.scr.net.provider.ProviderPeer;
 import org.fogofwarlabs.sc4j.scr.net.provider.ProviderSession;
 import org.fogofwarlabs.sc4j.scr.net.provider.ProviderTestResources;
 import org.fogofwarlabs.sc4j.scr.net.proxy.GameProxySocket;
+import org.fogofwarlabs.sc4j.scr.net.room.ScrGameRoom;
 import org.jetbrains.annotations.NotNull;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
@@ -27,7 +28,7 @@ import java.util.*;
 /**
  * Replays recorded lobby traffic against a joiner's and a host's {@link LanLobby}: each sends the native messages and
  * commands in the native order, the host's lobby rebuilds the recorded game statistics from its slot counts, and the joiner
- * takes the identifier the host assigned and records the host's first command at the native replay frame.
+ * takes the ID the host assigned and records the host's first command at the native replay frame.
  */
 final class LanLobbyTest {
     private static final int CLOCK_BASE = 10_000_000;
@@ -108,8 +109,6 @@ final class LanLobbyTest {
     private static final int ZERG_RACE = 0;
     private static final int TERRAN_RACE = 1;
 
-    private static final int STATE_GAME = 9;
-
     private static final int KEEP_ALIVE = 0x05;
     private static final int START_GAME = 0x3C;
     private static final int SAVED_DATA = 0x48;
@@ -129,7 +128,7 @@ final class LanLobbyTest {
         byte[] payload = packet.getPayloadBytes();
 
         if (payload.length > 0 && payload[0] == LanLobby.MESSAGE_PLAYER_INFORMATION) {
-            // The BattleTag field (6..0x69) and the region are not compared: sc4j has no BattleTag.
+            // The BattleTag field (6..0x69) and the region are not compared: SC4J has no BattleTag.
             for (int index = BATTLE_TAG_OFFSET; index < LanLobby.PLAYER_INFORMATION_NAME_OFFSET; index++) {
                 payload[index] = 0;
             }
@@ -232,7 +231,7 @@ final class LanLobbyTest {
                 }
 
                 // At state 9 the game takes the turn stream over.
-                if (lobby.getState() != STATE_GAME) {
+                if (lobby.getState() != ScrGameRoom.State.GAME) {
                     lobby.update();
                 }
             }
@@ -258,7 +257,7 @@ final class LanLobbyTest {
         Assertions.assertFalse(lobby.isTimedOut());
 
         // The host's start (0x3c) and saved data (0x48) reached the joiner: its countdown ended with the host's seed.
-        Assertions.assertEquals(STATE_GAME, lobby.getState());
+        Assertions.assertEquals(ScrGameRoom.State.GAME, lobby.getState());
         Assertions.assertEquals(SEED, lobby.getSeed());
 
         // The lobby's last turn was 321 and it consumed through 319 (320 and 321 in transit): the game start step
@@ -314,12 +313,12 @@ final class LanLobbyTest {
             }
 
             // Start at the recorded outgoing-turn boundary.
-            if (lobby.getState() == LanLobby.STATE_LOBBY &&
+            if (lobby.getState() == ScrGameRoom.State.LOBBY &&
                 session.getSelf().getChannel(ProviderPacket.TURN).getNextOutgoingSequence() == HOST_START_TURN) {
                 Assertions.assertTrue(lobby.startGame());
             }
 
-            if (lobby.getState() != STATE_GAME) {
+            if (lobby.getState() != ScrGameRoom.State.GAME) {
                 lobby.update();
             }
         }
@@ -349,7 +348,7 @@ final class LanLobbyTest {
         Assertions.assertEquals(findCommandTurn(nativePackets, SAVED_DATA), findCommandTurn(sent, SAVED_DATA));
 
         // The countdown ended within the fixture: the game started with the seed of the saved data.
-        Assertions.assertEquals(STATE_GAME, lobby.getState());
+        Assertions.assertEquals(ScrGameRoom.State.GAME, lobby.getState());
         Assertions.assertEquals(SEED, lobby.getSeed());
 
         // The lobby's last turn was 321 and it consumed through 319 (320 and 321 in transit): the game start step
@@ -381,7 +380,7 @@ final class LanLobbyTest {
 
         // The captured lobby's observer records are closed: the observer limit becomes 0, as the captured statistics carry.
         Assertions.assertEquals(GAME_STATISTICS, session.getGameStatistics());
-        Assertions.assertTrue(lobby.setSlotState(JOINER_SLOT, LanLobby.SLOT_CLOSED));
+        Assertions.assertTrue(lobby.setSlotState(JOINER_SLOT, LobbyTable.SLOT_CLOSED));
 
         for (int time = 0; time < SLOT_CHANGE_MILLISECONDS && lobby.getRecord(JOINER_SLOT).getType() != CLOSED_TYPE; time++) {
             clock.now = CLOCK_BASE + time;
@@ -394,10 +393,10 @@ final class LanLobbyTest {
     }
 
     /**
-     * Checks the assigned provider identifier, self and host peers, and corresponding lobby records.
+     * Checks the assigned provider ID, self and host peers, and corresponding lobby records.
      */
     @Test
-    void joiner_identifier_is_the_one_the_captured_host_assigned() throws Exception {
+    void joiner_id_is_the_one_the_captured_host_assigned() throws Exception {
         List<ProviderTestResources.CapturedPacket> capture = ProviderTestResources.readGameStart();
         ProviderPacket information = null;
 
@@ -442,14 +441,14 @@ final class LanLobbyTest {
         }
 
         Assertions.assertEquals(ProviderSession.JoinState.JOINED, session.getJoinState());
-        Assertions.assertEquals(JOINER_PLAYER, session.getLocalIdentifier());
-        Assertions.assertEquals(JOINER_PLAYER, session.getSelf().getIdentifier());
+        Assertions.assertEquals(JOINER_PLAYER, session.getLocalId());
+        Assertions.assertEquals(JOINER_PLAYER, session.getSelf().getId());
         Assertions.assertFalse(session.getSelf().isHost());
 
         List<ProviderPeer> hosts = session.getPeers().stream().filter(ProviderPeer::isHost).toList();
 
         Assertions.assertEquals(1, hosts.size());
-        Assertions.assertEquals(HOST_PLAYER, hosts.getFirst().getIdentifier());
+        Assertions.assertEquals(HOST_PLAYER, hosts.getFirst().getId());
         Assertions.assertNotNull(lobby);
         Assertions.assertEquals(HOST_PLAYER, lobby.getRecord(HOST_PLAYER).getPlayerId());
         Assertions.assertEquals(JOINER_PLAYER, lobby.getRecord(JOINER_PLAYER).getPlayerId());
@@ -494,7 +493,7 @@ final class LanLobbyTest {
                 continue;
             }
 
-            if (lobby.getState() != STATE_GAME) {
+            if (lobby.getState() != ScrGameRoom.State.GAME) {
                 if (time == FIRST_RACE_REQUEST || time == SECOND_RACE_REQUEST) {
                     lobby.changeRace(time < BETWEEN_RACE_REQUESTS ? ScrRaceIds.ZERG : ScrRaceIds.TERRAN);
                 }
@@ -505,10 +504,10 @@ final class LanLobbyTest {
             }
 
             if (game == null) {
-                // The joiner's own lobby table resolves with the host's seed; it plays its own record (identifier 1).
-                game = new LiveGame(lobby.createGameSetup(mapData, GameSpeed.FASTEST, true), lobby.getSeed(), session.getLocalIdentifier());
+                // The joiner's own lobby table resolves with the host's seed; it plays its own record (ID 1).
+                game = new LiveGame(lobby.createGameSetup(mapData, GameSpeed.FASTEST, true), lobby.getSeed(), session.getLocalId());
                 game.attachNetwork(new LanTurnTransport(session, () -> {
-                }), GAME_TURNS_IN_TRANSIT, true);
+                }), GAME_TURNS_IN_TRANSIT);
             }
 
             if (game.exchangeTurn(frame)) {
@@ -518,7 +517,7 @@ final class LanLobbyTest {
 
         Assertions.assertNotNull(game);
 
-        // Game 1's replay: the joiner (Terran) in slot 1 of force 2, the host (Zerg) in slot 0, colors [7,3,1,5,6,2,4,0].
+        // Game 1's replay: the joiner (Terran) in slot 1 of force 2, the host (Zerg) in slot 0, colours [7,3,1,5,6,2,4,0].
         ReplayHeader header = game.getReplay().getHeader();
 
         Assertions.assertEquals(JOINER_PLAYER, game.getLocalPlayer());

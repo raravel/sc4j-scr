@@ -11,6 +11,7 @@ import org.jetbrains.annotations.Nullable;
 public final class SpellCastEvent extends SimulationEvent {
     private final @NotNull SimulationUnit caster;
     private final int technology;
+
     private final @Nullable SimulationUnit target;
     private final int positionX;
     private final int positionY;
@@ -27,9 +28,10 @@ public final class SpellCastEvent extends SimulationEvent {
     public SpellCastEvent(@NotNull SimulationUnit caster, int technology, @Nullable SimulationUnit target, int positionX, int positionY) {
         this.caster     = caster;
         this.technology = technology;
-        this.target     = target;
-        this.positionX  = positionX;
-        this.positionY  = positionY;
+
+        this.target    = target;
+        this.positionX = positionX;
+        this.positionY = positionY;
     }
 
     /**

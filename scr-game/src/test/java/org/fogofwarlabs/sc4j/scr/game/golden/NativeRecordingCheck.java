@@ -61,6 +61,7 @@ final class NativeRecordingCheck {
     static final class Result {
         private final @NotNull Map<String, Long> firstDifferences;
         private final @NotNull Map<String, Long> differingFrames;
+
         private final long comparedFrames;
         private final @NotNull String detail;
 
@@ -69,8 +70,9 @@ final class NativeRecordingCheck {
                        @NotNull String detail) {
             this.firstDifferences = firstDifferences;
             this.differingFrames  = differingFrames;
-            this.comparedFrames   = comparedFrames;
-            this.detail           = detail;
+
+            this.comparedFrames = comparedFrames;
+            this.detail         = detail;
         }
 
         /**

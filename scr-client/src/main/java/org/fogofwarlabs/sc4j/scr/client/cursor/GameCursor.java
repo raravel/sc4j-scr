@@ -4,7 +4,7 @@ import org.fogofwarlabs.sc4j.base.exception.Exceptions;
 import org.fogofwarlabs.sc4j.engine.client.cursor.CursorSurface;
 import org.fogofwarlabs.sc4j.engine.client.display.DetailSet;
 import org.fogofwarlabs.sc4j.engine.resource.graphics.Picture;
-import org.fogofwarlabs.sc4j.scr.data.format.casc.CascStorage;
+import org.fogofwarlabs.sc4j.scr.data.resource.ScrResourceProvider;
 import org.fogofwarlabs.sc4j.scr.render.OverlayPass;
 import org.fogofwarlabs.sc4j.scr.render.ui.InterfaceAssets;
 import org.fogofwarlabs.sc4j.scr.render.ui.InterfaceImage;
@@ -23,7 +23,7 @@ import java.util.function.Function;
 import java.util.function.Supplier;
 
 /**
- * Displays animated cursor frames through a platform cursor surface or the frame renderer. The classic frame layout places each decoded image inside
+ * Displays animated cursor frames through a platform cursor surface or the frame renderer. The SD GRP frame layout places each decoded image inside
  * the cursor box at its hot spot; surface pictures use nearest or bilinear sampling.
  * <p>
  * Every screen places its cursor while it draws ({@link #place}); the present draws the last placed cursor once, over the whole frame and the status
@@ -56,7 +56,7 @@ public final class GameCursor implements AutoCloseable {
     private static final int OPAQUE_WHITE = 0xFFFFFFFF;
 
     /**
-     * The classic {@code .grp} header size: frame count, canvas width and height; {@code 8} bytes per frame follow (left, top, width, height, data
+     * The SD GRP header size: frame count, canvas width and height; {@code 8} bytes per frame follow (left, top, width, height, data
      * offset).
      */
     private static final int HEADER_SIZE = 6;
@@ -138,7 +138,7 @@ public final class GameCursor implements AutoCloseable {
          *
          * @param assets        the interface assets of the current set
          * @param qualityPrefix the quality prefix of the current set
-         * @param name          the classic cursor name
+         * @param name          the cursor name
          * @param frame         the frame
          * @param scale         the window pixels per interface pixel of the picture
          * @return {@code true} if this picture shows the cursor frame, {@code false} otherwise
@@ -152,7 +152,7 @@ public final class GameCursor implements AutoCloseable {
     /**
      * Reads the cursor hot spot as horizontal and vertical fractions of its layout box.
      *
-     * @param name the classic cursor asset name
+     * @param name the cursor name
      * @return the horizontal and vertical fractions
      */
     public static float @NotNull [] getHotSpot(@NotNull String name) {
@@ -162,7 +162,7 @@ public final class GameCursor implements AutoCloseable {
     /**
      * Finds the shared cursor hot spot of {@link #getHotSpot}; callers must not modify it.
      *
-     * @param name the classic cursor asset name
+     * @param name the cursor name
      * @return the horizontal and vertical fractions
      */
     private static float @NotNull [] findHotSpot(@NotNull String name) {
@@ -300,7 +300,7 @@ public final class GameCursor implements AutoCloseable {
         }
     }
 
-    private final @NotNull CascStorage storage;
+    private final @NotNull ScrResourceProvider resources;
     private final @NotNull InterfaceRenderer renderer;
 
     private final @NotNull InterfaceImageCache images;
@@ -346,12 +346,12 @@ public final class GameCursor implements AutoCloseable {
     /**
      * Creates a {@link GameCursor} instance.
      *
-     * @param storage  the installed game storage (the classic cursor headers)
-     * @param renderer the interface renderer the cursor is drawn with
+     * @param resources the installation's resources (the SD cursor GRP headers)
+     * @param renderer  the interface renderer the cursor is drawn with
      */
-    public GameCursor(@NotNull CascStorage storage, @NotNull InterfaceRenderer renderer) {
-        this.storage  = storage;
-        this.renderer = renderer;
+    public GameCursor(@NotNull ScrResourceProvider resources, @NotNull InterfaceRenderer renderer) {
+        this.resources = resources;
+        this.renderer  = renderer;
 
         this.images       = new InterfaceImageCache(renderer);
         this.layouts      = new HashMap<>();
@@ -374,7 +374,7 @@ public final class GameCursor implements AutoCloseable {
     }
 
     /**
-     * Sets the platform pointer that shows the cursor from now on ({@code null}: draw it into the frame). The previous surface is not closed.
+     * Sets the platform pointer that shows the cursor, or {@code null} to draw the cursor into the frame. The previous surface is not closed.
      *
      * @param surface the platform pointer, or {@code null}
      */
@@ -394,11 +394,10 @@ public final class GameCursor implements AutoCloseable {
     }
 
     /**
-     * Returns the frame layout of a cursor from its classic {@code cursor/<name>.grp} header, read once per name.
+     * Returns the frame layout of a cursor from its SD {@code cursor/<name>.grp} header, read once per name.
      *
-     * @param name the classic cursor asset name
-     * @return the width and height of the union of the frame rectangles, then each frame's offset from the union's corner; empty if no valid layout
-     * could be read
+     * @param name the cursor name
+     * @return the width and height of the union of the frame rectangles, then each frame's offset in it; empty without a valid layout
      */
     private int @NotNull [] getLayout(@NotNull String name) {
         return this.layouts.computeIfAbsent(name, this.layoutReader);
@@ -406,7 +405,7 @@ public final class GameCursor implements AutoCloseable {
 
     private int @NotNull [] readLayout(@NotNull String name) {
         try {
-            byte[] data = this.storage.readFile(SHEET_FOLDER + name + CLASSIC_SHEET_SUFFIX);
+            byte[] data = this.resources.readFile(SHEET_FOLDER + name + CLASSIC_SHEET_SUFFIX);
             int count = Byte.toUnsignedInt(data[FRAME_COUNT_LOW_BYTE_INDEX]) | Byte.toUnsignedInt(data[FRAME_COUNT_HIGH_BYTE_INDEX]) << Byte.SIZE;
 
             if (count == 0 || HEADER_SIZE + FRAME_RECORD_SIZE * count > data.length) {
@@ -450,7 +449,7 @@ public final class GameCursor implements AutoCloseable {
 
 
     /**
-     * Makes the platform pointer invisible over the window, for frames that show no cursor; without a surface there is nothing to do.
+     * Hides the platform pointer over the window for frames that show no cursor; does nothing without a surface.
      */
     public void hide() {
         if (this.surface != null) {
@@ -462,7 +461,7 @@ public final class GameCursor implements AutoCloseable {
      * Places the cursor of the frame being drawn, replacing a cursor placed earlier in the same frame; the present draws it ({@link #drawPlaced}).
      *
      * @param assets       the interface assets of the current set (the sheet is read with its quality prefix)
-     * @param name         the classic cursor name
+     * @param name         the cursor name
      * @param screenX      the pointer column in framebuffer pixels
      * @param screenY      the pointer row in framebuffer pixels
      * @param scale        the framebuffer pixels per interface pixel
@@ -499,7 +498,7 @@ public final class GameCursor implements AutoCloseable {
      * Draws a cursor: hands its picture to the platform pointer when one shows the cursor, else draws it into the frame.
      *
      * @param assets       the interface assets of the current set (the sheet is read with its quality prefix)
-     * @param name         the classic cursor name
+     * @param name         the cursor name
      * @param screenX      the pointer column in framebuffer pixels
      * @param screenY      the pointer row in framebuffer pixels
      * @param scale        the framebuffer pixels per interface pixel
@@ -553,7 +552,7 @@ public final class GameCursor implements AutoCloseable {
     }
 
     /**
-     * @param name the classic cursor name
+     * @param name the cursor name
      * @return the sheet path of the cursor, built again only when another cursor is drawn
      */
     private @NotNull String getSheetPath(@NotNull String name) {
@@ -570,7 +569,7 @@ public final class GameCursor implements AutoCloseable {
      * the first time the platform pointer shows its key.
      *
      * @param assets       the interface assets of the current set
-     * @param name         the classic cursor name
+     * @param name         the cursor name
      * @param sheet        the sheet path of the cursor
      * @param frame        the frame
      * @param pictureScale the window pixels per interface pixel of the picture
@@ -613,48 +612,48 @@ public final class GameCursor implements AutoCloseable {
      * {@code try}-with-resources statement.
      *
      * @apiNote While this interface method is declared to throw {@code
-     * Exception}, implementers are <em>strongly</em> encouraged to
-     * declare concrete implementations of the {@code close} method to
-     * throw more specific exceptions, or to throw no exception at all
-     * if the close operation cannot fail.
+     *         Exception}, implementers are <em>strongly</em> encouraged to
+     *         declare concrete implementations of the {@code close} method to
+     *         throw more specific exceptions, or to throw no exception at all
+     *         if the close operation cannot fail.
      *
-     * <p>
-     * Cases where the close operation may fail require careful
-     * attention by implementers. It is strongly advised to relinquish
-     * the underlying resources and to internally <em>mark</em> the
-     * resource as closed, prior to throwing the exception. The {@code
-     * close} method is unlikely to be invoked more than once and so
-     * this ensures that the resources are released in a timely manner.
-     * Furthermore it reduces problems that could arise when the resource
-     * wraps, or is wrapped, by another resource.
+     *         <p>
+     *         Cases where the close operation may fail require careful
+     *         attention by implementers. It is strongly advised to relinquish
+     *         the underlying resources and to internally <em>mark</em> the
+     *         resource as closed, prior to throwing the exception. The {@code
+     *         close} method is unlikely to be invoked more than once and so
+     *         this ensures that the resources are released in a timely manner.
+     *         Furthermore it reduces problems that could arise when the resource
+     *         wraps, or is wrapped, by another resource.
      *
-     * <p>
-     * <em>Implementers of this interface are also strongly advised
-     * to not have the {@code close} method throw {@link
-     * InterruptedException}.</em>
+     *         <p>
+     *         <em>Implementers of this interface are also strongly advised
+     *         to not have the {@code close} method throw {@link
+     *         InterruptedException}.</em>
      *
-     * <p>
-     * This exception interacts with a thread's interrupted status,
-     * and runtime misbehavior is likely to occur if an {@code
-     * InterruptedException} is {@linkplain Throwable#addSuppressed
-     * suppressed}.
+     *         <p>
+     *         This exception interacts with a thread's interrupted status,
+     *         and runtime misbehavior is likely to occur if an {@code
+     *         InterruptedException} is {@linkplain Throwable#addSuppressed
+     *         suppressed}.
      *
-     * <p>
-     * More generally, if it would cause problems for an
-     * exception to be suppressed, the {@code AutoCloseable.close}
-     * method should not throw it.
+     *         <p>
+     *         More generally, if it would cause problems for an
+     *         exception to be suppressed, the {@code AutoCloseable.close}
+     *         method should not throw it.
      *
-     * <p>
-     * Note that unlike the {@link Closeable#close close}
-     * method of {@link Closeable}, this {@code close} method
-     * is <em>not</em> required to be idempotent.  In other words,
-     * calling this {@code close} method more than once may have some
-     * visible side effect, unlike {@code Closeable.close} which is
-     * required to have no effect if called more than once.
+     *         <p>
+     *         Note that unlike the {@link Closeable#close close}
+     *         method of {@link Closeable}, this {@code close} method
+     *         is <em>not</em> required to be idempotent.  In other words,
+     *         calling this {@code close} method more than once may have some
+     *         visible side effect, unlike {@code Closeable.close} which is
+     *         required to have no effect if called more than once.
      *
-     * <p>
-     * However, implementers of this interface are strongly encouraged
-     * to make their {@code close} methods idempotent.
+     *         <p>
+     *         However, implementers of this interface are strongly encouraged
+     *         to make their {@code close} methods idempotent.
      * @implSpec Releases cached image textures; the supplied cursor surface remains borrowed.
      */
     @Override

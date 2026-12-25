@@ -1,6 +1,6 @@
 package org.fogofwarlabs.sc4j.scr.game.save;
 
-import org.fogofwarlabs.sc4j.engine.save.SaveSummary;
+import org.fogofwarlabs.sc4j.engine.file.GameFileSummary;
 import org.fogofwarlabs.sc4j.scr.game.test.GameTestResources;
 import org.jetbrains.annotations.NotNull;
 import org.junit.jupiter.api.Assertions;
@@ -27,23 +27,23 @@ final class ScrSaveFormatTest {
     void read_summary_should_return_the_title_frame_and_players_of_the_saved_game() throws IOException {
         byte[] contents = GameTestResources.readAllBytes(GameTestResources.SAVE_SINGLE_PLAYER_WITH_COMPUTER);
         SaveGameDescription description = SaveGameFile.parse(contents).getDescription();
-        SaveSummary summary = this.format.readSummary(contents);
+        GameFileSummary summary = this.format.readSummary(contents);
 
-        Assertions.assertTrue(this.format.isSave(contents));
+        Assertions.assertTrue(this.format.matches(contents));
         Assertions.assertEquals("snx", this.format.getFileExtension());
         Assertions.assertEquals("mlx", new ScrSaveFormat(SaveGameKind.MULTIPLAYER).getFileExtension());
         Assertions.assertEquals(description.getScenarioTitle(), summary.getMapName());
         Assertions.assertEquals(description.getPlayers().size(), summary.getPlayerCount());
-        Assertions.assertTrue(summary.getFrame() > 0, () -> "frame " + summary.getFrame());
+        Assertions.assertTrue(summary.getTick() > 0, () -> "frame " + summary.getTick());
     }
 
     @Test
     void is_save_should_refuse_content_of_another_kind() throws IOException {
         byte[] contents = GameTestResources.readAllBytes(GameTestResources.SAVE_SINGLE_PLAYER_WITH_COMPUTER);
 
-        Assertions.assertFalse(this.format.isSave("SC4S engine save".getBytes(StandardCharsets.US_ASCII)));
-        Assertions.assertFalse(this.format.isSave(new byte[0]));
-        Assertions.assertFalse(this.format.isSave(Arrays.copyOf(contents, TRUNCATED_LENGTH)));
+        Assertions.assertFalse(this.format.matches("SC4S engine save".getBytes(StandardCharsets.US_ASCII)));
+        Assertions.assertFalse(this.format.matches(new byte[0]));
+        Assertions.assertFalse(this.format.matches(Arrays.copyOf(contents, TRUNCATED_LENGTH)));
         Assertions.assertThrows(IOException.class, () -> this.format.readSummary("not a saved game".getBytes(StandardCharsets.US_ASCII)));
     }
 }

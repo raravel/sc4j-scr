@@ -1,7 +1,8 @@
 package org.fogofwarlabs.sc4j.scr.game.ai;
 
+import org.fogofwarlabs.sc4j.base.collection.FrozenSlotTable;
 import org.fogofwarlabs.sc4j.base.exception.Exceptions;
-import org.fogofwarlabs.sc4j.engine.computer.ComputerInstructionRegistry;
+import org.fogofwarlabs.sc4j.engine.content.type.OrderType;
 import org.fogofwarlabs.sc4j.scr.content.*;
 import org.fogofwarlabs.sc4j.scr.game.player.*;
 import org.fogofwarlabs.sc4j.scr.game.resource.ResourceAreas;
@@ -17,18 +18,19 @@ import java.io.UncheckedIOException;
 import java.nio.ByteBuffer;
 
 /**
- * Interprets {@code 100} script records in their intrusive active/free order.
+ * Runs the AI scripts of the computer players in a pool of {@code 100} script records, linked in an active list and a free list.
  * <p>
- * The engine instruction registry holds the instruction of every opcode BYTE {@code 0x00..0x70} (see {@link ComputerScriptOpcodes}); the
- * interpreter finds the opcode it reads there and executes it with its one {@link ScrComputerScriptContext}. Operand reads check the
- * following byte before advancing the program counter.
+ * The instruction table ({@link FrozenSlotTable}) holds the instruction of every opcode BYTE {@code 0x00..0x70} (see
+ * {@link ComputerScriptOpcodes}); the interpreter finds the opcode it reads there and executes it with its one {@link ScrComputerScriptContext}.
+ * Operand reads check the following byte before advancing the program counter.
  * <p>
  * Each record holds a program counter, a wait, an owner, a rectangle, its center, a town and flags. Flag bit
  * {@link #FLAG_EXPANSION} selects the expansion program and bit {@link #FLAG_RELEASE} requests release.
  */
 final class ComputerScripts {
     /**
-     * The saved script record and the sections it fills.
+     * The size of a saved script record, of the saved record section (the records, then the free head DWORD) and of the saved head section
+     * (two DWORDs, the first active record in the second).
      */
     static final int SAVED_RECORD_SIZE = 0x34;
     static final int SAVED_RECORDS_SIZE = ComputerScripts.RECORD_COUNT * SAVED_RECORD_SIZE + Integer.BYTES;
@@ -185,7 +187,7 @@ final class ComputerScripts {
     private final @NotNull Game game;
 
     private final @NotNull ComputerScriptProgram program;
-    private final @NotNull ComputerInstructionRegistry<ComputerScriptInstruction> instructions;
+    private final @NotNull FrozenSlotTable<ComputerScriptInstruction> instructions;
     private final @NotNull ScrComputerScriptContext context;
 
     private final int @NotNull [] next;
@@ -202,10 +204,12 @@ final class ComputerScripts {
     private final int @NotNull [] bottom;
     private final int @NotNull [] centerX;
     private final int @NotNull [] centerY;
+
     private final @Nullable ComputerTown @NotNull [] towns;
 
     private int firstFree;
     private int firstActive;
+
     /**
      * The single return address shared by opcodes {@code call} and {@code return} of every record.
      */
@@ -238,7 +242,8 @@ final class ComputerScripts {
         this.bottom  = new int[RECORD_COUNT];
         this.centerX = new int[RECORD_COUNT];
         this.centerY = new int[RECORD_COUNT];
-        this.towns   = new ComputerTown[RECORD_COUNT];
+
+        this.towns = new ComputerTown[RECORD_COUNT];
 
         for (int index = 0; index < RECORD_COUNT; index++) {
             this.next[index]     = index == RECORD_COUNT - 1 ? NONE : index + 1;
@@ -247,7 +252,15 @@ final class ComputerScripts {
 
         this.firstFree   = 0;
         this.firstActive = NONE;
-        this.callReturn  = 0;
+
+        this.callReturn = 0;
+    }
+
+    /**
+     * @return the script programs, whose buffers the state snapshot holds ({@link ComputerScriptProgram#writeSnapshot})
+     */
+    @NotNull ComputerScriptProgram getProgram() {
+        return this.program;
     }
 
     /**
@@ -274,9 +287,25 @@ final class ComputerScripts {
     }
 
     /**
+     * @return the return address shared by opcodes {@code call} and {@code return} of every record
+     */
+    int getCallReturn() {
+        return this.callReturn;
+    }
+
+    /**
+     * Sets the return address shared by opcodes {@code call} and {@code return} of every record.
+     *
+     * @param callReturn the script offset
+     */
+    void setCallReturn(int callReturn) {
+        this.callReturn = callReturn;
+    }
+
+    /**
      * Issues patrol orders to movable owned units in the script location, targeting the general-command rectangle center.
      */
-    private void issuePatrolOrders(@NotNull ComputerPlayerPhase phase, int scriptIndex) {
+    private void issuePatrolOrders(@NotNull ComputerPlayerPhase phase, int scriptIndex, int instructionLimit) {
         int owner = this.owners[scriptIndex];
         int[] rectangle = phase.getPlayer(owner).getGeneralCommandRectangle();
         int positionX = rectangle[LOCATION_LEFT] + (rectangle[LOCATION_RIGHT] - rectangle[LOCATION_LEFT]) / LOCATION_CENTER_DIVISOR;
@@ -285,13 +314,7 @@ final class ComputerScripts {
         for (Unit unit : this.game.getComputerTerrain().collectRectangle(this.left[scriptIndex], this.top[scriptIndex],
                                                                          this.right[scriptIndex], this.bottom[scriptIndex])) {
             if (unit.getOwnerIndex() == owner && (unit.getStatus() & UnitStatusFlags.CAN_MOVE) != 0) {
-                this.game.getOrders().issue(unit,
-                                            ScrOrderIds.PATROL,
-                                            null,
-                                            positionX, positionY,
-                                            ScrUnitIds.NONE,
-                                            false,
-                                            phase.getInstructionLimit());
+                this.game.getComputerOrders().assignOrder(unit, ScrOrders.PATROL, null, positionX, positionY, instructionLimit);
             }
         }
     }
@@ -299,7 +322,7 @@ final class ComputerScripts {
     /**
      * Issues transport-entry orders to owned units in the script location, selecting the nearest owned transport that can load each unit.
      */
-    private void issueEnterTransportOrders(@NotNull ComputerPlayerPhase phase, int scriptIndex) {
+    private void issueEnterTransportOrders(int scriptIndex, int instructionLimit) {
         int owner = this.owners[scriptIndex];
 
         for (Unit unit : this.game.getComputerTerrain().collectRectangle(this.left[scriptIndex], this.top[scriptIndex],
@@ -314,7 +337,7 @@ final class ComputerScripts {
                                                                                      this.game.getUnitTransport().canLoad(candidate, unit));
 
             if (transport != null) {
-                this.issueTargetOrder(unit, ScrOrderIds.ENTER_TRANSPORT, transport, phase.getInstructionLimit());
+                this.assignTargetOrder(unit, ScrOrders.ENTER_TRANSPORT, transport, instructionLimit);
             }
         }
     }
@@ -322,26 +345,27 @@ final class ComputerScripts {
     /**
      * Issues unload orders to owned transports in the script location, targeting each transport itself.
      */
-    private void issueUnloadTransportOrders(@NotNull ComputerPlayerPhase phase, int scriptIndex) {
+    private void issueUnloadTransportOrders(int scriptIndex, int instructionLimit) {
         int owner = this.owners[scriptIndex];
 
         for (Unit unit : this.game.getComputerTerrain().collectRectangle(this.left[scriptIndex], this.top[scriptIndex],
                                                                          this.right[scriptIndex], this.bottom[scriptIndex])) {
             if (unit.getOwnerIndex() == owner && this.game.getUnitQueries().isTransport(unit)) {
-                this.issueTargetOrder(unit, ScrOrderIds.MOVE_UNLOAD, unit, phase.getInstructionLimit());
+                this.assignTargetOrder(unit, ScrOrders.MOVE_UNLOAD, unit, instructionLimit);
             }
         }
     }
 
     /**
-     * Issues the order with a unit target at its sprite position and no target type.
+     * Gives a unit of a script's owner the script's order with a unit target at its sprite position and no target type
+     * ({@link ComputerOrders#assignOrder(Unit, OrderType, Unit, int, int, int)}).
      *
      * @throws IllegalStateException if the target unit has no sprite
      */
-    private void issueTargetOrder(@NotNull Unit unit, int orderIdentifier, @NotNull Unit targetUnit, int instructionLimit) {
+    private void assignTargetOrder(@NotNull Unit unit, @NotNull OrderType orderType, @NotNull Unit targetUnit, int instructionLimit) {
         Sprite sprite = targetUnit.requireSprite();
 
-        this.game.getOrders().issue(unit, orderIdentifier, targetUnit, sprite.getX(), sprite.getY(), ScrUnitIds.NONE, false, instructionLimit);
+        this.game.getComputerOrders().assignOrder(unit, orderType, targetUnit, sprite.getX(), sprite.getY(), instructionLimit);
     }
 
     /**
@@ -351,7 +375,10 @@ final class ComputerScripts {
      *
      * @throws IllegalStateException if the ready Silo has no missile
      */
-    private void issueNuclearStrikeOrder(@NotNull ComputerPlayerPhase phase, int scriptIndex, boolean useLocationBounds, int positionX, int positionY) {
+    private void issueNuclearStrikeOrder(@NotNull ComputerPlayerPhase phase,
+                                         int scriptIndex,
+                                         boolean useLocationBounds, int positionX, int positionY,
+                                         int instructionLimit) {
         int owner = this.owners[scriptIndex];
         Unit ghost = this.findCaster(owner, ScrUnitIds.TERRAN_GHOST, 0);
 
@@ -365,8 +392,6 @@ final class ComputerScripts {
             return;
         }
 
-        int instructionLimit = phase.getInstructionLimit();
-
         if (useLocationBounds) {
             Unit target = ComputerSpells.findNukeTarget(phase,
                                                         this.game,
@@ -375,19 +400,16 @@ final class ComputerScripts {
                                                         this.right[scriptIndex], this.bottom[scriptIndex]);
 
             if (target != null) {
-                this.issueTargetOrder(ghost, ScrOrderIds.NUKE_PAINT, target, instructionLimit);
+                this.assignTargetOrder(ghost, ScrOrders.NUKE_PAINT, target, instructionLimit);
             } else {
-                this.game.getOrders().issue(ghost,
-                                            ScrOrderIds.NUKE_PAINT,
-                                            null,
-                                            (this.left[scriptIndex] + this.right[scriptIndex]) / LOCATION_CENTER_DIVISOR,
-                                            (this.top[scriptIndex] + this.bottom[scriptIndex]) / LOCATION_CENTER_DIVISOR,
-                                            ScrUnitIds.NONE,
-                                            false,
-                                            instructionLimit);
+                this.game.getComputerOrders().assignOrder(ghost, ScrOrders.NUKE_PAINT,
+                                                          null,
+                                                          (this.left[scriptIndex] + this.right[scriptIndex]) / LOCATION_CENTER_DIVISOR,
+                                                          (this.top[scriptIndex] + this.bottom[scriptIndex]) / LOCATION_CENTER_DIVISOR,
+                                                          instructionLimit);
             }
         } else {
-            this.game.getOrders().issue(ghost, ScrOrderIds.NUKE_PAINT, null, positionX, positionY, ScrUnitIds.NONE, false, instructionLimit);
+            this.game.getComputerOrders().assignOrder(ghost, ScrOrders.NUKE_PAINT, null, positionX, positionY, instructionLimit);
         }
 
         Unit missile = silo.getSiloNuke();
@@ -404,7 +426,9 @@ final class ComputerScripts {
      *
      * @throws NullPointerException if the world was built without game data
      */
-    private void issueSpellOrderAtLocationCenter(int scriptIndex, int casterType, int technology, int orderType, int instructionLimit) {
+    private void issueSpellOrderAtLocationCenter(int scriptIndex,
+                                                 int casterType, int technology, @NotNull OrderType orderType,
+                                                 int instructionLimit) {
         int energy = this.game.requireGameData().getTechTypes().getEnergyCost(technology);
         Unit caster = this.findCaster(this.owners[scriptIndex], casterType, energy);
 
@@ -415,7 +439,7 @@ final class ComputerScripts {
         int positionX = this.left[scriptIndex] + (this.right[scriptIndex] - this.left[scriptIndex]) / LOCATION_CENTER_DIVISOR;
         int positionY = this.top[scriptIndex] + (this.bottom[scriptIndex] - this.top[scriptIndex]) / LOCATION_CENTER_DIVISOR;
 
-        this.game.getOrders().issue(caster, orderType, null, positionX, positionY, ScrUnitIds.NONE, false, instructionLimit);
+        this.game.getComputerOrders().assignOrder(caster, orderType, null, positionX, positionY, instructionLimit);
     }
 
     /**
@@ -441,34 +465,34 @@ final class ComputerScripts {
 
 
     /**
-     * Starts a script at a position: the rectangle reaches one pixel around it.
+     * Starts a script at a position: the rectangle reaches one map pixel around it.
      *
-     * @param identifier the four-character script identifier
-     * @param owner      the script owner
-     * @param positionX  the position x coordinate
-     * @param positionY  the position y coordinate
+     * @param id        the four-character script ID
+     * @param owner     the script owner
+     * @param positionX the position x coordinate
+     * @param positionY the position y coordinate
      * @return {@code true} if a record was started, {@code false} otherwise
      */
-    boolean start(int identifier, int owner, int positionX, int positionY) {
-        return this.start(identifier, owner, positionX - 1, positionY - 1, positionX + 1, positionY + 1, positionX, positionY);
+    boolean start(int id, int owner, int positionX, int positionY) {
+        return this.start(id, owner, positionX - 1, positionY - 1, positionX + 1, positionY + 1, positionX, positionY);
     }
 
     /**
-     * Starts a script for a trigger action after its owner check: resolves the identifier in the {@code aiscript.bin}
+     * Starts a script for a trigger action after its owner check: resolves the ID in the {@code aiscript.bin}
      * and {@code bwscript.bin} directories and takes the free-list head. A {@code null} location of the trigger action gives a
      * zero rectangle and center.
      *
-     * @param identifier the four-character script identifier
-     * @param owner      the script owner
-     * @param location   the location rectangle {@code left, top, right, bottom}, or {@code null}
+     * @param id       the four-character script ID
+     * @param owner    the script owner
+     * @param location the location rectangle {@code left, top, right, bottom}, or {@code null}
      * @return {@code true} if a record was started, {@code false} otherwise
      */
-    boolean start(int identifier, int owner, int @Nullable [] location) {
+    boolean start(int id, int owner, int @Nullable [] location) {
         if (location == null) {
-            return this.start(identifier, owner, 0, 0, 0, 0, 0, 0);
+            return this.start(id, owner, 0, 0, 0, 0, 0, 0);
         }
 
-        return this.start(identifier,
+        return this.start(id,
                           owner,
                           location[LOCATION_LEFT], location[LOCATION_TOP],
                           location[LOCATION_RIGHT], location[LOCATION_BOTTOM],
@@ -476,8 +500,8 @@ final class ComputerScripts {
                           (location[LOCATION_BOTTOM] - location[LOCATION_TOP]) / LOCATION_CENTER_DIVISOR + location[LOCATION_TOP]);
     }
 
-    private boolean start(int identifier, int owner, int left, int top, int right, int bottom, int centerX, int centerY) {
-        long resolved = this.program.find(identifier);
+    private boolean start(int id, int owner, int left, int top, int right, int bottom, int centerX, int centerY) {
+        long resolved = this.program.find(id);
 
         if (resolved == -1 || this.firstFree == NONE) {
             return false;
@@ -488,8 +512,7 @@ final class ComputerScripts {
         this.addresses[index] = (int) resolved;
         this.waits[index]     = 0;
         this.owners[index]    = owner;
-        // Reusing a record keeps its killable and release bits and replaces the expansion bit with the directory selector;
-        // reproduced on purpose.
+        // A reused record keeps its killable and release bits and replaces the expansion bit with the directory selector.
         this.flags[index]   = this.flags[index] & FLAGS_KEPT_ON_START | (int) (resolved >>> Integer.SIZE);
         this.left[index]    = left;
         this.top[index]     = top;
@@ -606,7 +629,7 @@ final class ComputerScripts {
             ComputerScriptInstruction instruction = this.instructions.find(opcode);
 
             if (instruction == null) {
-                // Opcodes above the last supported opcode are rejected.
+                // An opcode without an instruction is rejected at its own address.
                 this.addresses[index] = start;
 
                 throw Exceptions.newUnsupportedOperationException(
@@ -626,154 +649,154 @@ final class ComputerScripts {
     }
 
     /**
-     * Creates the instruction registry: the instruction of every supported opcode, frozen.
+     * Creates the instruction table: the instruction of every supported opcode, frozen.
      */
-    private @NotNull ComputerInstructionRegistry<ComputerScriptInstruction> createInstructions() {
-        ComputerInstructionRegistry<ComputerScriptInstruction> instructions = new ComputerInstructionRegistry<>(ComputerScriptOpcodes.COUNT);
+    private @NotNull FrozenSlotTable<ComputerScriptInstruction> createInstructions() {
+        FrozenSlotTable<ComputerScriptInstruction> instructions = new FrozenSlotTable<>(ComputerScriptOpcodes.COUNT);
 
-        instructions.register(ComputerScriptOpcodes.GOTO, this::executeGoto);
-        instructions.register(ComputerScriptOpcodes.WAIT, this::executeWait);
+        instructions.set(ComputerScriptOpcodes.GOTO, this::executeGoto);
+        instructions.set(ComputerScriptOpcodes.WAIT, this::executeWait);
 
         ComputerScriptInstruction startTown = this::executeStartTown;
 
-        instructions.register(ComputerScriptOpcodes.START_TOWN, startTown);
-        instructions.register(ComputerScriptOpcodes.START_AREATOWN, startTown);
-        instructions.register(ComputerScriptOpcodes.BUILD, this::executeBuild);
+        instructions.set(ComputerScriptOpcodes.START_TOWN, startTown);
+        instructions.set(ComputerScriptOpcodes.START_AREATOWN, startTown);
+        instructions.set(ComputerScriptOpcodes.BUILD, this::executeBuild);
 
         ComputerScriptInstruction waitBuild = this::executeWaitBuild;
 
-        instructions.register(ComputerScriptOpcodes.WAIT_BUILD, waitBuild);
-        instructions.register(ComputerScriptOpcodes.WAIT_BUILDSTART, waitBuild);
-        instructions.register(ComputerScriptOpcodes.STOP, this::executeStop);
+        instructions.set(ComputerScriptOpcodes.WAIT_BUILD, waitBuild);
+        instructions.set(ComputerScriptOpcodes.WAIT_BUILDSTART, waitBuild);
+        instructions.set(ComputerScriptOpcodes.STOP, this::executeStop);
 
         ComputerScriptInstruction defenseRequests = this::executeDefenseRequests;
 
-        instructions.register(ComputerScriptOpcodes.DEFENSEBUILD_GG, defenseRequests);
-        instructions.register(ComputerScriptOpcodes.DEFENSEBUILD_AG, defenseRequests);
-        instructions.register(ComputerScriptOpcodes.DEFENSEBUILD_GA, defenseRequests);
-        instructions.register(ComputerScriptOpcodes.DEFENSEBUILD_AA, defenseRequests);
-        instructions.register(ComputerScriptOpcodes.DEFENSEUSE_GG, defenseRequests);
-        instructions.register(ComputerScriptOpcodes.DEFENSEUSE_AG, defenseRequests);
-        instructions.register(ComputerScriptOpcodes.DEFENSEUSE_GA, defenseRequests);
-        instructions.register(ComputerScriptOpcodes.DEFENSEUSE_AA, defenseRequests);
+        instructions.set(ComputerScriptOpcodes.DEFENSEBUILD_GG, defenseRequests);
+        instructions.set(ComputerScriptOpcodes.DEFENSEBUILD_AG, defenseRequests);
+        instructions.set(ComputerScriptOpcodes.DEFENSEBUILD_GA, defenseRequests);
+        instructions.set(ComputerScriptOpcodes.DEFENSEBUILD_AA, defenseRequests);
+        instructions.set(ComputerScriptOpcodes.DEFENSEUSE_GG, defenseRequests);
+        instructions.set(ComputerScriptOpcodes.DEFENSEUSE_AG, defenseRequests);
+        instructions.set(ComputerScriptOpcodes.DEFENSEUSE_GA, defenseRequests);
+        instructions.set(ComputerScriptOpcodes.DEFENSEUSE_AA, defenseRequests);
 
         ComputerScriptInstruction clearDefenseRequests = this::executeClearDefenseRequests;
 
-        instructions.register(ComputerScriptOpcodes.DEFENSECLEAR_GG, clearDefenseRequests);
-        instructions.register(ComputerScriptOpcodes.DEFENSECLEAR_AG, clearDefenseRequests);
-        instructions.register(ComputerScriptOpcodes.DEFENSECLEAR_GA, clearDefenseRequests);
-        instructions.register(ComputerScriptOpcodes.DEFENSECLEAR_AA, clearDefenseRequests);
+        instructions.set(ComputerScriptOpcodes.DEFENSECLEAR_GG, clearDefenseRequests);
+        instructions.set(ComputerScriptOpcodes.DEFENSECLEAR_AG, clearDefenseRequests);
+        instructions.set(ComputerScriptOpcodes.DEFENSECLEAR_GA, clearDefenseRequests);
+        instructions.set(ComputerScriptOpcodes.DEFENSECLEAR_AA, clearDefenseRequests);
 
         ComputerScriptInstruction transportsOff = this::executeTransportsOff;
 
-        instructions.register(ComputerScriptOpcodes.TRANSPORTS_OFF, transportsOff);
-        instructions.register(ComputerScriptOpcodes.CHECK_TRANSPORTS, transportsOff);
-        instructions.register(ComputerScriptOpcodes.RANDOM_JUMP, this::executeRandomJump);
+        instructions.set(ComputerScriptOpcodes.TRANSPORTS_OFF, transportsOff);
+        instructions.set(ComputerScriptOpcodes.CHECK_TRANSPORTS, transportsOff);
+        instructions.set(ComputerScriptOpcodes.RANDOM_JUMP, this::executeRandomJump);
 
         ComputerScriptInstruction farmTiming = this::executeSetFarmTiming;
 
-        instructions.register(ComputerScriptOpcodes.FARMS_NOTIMING, farmTiming);
-        instructions.register(ComputerScriptOpcodes.FARMS_TIMING, farmTiming);
-        instructions.register(ComputerScriptOpcodes.VALUE_AREA, this::executeValueArea);
-        instructions.register(ComputerScriptOpcodes.START_CAMPAIGN, this::executeStartCampaign);
-        instructions.register(ComputerScriptOpcodes.DEFAULTBUILD_OFF, this::executeDisableDefaultBuild);
-        instructions.register(ComputerScriptOpcodes.DEFAULT_MIN, this::executeDefaultMin);
-        instructions.register(ComputerScriptOpcodes.GET_OLDPEONS, this::executeTransferWorkers);
-        instructions.register(ComputerScriptOpcodes.GIVE_MONEY, this::executeGiveMoney);
-        instructions.register(ComputerScriptOpcodes.SEND_SUICIDE, this::executeSendSuicide);
-        instructions.register(ComputerScriptOpcodes.ENTER_BUNKER, this::executeEnterBunker);
-        instructions.register(ComputerScriptOpcodes.NUKE_RATE, this::executeNukeRate);
-        instructions.register(ComputerScriptOpcodes.MAX_FORCE, this::executeMaxForce);
-        instructions.register(ComputerScriptOpcodes.FAKE_NUKE, this::executeFakeNuke);
-        instructions.register(ComputerScriptOpcodes.RACE_JUMP, this::executeRaceJump);
-        instructions.register(ComputerScriptOpcodes.GROUNDMAP_JUMP, this::executeGroundMapJump);
+        instructions.set(ComputerScriptOpcodes.FARMS_NOTIMING, farmTiming);
+        instructions.set(ComputerScriptOpcodes.FARMS_TIMING, farmTiming);
+        instructions.set(ComputerScriptOpcodes.VALUE_AREA, this::executeValueArea);
+        instructions.set(ComputerScriptOpcodes.START_CAMPAIGN, this::executeStartCampaign);
+        instructions.set(ComputerScriptOpcodes.DEFAULTBUILD_OFF, this::executeDisableDefaultBuild);
+        instructions.set(ComputerScriptOpcodes.DEFAULT_MIN, this::executeDefaultMin);
+        instructions.set(ComputerScriptOpcodes.GET_OLDPEONS, this::executeTransferWorkers);
+        instructions.set(ComputerScriptOpcodes.GIVE_MONEY, this::executeGiveMoney);
+        instructions.set(ComputerScriptOpcodes.SEND_SUICIDE, this::executeSendSuicide);
+        instructions.set(ComputerScriptOpcodes.ENTER_BUNKER, this::executeEnterBunker);
+        instructions.set(ComputerScriptOpcodes.NUKE_RATE, this::executeNukeRate);
+        instructions.set(ComputerScriptOpcodes.MAX_FORCE, this::executeMaxForce);
+        instructions.set(ComputerScriptOpcodes.FAKE_NUKE, this::executeFakeNuke);
+        instructions.set(ComputerScriptOpcodes.RACE_JUMP, this::executeRaceJump);
+        instructions.set(ComputerScriptOpcodes.GROUNDMAP_JUMP, this::executeGroundMapJump);
 
         ComputerScriptInstruction sharedVision = this::executeSetSharedVision;
 
-        instructions.register(ComputerScriptOpcodes.SHAREDVISION_ON, sharedVision);
-        instructions.register(ComputerScriptOpcodes.SHAREDVISION_OFF, sharedVision);
-        instructions.register(ComputerScriptOpcodes.NOTOWNS_JUMP, this::executeNoTownUnitsJump);
-        instructions.register(ComputerScriptOpcodes.CALL, this::executeCall);
-        instructions.register(ComputerScriptOpcodes.RETURN, this::executeReturn);
-        instructions.register(ComputerScriptOpcodes.CREEP, this::executeCreep);
+        instructions.set(ComputerScriptOpcodes.SHAREDVISION_ON, sharedVision);
+        instructions.set(ComputerScriptOpcodes.SHAREDVISION_OFF, sharedVision);
+        instructions.set(ComputerScriptOpcodes.NOTOWNS_JUMP, this::executeNoTownUnitsJump);
+        instructions.set(ComputerScriptOpcodes.CALL, this::executeCall);
+        instructions.set(ComputerScriptOpcodes.RETURN, this::executeReturn);
+        instructions.set(ComputerScriptOpcodes.CREEP, this::executeCreep);
 
         ComputerScriptInstruction doMorph = this::executeDoMorph;
 
-        instructions.register(ComputerScriptOpcodes.DO_MORPH, doMorph);
-        instructions.register(ComputerScriptOpcodes.TRAIN, doMorph);
-        instructions.register(ComputerScriptOpcodes.WAIT_FORCE, doMorph);
-        instructions.register(ComputerScriptOpcodes.RESOURCES_JUMP, this::executeResourcesJump);
-        instructions.register(ComputerScriptOpcodes.IF_OWNED, this::executeIfOwned);
-        instructions.register(ComputerScriptOpcodes.MULTIRUN, this::executeMultirun);
-        instructions.register(ComputerScriptOpcodes.WAIT_TRAIN, this::executeWaitTrain);
-        instructions.register(ComputerScriptOpcodes.UPGRADE, this::executeUpgrade);
-        instructions.register(ComputerScriptOpcodes.TECH, this::executeTech);
-        instructions.register(ComputerScriptOpcodes.PANIC, this::executePanic);
-        instructions.register(ComputerScriptOpcodes.ATTACK_CLEAR, this::executeAttackClear);
-        instructions.register(ComputerScriptOpcodes.ATTACK_ADD, this::executeAttackAdd);
-        instructions.register(ComputerScriptOpcodes.ATTACK_PREPARE, this::executeAttackPrepare);
-        instructions.register(ComputerScriptOpcodes.ATTACK_DO, this::executeAttackDo);
-        instructions.register(ComputerScriptOpcodes.PLAYER_NEED, this::executePlayerNeed);
-        instructions.register(ComputerScriptOpcodes.EXPAND, this::executeExpand);
-        instructions.register(ComputerScriptOpcodes.CAPT_EXPAND, this::executeCaptureExpansions);
-        instructions.register(ComputerScriptOpcodes.ENEMYOWNS_JUMP, this::executeEnemyOwnsJump);
-        instructions.register(ComputerScriptOpcodes.GUARD_RESOURCES, this::executeGuardResources);
-        instructions.register(ComputerScriptOpcodes.PLACE_GUARD, this::executePlaceGuard);
-        instructions.register(ComputerScriptOpcodes.DEFINE_MAX, this::executeDefineMax);
-        instructions.register(ComputerScriptOpcodes.WAIT_SECURE, this::executeWaitSecure);
-        instructions.register(ComputerScriptOpcodes.BUILD_BUNKERS, this::executeBuildBunkers);
-        instructions.register(ComputerScriptOpcodes.BUILD_TURRETS, this::executeBuildTurrets);
+        instructions.set(ComputerScriptOpcodes.DO_MORPH, doMorph);
+        instructions.set(ComputerScriptOpcodes.TRAIN, doMorph);
+        instructions.set(ComputerScriptOpcodes.WAIT_FORCE, doMorph);
+        instructions.set(ComputerScriptOpcodes.RESOURCES_JUMP, this::executeResourcesJump);
+        instructions.set(ComputerScriptOpcodes.IF_OWNED, this::executeIfOwned);
+        instructions.set(ComputerScriptOpcodes.MULTIRUN, this::executeMultirun);
+        instructions.set(ComputerScriptOpcodes.WAIT_TRAIN, this::executeWaitTrain);
+        instructions.set(ComputerScriptOpcodes.UPGRADE, this::executeUpgrade);
+        instructions.set(ComputerScriptOpcodes.TECH, this::executeTech);
+        instructions.set(ComputerScriptOpcodes.PANIC, this::executePanic);
+        instructions.set(ComputerScriptOpcodes.ATTACK_CLEAR, this::executeAttackClear);
+        instructions.set(ComputerScriptOpcodes.ATTACK_ADD, this::executeAttackAdd);
+        instructions.set(ComputerScriptOpcodes.ATTACK_PREPARE, this::executeAttackPrepare);
+        instructions.set(ComputerScriptOpcodes.ATTACK_DO, this::executeAttackDo);
+        instructions.set(ComputerScriptOpcodes.PLAYER_NEED, this::executePlayerNeed);
+        instructions.set(ComputerScriptOpcodes.EXPAND, this::executeExpand);
+        instructions.set(ComputerScriptOpcodes.CAPT_EXPAND, this::executeCaptureExpansions);
+        instructions.set(ComputerScriptOpcodes.ENEMYOWNS_JUMP, this::executeEnemyOwnsJump);
+        instructions.set(ComputerScriptOpcodes.GUARD_RESOURCES, this::executeGuardResources);
+        instructions.set(ComputerScriptOpcodes.PLACE_GUARD, this::executePlaceGuard);
+        instructions.set(ComputerScriptOpcodes.DEFINE_MAX, this::executeDefineMax);
+        instructions.set(ComputerScriptOpcodes.WAIT_SECURE, this::executeWaitSecure);
+        instructions.set(ComputerScriptOpcodes.BUILD_BUNKERS, this::executeBuildBunkers);
+        instructions.set(ComputerScriptOpcodes.BUILD_TURRETS, this::executeBuildTurrets);
 
         ComputerScriptInstruction waitBunkers = this::executeWaitBunkers;
 
-        instructions.register(ComputerScriptOpcodes.WAIT_BUNKERS, waitBunkers);
-        instructions.register(ComputerScriptOpcodes.WAIT_TURRETS, waitBunkers);
+        instructions.set(ComputerScriptOpcodes.WAIT_BUNKERS, waitBunkers);
+        instructions.set(ComputerScriptOpcodes.WAIT_TURRETS, waitBunkers);
 
         ComputerScriptInstruction playerEnemy = this::executePlayerEnemy;
 
-        instructions.register(ComputerScriptOpcodes.PLAYER_ENEMY, playerEnemy);
-        instructions.register(ComputerScriptOpcodes.PLAYER_ALLY, playerEnemy);
-        instructions.register(ComputerScriptOpcodes.SWITCH_RESCUE, this::executeSwitchRescue);
-        instructions.register(ComputerScriptOpcodes.MOVE_DT, this::executeMoveDarkTemplars);
-        instructions.register(ComputerScriptOpcodes.DEBUG, this::executeDebug);
-        instructions.register(ComputerScriptOpcodes.FATAL_ERROR, this::executeFatalError);
-        instructions.register(ComputerScriptOpcodes.CLEAR_COMBATDATA, this::executeClearCombatData);
-        instructions.register(ComputerScriptOpcodes.TIME_JUMP, this::executeTimeJump);
-        instructions.register(ComputerScriptOpcodes.DEFAULT_BUILD, this::executeEnableDefaultBuild);
-        instructions.register(ComputerScriptOpcodes.HARASS_FACTOR, this::executeHarassFactor);
-        instructions.register(ComputerScriptOpcodes.REGION_SIZE, this::executeRegionSize);
-        instructions.register(ComputerScriptOpcodes.EVAL_HARASS, this::executeEvalHarass);
-        instructions.register(ComputerScriptOpcodes.WAIT_UPGRADES, this::executeWaitUpgrades);
-        instructions.register(ComputerScriptOpcodes.RUSH, this::executeRush);
-        instructions.register(ComputerScriptOpcodes.SCOUT_WITH, this::executeScoutWith);
-        instructions.register(ComputerScriptOpcodes.TARGET_EXPANSION, this::executeTargetExpansion);
-        instructions.register(ComputerScriptOpcodes.SET_ATTACKS, this::executeSetAttacks);
-        instructions.register(ComputerScriptOpcodes.SET_GENCMD, this::executeSetGeneralCommand);
-        instructions.register(ComputerScriptOpcodes.MAKE_PATROL, this::executeMakePatrol);
-        instructions.register(ComputerScriptOpcodes.PREP_DOWN, this::executePrepDown);
-        instructions.register(ComputerScriptOpcodes.ENTER_TRANSPORT, this::executeEnterTransport);
-        instructions.register(ComputerScriptOpcodes.EXIT_TRANSPORT, this::executeExitTransport);
-        instructions.register(ComputerScriptOpcodes.NUKE_LOCATION, this::executeNuclearStrikeAtLocation);
-        instructions.register(ComputerScriptOpcodes.NUKE_POS, this::executeNuclearStrikeAtPosition);
-        instructions.register(ComputerScriptOpcodes.HARASS_LOCATION, this::executeHarassLocation);
-        instructions.register(ComputerScriptOpcodes.IMPLODE, this::executeImplode);
-        instructions.register(ComputerScriptOpcodes.GUARD_ALL, this::executeGuardAll);
-        instructions.register(ComputerScriptOpcodes.ENEMYRESOURCES_JUMP, this::executeEnemyResourcesJump);
-        instructions.register(ComputerScriptOpcodes.IF_DIF, this::executeDifficultyJump);
-        instructions.register(ComputerScriptOpcodes.EASY_ATTACK, this::executeEasyAttack);
-        instructions.register(ComputerScriptOpcodes.KILL_THREAD, this::executeKillThread);
-        instructions.register(ComputerScriptOpcodes.KILLABLE, this::executeKillable);
-        instructions.register(ComputerScriptOpcodes.WAIT_FINISHATTACK, this::executeWaitForAttackCompletion);
-        instructions.register(ComputerScriptOpcodes.QUICK_ATTACK, this::executeQuickAttack);
-        instructions.register(ComputerScriptOpcodes.JUNKYARD_DOG, this::executeJunkyardDog);
-        instructions.register(ComputerScriptOpcodes.DISRUPTION_WEB, this::executeDisruptionWeb);
-        instructions.register(ComputerScriptOpcodes.RECALL_LOCATION, this::executeRecallLocation);
-        instructions.register(ComputerScriptOpcodes.SET_RANDOMSEED, this::executeSetRandomSeed);
-        instructions.register(ComputerScriptOpcodes.CREATE_NUKE, this::executeCreateNuke);
-        instructions.register(ComputerScriptOpcodes.CREATE_UNIT, this::executeCreateUnit);
-        instructions.register(ComputerScriptOpcodes.HELP_IFTROUBLE, this::executeHelpAlliesIfInTrouble);
-        instructions.register(ComputerScriptOpcodes.ALLIES_WATCH, this::executeAlliesWatch);
-        instructions.register(ComputerScriptOpcodes.TRY_TOWNPOINT, this::executeTownCountJump);
+        instructions.set(ComputerScriptOpcodes.PLAYER_ENEMY, playerEnemy);
+        instructions.set(ComputerScriptOpcodes.PLAYER_ALLY, playerEnemy);
+        instructions.set(ComputerScriptOpcodes.SWITCH_RESCUE, this::executeSwitchRescue);
+        instructions.set(ComputerScriptOpcodes.MOVE_DT, this::executeMoveDarkTemplars);
+        instructions.set(ComputerScriptOpcodes.DEBUG, this::executeDebug);
+        instructions.set(ComputerScriptOpcodes.FATAL_ERROR, this::executeFatalError);
+        instructions.set(ComputerScriptOpcodes.CLEAR_COMBATDATA, this::executeClearCombatData);
+        instructions.set(ComputerScriptOpcodes.TIME_JUMP, this::executeTimeJump);
+        instructions.set(ComputerScriptOpcodes.DEFAULT_BUILD, this::executeEnableDefaultBuild);
+        instructions.set(ComputerScriptOpcodes.HARASS_FACTOR, this::executeHarassFactor);
+        instructions.set(ComputerScriptOpcodes.REGION_SIZE, this::executeRegionSize);
+        instructions.set(ComputerScriptOpcodes.EVAL_HARASS, this::executeEvalHarass);
+        instructions.set(ComputerScriptOpcodes.WAIT_UPGRADES, this::executeWaitUpgrades);
+        instructions.set(ComputerScriptOpcodes.RUSH, this::executeRush);
+        instructions.set(ComputerScriptOpcodes.SCOUT_WITH, this::executeScoutWith);
+        instructions.set(ComputerScriptOpcodes.TARGET_EXPANSION, this::executeTargetExpansion);
+        instructions.set(ComputerScriptOpcodes.SET_ATTACKS, this::executeSetAttacks);
+        instructions.set(ComputerScriptOpcodes.SET_GENCMD, this::executeSetGeneralCommand);
+        instructions.set(ComputerScriptOpcodes.MAKE_PATROL, this::executeMakePatrol);
+        instructions.set(ComputerScriptOpcodes.PREP_DOWN, this::executePrepDown);
+        instructions.set(ComputerScriptOpcodes.ENTER_TRANSPORT, this::executeEnterTransport);
+        instructions.set(ComputerScriptOpcodes.EXIT_TRANSPORT, this::executeExitTransport);
+        instructions.set(ComputerScriptOpcodes.NUKE_LOCATION, this::executeNuclearStrikeAtLocation);
+        instructions.set(ComputerScriptOpcodes.NUKE_POS, this::executeNuclearStrikeAtPosition);
+        instructions.set(ComputerScriptOpcodes.HARASS_LOCATION, this::executeHarassLocation);
+        instructions.set(ComputerScriptOpcodes.IMPLODE, this::executeImplode);
+        instructions.set(ComputerScriptOpcodes.GUARD_ALL, this::executeGuardAll);
+        instructions.set(ComputerScriptOpcodes.ENEMYRESOURCES_JUMP, this::executeEnemyResourcesJump);
+        instructions.set(ComputerScriptOpcodes.IF_DIF, this::executeDifficultyJump);
+        instructions.set(ComputerScriptOpcodes.EASY_ATTACK, this::executeEasyAttack);
+        instructions.set(ComputerScriptOpcodes.KILL_THREAD, this::executeKillThread);
+        instructions.set(ComputerScriptOpcodes.KILLABLE, this::executeKillable);
+        instructions.set(ComputerScriptOpcodes.WAIT_FINISHATTACK, this::executeWaitForAttackCompletion);
+        instructions.set(ComputerScriptOpcodes.QUICK_ATTACK, this::executeQuickAttack);
+        instructions.set(ComputerScriptOpcodes.JUNKYARD_DOG, this::executeJunkyardDog);
+        instructions.set(ComputerScriptOpcodes.DISRUPTION_WEB, this::executeDisruptionWeb);
+        instructions.set(ComputerScriptOpcodes.RECALL_LOCATION, this::executeRecallLocation);
+        instructions.set(ComputerScriptOpcodes.SET_RANDOMSEED, this::executeSetRandomSeed);
+        instructions.set(ComputerScriptOpcodes.CREATE_NUKE, this::executeCreateNuke);
+        instructions.set(ComputerScriptOpcodes.CREATE_UNIT, this::executeCreateUnit);
+        instructions.set(ComputerScriptOpcodes.HELP_IFTROUBLE, this::executeHelpAlliesIfInTrouble);
+        instructions.set(ComputerScriptOpcodes.ALLIES_WATCH, this::executeAlliesWatch);
+        instructions.set(ComputerScriptOpcodes.TRY_TOWNPOINT, this::executeTownCountJump);
 
         instructions.freeze();
 
@@ -1668,7 +1691,7 @@ final class ComputerScripts {
     }
 
     /**
-     * Executes {@code guard_resources}: an empty guard at every free resource area without a guard within {@code 288} pixels.
+     * Executes {@code guard_resources}: an empty guard at every free resource area without a guard within {@code 288} map pixels.
      *
      * @throws UnsupportedOperationException if the resource areas are not initialized
      */
@@ -2105,7 +2128,7 @@ final class ComputerScripts {
                                       int owner,
                                       boolean expansion,
                                       int instructionLimit) {
-        this.issuePatrolOrders(phase, index);
+        this.issuePatrolOrders(phase, index, instructionLimit);
 
         return true;
     }
@@ -2143,7 +2166,7 @@ final class ComputerScripts {
                                           int owner,
                                           boolean expansion,
                                           int instructionLimit) {
-        this.issueEnterTransportOrders(phase, index);
+        this.issueEnterTransportOrders(index, instructionLimit);
 
         return true;
     }
@@ -2157,7 +2180,7 @@ final class ComputerScripts {
                                          int owner,
                                          boolean expansion,
                                          int instructionLimit) {
-        this.issueUnloadTransportOrders(phase, index);
+        this.issueUnloadTransportOrders(index, instructionLimit);
 
         return true;
     }
@@ -2171,7 +2194,7 @@ final class ComputerScripts {
                                                    int owner,
                                                    boolean expansion,
                                                    int instructionLimit) {
-        this.issueNuclearStrikeOrder(phase, index, true, 0, 0);
+        this.issueNuclearStrikeOrder(phase, index, true, 0, 0, instructionLimit);
 
         return true;
     }
@@ -2188,7 +2211,7 @@ final class ComputerScripts {
         int positionX = this.readWord(expansion, index);
         int positionY = this.readWord(expansion, index);
 
-        this.issueNuclearStrikeOrder(phase, index, false, positionX, positionY);
+        this.issueNuclearStrikeOrder(phase, index, false, positionX, positionY, instructionLimit);
 
         return true;
     }
@@ -2394,7 +2417,7 @@ final class ComputerScripts {
                                        int instructionLimit) {
         for (Unit unit : this.game.getComputerTerrain().collectRectangle(this.left[index], this.top[index], this.right[index], this.bottom[index])) {
             if (unit.getOwnerIndex() == owner) {
-                this.game.getOrders().issue(unit, ScrOrderIds.JUNK_YARD_DOG, null, 0, 0, ScrUnitIds.NONE, false, instructionLimit);
+                this.game.getComputerOrders().assignOrder(unit, ScrOrders.JUNK_YARD_DOG, instructionLimit);
             }
         }
 
@@ -2411,9 +2434,7 @@ final class ComputerScripts {
                                          boolean expansion,
                                          int instructionLimit) {
         this.issueSpellOrderAtLocationCenter(index,
-                                             ScrUnitIds.PROTOSS_CORSAIR,
-                                             ScrTechIds.DISRUPTION_WEB,
-                                             ScrOrderIds.CAST_DISRUPTION_WEB,
+                                             ScrUnitIds.PROTOSS_CORSAIR, ScrTechIds.DISRUPTION_WEB, ScrOrders.CAST_DISRUPTION_WEB,
                                              instructionLimit);
 
         return true;
@@ -2428,7 +2449,7 @@ final class ComputerScripts {
                                           int owner,
                                           boolean expansion,
                                           int instructionLimit) {
-        this.issueSpellOrderAtLocationCenter(index, ScrUnitIds.PROTOSS_ARBITER, ScrTechIds.RECALL, ScrOrderIds.CAST_RECALL, instructionLimit);
+        this.issueSpellOrderAtLocationCenter(index, ScrUnitIds.PROTOSS_ARBITER, ScrTechIds.RECALL, ScrOrders.CAST_RECALL, instructionLimit);
 
         return true;
     }
@@ -2576,8 +2597,8 @@ final class ComputerScripts {
      * Applies {@code create_nuke}: the first Nuclear Silo of the owner without a ready missile receives a Nuclear
      * Missile created at it with its creation tag, completed, hidden, attached and registered with the Silo's town.
      *
-     * @throws UnsupportedOperationException if the unit accounting is missing or the game has no unit creation context, or the unit pool is not
-     *                                       initialized
+     * @throws UnsupportedOperationException if the unit accounting is missing or the game has no unit creation context, or the unit pool is
+     *                                       not initialized
      * @throws IllegalStateException         if the chosen Nuclear Silo has no sprite
      */
     private void createNuke(@NotNull ComputerPlayerPhase phase, int owner, int instructionLimit) {
@@ -2853,27 +2874,30 @@ final class ComputerScripts {
     }
 
     /**
-     * Writes the script pool: clears the fields from the program counter on, the town and the flags of every free record,
+     * Writes the script pool: clears the fields from the program counter on, the town and the flags of every free record if asked,
      * then writes the {@code 100} saved records (next and previous one-based, program counter, wait, owner, rectangle,
      * center, one-based town, flags) and the one-based free head DWORD into the record section, and the one-based first
      * active record into the second DWORD of the head section. The shared return address is not saved.
      *
-     * @param records the record section, little-endian
-     * @param head    the list head section, little-endian
+     * @param records   the record section, little-endian
+     * @param head      the list head section, little-endian
+     * @param clearFree {@code true} to clear the free records first, as a saved game does, {@code false} to write them unchanged
      */
-    void writeSaveRecords(@NotNull ByteBuffer records, @NotNull ByteBuffer head) {
-        for (int index = this.firstFree; index != NONE; index = this.next[index]) {
-            this.addresses[index] = 0;
-            this.waits[index]     = 0;
-            this.owners[index]    = 0;
-            this.left[index]      = 0;
-            this.top[index]       = 0;
-            this.right[index]     = 0;
-            this.bottom[index]    = 0;
-            this.centerX[index]   = 0;
-            this.centerY[index]   = 0;
-            this.towns[index]     = null;
-            this.flags[index]     = 0;
+    void writeSaveRecords(@NotNull ByteBuffer records, @NotNull ByteBuffer head, boolean clearFree) {
+        if (clearFree) {
+            for (int index = this.firstFree; index != NONE; index = this.next[index]) {
+                this.addresses[index] = 0;
+                this.waits[index]     = 0;
+                this.owners[index]    = 0;
+                this.left[index]      = 0;
+                this.top[index]       = 0;
+                this.right[index]     = 0;
+                this.bottom[index]    = 0;
+                this.centerX[index]   = 0;
+                this.centerY[index]   = 0;
+                this.towns[index]     = null;
+                this.flags[index]     = 0;
+            }
         }
 
         for (int index = 0; index < RECORD_COUNT; index++) {
@@ -2907,6 +2931,7 @@ final class ComputerScripts {
      * @param records the record section, little-endian
      * @param head    the list head section, little-endian
      * @param towns   the town pool
+     * @throws UncheckedIOException if a saved link names no record or no town
      */
     void readSaveRecords(@NotNull ByteBuffer records, @NotNull ByteBuffer head, @NotNull ComputerTown @NotNull [] towns) {
         for (int index = 0; index < RECORD_COUNT; index++) {

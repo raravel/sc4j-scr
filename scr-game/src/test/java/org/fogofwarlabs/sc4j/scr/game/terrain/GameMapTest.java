@@ -22,7 +22,7 @@ final class GameMapTest {
     private static final int TERRAIN_GROUP_RECORD_BYTES = 52;
     private static final int TERRAIN_GROUP_TILES_OFFSET = 20;
     private static final int RAW_HIGH_MEGATILE_INDEX = 0x8000;
-    private static final int HIGH_TERRAIN_TILE_IDENTIFIER = 1;
+    private static final int HIGH_TERRAIN_TILE_ID = 1;
     private static final int MINIATURES_PER_MEGATILE = TerrainTileset.MINI_TILES_PER_ROW * TerrainTileset.MINI_TILES_PER_ROW;
     private static final int MEGATILE_RECORD_BYTES = MINIATURES_PER_MEGATILE * Short.BYTES;
 
@@ -31,6 +31,7 @@ final class GameMapTest {
     private static final int SMALL_MAP_TILE_COUNT = SMALL_MAP_WIDTH * SMALL_MAP_HEIGHT;
     private static final int SMALL_MAP_PIXEL_WIDTH = SMALL_MAP_WIDTH * TerrainTileset.TILE_SIZE;
     private static final int SMALL_MAP_PIXEL_HEIGHT = SMALL_MAP_HEIGHT * TerrainTileset.TILE_SIZE;
+
     private static final int BORDER_MAP_WIDTH = 12;
     private static final int BORDER_MAP_HEIGHT = 4;
     private static final int BORDER_MAP_TILE_COUNT = BORDER_MAP_WIDTH * BORDER_MAP_HEIGHT;
@@ -39,6 +40,7 @@ final class GameMapTest {
      */
     private static final int BORDER_ROWS = 2;
     private static final int BORDER_COLUMNS = 5;
+
     /**
      * The flags of tile {@code 0} of the numbered flag inputs; tile {@code n} has this value plus {@code n}.
      */
@@ -70,6 +72,13 @@ final class GameMapTest {
     private static final int ALL_ONES_WORD = 0xFFFF;
 
     /**
+     * A creep variant, the creep bit of a tile WORD and a tile of the CV5 group {@code 2} with the same tile bits.
+     */
+    private static final int CREEP_VARIANT = 5;
+    private static final int TILE_CREEP_BIT = 0x8000;
+    private static final int GROUP_TWO_TILE = 0x25;
+
+    /**
      * Creates a {@link TerrainTileset} instance whose raw high megatile differs from its masked low megatile.
      *
      * @return the created {@link TerrainTileset} instance
@@ -79,7 +88,7 @@ final class GameMapTest {
         ByteBuffer groups = ByteBuffer.allocate(MINIMUM_TERRAIN_GROUPS * TERRAIN_GROUP_RECORD_BYTES).order(ByteOrder.LITTLE_ENDIAN);
         ByteBuffer miniatureFlags = ByteBuffer.allocate((RAW_HIGH_MEGATILE_INDEX + 1) * MEGATILE_RECORD_BYTES).order(ByteOrder.LITTLE_ENDIAN);
 
-        groups.putShort(TERRAIN_GROUP_TILES_OFFSET + HIGH_TERRAIN_TILE_IDENTIFIER * Short.BYTES, (short) RAW_HIGH_MEGATILE_INDEX);
+        groups.putShort(TERRAIN_GROUP_TILES_OFFSET + HIGH_TERRAIN_TILE_ID * Short.BYTES, (short) RAW_HIGH_MEGATILE_INDEX);
 
         for (int miniatureIndex = 0; miniatureIndex < MINIATURES_PER_MEGATILE; miniatureIndex++) {
             miniatureFlags.putShort(miniatureIndex * Short.BYTES, (short) TerrainTileset.MINI_TILE_MIDDLE);
@@ -93,32 +102,28 @@ final class GameMapTest {
 
     @Test
     void game_maps_copy_terrain_inputs_independently_across_worlds() {
-        int[] identifiers = {1};
+        int[] ids = {1};
         int[] flags = {2};
         int[] overlays = {3};
 
-        GameMap first = new GameMap(1, 1, 0, identifiers, flags);
-        GameMap second = new GameMap(1, 1, 0, identifiers, flags);
+        GameMap first = new GameMap(1, 1, 0, ids, flags);
+        GameMap second = new GameMap(1, 1, 0, ids, flags);
 
         GameMapScenario.setOverlays(first, overlays);
         GameMapScenario.setOverlays(second, overlays);
 
-        identifiers[0] = 4;
-        flags[0]       = 5;
-        overlays[0]    = 6;
+        ids[0]      = 4;
+        flags[0]    = 5;
+        overlays[0] = 6;
 
         first.setCreepVariant(0, 1);
         first.occupyTile(0);
         GameMapScenario.setOverlays(first, new int[]{9});
 
-        int[] renderSnapshot = first.copyTileIdentifiersForRendering();
-
-        renderSnapshot[0] = 99;
-
-        Assertions.assertEquals(17, first.getTileIdentifier(0));
-        Assertions.assertEquals(1, second.getTileIdentifier(0, 0));
+        Assertions.assertEquals(17, first.getTileId(0));
+        Assertions.assertEquals(1, second.getTileId(0, 0));
         Assertions.assertEquals(2, second.getTileFlags(0, 0));
-        Assertions.assertEquals(3, second.getOverlayTileIdentifier(0));
+        Assertions.assertEquals(3, second.getOverlayTileId(0));
     }
 
     @Test
@@ -129,14 +134,26 @@ final class GameMapTest {
 
         map.initializeOverlayTiles();
 
-        Assertions.assertEquals(0, map.getOverlayTileIdentifier(0));
+        Assertions.assertEquals(0, map.getOverlayTileId(0));
 
         map.retainTerrainUnderCreep(0);
         map.setCreepVariant(0, 2);
 
         Assertions.assertThrows(IllegalStateException.class, map::initializeOverlayTiles);
-        Assertions.assertEquals(0x8001, map.getOverlayTileIdentifier(0));
-        Assertions.assertEquals(18, map.getTileIdentifier(0));
+        Assertions.assertEquals(0x8001, map.getOverlayTileId(0));
+        Assertions.assertEquals(18, map.getTileId(0));
+    }
+
+    @Test
+    void get_shared_tile_id_should_clear_the_variant_of_a_creep_tile_only() {
+        int creepTile = TerrainTileset.CREEP_TILE + CREEP_VARIANT;
+        int[] tiles = {creepTile, creepTile | TILE_CREEP_BIT, GROUP_TWO_TILE};
+        GameMap map = new GameMap(tiles.length, 1, 0, tiles);
+
+        Assertions.assertEquals(TerrainTileset.CREEP_TILE, map.getSharedTileId(0));
+        Assertions.assertEquals(TerrainTileset.CREEP_TILE | TILE_CREEP_BIT, map.getSharedTileId(1), "the creep bit is shared");
+        Assertions.assertEquals(GROUP_TWO_TILE, map.getSharedTileId(2));
+        Assertions.assertEquals(creepTile, map.getTileId(0), "the map keeps the drawn variant");
     }
 
     @Test
@@ -164,7 +181,7 @@ final class GameMapTest {
         overlays[17] = 0x8001;
         GameMapScenario.setOverlays(map, overlays);
 
-        Assertions.assertEquals(0x8001, map.getOverlayTileIdentifier(17));
+        Assertions.assertEquals(0x8001, map.getOverlayTileId(17));
         Assertions.assertThrows(IllegalArgumentException.class, () -> GameMapScenario.setOverlays(map, new int[BORDER_MAP_TILE_COUNT - 1]));
     }
 
@@ -313,18 +330,18 @@ final class GameMapTest {
         GameMap map = new GameMap(HEIGHT_MAP_WIDTH, HEIGHT_MAP_HEIGHT, 0, new int[HEIGHT_MAP_WIDTH * HEIGHT_MAP_HEIGHT]);
 
         map.initializeOverlayTiles();
-        map.restoreOverlayTileIdentifier(0, HIGH_TERRAIN_TILE_IDENTIFIER);
+        map.restoreOverlayTileId(0, HIGH_TERRAIN_TILE_ID);
 
         Assertions.assertEquals(HIGH_GROUND_HEIGHT, map.getTerrainHeight(terrain, FIRST_DWORD_ABOVE_WORD, HEIGHT_DWORD_BALANCING_Y));
         Assertions.assertThrows(IndexOutOfBoundsException.class,
                                 () -> map.getTerrainHeight(terrain, (short) FIRST_DWORD_ABOVE_WORD, HEIGHT_DWORD_BALANCING_Y));
         Assertions.assertEquals(HIGH_GROUND_HEIGHT, map.getTerrainHeight(terrain, 0, Integer.MIN_VALUE));
 
-        map.restoreOverlayTileIdentifier(0, 0);
+        map.restoreOverlayTileId(0, 0);
 
         Assertions.assertEquals(MIDDLE_GROUND_HEIGHT, map.getTerrainHeight(terrain, 0, 0));
 
-        map.restoreTileIdentifier(HEIGHT_MAP_WIDTH, HIGH_TERRAIN_TILE_IDENTIFIER);
+        map.restoreTileId(HEIGHT_MAP_WIDTH, HIGH_TERRAIN_TILE_ID);
 
         Assertions.assertEquals(HIGH_GROUND_HEIGHT, map.getTerrainHeight(terrain, HEIGHT_MAP_WIDTH * TerrainTileset.TILE_SIZE, 0));
     }
@@ -332,7 +349,7 @@ final class GameMapTest {
     @Test
     void get_terrain_height_should_require_overlay_storage_before_selecting_a_tile() throws IOException {
         TerrainTileset terrain = createHeightTerrain();
-        GameMap map = new GameMap(1, 1, 0, new int[]{HIGH_TERRAIN_TILE_IDENTIFIER});
+        GameMap map = new GameMap(1, 1, 0, new int[]{HIGH_TERRAIN_TILE_ID});
 
         Assertions.assertThrows(IllegalStateException.class, () -> map.getTerrainHeight(terrain, 0, 0));
 
@@ -396,8 +413,8 @@ final class GameMapTest {
     void replace_terrain_should_keep_visibility_occupancy_and_creep() {
         int previous = MapTileFlags.WALKABLE | MapTileFlags.MIDDLE;
         int replacement = MapTileFlags.UNWALKABLE | MapTileFlags.UNBUILDABLE | MapTileFlags.HIGH;
-        GameMap map = new GameMap(3, 1, 0, new int[]{0x21, 0x22, 0x23}, new int[]{previous | MapTileFlags.OCCUPIED | 0x0102, previous | 0x00FF,
-                                                                                  previous | MapTileFlags.OCCUPIED});
+        GameMap map = new GameMap(3, 1, 0, new int[]{0x21, 0x22, 0x23},
+                                  new int[]{previous | MapTileFlags.OCCUPIED | 0x0102, previous | 0x00FF, previous | MapTileFlags.OCCUPIED});
 
         map.initializeOverlayTiles();
         map.retainTerrainUnderCreep(1);
@@ -408,17 +425,17 @@ final class GameMapTest {
         map.replaceTerrain(1, 0x46, previous, replacement);
         map.replaceTerrain(2, 0x47, previous | MapTileFlags.OCCUPIED, replacement);
 
-        Assertions.assertEquals(0x45, map.getTileIdentifier(0));
-        Assertions.assertEquals(0x45, map.getTerrainTileIdentifier(0));
+        Assertions.assertEquals(0x45, map.getTileId(0));
+        Assertions.assertEquals(0x45, map.getTerrainTileId(0));
         Assertions.assertEquals(replacement | MapTileFlags.OCCUPIED | 0x0102, map.getTileFlags(0));
 
-        Assertions.assertEquals(TerrainTileset.CREEP_TILE + 3, map.getTileIdentifier(1));
-        Assertions.assertEquals(0x46, map.getOverlayTileIdentifier(1));
-        Assertions.assertEquals(0x46, map.getTerrainTileIdentifier(1));
+        Assertions.assertEquals(TerrainTileset.CREEP_TILE + 3, map.getTileId(1));
+        Assertions.assertEquals(0x46, map.getOverlayTileId(1));
+        Assertions.assertEquals(0x46, map.getTerrainTileId(1));
         Assertions.assertEquals(MapTileFlags.WALKABLE | MapTileFlags.HAS_CREEP | MapTileFlags.UNBUILDABLE | MapTileFlags.HIGH |
                                 MapTileFlags.TEMPORARY_CREEP | 0x00FF, map.getTileFlags(1));
 
-        Assertions.assertEquals(0x47, map.getTileIdentifier(2));
+        Assertions.assertEquals(0x47, map.getTileId(2));
         Assertions.assertEquals(replacement, map.getTileFlags(2));
     }
 }

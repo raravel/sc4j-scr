@@ -4,6 +4,7 @@ import org.fogofwarlabs.sc4j.scr.content.ScrUnitIds;
 import org.fogofwarlabs.sc4j.scr.core.GameSettings;
 import org.fogofwarlabs.sc4j.scr.core.test.ExternalInput;
 import org.fogofwarlabs.sc4j.scr.core.test.RequiresInstallation;
+import org.fogofwarlabs.sc4j.scr.core.test.TestWorkUtils;
 import org.fogofwarlabs.sc4j.scr.data.format.chk.ChkUnit;
 import org.fogofwarlabs.sc4j.scr.data.format.dat.DatTable;
 import org.fogofwarlabs.sc4j.scr.data.format.dat.UnitsDat;
@@ -25,29 +26,33 @@ import org.junit.jupiter.params.provider.ValueSource;
 import java.io.IOException;
 
 /**
- * Checks map unit routing through the public DAT memory layout contract, including gap/column aliases, input widths and setup gates.
+ * Checks which {@code UNIT} records {@link MapUnitLoader#requestsCreation} accepts: the group flags it reads through the {@code units.dat} memory
+ * layout, which is the contract (the alignment gap after the unit types, and the type past it whose group flags are the first byte of the next
+ * column), the type WORD and owner BYTE it masks, and the setup and owner tests that run before the group read.
  */
 @RequiresInstallation
 final class MapUnitRoutingTest {
     private static final int DAT_BLOCK_ALIGNMENT = 16;
-    private static final int FIRST_GROUP_GAP_IDENTIFIER = UnitsDat.UNIT_COUNT;
+    private static final int FIRST_GROUP_GAP_ID = UnitsDat.UNIT_COUNT;
     private static final int UNIT_BLOCK_COUNT = (UnitsDat.UNIT_COUNT + DAT_BLOCK_ALIGNMENT - 1) / DAT_BLOCK_ALIGNMENT;
-    private static final int NEXT_GROUP_COLUMN_IDENTIFIER = UNIT_BLOCK_COUNT * DAT_BLOCK_ALIGNMENT;
-    private static final int LAST_GROUP_GAP_IDENTIFIER = NEXT_GROUP_COLUMN_IDENTIFIER - 1;
+    private static final int NEXT_GROUP_COLUMN_ID = UNIT_BLOCK_COUNT * DAT_BLOCK_ALIGNMENT;
+    private static final int LAST_GROUP_GAP_ID = NEXT_GROUP_COLUMN_ID - 1;
     private static final int SUPPLY_ALIAS_ELEMENT_INDEX = 0;
-    private static final int HIGH_UNIT_IDENTIFIER_BITS = 0x10000;
-    private static final int HIGH_OWNER_BITS = 0x100;
-    private static final int MAXIMUM_UNIT_IDENTIFIER = 0xFFFF;
-    private static final int NON_MAP_SETTINGS_VICTORY = 1;
     private static final int STOCK_UNIT_TYPE_COUNT = 228;
     private static final int NEUTRAL_GROUP_FLAG = 0x80;
+
+    private static final int HIGH_UNIT_ID_BITS = 0x10000;
+    private static final int HIGH_OWNER_BITS = 0x100;
+    private static final int MAXIMUM_UNIT_ID = 0xFFFF;
+
+    private static final int NON_MAP_SETTINGS_VICTORY = 1;
 
     private static @Nullable GameData gameData;
     private static @Nullable ReplayRuntime runtime;
 
     @BeforeAll
     static void loadGameData() throws IOException {
-        gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath());
+        gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute());
     }
 
     @AfterAll
@@ -61,8 +66,8 @@ final class MapUnitRoutingTest {
         gameData = null;
     }
 
-    private static @NotNull ChkUnit createRecord(int unitTypeIdentifier, int owner) {
-        return new ChkUnit(0, 0, 0, unitTypeIdentifier, 0, 0, 0, owner, 0, 0, 0, 0, 0, 0, 0);
+    private static @NotNull ChkUnit createRecord(int unitTypeId, int owner) {
+        return new ChkUnit(0, 0, 0, unitTypeId, 0, 0, 0, owner, 0, 0, 0, 0, 0, 0, 0);
     }
 
     private static @NotNull GameSettings createSettings(boolean useMapSettings, boolean createMeleeUnits) {
@@ -94,11 +99,11 @@ final class MapUnitRoutingTest {
             Assertions.assertNotNull(runtime);
 
             Game game = runtime.getGame();
-            int unitTypeIdentifier = ScrUnitIds.RESOURCE_MINERAL_FIELD;
+            int unitTypeId = ScrUnitIds.RESOURCE_MINERAL_FIELD;
             ScrUnitTypeView types = game.requireGameData().getUnitTypes();
 
-            Assertions.assertNotEquals(0, types.getGroupFlags(unitTypeIdentifier) & UnitGroupFlags.NEUTRAL);
-            Assertions.assertTrue(MapUnitLoader.requestsCreation(game, createRecord(unitTypeIdentifier, RunningGameScenario.HUMAN),
+            Assertions.assertNotEquals(0, types.getGroupFlags(unitTypeId) & UnitGroupFlags.NEUTRAL);
+            Assertions.assertTrue(MapUnitLoader.requestsCreation(game, createRecord(unitTypeId, RunningGameScenario.HUMAN),
                                                                  createSettings(true, true), false));
         });
     }
@@ -109,18 +114,18 @@ final class MapUnitRoutingTest {
             Assertions.assertNotNull(runtime);
 
             Game game = runtime.getGame();
-            int unitTypeIdentifier = ScrUnitIds.TERRAN_MARINE;
+            int unitTypeId = ScrUnitIds.TERRAN_MARINE;
             ScrUnitTypeView types = game.requireGameData().getUnitTypes();
 
-            Assertions.assertEquals(0, types.getGroupFlags(unitTypeIdentifier) & UnitGroupFlags.NEUTRAL);
-            Assertions.assertFalse(MapUnitLoader.requestsCreation(game, createRecord(unitTypeIdentifier, RunningGameScenario.HUMAN),
+            Assertions.assertEquals(0, types.getGroupFlags(unitTypeId) & UnitGroupFlags.NEUTRAL);
+            Assertions.assertFalse(MapUnitLoader.requestsCreation(game, createRecord(unitTypeId, RunningGameScenario.HUMAN),
                                                                   createSettings(true, true), false));
         });
     }
 
     @ParameterizedTest
-    @ValueSource(ints = {FIRST_GROUP_GAP_IDENTIFIER, LAST_GROUP_GAP_IDENTIFIER})
-    void requests_creation_should_read_the_represented_group_alignment_gap(int unitTypeIdentifier) {
+    @ValueSource(ints = {FIRST_GROUP_GAP_ID, LAST_GROUP_GAP_ID})
+    void requests_creation_should_read_the_represented_group_alignment_gap(int unitTypeId) {
         RunningGameScenario.runInCommandDispatch(runtime, () -> {
             Assertions.assertNotNull(runtime);
 
@@ -129,11 +134,11 @@ final class MapUnitRoutingTest {
             DatTable units = routingData.getUnits();
 
             Assertions.assertEquals(STOCK_UNIT_TYPE_COUNT, units.getCount(UnitsDat.GROUP_FLAGS));
-            Assertions.assertEquals(0, routingData.getUnitTypes().getGroupFlags(unitTypeIdentifier));
+            Assertions.assertEquals(0, routingData.getUnitTypes().getGroupFlags(unitTypeId));
 
             long randomCalls = game.getRandom().getTotalRandomCounts();
 
-            Assertions.assertFalse(MapUnitLoader.requestsCreation(game, createRecord(unitTypeIdentifier, RunningGameScenario.HUMAN),
+            Assertions.assertFalse(MapUnitLoader.requestsCreation(game, createRecord(unitTypeId, RunningGameScenario.HUMAN),
                                                                   createSettings(true, true), false));
             Assertions.assertEquals(randomCalls, game.getRandom().getTotalRandomCounts());
         });
@@ -153,14 +158,14 @@ final class MapUnitRoutingTest {
             try {
                 units.set(UnitsDat.SUPPLY_PROVIDED, SUPPLY_ALIAS_ELEMENT_INDEX, 0);
 
-                Assertions.assertEquals(0, types.getGroupFlags(NEXT_GROUP_COLUMN_IDENTIFIER));
-                Assertions.assertFalse(MapUnitLoader.requestsCreation(game, createRecord(NEXT_GROUP_COLUMN_IDENTIFIER, RunningGameScenario.HUMAN),
+                Assertions.assertEquals(0, types.getGroupFlags(NEXT_GROUP_COLUMN_ID));
+                Assertions.assertFalse(MapUnitLoader.requestsCreation(game, createRecord(NEXT_GROUP_COLUMN_ID, RunningGameScenario.HUMAN),
                                                                       createSettings(true, true), false));
 
                 units.set(UnitsDat.SUPPLY_PROVIDED, SUPPLY_ALIAS_ELEMENT_INDEX, UnitGroupFlags.NEUTRAL);
 
-                Assertions.assertEquals(NEUTRAL_GROUP_FLAG, types.getGroupFlags(NEXT_GROUP_COLUMN_IDENTIFIER));
-                Assertions.assertTrue(MapUnitLoader.requestsCreation(game, createRecord(NEXT_GROUP_COLUMN_IDENTIFIER, RunningGameScenario.HUMAN),
+                Assertions.assertEquals(NEUTRAL_GROUP_FLAG, types.getGroupFlags(NEXT_GROUP_COLUMN_ID));
+                Assertions.assertTrue(MapUnitLoader.requestsCreation(game, createRecord(NEXT_GROUP_COLUMN_ID, RunningGameScenario.HUMAN),
                                                                      createSettings(true, true), false));
             } finally {
                 units.set(UnitsDat.SUPPLY_PROVIDED, SUPPLY_ALIAS_ELEMENT_INDEX, previousSupply);
@@ -176,9 +181,9 @@ final class MapUnitRoutingTest {
             Assertions.assertNotNull(runtime);
 
             Game game = runtime.getGame();
-            ChkUnit record = createRecord(FIRST_GROUP_GAP_IDENTIFIER | HIGH_UNIT_IDENTIFIER_BITS, RunningGameScenario.HUMAN | HIGH_OWNER_BITS);
+            ChkUnit record = createRecord(FIRST_GROUP_GAP_ID | HIGH_UNIT_ID_BITS, RunningGameScenario.HUMAN | HIGH_OWNER_BITS);
 
-            Assertions.assertEquals(0, game.requireGameData().getUnitTypes().getGroupFlags(FIRST_GROUP_GAP_IDENTIFIER));
+            Assertions.assertEquals(0, game.requireGameData().getUnitTypes().getGroupFlags(FIRST_GROUP_GAP_ID));
             Assertions.assertFalse(MapUnitLoader.requestsCreation(game, record, createSettings(true, true), false));
         });
     }
@@ -190,7 +195,7 @@ final class MapUnitRoutingTest {
 
             Game game = runtime.getGame();
 
-            Assertions.assertTrue(MapUnitLoader.requestsCreation(game, createRecord(MAXIMUM_UNIT_IDENTIFIER, RunningGameScenario.HUMAN),
+            Assertions.assertTrue(MapUnitLoader.requestsCreation(game, createRecord(MAXIMUM_UNIT_ID, RunningGameScenario.HUMAN),
                                                                  createSettings(false, true), false));
         });
     }
@@ -202,7 +207,7 @@ final class MapUnitRoutingTest {
 
             Game game = runtime.getGame();
 
-            Assertions.assertTrue(MapUnitLoader.requestsCreation(game, createRecord(MAXIMUM_UNIT_IDENTIFIER, RunningGameScenario.HUMAN),
+            Assertions.assertTrue(MapUnitLoader.requestsCreation(game, createRecord(MAXIMUM_UNIT_ID, RunningGameScenario.HUMAN),
                                                                  createSettings(true, false), false));
         });
     }
@@ -258,7 +263,7 @@ final class MapUnitRoutingTest {
             try {
                 player.setType(PlayerTypes.CLOSED);
 
-                Assertions.assertFalse(MapUnitLoader.requestsCreation(game, createRecord(MAXIMUM_UNIT_IDENTIFIER, RunningGameScenario.HUMAN),
+                Assertions.assertFalse(MapUnitLoader.requestsCreation(game, createRecord(MAXIMUM_UNIT_ID, RunningGameScenario.HUMAN),
                                                                       createSettings(true, true), false));
             } finally {
                 player.setType(previousType);
@@ -276,9 +281,9 @@ final class MapUnitRoutingTest {
             Game game = runtime.getGame();
             ScrUnitTypeView types = game.requireGameData().getUnitTypes();
 
-            Assertions.assertThrows(UnsupportedOperationException.class, () -> types.getGroupFlags(MAXIMUM_UNIT_IDENTIFIER));
+            Assertions.assertThrows(UnsupportedOperationException.class, () -> types.getGroupFlags(MAXIMUM_UNIT_ID));
             Assertions.assertThrows(UnsupportedOperationException.class,
-                                    () -> MapUnitLoader.requestsCreation(game, createRecord(MAXIMUM_UNIT_IDENTIFIER, RunningGameScenario.HUMAN),
+                                    () -> MapUnitLoader.requestsCreation(game, createRecord(MAXIMUM_UNIT_ID, RunningGameScenario.HUMAN),
                                                                          createSettings(true, true), false));
         });
     }

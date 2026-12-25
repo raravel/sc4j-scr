@@ -1,29 +1,31 @@
 package org.fogofwarlabs.sc4j.scr.game.unit.finder;
 
 import org.fogofwarlabs.sc4j.base.exception.Exceptions;
-import org.fogofwarlabs.sc4j.engine.movement.MovementFlags;
 import org.fogofwarlabs.sc4j.scr.content.ScrOrderIds;
 import org.fogofwarlabs.sc4j.scr.data.format.terrain.TerrainTileset;
 import org.fogofwarlabs.sc4j.scr.data.type.ScrUnitTypeView;
 import org.fogofwarlabs.sc4j.scr.data.type.constant.UnitTypeFlags;
 import org.fogofwarlabs.sc4j.scr.game.map.ScrTerrainGrid;
+import org.fogofwarlabs.sc4j.scr.game.movement.FlingyMovementFlags;
 import org.fogofwarlabs.sc4j.scr.game.order.OrderPool;
 import org.fogofwarlabs.sc4j.scr.game.path.PathPool;
+import org.fogofwarlabs.sc4j.scr.game.production.UnitPlacement;
 import org.fogofwarlabs.sc4j.scr.game.sprite.Sprite;
 import org.fogofwarlabs.sc4j.scr.game.state.Game;
 import org.fogofwarlabs.sc4j.scr.game.terrain.*;
 import org.fogofwarlabs.sc4j.scr.game.unit.Unit;
 import org.fogofwarlabs.sc4j.scr.game.unit.UnitInitializer;
+import org.fogofwarlabs.sc4j.scr.game.unit.UnitPool;
 import org.fogofwarlabs.sc4j.scr.game.unit.UnitStatusFlags;
 import org.jetbrains.annotations.NotNull;
 
 import java.nio.charset.StandardCharsets;
 
 /**
- * Places and moves units: the free-position search for a unit being placed, relocation with its movement destination,
- * the terrain walkability tests of a placement, and the building footprint occupancy of the map tiles.
+ * Places and moves units: the free-position search for a unit being placed, relocation with its movement destination, the terrain walkability
+ * tests of a placement, and the building footprint occupancy of the map tiles.
  * <p>
- * These are the generic placement mechanics; the building placement rules are {@link org.fogofwarlabs.sc4j.scr.game.production.UnitPlacement}.
+ * These are the generic placement mechanics; the building placement rules are {@link UnitPlacement}.
  */
 public final class UnitPositioning {
     /**
@@ -46,15 +48,15 @@ public final class UnitPositioning {
      * The movement destination countdown a new destination sets.
      */
     public static final int DESTINATION_COUNTDOWN = 15;
+    /**
+     * The half size in pixels of the default placement rectangle around the requested position.
+     */
+    public static final int DEFAULT_SEARCH_HALF_SIZE = 128;
 
     /**
      * The command error message key of a blocked placement.
      */
     private static final byte @NotNull [] EXIT_BLOCKED = "strEXITBLOCKED".getBytes(StandardCharsets.US_ASCII);
-    /**
-     * The half size in pixels of the default placement rectangle around the requested position.
-     */
-    private static final int DEFAULT_SEARCH_HALF_SIZE = 128;
     /**
      * The pixel grid of the placement search: its first step and the alignment of its perimeter walk.
      */
@@ -109,8 +111,8 @@ public final class UnitPositioning {
      */
     private static final int FOOTPRINT_CENTER_DIVISOR = 2;
     /**
-     * The factor from a search step to the size of its search rectangle; a rectangle wider than this factor times the
-     * unit width starts its bottom walk one unit width in.
+     * The factor from a search step to the size of its search rectangle; a rectangle wider than this factor times the unit width starts its
+     * bottom walk one unit width in.
      */
     private static final int SEARCH_SIZE_FACTOR = 2;
     /**
@@ -159,8 +161,8 @@ public final class UnitPositioning {
     }
 
     /**
-     * Tests whether a unit's destination shares its ground component. A unit without the ground-elevation path flag
-     * accepts the destination without reading its sprite or terrain contours.
+     * Tests whether a unit's destination shares its ground component. A unit without the ground-elevation path flag accepts the destination
+     * without reading its sprite or terrain contours.
      *
      * @param unit      the moving unit
      * @param positionX the destination horizontal WORD
@@ -183,10 +185,9 @@ public final class UnitPositioning {
     }
 
     /**
-     * Returns straight distance for a unit without the ground-elevation path flag, otherwise straight distance inside
-     * one region or for a short route, or the sum of consecutive region-center distances along a longer route.
-     * <p>
-     * The unit's position and orders are not changed by this query.
+     * Calculates the ground path distance from a unit to a destination: the straight distance for a unit without the ground-elevation path flag,
+     * otherwise the straight distance inside one region or for a short route, or the sum of consecutive region-center distances along a longer
+     * route. The unit's position and orders do not change.
      *
      * @param unit      the moving unit
      * @param positionX the destination horizontal WORD
@@ -274,8 +275,8 @@ public final class UnitPositioning {
     }
 
     /**
-     * Tests whether the terrain accepts a unit footprint: the footprint lies inside the map, the center point
-     * is walkable and the terrain contours leave the footprint clear.
+     * Tests whether the terrain accepts a unit footprint: the footprint lies inside the map, the center point is walkable and the terrain contours
+     * leave the footprint clear.
      *
      * @param unitType  the unit type WORD
      * @param positionX the horizontal WORD coordinate
@@ -308,9 +309,9 @@ public final class UnitPositioning {
     }
 
     /**
-     * Tests whether a terrain point is walkable: creep is walkable, a fully walkable or unwalkable tile decides by its
-     * flag, and a partially walkable tile decides by the walkable bit of the mini-tile under the point: the walk cell of the point in the game's
-     * terrain grid ({@link ScrTerrainGrid#isWalkable}), with both WORDs read as signed values and divided with truncation toward zero.
+     * Tests whether a terrain point is walkable: creep is walkable, a fully walkable or unwalkable tile decides by its flag, and a partially
+     * walkable tile decides by the walkable bit of the mini-tile under the point. The point's walk cell in the game's terrain grid
+     * ({@link ScrTerrainGrid#isWalkable}) comes from both WORDs read as signed values and divided with truncation toward zero.
      *
      * @param positionX the horizontal WORD coordinate
      * @param positionY the vertical WORD coordinate
@@ -320,20 +321,21 @@ public final class UnitPositioning {
      * @throws NullPointerException          if the world was built without game data
      */
     public boolean isTerrainPointWalkable(int positionX, int positionY) {
-        return this.game.getTerrain().isWalkable((short) positionX / TerrainTileset.MINI_TILE_SIZE, (short) positionY / TerrainTileset.MINI_TILE_SIZE);
+        return this.game.getTerrain().isWalkable((short) positionX / TerrainTileset.MINI_TILE_SIZE,
+                                                 (short) positionY / TerrainTileset.MINI_TILE_SIZE);
     }
 
     /**
      * Sets a unit's movement destination, clamped to the map, and invalidates its path.
      * <p>
-     * A unit already heading for the position is left alone; a unit with a computer record that the computer controller
-     * picks up by transport keeps its destination. Otherwise the destination, waypoint and movement flags are updated,
-     * the destination countdown restarts, the unit becomes movable and the lifted flag follows the first order.
+     * A unit already heading for the position is left alone; a unit with a computer record that the computer controller picks up by transport
+     * keeps its destination. Otherwise the destination, waypoint and movement flags are updated, the destination countdown restarts, the unit
+     * becomes movable, and the passing-through movement flag is set when the type of the first order cannot be lifted and cleared otherwise.
      *
      * @param unit      the unit
      * @param positionX the signed DWORD destination coordinate
      * @param positionY the signed DWORD destination coordinate
-     * @return {@code true} if the destination was processed, {@code false} otherwise
+     * @return {@code false} if the computer controller picks the unit up by transport, {@code true} otherwise
      * @throws UnsupportedOperationException if required path storage is unavailable
      * @throws NullPointerException          if the world was built without game data
      */
@@ -371,7 +373,7 @@ public final class UnitPositioning {
         if ((short) unit.getMovementDestinationX() != (short) horizontal || (short) unit.getMovementDestinationY() != (short) vertical) {
             unit.setMovementDestinationX(horizontal);
             unit.setMovementDestinationY(vertical);
-            unit.setMovementFlags(unit.getMovementFlags() & ~MovementFlags.BRAKING | MovementFlags.ORDERED);
+            unit.setMovementFlags(unit.getMovementFlags() & ~FlingyMovementFlags.BRAKING | FlingyMovementFlags.ORDERED);
             unit.setMovementWaypointX(unit.getMovementDestinationX());
             unit.setMovementWaypointY(unit.getMovementDestinationY());
             unit.setMovementTargetUnit(null);
@@ -383,9 +385,9 @@ public final class UnitPositioning {
         OrderPool.Order order = unit.getFirstOrder();
 
         if (order != null && this.game.requireGameData().getOrderTypes().getCanBeLifted(order.getOrderId()) == 0) {
-            unit.setMovementFlags(unit.getMovementFlags() | MovementFlags.PASSING_THROUGH);
+            unit.setMovementFlags(unit.getMovementFlags() | FlingyMovementFlags.PASSING_THROUGH);
         } else {
-            unit.setMovementFlags(unit.getMovementFlags() & ~MovementFlags.PASSING_THROUGH);
+            unit.setMovementFlags(unit.getMovementFlags() & ~FlingyMovementFlags.PASSING_THROUGH);
         }
 
         return true;
@@ -429,7 +431,8 @@ public final class UnitPositioning {
     }
 
     /**
-     * Finds a free position for a unit being placed within the default rectangle of {@code 128} pixels around the requested position.
+     * Finds a free position for a unit being placed within the default rectangle, from {@code 128} pixels before to {@code 127} pixels after the
+     * requested position on each axis.
      *
      * @param unit      the unit being placed
      * @param positionX the requested horizontal WORD coordinate
@@ -450,8 +453,8 @@ public final class UnitPositioning {
     /**
      * Searches a supplied placement rectangle for a free position, optionally displacing an initially terrain-blocked unit.
      * <p>
-     * The search walks growing rectangles around the requested position; a free requested position is taken as it is.
-     * A blocked search leaves the exit-blocked command error.
+     * The search walks growing rectangles around the requested position; a free requested position is taken as it is, another position of a
+     * ground unit shares the terrain component of the unit's sprite position. A blocked search leaves the exit-blocked command error.
      *
      * @param unit              the incoming unit
      * @param positionX         the requested horizontal coordinate
@@ -473,18 +476,23 @@ public final class UnitPositioning {
                         int maximumHorizontal, int maximumVertical,
                         boolean terrainDisplaces,
                         int @NotNull [] result) {
+        Sprite sprite = unit.getSpriteOrNull();
+
         return this.search(unit,
                            positionX, positionY,
                            minimumHorizontal, minimumVertical,
                            maximumHorizontal, maximumVertical,
-                           terrainDisplaces, true,
+                           terrainDisplaces,
+                           true, sprite != null ? sprite.getX() : 0, sprite != null ? sprite.getY() : 0,
+                           true,
                            result);
     }
 
     /**
-     * Finds a free position for a ground unit that the terrain under it no longer carries, within the default rectangle of {@code 128} pixels
-     * around the requested position: the search of {@link #find(Unit, int, int, int, int, int, int, boolean, int[])} with terrain blockage
-     * starting the surrounding search, without the condition that the position share the terrain component of the unit's position.
+     * Finds a free position for a ground unit whose terrain does not carry it, within the default rectangle, from {@code 128} pixels before to
+     * {@code 127} pixels after the requested position on each axis: the search of {@link #find(Unit, int, int, int, int, int, int, boolean, int[])}
+     * with terrain blockage starting the surrounding search, without the condition that the position share the terrain component of the unit's
+     * position.
      *
      * @param unit      the unit
      * @param positionX the requested horizontal WORD coordinate
@@ -496,23 +504,96 @@ public final class UnitPositioning {
      * @throws UnsupportedOperationException if required placement storage is unavailable or the search repeats its steps
      */
     public boolean findWalkable(@NotNull Unit unit, int positionX, int positionY, int @NotNull [] result) {
+        return this.findWalkable(unit,
+                                 positionX, positionY,
+                                 (short) (positionX - DEFAULT_SEARCH_HALF_SIZE), (short) (positionY - DEFAULT_SEARCH_HALF_SIZE),
+                                 (short) (positionX + (DEFAULT_SEARCH_HALF_SIZE - 1)), (short) (positionY + (DEFAULT_SEARCH_HALF_SIZE - 1)),
+                                 result);
+    }
+
+    /**
+     * Finds a free position for a ground unit whose terrain does not carry it, within a supplied placement rectangle: the search of
+     * {@link #find(Unit, int, int, int, int, int, int, boolean, int[])} with terrain blockage starting the surrounding search, without the condition
+     * that the position share the terrain component of the unit's position. The search walks growing rectangles around the requested position
+     * until it finds a position or covers the placement rectangle, clipped to the map.
+     *
+     * @param unit              the unit
+     * @param positionX         the requested horizontal coordinate
+     * @param positionY         the requested vertical coordinate
+     * @param minimumHorizontal the rectangle's left edge
+     * @param minimumVertical   the rectangle's upper edge
+     * @param maximumHorizontal the rectangle's right edge
+     * @param maximumVertical   the rectangle's lower edge
+     * @param result            the two WORD output coordinates, written only on success
+     * @return {@code true} if a free position was found, {@code false} otherwise
+     * @throws IllegalArgumentException      if the result has fewer than two coordinates
+     * @throws NullPointerException          if the world was built without game data
+     * @throws UnsupportedOperationException if required placement storage is unavailable or the search repeats its steps
+     */
+    public boolean findWalkable(@NotNull Unit unit,
+                                int positionX, int positionY,
+                                int minimumHorizontal, int minimumVertical,
+                                int maximumHorizontal, int maximumVertical,
+                                int @NotNull [] result) {
         return this.search(unit,
                            positionX, positionY,
-                           (short) (positionX - DEFAULT_SEARCH_HALF_SIZE), (short) (positionY - DEFAULT_SEARCH_HALF_SIZE),
-                           (short) (positionX + (DEFAULT_SEARCH_HALF_SIZE - 1)), (short) (positionY + (DEFAULT_SEARCH_HALF_SIZE - 1)),
-                           true, false,
+                           minimumHorizontal, minimumVertical,
+                           maximumHorizontal, maximumVertical,
+                           true,
+                           false, 0, 0,
+                           true,
                            result);
     }
 
     /**
+     * Finds the position the free-position search gives a new unit of a type placed at a point: the search of
+     * {@link #find(Unit, int, int, int[])} for a unit of the type with the state its initialization gives it
+     * ({@link UnitInitializer#prepareStandIn}), whose position has to share the terrain component of the point. That unit is the stand-in unit of
+     * the unit pool ({@link UnitPool#acquireScratch()}), released when the search ends ({@link UnitPool#releaseScratch}); the search leaves no
+     * command error.
+     *
+     * @param unitType  the unit type
+     * @param positionX the requested horizontal WORD coordinate
+     * @param positionY the requested vertical WORD coordinate
+     * @param result    the two WORD output coordinates, written only on success
+     * @return {@code true} if a free position was found, {@code false} otherwise
+     * @throws IllegalArgumentException      if the result has fewer than two coordinates
+     * @throws IllegalStateException         if the stand-in unit is held
+     * @throws NullPointerException          if the world was built without game data
+     * @throws UnsupportedOperationException if required placement storage is unavailable or the search repeats its steps
+     */
+    public boolean findPlacement(int unitType, int positionX, int positionY, int @NotNull [] result) {
+        UnitPool pool = this.game.getUnitSystem().requireUnitPool();
+        Unit standIn = pool.acquireScratch();
+
+        try {
+            UnitInitializer.prepareStandIn(this.game.requireGameData().getUnitTypes(), standIn, unitType);
+
+            return this.search(standIn,
+                               positionX, positionY,
+                               (short) (positionX - DEFAULT_SEARCH_HALF_SIZE), (short) (positionY - DEFAULT_SEARCH_HALF_SIZE),
+                               (short) (positionX + (DEFAULT_SEARCH_HALF_SIZE - 1)), (short) (positionY + (DEFAULT_SEARCH_HALF_SIZE - 1)),
+                               false,
+                               true, positionX, positionY,
+                               false,
+                               result);
+        } finally {
+            pool.releaseScratch(standIn);
+        }
+    }
+
+    /**
      * Searches a placement rectangle for a free position ({@link #find(Unit, int, int, int, int, int, int, boolean, int[])}), where a ground
-     * unit's position has to share the terrain component of the unit's position if asked.
+     * unit's position has to share the terrain component of an origin if asked, and a failed search leaves the exit-blocked command error if
+     * asked.
      */
     private boolean search(@NotNull Unit unit,
                            int positionX, int positionY,
                            int minimumHorizontal, int minimumVertical,
                            int maximumHorizontal, int maximumVertical,
-                           boolean terrainDisplaces, boolean sameComponent,
+                           boolean terrainDisplaces,
+                           boolean sameComponent, int originX, int originY,
+                           boolean recordFailure,
                            int @NotNull [] result) {
         if (result.length < POSITION_COORDINATES) {
             throw Exceptions.newIllegalArgumentException("Placement output requires two coordinates.");
@@ -554,7 +635,7 @@ public final class UnitPositioning {
             }
 
             if (!terrainDisplaces) {
-                this.game.getGameContext().setLastErrorBytes(EXIT_BLOCKED);
+                this.recordBlockedExit(recordFailure);
 
                 return false;
             }
@@ -580,7 +661,7 @@ public final class UnitPositioning {
         for (int attempt = 0; attempt < SEARCH_RING_LIMIT; attempt++) {
             if (horizontal - horizontalStep < minimumHorizontal && horizontal + horizontalStep > maximumHorizontal &&
                 vertical - verticalStep < minimumVertical && vertical + verticalStep > maximumVertical) {
-                this.game.getGameContext().setLastErrorBytes(EXIT_BLOCKED);
+                this.recordBlockedExit(recordFailure);
 
                 return false;
             }
@@ -590,7 +671,7 @@ public final class UnitPositioning {
                                      (short) (horizontalStep * SEARCH_SIZE_FACTOR), (short) (verticalStep * SEARCH_SIZE_FACTOR),
                                      minimumHorizontal, minimumVertical,
                                      maximumHorizontal, maximumVertical,
-                                     sameComponent,
+                                     sameComponent, originX, originY,
                                      result)) {
                 return true;
             }
@@ -603,14 +684,42 @@ public final class UnitPositioning {
     }
 
     /**
-     * Moves a unit to a position clamped to the map: updates its fixed and pixel positions and its sprite, sets the
-     * movement destination of a unit that is not dying, moves its finder edges and notifies collisions of a visible
-     * unit. Subunits stop after the destination.
+     * Leaves the exit-blocked command error of a failed search, if asked.
+     */
+    private void recordBlockedExit(boolean recordFailure) {
+        if (recordFailure) {
+            this.game.getGameContext().setLastErrorBytes(EXIT_BLOCKED);
+        }
+    }
+
+    /**
+     * Tests whether a position shares the terrain component of an origin, for a unit with the ground-elevation path flag; a unit without the flag
+     * accepts every position.
+     *
+     * @throws UnsupportedOperationException if terrain regions are unavailable
+     */
+    private boolean sharesGroundComponent(@NotNull Unit unit, int originX, int originY, int positionX, int positionY) {
+        if ((unit.getPathCollisionFlags() & UnitInitializer.GROUND_ELEVATION_PATH_FLAG) == 0) {
+            return true;
+        }
+
+        TerrainContours terrain = this.game.getPathSystem().getTerrainContours();
+
+        if (terrain == null) {
+            throw Exceptions.newUnsupportedOperationException("Ground reachability requires terrain regions.");
+        }
+
+        return terrain.getRegions().sharesComponent((short) originX, (short) originY, (short) positionX, (short) positionY);
+    }
+
+    /**
+     * Moves a unit to a position clamped to the map: updates its fixed and pixel positions and its sprite, sets the movement destination of a
+     * unit that is not dying, moves its finder edges and notifies collisions of a visible unit. Subunits stop after the destination.
      *
      * @param unit      the unit being moved
      * @param positionX the horizontal WORD coordinate
      * @param positionY the vertical WORD coordinate
-     * @throws UnsupportedOperationException if required retained movement state is unavailable
+     * @throws UnsupportedOperationException if the unit has no sprite, the sprite pool or required path storage is missing or the unit finder is not initialized
      * @throws NullPointerException          if the world was built without game data
      */
     public void move(@NotNull Unit unit, int positionX, int positionY) {
@@ -669,9 +778,8 @@ public final class UnitPositioning {
     }
 
     /**
-     * Walks the perimeter of one search rectangle on the search grid, side by side, and takes the first position that
-     * no unit blocks, that shares the unit's terrain component (ground units, if asked) and whose terrain accepts the unit;
-     * a blocker makes the walk jump past it.
+     * Walks the perimeter of one search rectangle on the search grid, side by side, and takes the first position that no unit blocks, that shares
+     * the terrain component of the origin (ground units, if asked) and whose terrain accepts the unit; a blocker makes the walk jump past it.
      *
      * @param unit              the incoming unit
      * @param horizontal        the rectangle's left edge before grid alignment
@@ -682,7 +790,9 @@ public final class UnitPositioning {
      * @param minimumVertical   the search area's upper edge
      * @param maximumHorizontal the search area's right edge
      * @param maximumVertical   the search area's lower edge
-     * @param sameComponent     whether a ground unit's position has to share the terrain component of the unit's position
+     * @param sameComponent     whether a ground unit's position has to share the terrain component of the origin
+     * @param originX           the horizontal coordinate of the origin
+     * @param originY           the vertical coordinate of the origin
      * @param result            the two output coordinates, written only on success
      * @return {@code true} if a free position was found, {@code false} otherwise
      * @throws NullPointerException          if the world was built without game data
@@ -694,7 +804,7 @@ public final class UnitPositioning {
                                     int width, int height,
                                     int minimumHorizontal, int minimumVertical,
                                     int maximumHorizontal, int maximumVertical,
-                                    boolean sameComponent,
+                                    boolean sameComponent, int originX, int originY,
                                     int @NotNull [] result) {
         ScrUnitTypeView units = this.game.requireGameData().getUnitTypes();
         int unitType = unit.getUnitId();
@@ -745,7 +855,7 @@ public final class UnitPositioning {
                                                                                                             unit, units, positionX, positionY);
 
                     if (blocker == null) {
-                        if ((!sameComponent || this.isGroundReachable(unit, positionX, positionY)) &&
+                        if ((!sameComponent || this.sharesGroundComponent(unit, originX, originY, positionX, positionY)) &&
                             ((unit.getStatus() & UnitStatusFlags.FLYING) != 0 || this.isTerrainPlacementWalkable(unitType, positionX, positionY))) {
                             result[X_INDEX] = positionX & WORD_MASK;
                             result[Y_INDEX] = positionY & WORD_MASK;

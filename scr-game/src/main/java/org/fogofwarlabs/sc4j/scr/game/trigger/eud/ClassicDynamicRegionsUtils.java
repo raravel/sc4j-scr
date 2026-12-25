@@ -2,6 +2,8 @@ package org.fogofwarlabs.sc4j.scr.game.trigger.eud;
 
 import org.fogofwarlabs.sc4j.base.binary.LittleEndianUtils;
 import org.fogofwarlabs.sc4j.base.exception.Exceptions;
+import org.fogofwarlabs.sc4j.engine.state.snapshot.StateSnapshotReader;
+import org.fogofwarlabs.sc4j.engine.state.snapshot.StateSnapshotWriter;
 import org.fogofwarlabs.sc4j.scr.game.map.MapStringSection;
 import org.fogofwarlabs.sc4j.scr.game.state.GameData;
 import org.fogofwarlabs.sc4j.scr.game.trigger.eud.region.ClassicStorageRegion;
@@ -29,7 +31,6 @@ public final class ClassicDynamicRegionsUtils {
     public static final int STRING_SECTION_BASE = NativeRegionLayout.MAP_REGION_BASE;
 
     private static final int TYPE_18_SIZE = 0x15260;
-
     private static final int TYPE_19_SIZE = 0xC758;
 
     /**
@@ -49,7 +50,6 @@ public final class ClassicDynamicRegionsUtils {
      * The pointer to the map string section.
      */
     private static final int STRING_POINTER = 0x005993D4;
-
     /**
      * The zeroed 8-byte prefix before the map string section, separate from its contents.
      */
@@ -59,15 +59,12 @@ public final class ClassicDynamicRegionsUtils {
      * The type {@code 0x2A} storage of {@code 0x30} bytes: the classic address and size of a {@code 0x12DA} buffer and screen sizes.
      */
     private static final int TYPE_2A_BASE = 0x00E77080;
-
     private static final int @NotNull [] TYPE_2A_DWORDS = {
             0, 0, 0x00E770B0, 0x12DA, 0xF80, 0, 0x280, 0x1E0, 0, 0x125, 0x280, 0x1E0
     };
 
     private static final int TYPE_03_POINTER = 0x006D5CD8;
-
     private static final int TYPE_18_POINTER = 0x0068C104;
-
     private static final int TYPE_19_POINTER = 0x0068C108;
 
     /**
@@ -97,17 +94,14 @@ public final class ClassicDynamicRegionsUtils {
             0x006DE000, 0x4BE, 10, 0x00776620, 0x2DE, 12, 0x0082F280, 0x31A, 8, 0x008A4EE0, 0x1B6, 13,
             0x0096D920, 0xB8, 11, 0x00A141B0, 0x10E, 6, 0x190F4930, 0x1388, 9
     };
-
     /**
      * The number of values of one row of {@link #NODE_LISTS}.
      */
     private static final int NODE_LIST_ROW_SIZE = 3;
-
     /**
      * The row value of {@link #NODE_LISTS} holding the node size.
      */
     private static final int NODE_LIST_SIZE = 1;
-
     /**
      * The row value of {@link #NODE_LISTS} holding the node count.
      */
@@ -117,36 +111,29 @@ public final class ClassicDynamicRegionsUtils {
      * The buffer size for each node but the last.
      */
     private static final int NODE_BUFFER_SIZE = 0x109A0;
-
     /**
      * The node DWORD holding the next node.
      */
     private static final int NODE_NEXT = 0x00;
-
     /**
      * The node DWORD holding the node's buffer.
      */
     private static final int NODE_BUFFER = 0x10;
-
     /**
      * The node DWORD holding the first marker.
      */
     private static final int NODE_FIRST_MARKER = 0x14;
-
     /**
      * The unaligned node DWORD holding the second marker.
      */
     private static final int NODE_SECOND_MARKER = 0x2A;
-
     /**
      * The unaligned node DWORD holding the third marker.
      */
     private static final int NODE_THIRD_MARKER = 0x2E;
 
     private static final int FIRST_MARKER = 0xDEADBEE2;
-
     private static final int SECOND_MARKER = 0xDEADBEEF;
-
     private static final int THIRD_MARKER = 0xDEADBEE0;
 
     /**
@@ -163,30 +150,30 @@ public final class ClassicDynamicRegionsUtils {
     private static final @NotNull String @NotNull [] WIREFRAME_FILES = {
             "unit/wirefram/wirefram.grp", "unit/wirefram/grpwire.grp", "unit/wirefram/tranwire.grp"
     };
-
     private static final int @NotNull [] WIREFRAME_SIZES = {0x4AED5, 0xBE4A, 0xC807};
-
     private static final int @NotNull [] WIREFRAME_BASES = {0x190913E0, 0x190DC2C0, 0x190E8110};
 
     /**
      * The size of a GRP header: the frame count, width and height WORDs.
      */
     private static final int GRP_HEADER_SIZE = 6;
-
     /**
      * The size of a GRP frame entry: x, y, width and height bytes and the data offset DWORD.
      */
     private static final int GRP_FRAME_ENTRY_SIZE = 8;
-
     /**
      * The offset of the data offset DWORD of a GRP frame entry, after the four position and size bytes.
      */
     private static final int GRP_FRAME_DATA_OFFSET = 4;
-
     /**
      * The bytes each frame entry grows by when its data offset becomes a QWORD.
      */
     private static final int FRAME_ENTRY_GROWTH = Long.BYTES - Integer.BYTES;
+
+    /**
+     * The multiplier that combines state values into a hash.
+     */
+    private static final int HASH_MULTIPLIER = 31;
 
     /**
      * A four-byte region over its own DWORD.
@@ -241,6 +228,42 @@ public final class ClassicDynamicRegionsUtils {
 
             this.value = LittleEndianUtils.replaceByte(this.value, shift, value);
         }
+
+        /**
+         * Adds the region's own state, which {@link #writeSnapshot} writes, to a diagnostic hash.
+         * <p>
+         * Adds the DWORD.
+         *
+         * @param hash the hash so far
+         * @return the hash with the region's own state mixed in
+         */
+        @Override
+        public int computeStateHash(int hash) {
+            return HASH_MULTIPLIER * hash + this.value;
+        }
+
+        /**
+         * Writes this part of the simulation state.
+         * <p>
+         * Writes the DWORD.
+         *
+         * @param writer the writer of the snapshot
+         */
+        @Override
+        public void writeSnapshot(@NotNull StateSnapshotWriter writer) {
+            writer.writeInt(this.value);
+        }
+
+        /**
+         * Reads this part of the simulation state back, replacing the current values.
+         *
+         * @param reader the reader of the snapshot
+         * @throws IOException if the snapshot ends early or its values do not fit this part
+         */
+        @Override
+        public void readSnapshot(@NotNull StateSnapshotReader reader) throws IOException {
+            this.value = reader.readInt();
+        }
     }
 
     /**
@@ -248,7 +271,6 @@ public final class ClassicDynamicRegionsUtils {
      */
     private static final class UnrepresentedHost implements ClassicRegion {
         private final int base;
-
         private final int size;
 
         private final @NotNull String host;
@@ -256,6 +278,7 @@ public final class ClassicDynamicRegionsUtils {
         UnrepresentedHost(int base, int size, @NotNull String host) {
             this.base = base;
             this.size = size;
+
             this.host = host;
         }
 
@@ -311,7 +334,6 @@ public final class ClassicDynamicRegionsUtils {
      */
     private static final class Unbound implements ClassicRegion {
         private final int base;
-
         private final int size;
 
         Unbound(int base, int size) {
@@ -358,9 +380,10 @@ public final class ClassicDynamicRegionsUtils {
         }
 
         /**
-         * Tells whether the region is served from the emulation's own storage.
+         * Tells whether the region is served from the emulation's own storage: zero-initialized memory, a write-protected value or the
+         * emulation's own node bytes, which no game state holds and a memory source may serve instead ({@link ClassicMemorySource}).
          *
-         * @return {@code true}: the buffer holds zero and no game state
+         * @return {@code true} if the region is emulation storage, {@code false} otherwise; always {@code true} for an unbound buffer
          */
         @Override
         public boolean isEmulatorStorage() {
@@ -374,8 +397,26 @@ public final class ClassicDynamicRegionsUtils {
     private static final class StringSection implements ClassicRegion {
         private final @NotNull MapStringSection strings;
 
+        /**
+         * The digest of the section bytes ({@link #computeStateHash}), current while the change count of the section is
+         * {@link #digestChangeCount}.
+         */
+        private int digest;
+        /**
+         * The change count of the section when {@link #digest} was computed, {@code -1} before the first digest.
+         */
+        private long digestChangeCount;
+
+        /**
+         * Creates a {@link StringSection} instance.
+         *
+         * @param strings the loaded map string section
+         */
         StringSection(@NotNull MapStringSection strings) {
             this.strings = strings;
+
+            this.digest            = 0;
+            this.digestChangeCount = -1;
         }
 
         /**
@@ -398,12 +439,23 @@ public final class ClassicDynamicRegionsUtils {
          * Tells whether the region's bytes are plain memory: reading them has no effect, and a DWORD read at any offset
          * and a range read give what the byte reads give.
          *
-         * @return {@code true} if the region's bytes are plain memory, {@code false} otherwise; always {@code true} for the
-         * string section
+         * @return {@code true} if the region's bytes are plain memory, {@code false} otherwise; always {@code true} for the string section
          */
         @Override
         public boolean isPlainMemory() {
             return true;
+        }
+
+        /**
+         * Returns the array that holds the region's bytes from offset {@code 0} when every read of the region gives the bytes the array holds at
+         * that moment: the address space then reads aligned DWORDs from the array instead of calling {@link #readDword}. Writes still go through
+         * the region. The array stays the same for the life of the region; the address space reads it when the region is added.
+         *
+         * @return the array that holds the bytes of the string section ({@link MapStringSection#getBackingBytes()}), which callers only read
+         */
+        @Override
+        public byte @NotNull [] getPlainBytes() {
+            return this.strings.getBackingBytes();
         }
 
         /**
@@ -487,6 +539,25 @@ public final class ClassicDynamicRegionsUtils {
         @Override
         public void read(int offset, byte @NotNull [] destination, int destinationOffset, int length) {
             this.strings.read(offset, destination, destinationOffset, length);
+        }
+
+        /**
+         * Adds a digest of the section bytes, which the snapshot of the map string section holds, to a diagnostic hash. The digest is computed
+         * again only after a write changed a byte ({@link #getChangeCount()}).
+         *
+         * @param hash the hash so far
+         * @return the hash with the digest of the section bytes mixed in
+         */
+        @Override
+        public int computeStateHash(int hash) {
+            long changeCount = this.strings.getChangeCount();
+
+            if (changeCount != this.digestChangeCount) {
+                this.digest            = this.strings.computeBytesHash();
+                this.digestChangeCount = changeCount;
+            }
+
+            return HASH_MULTIPLIER * hash + this.digest;
         }
     }
 
@@ -611,19 +682,19 @@ public final class ClassicDynamicRegionsUtils {
 
         // Bind the count grid and script buffers only when their sizes match the region descriptors.
         if (flyingUnitCounts != null && flyingUnitCounts.length == UnitSpatialIndex.FLYING_GRID_SIZE) {
-            regions.add(new ClassicStorageRegion(typeThree, flyingUnitCounts));
+            regions.add(ClassicStorageRegion.createHostRegion(typeThree, flyingUnitCounts));
         } else {
             regions.add(new UnrepresentedHost(typeThree, UnitSpatialIndex.FLYING_GRID_SIZE, "the 0x7239-byte buffer of 0x6D5CD8"));
         }
 
         if (mainScripts != null && mainScripts.length == TYPE_18_SIZE) {
-            regions.add(new ClassicStorageRegion(typeEighteen, mainScripts));
+            regions.add(ClassicStorageRegion.createHostRegion(typeEighteen, mainScripts));
         } else {
             regions.add(new UnrepresentedHost(typeEighteen, TYPE_18_SIZE, "the aiscript.bin buffer of 0x68C104"));
         }
 
         if (expansionScripts != null && expansionScripts.length == TYPE_19_SIZE) {
-            regions.add(new ClassicStorageRegion(getTypeNineteenBase(stringSize), expansionScripts));
+            regions.add(ClassicStorageRegion.createHostRegion(getTypeNineteenBase(stringSize), expansionScripts));
         } else {
             regions.add(new UnrepresentedHost(getTypeNineteenBase(stringSize), TYPE_19_SIZE, "the bwscript.bin buffer of 0x68C108"));
         }

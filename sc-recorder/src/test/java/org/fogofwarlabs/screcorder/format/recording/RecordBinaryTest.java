@@ -48,12 +48,12 @@ final class RecordBinaryTest {
     private static final int METADATA_LENGTH_OFFSET = 24;
     private static final int HEADER_CHECKSUM_OFFSET = 28;
     private static final int FIXED_HEADER_BYTES = 32;
-    private static final int FIRST_IDENTIFIER_OFFSET = 32;
-    private static final int SECOND_IDENTIFIER_OFFSET = 36;
+    private static final int FIRST_ID_OFFSET = 32;
+    private static final int SECOND_ID_OFFSET = 36;
     private static final int METADATA_ENTRY_HEADER_BYTES = 8;
 
-    private static final int PLAYERS_SAMPLE_IDENTIFIER = 1;
-    private static final int RANDOM_SAMPLE_IDENTIFIER = 3;
+    private static final int PLAYERS_SAMPLE_ID = 1;
+    private static final int RANDOM_SAMPLE_ID = 3;
     private static final int CANONICAL_DIGEST_MAJOR_VERSION = 0;
     private static final int CANONICAL_DIGEST_MINOR_VERSION = 1;
 
@@ -240,7 +240,7 @@ final class RecordBinaryTest {
 
         canonical.put("SCREC-STATE".getBytes(StandardCharsets.US_ASCII));
         canonical.putShort((short) CANONICAL_DIGEST_MAJOR_VERSION).putShort((short) CANONICAL_DIGEST_MINOR_VERSION)
-                 .putInt(RANDOM_SAMPLE_IDENTIFIER).putInt(23).putInt(7).putInt(1);
+                 .putInt(RANDOM_SAMPLE_ID).putInt(23).putInt(7).putInt(1);
 
         byte[] expected = MessageDigest.getInstance("SHA-256").digest(canonical.array());
 
@@ -490,7 +490,7 @@ final class RecordBinaryTest {
     }
 
     @Test
-    void header_stores_selected_identifiers_and_rejects_unknown_duplicate_or_unordered_ones() throws IOException {
+    void header_stores_selected_ids_and_rejects_unknown_duplicate_or_unordered_ones() throws IOException {
         ByteArrayOutputStream output = new ByteArrayOutputStream();
         RecordMetadata metadata = new RecordMetadata.Builder().build();
 
@@ -505,14 +505,14 @@ final class RecordBinaryTest {
 
         ByteBuffer header = ByteBuffer.wrap(valid).order(ByteOrder.LITTLE_ENDIAN);
 
-        Assertions.assertEquals(PLAYERS_SAMPLE_IDENTIFIER, header.getInt(FIRST_IDENTIFIER_OFFSET));
-        Assertions.assertEquals(RANDOM_SAMPLE_IDENTIFIER, header.getInt(SECOND_IDENTIFIER_OFFSET));
+        Assertions.assertEquals(PLAYERS_SAMPLE_ID, header.getInt(FIRST_ID_OFFSET));
+        Assertions.assertEquals(RANDOM_SAMPLE_ID, header.getInt(SECOND_ID_OFFSET));
         readAllFrames(valid);
 
-        for (int identifier : new int[]{Integer.MAX_VALUE, SampleDefinitions.PLAYERS.getIdentifier(), 0}) {
+        for (int id : new int[]{Integer.MAX_VALUE, SampleDefinitions.PLAYERS.getId(), 0}) {
             byte[] damaged = valid.clone();
 
-            ByteBuffer.wrap(damaged).order(ByteOrder.LITTLE_ENDIAN).putInt(SECOND_IDENTIFIER_OFFSET, identifier);
+            ByteBuffer.wrap(damaged).order(ByteOrder.LITTLE_ENDIAN).putInt(SECOND_ID_OFFSET, id);
             refreshHeaderChecksum(damaged);
 
             Assertions.assertThrows(IOException.class, () -> readAllFrames(damaged));
@@ -520,8 +520,8 @@ final class RecordBinaryTest {
 
         byte[] unordered = valid.clone();
 
-        ByteBuffer.wrap(unordered).order(ByteOrder.LITTLE_ENDIAN).putInt(FIRST_IDENTIFIER_OFFSET, SampleDefinitions.RANDOM.getIdentifier())
-                  .putInt(SECOND_IDENTIFIER_OFFSET, SampleDefinitions.PLAYERS.getIdentifier());
+        ByteBuffer.wrap(unordered).order(ByteOrder.LITTLE_ENDIAN).putInt(FIRST_ID_OFFSET, SampleDefinitions.RANDOM.getId())
+                  .putInt(SECOND_ID_OFFSET, SampleDefinitions.PLAYERS.getId());
         refreshHeaderChecksum(unordered);
         Assertions.assertThrows(IOException.class, () -> readAllFrames(unordered));
     }
@@ -796,7 +796,7 @@ final class RecordBinaryTest {
             /**
              * Flushes this output stream and forces any buffered output bytes to be written out.
              * <p>
-             * This fixture fails with an unchecked exception instead of completing the flush.
+             * This fixture throws an unchecked exception and flushes nothing.
              *
              * @throws IllegalStateException if flushing is attempted
              */

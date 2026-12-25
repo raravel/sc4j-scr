@@ -28,6 +28,7 @@ import java.io.IOException;
  */
 public final class MpqExploderUtils {
     private static final int BYTE_MASK = 0xFF;
+
     /**
      * The longest code of the canonical Huffman tables.
      */
@@ -206,7 +207,7 @@ public final class MpqExploderUtils {
     /**
      * Decompresses a PKWare DCL stream into a caller buffer, discarding output beyond its capacity.
      * Partial output is stored before a stream failure is thrown. Repeating input restarts from its first byte;
-     * a stream exceeding the capacity by 16 MiB fails as endless.
+     * a repeating stream that produces 16 MiB past the capacity fails as endless.
      *
      * @param compressedData the compressed data, starting at the literal flag byte
      * @param output         the destination buffer
@@ -216,7 +217,9 @@ public final class MpqExploderUtils {
      * @return the number of bytes stored, at most {@code capacity}
      * @throws IOException if the stream is malformed or truncated; stored bytes remain in {@code output}
      */
-    public static int explodeInto(byte @NotNull [] compressedData, byte @NotNull [] output, int outputOffset, int capacity, boolean repeatingInput) throws IOException {
+    public static int explodeInto(byte @NotNull [] compressedData,
+                                  byte @NotNull [] output, int outputOffset, int capacity,
+                                  boolean repeatingInput) throws IOException {
         State state = new State(compressedData, capacity, output, outputOffset, repeatingInput);
 
         try {

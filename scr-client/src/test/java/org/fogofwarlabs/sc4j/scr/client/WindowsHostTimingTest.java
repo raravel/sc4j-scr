@@ -1,5 +1,9 @@
 package org.fogofwarlabs.sc4j.scr.client;
 
+import org.fogofwarlabs.sc4j.engine.client.host.HostTickClock;
+import org.fogofwarlabs.sc4j.engine.client.host.MonotonicHostTickClock;
+import org.fogofwarlabs.sc4j.engine.client.lwjgl.LwjglPlatform;
+import org.fogofwarlabs.sc4j.engine.client.video.VideoDecoder;
 import org.jetbrains.annotations.NotNull;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
@@ -36,16 +40,20 @@ final class WindowsHostTimingTest {
 
         if (!System.getProperty(OPERATING_SYSTEM_PROPERTY).startsWith(WINDOWS_PREFIX) ||
             !(architecture.equals(AMD64_ARCHITECTURE) || architecture.equals(X86_64_ARCHITECTURE))) {
-            Assertions.assertThrows(UnsupportedOperationException.class, WindowsHostTiming::new);
+            Assertions.assertThrows(UnsupportedOperationException.class, () -> new WindowsHostTiming(new MonotonicHostTickClock()));
 
             return;
         }
 
-        WindowsHostTiming timing = new WindowsHostTiming();
-        int initialHostTick = timing.readHostTicks();
+        HostTickClock clock = new LwjglPlatform(VideoDecoder.NONE).getExtras().findTickClock();
+
+        Assertions.assertNotNull(clock);
+
+        WindowsHostTiming timing = new WindowsHostTiming(clock);
+        int initialHostTick = clock.readTicks();
         long initialMeasurement = System.nanoTime();
         int elapsedTicks = timing.readElapsedTicks();
-        int finalHostTick = timing.readHostTicks();
+        int finalHostTick = clock.readTicks();
         long measurementMilliseconds = (System.nanoTime() - initialMeasurement) / NANOSECONDS_PER_MILLISECOND;
 
         Assertions.assertTrue(Integer.toUnsignedLong(finalHostTick - initialHostTick) <= measurementMilliseconds + CLOCK_TOLERANCE_MILLISECONDS,

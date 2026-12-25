@@ -3,9 +3,10 @@ package org.fogofwarlabs.sc4j.scr.data.format.chk;
 import org.fogofwarlabs.sc4j.scr.content.ScrUnitIds;
 
 /**
- * Represents a ten-byte THG2 record and its unit or sprite creation-routing inputs.
+ * Holds one ten-byte {@code THG2} record and what it asks the map setup to create: a sprite, or a unit with its owner and
+ * post-creation effect.
  * <p>
- * Routing reports a request; this class does not construct units or sprites.
+ * It creates no unit or sprite.
  */
 public final class ChkThingy {
     /**
@@ -14,20 +15,21 @@ public final class ChkThingy {
     public static final int ENTRY_SIZE = 10;
 
     /**
-     * The flag that selects the standalone sprite constructor.
+     * The flag of a record that creates a sprite instead of a unit.
      */
     private static final int SPRITE_FLAG = 0x1000;
     /**
-     * The flag that requests the post-creation effect after a successful unit constructor.
+     * The flag of a unit record that requests the post-creation effect after the unit is created.
      */
     private static final int POST_CREATION_EFFECT_FLAG = 0x8000;
     /**
-     * The neutral player, the owner of the door units.
+     * The neutral player slot, the owner of the door units.
      */
     private static final int NEUTRAL_OWNER = 11;
 
     private final int sourceOffset;
-    private final int typeIdentifier;
+
+    private final int typeId;
     private final int horizontal;
     private final int vertical;
     private final int owner;
@@ -36,24 +38,25 @@ public final class ChkThingy {
     /**
      * Creates a {@link ChkThingy} instance.
      *
-     * @param sourceOffset   the record offset in the supplied CHK buffer
-     * @param typeIdentifier the unsigned unit or sprite type WORD
-     * @param horizontal     the unsigned horizontal position WORD
-     * @param vertical       the unsigned vertical position WORD
-     * @param owner          the unmodified owner byte
-     * @param flags          the unmodified flags WORD
+     * @param sourceOffset the record offset in the supplied CHK buffer
+     * @param typeId       the unsigned unit or sprite type WORD
+     * @param horizontal   the unsigned horizontal position WORD
+     * @param vertical     the unsigned vertical position WORD
+     * @param owner        the unmodified owner byte
+     * @param flags        the unmodified flags WORD
      */
-    ChkThingy(int sourceOffset, int typeIdentifier, int horizontal, int vertical, int owner, int flags) {
-        this.sourceOffset   = sourceOffset;
-        this.typeIdentifier = typeIdentifier;
-        this.horizontal     = horizontal;
-        this.vertical       = vertical;
-        this.owner          = owner;
-        this.flags          = flags;
+    ChkThingy(int sourceOffset, int typeId, int horizontal, int vertical, int owner, int flags) {
+        this.sourceOffset = sourceOffset;
+
+        this.typeId     = typeId;
+        this.horizontal = horizontal;
+        this.vertical   = vertical;
+        this.owner      = owner;
+        this.flags      = flags;
     }
 
     /**
-     * @return the record offset in the original supplied CHK buffer
+     * @return the record offset in the supplied CHK buffer
      */
     public int getSourceOffset() {
         return this.sourceOffset;
@@ -62,19 +65,19 @@ public final class ChkThingy {
     /**
      * @return the unsigned unit or sprite type WORD
      */
-    public int getTypeIdentifier() {
-        return this.typeIdentifier;
+    public int getTypeId() {
+        return this.typeId;
     }
 
     /**
-     * @return the unsigned horizontal position WORD passed to the constructor
+     * @return the unsigned horizontal position WORD
      */
     public int getHorizontal() {
         return this.horizontal;
     }
 
     /**
-     * @return the unsigned vertical position WORD passed to the constructor
+     * @return the unsigned vertical position WORD
      */
     public int getVertical() {
         return this.vertical;
@@ -95,17 +98,17 @@ public final class ChkThingy {
     }
 
     /**
-     * @return the owner passed to the constructor: the neutral player for the door unit types {@code 205..208}, otherwise the record owner
+     * @return the owner the unit or sprite is created with: the neutral player slot for the door unit types {@code 205..208}, otherwise the record owner
      */
     public int getCreationOwner() {
-        return !this.isSprite() && this.typeIdentifier >= ScrUnitIds.SPECIAL_UPPER_LEVEL_DOOR &&
-               this.typeIdentifier <= ScrUnitIds.SPECIAL_RIGHT_PIT_DOOR
+        return !this.isSprite() && this.typeId >= ScrUnitIds.SPECIAL_UPPER_LEVEL_DOOR &&
+               this.typeId <= ScrUnitIds.SPECIAL_RIGHT_PIT_DOOR
                ? NEUTRAL_OWNER
                : this.owner;
     }
 
     /**
-     * @return {@code true} if flag {@code 0x1000} selects the standalone sprite constructor, {@code false} otherwise
+     * @return {@code true} if flag {@code 0x1000} makes the record create a sprite, {@code false} otherwise
      */
     public boolean isSprite() {
         return (this.flags & SPRITE_FLAG) != 0;
@@ -120,10 +123,11 @@ public final class ChkThingy {
 
 
     /**
-     * Checks whether the record requests unit creation.
+     * Checks whether the record creates a unit: a unit record when the game uses map settings, otherwise a unit record owned by the
+     * neutral player slot ({@link #getCreationOwner()}).
      *
      * @param useMapSettings whether the game uses map settings
-     * @return {@code true} if unit creation is requested, {@code false} otherwise
+     * @return {@code true} if the record creates a unit, {@code false} otherwise
      */
     public boolean requestsUnitCreation(boolean useMapSettings) {
         return !this.isSprite() && (useMapSettings || this.getCreationOwner() == NEUTRAL_OWNER);

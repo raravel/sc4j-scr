@@ -1,8 +1,10 @@
 package org.fogofwarlabs.sc4j.scr.game.player;
 
 import org.fogofwarlabs.sc4j.base.exception.Exceptions;
-import org.fogofwarlabs.sc4j.engine.content.registry.TableKind;
-import org.fogofwarlabs.sc4j.engine.content.table.PlayerProgressTable;
+import org.fogofwarlabs.sc4j.engine.content.type.UnitType;
+import org.fogofwarlabs.sc4j.engine.state.StateHash;
+import org.fogofwarlabs.sc4j.engine.state.snapshot.StateSnapshotReader;
+import org.fogofwarlabs.sc4j.engine.state.snapshot.StateSnapshotWriter;
 import org.fogofwarlabs.sc4j.scr.content.ScrUnitIds;
 import org.fogofwarlabs.sc4j.scr.data.type.ScrUnitTypeView;
 import org.fogofwarlabs.sc4j.scr.data.type.constant.TriggerUnitGroups;
@@ -15,14 +17,18 @@ import org.fogofwarlabs.sc4j.scr.game.unit.UnitStatusFlags;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
+import java.io.IOException;
+
 /**
  * Retains the death, kill and score counters of the game context that the trigger conditions Deaths, Kill and Score and the actions Set Deaths and
  * Set Score use.
  * <p>
- * The death and kill tables ({@code type * PLAYER_SLOTS + player}) are views over SC:R extension columns of the engine {@link PlayerProgressTable}
- * ({@link PlayerProgressColumns#DEATHS}, {@link PlayerProgressColumns#KILLS}); the storage contains a per-player DWORD array for each of units lost,
- * units killed, unit kill score, buildings lost, buildings razed, razing score, factories lost, factories razed and custom score. The counters
- * consume no random numbers and are not part of the state hash.
+ * The death and kill tables ({@code type * PLAYER_SLOTS + player}) are views over SC:R per-player properties of the engine unit type
+ * table ({@link org.fogofwarlabs.sc4j.engine.content.table.PlayerTable}; {@link PlayerProgressColumns#DEATHS},
+ * {@link PlayerProgressColumns#KILLS}); the storage contains a per-player DWORD array for each of units lost, units killed, unit kill score,
+ * buildings lost, buildings razed, razing score, factories lost, factories razed and custom score. The counters draw no random value. All
+ * counters are machine state: the shared state hash leaves them out, and the full state hash mixes the per-player counter arrays
+ * ({@link #contributeStateHash}) and the death and kill columns of the unit type table.
  * <p>
  * The kill table is followed by the death table in the game context, so a kill index past its table addresses the death table
  * ({@link PlayerUnitCounts}).
@@ -108,31 +114,37 @@ public final class PlayerScores {
     private final int @NotNull [] unitsLost;
     private final int @NotNull [] unitsKilled;
     private final int @NotNull [] unitKillScore;
+
     private final int @NotNull [] buildingsLost;
     private final int @NotNull [] buildingsRazed;
     private final int @NotNull [] razingScore;
+
     private final int @NotNull [] factoriesLost;
     private final int @NotNull [] factoriesRazed;
+
     private final int @NotNull [] customScore;
 
     /**
-     * Creates a {@link PlayerScores} instance over a progress table with every counter zero.
+     * Creates a {@link PlayerScores} instance over the unit type player table with every counter zero.
      *
-     * @param progress the progress table of the game, with the SC:R extension columns ({@link PlayerProgressColumns})
+     * @param units the unit type player table of the game, with the SC:R per-player properties ({@link PlayerProgressColumns})
      */
-    public PlayerScores(@NotNull PlayerProgressTable progress) {
-        this.deaths = PlayerUnitCounts.ofColumn(progress.getExtensionColumns(TableKind.UNIT).get(PlayerProgressColumns.DEATHS));
-        this.kills  = PlayerUnitCounts.ofColumn(progress.getExtensionColumns(TableKind.UNIT).get(PlayerProgressColumns.KILLS));
+    public PlayerScores(@NotNull org.fogofwarlabs.sc4j.engine.content.table.PlayerTable<UnitType> units) {
+        this.deaths = PlayerUnitCounts.ofColumn(units.getColumn(PlayerProgressColumns.DEATHS));
+        this.kills  = PlayerUnitCounts.ofColumn(units.getColumn(PlayerProgressColumns.KILLS));
 
-        this.unitsLost      = new int[PlayerTable.PLAYER_SLOTS];
-        this.unitsKilled    = new int[PlayerTable.PLAYER_SLOTS];
-        this.unitKillScore  = new int[PlayerTable.PLAYER_SLOTS];
+        this.unitsLost     = new int[PlayerTable.PLAYER_SLOTS];
+        this.unitsKilled   = new int[PlayerTable.PLAYER_SLOTS];
+        this.unitKillScore = new int[PlayerTable.PLAYER_SLOTS];
+
         this.buildingsLost  = new int[PlayerTable.PLAYER_SLOTS];
         this.buildingsRazed = new int[PlayerTable.PLAYER_SLOTS];
         this.razingScore    = new int[PlayerTable.PLAYER_SLOTS];
+
         this.factoriesLost  = new int[PlayerTable.PLAYER_SLOTS];
         this.factoriesRazed = new int[PlayerTable.PLAYER_SLOTS];
-        this.customScore    = new int[PlayerTable.PLAYER_SLOTS];
+
+        this.customScore = new int[PlayerTable.PLAYER_SLOTS];
 
         this.deaths.clear();
         this.kills.clear();
@@ -399,5 +411,59 @@ public final class PlayerScores {
             case CUSTOM_SCORE_OFFSET -> this.customScore;
             default -> null;
         };
+    }
+
+    /**
+     * Mixes the score counters of every player into the full state hash, in the order {@link #writeSnapshot} writes them. The death and kill tables are
+     * columns of the game's unit type player table, which the engine hashes.
+     *
+     * @param hash the hash being computed
+     */
+    public void contributeStateHash(@NotNull StateHash hash) {
+        hash.mixArray(this.unitsLost);
+        hash.mixArray(this.unitsKilled);
+        hash.mixArray(this.unitKillScore);
+        hash.mixArray(this.buildingsLost);
+        hash.mixArray(this.buildingsRazed);
+        hash.mixArray(this.razingScore);
+        hash.mixArray(this.factoriesLost);
+        hash.mixArray(this.factoriesRazed);
+        hash.mixArray(this.customScore);
+    }
+
+    /**
+     * Writes the score counters of every player. The death and kill tables are columns of the game's unit type player table, which the engine
+     * snapshot holds.
+     *
+     * @param writer the writer of the snapshot
+     */
+    public void writeSnapshot(@NotNull StateSnapshotWriter writer) {
+        writer.writeInts(this.unitsLost);
+        writer.writeInts(this.unitsKilled);
+        writer.writeInts(this.unitKillScore);
+        writer.writeInts(this.buildingsLost);
+        writer.writeInts(this.buildingsRazed);
+        writer.writeInts(this.razingScore);
+        writer.writeInts(this.factoriesLost);
+        writer.writeInts(this.factoriesRazed);
+        writer.writeInts(this.customScore);
+    }
+
+    /**
+     * Reads the values written by {@link #writeSnapshot} back, replacing the current values.
+     *
+     * @param reader the reader of the snapshot
+     * @throws IOException if the snapshot ends early or holds tables of another size
+     */
+    public void readSnapshot(@NotNull StateSnapshotReader reader) throws IOException {
+        reader.readInts(this.unitsLost);
+        reader.readInts(this.unitsKilled);
+        reader.readInts(this.unitKillScore);
+        reader.readInts(this.buildingsLost);
+        reader.readInts(this.buildingsRazed);
+        reader.readInts(this.razingScore);
+        reader.readInts(this.factoriesLost);
+        reader.readInts(this.factoriesRazed);
+        reader.readInts(this.customScore);
     }
 }

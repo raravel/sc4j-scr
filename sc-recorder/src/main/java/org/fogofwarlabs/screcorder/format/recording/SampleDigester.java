@@ -17,8 +17,7 @@ import java.security.NoSuchAlgorithmException;
  * Computes the canonical digest of one sample, exactly as a {@code DIGEST} observation stores it.
  * <p>
  * The digest is SHA-256 over the ASCII domain {@code SCREC-STATE}, the format major and minor versions (u16 each),
- * the sample identifier (u32) and the canonical {@code VALUES} payload of the sample. A program that builds the same sample
- * values, for example from a simulation, obtains byte-identical digests and can compare them with a recording.
+ * the sample ID (u32) and the canonical {@code VALUES} payload of the sample. Equal sample values produce byte-identical digests.
  * <p>
  * Instances reuse their buffers and are confined to one thread.
  */
@@ -34,6 +33,7 @@ public final class SampleDigester {
 
     private final @NotNull MessageDigest digest;
     private final byte @NotNull [] prefix;
+
     private byte @NotNull [] canonical;
 
     /**
@@ -50,6 +50,7 @@ public final class SampleDigester {
 
         this.prefix = new byte[DIGEST_DOMAIN.length + VERSION_BYTES + Integer.BYTES];
         System.arraycopy(DIGEST_DOMAIN, 0, this.prefix, 0, DIGEST_DOMAIN.length);
+
         this.canonical = new byte[INITIAL_BUFFER_BYTES];
     }
 
@@ -94,7 +95,7 @@ public final class SampleDigester {
         ByteBuffer header = ByteBuffer.wrap(this.prefix).order(ByteOrder.LITTLE_ENDIAN);
 
         header.position(DIGEST_DOMAIN.length);
-        header.putShort(RecordFormatUtils.FORMAT_MAJOR_VERSION).putShort(RecordFormatUtils.FORMAT_MINOR_VERSION).putInt(definition.getIdentifier());
+        header.putShort(RecordFormatUtils.FORMAT_MAJOR_VERSION).putShort(RecordFormatUtils.FORMAT_MINOR_VERSION).putInt(definition.getId());
 
         this.digest.reset();
         this.digest.update(this.prefix);

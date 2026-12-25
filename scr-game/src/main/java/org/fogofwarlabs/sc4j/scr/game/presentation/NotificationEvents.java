@@ -91,6 +91,7 @@ public final class NotificationEvents {
         }
     }
 
+
     private final @NotNull FrameEventBuffer<Event> events;
 
     /**

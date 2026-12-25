@@ -1,8 +1,7 @@
 package org.fogofwarlabs.sc4j.scr.net.beaconlink;
 
 import org.fogofwarlabs.sc4j.base.exception.Exceptions;
-import org.fogofwarlabs.sc4j.engine.net.beaconlink.LinkOverlay;
-import org.fogofwarlabs.sc4j.engine.net.beaconlink.LinkParticipant;
+import org.fogofwarlabs.sc4j.beaconlink.api.LinkParticipant;
 import org.fogofwarlabs.sc4j.scr.net.discovery.LanRecord;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
@@ -16,12 +15,12 @@ import java.util.*;
 
 /**
  * Holds one message of the room port of a Beacon.Link game. The host sends its members the game's record (the attributes the LAN discovery
- * advertises, {@link Kind#GAME}) and the room's members with the addresses the host assigned them ({@link Kind#MEMBERS}), so that every
- * member adds every other one to its overlay at the same address; every member reports to the host the members its channels are open to
- * ({@link Kind#CHANNELS}), so that the host starts only when every pair is connected. A message is one overlay datagram: a kind byte, then
- * the record's bytes, or a member count byte and per member its participant ({@value LinkParticipant#LENGTH} bytes: its key and connection
- * number), its IPv4 address (four bytes) and its port (two bytes, big-endian), or a count byte and the participants. {@link #parse} returns
- * {@code null} for a malformed datagram and never throws.
+ * advertises, {@link Kind#GAME}) and the room's members with the addresses the host assigned them ({@link Kind#MEMBERS}); every member
+ * reports to the host the members its channels are open to ({@link Kind#CHANNELS}).
+ * <p>
+ * A message is one overlay datagram: a kind byte, then the record's bytes, or a member count byte and per member its participant
+ * ({@value LinkParticipant#LENGTH} bytes: its key and connection number), its IPv4 address (four bytes) and its port (two bytes, big-endian),
+ * or a count byte and the participants. {@link #parse} returns {@code null} for a malformed datagram and never throws.
  */
 final class StormRoomMessage {
     /**
@@ -29,12 +28,17 @@ final class StormRoomMessage {
      */
     static final int MAXIMUM_MEMBERS = 16;
     /**
+     * The longest message: the longest datagram a port of the Beacon.Link overlay carries.
+     */
+    static final int MAXIMUM_LENGTH = 1023;
+    /**
      * The longest record a message carries.
      */
-    static final int MAXIMUM_RECORD_LENGTH = LinkOverlay.MAXIMUM_DATAGRAM_LENGTH - Byte.BYTES;
+    static final int MAXIMUM_RECORD_LENGTH = MAXIMUM_LENGTH - Byte.BYTES;
 
     private static final int UNSIGNED_BYTE_MASK = 0xFF;
     private static final int UNSIGNED_SHORT_MASK = 0xFFFF;
+
     private static final int IPV4_ADDRESS_SIZE = 4;
     private static final int MEMBER_LENGTH = LinkParticipant.LENGTH + IPV4_ADDRESS_SIZE + Short.BYTES;
 
@@ -55,12 +59,6 @@ final class StormRoomMessage {
          */
         CHANNELS(4);
 
-        private final int code;
-
-        Kind(int code) {
-            this.code = code;
-        }
-
         private static @Nullable Kind of(int code) {
             for (Kind kind : values()) {
                 if (kind.code == code) {
@@ -69,6 +67,13 @@ final class StormRoomMessage {
             }
 
             return null;
+        }
+
+
+        private final int code;
+
+        Kind(int code) {
+            this.code = code;
         }
     }
 
@@ -218,6 +223,7 @@ final class StormRoomMessage {
 
 
     private final @NotNull Kind kind;
+
     private final @Nullable LanRecord record;
     private final @NotNull Map<@NotNull LinkParticipant, @NotNull InetSocketAddress> members;
     private final @NotNull List<@NotNull LinkParticipant> connected;
@@ -225,7 +231,8 @@ final class StormRoomMessage {
     private StormRoomMessage(@NotNull Kind kind, @Nullable LanRecord record,
                              @NotNull Map<@NotNull LinkParticipant, @NotNull InetSocketAddress> members,
                              @NotNull List<@NotNull LinkParticipant> connected) {
-        this.kind      = kind;
+        this.kind = kind;
+
         this.record    = record;
         this.members   = Collections.unmodifiableMap(new LinkedHashMap<>(members));
         this.connected = List.copyOf(connected);
@@ -246,8 +253,7 @@ final class StormRoomMessage {
     }
 
     /**
-     * @return the room's members with the addresses the host assigned them, in the host's order, empty unless the kind is
-     * {@link Kind#MEMBERS}
+     * @return the room's members with the addresses the host assigned them, in the host's order, empty unless the kind is {@link Kind#MEMBERS}
      */
     @NotNull Map<@NotNull LinkParticipant, @NotNull InetSocketAddress> getMembers() {
         return this.members;

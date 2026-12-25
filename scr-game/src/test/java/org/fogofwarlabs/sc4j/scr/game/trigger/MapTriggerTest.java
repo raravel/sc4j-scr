@@ -16,6 +16,7 @@ import java.nio.ByteBuffer;
  */
 final class MapTriggerTest {
     private static final int FRAME_DURATION = GameSpeed.FASTEST_DURATION;
+
     /**
      * The replay mode argument while replaying.
      */
@@ -81,11 +82,11 @@ final class MapTriggerTest {
         return players;
     }
 
-    private static @NotNull TriggerContext createContext(@NotNull Player @NotNull [] players,
-                                                         @NotNull UnitAccounting accounting,
-                                                         int @NotNull [] playerTypes,
-                                                         byte @NotNull [] records) {
-        TriggerContext context = new TriggerContext();
+    private static @NotNull ScrTriggerContext createContext(@NotNull Player @NotNull [] players,
+                                                            @NotNull UnitAccounting accounting,
+                                                            int @NotNull [] playerTypes,
+                                                            byte @NotNull [] records) {
+        ScrTriggerContext context = new ScrTriggerContext();
 
         context.initializeClassicPlayerRecords(players);
         context.loadRecords(records);
@@ -94,7 +95,7 @@ final class MapTriggerTest {
         return context;
     }
 
-    private static void runFirstPass(@NotNull TriggerContext context) {
+    private static void runFirstPass(@NotNull ScrTriggerContext context) {
         ScrTriggerSystem.update(context, FRAME_DURATION, REPLAY_GAME, 0, 0);
         ScrTriggerSystem.update(context, FRAME_DURATION, REPLAY_GAME, 0, 0);
     }
@@ -117,7 +118,7 @@ final class MapTriggerTest {
         second.put(TriggerRecordCodec.OWNERS_OFFSET + TriggerPlayerSelectors.FORCE_1, (byte) 1);
         second.put(TriggerRecordCodec.OWNERS_OFFSET + 3, (byte) 1);
 
-        TriggerContext context = new TriggerContext();
+        ScrTriggerContext context = new ScrTriggerContext();
 
         context.initializeClassicPlayerRecords(players);
         context.loadRecords(records);
@@ -156,7 +157,7 @@ final class MapTriggerTest {
         opponentsWithoutBuildings.put(TriggerRecordCodec.OWNERS_OFFSET + TriggerPlayerSelectors.ALL_PLAYERS, (byte) 1);
 
         Player[] players = createPlayers(types, new int[PlayerTable.PLAYABLE_PLAYER_SLOTS]);
-        TriggerContext context = createContext(players, accounting, types, records);
+        ScrTriggerContext context = createContext(players, accounting, types, records);
 
         runFirstPass(context);
 
@@ -202,7 +203,7 @@ final class MapTriggerTest {
 
         players[0].setGas(7);
 
-        TriggerContext context = createContext(players, UnitAccountingAssert.fromCapture(words), types, records);
+        ScrTriggerContext context = createContext(players, UnitAccountingAssert.fromCapture(words), types, records);
 
         runFirstPass(context);
 
@@ -249,7 +250,7 @@ final class MapTriggerTest {
         players[0].setMinerals(30);
         players[0].setGas(20);
 
-        TriggerContext context = createContext(players, PlayerProgressTestUtils.createUnitAccounting(), types, records);
+        ScrTriggerContext context = createContext(players, PlayerProgressTestUtils.createUnitAccounting(), types, records);
 
         runFirstPass(context);
 
@@ -278,7 +279,7 @@ final class MapTriggerTest {
         waiting.put(TriggerRecordCodec.OWNERS_OFFSET, (byte) 1);
 
         Player[] players = createPlayers(types, new int[PlayerTable.PLAYABLE_PLAYER_SLOTS]);
-        TriggerContext context = createContext(players, PlayerProgressTestUtils.createUnitAccounting(), types, records);
+        ScrTriggerContext context = createContext(players, PlayerProgressTestUtils.createUnitAccounting(), types, records);
 
         runFirstPass(context);
 
@@ -324,7 +325,8 @@ final class MapTriggerTest {
         visionScript.put(TriggerRecordCodec.OWNERS_OFFSET, (byte) 1);
 
         Player[] players = createPlayers(types, new int[PlayerTable.PLAYABLE_PLAYER_SLOTS]);
-        TriggerContext context = createContext(players, PlayerProgressTestUtils.createUnitAccounting(), types, records);
+        ScrTriggerContext context = createContext(players, PlayerProgressTestUtils.createUnitAccounting(), types, records);
+
         UnsupportedOperationException failure = Assertions.assertThrows(UnsupportedOperationException.class, () -> runFirstPass(context));
 
         Assertions.assertTrue(failure.getMessage().endsWith("+Vi1"), failure.getMessage());

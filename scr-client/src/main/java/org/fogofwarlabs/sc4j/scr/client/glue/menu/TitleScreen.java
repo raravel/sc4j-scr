@@ -1,6 +1,6 @@
 package org.fogofwarlabs.sc4j.scr.client.glue.menu;
 
-import org.fogofwarlabs.sc4j.engine.resource.dialog.DialogControl;
+import org.fogofwarlabs.sc4j.engine.client.ui.definition.ControlDefinition;
 import org.fogofwarlabs.sc4j.scr.client.glue.GlueCanvas;
 import org.fogofwarlabs.sc4j.scr.client.glue.GlueContext;
 import org.fogofwarlabs.sc4j.scr.client.glue.GluePalette;
@@ -19,13 +19,16 @@ public final class TitleScreen extends GlueScreen {
     private static final @NotNull String DIALOG = "titledlg";
     private static final @NotNull String PALETTE_FOLDER = "glue/title";
     private static final @NotNull String BACKGROUND = "glue/title/title.DDS";
+    private static final @NotNull String TITLE_MUSIC = "title";
+
     private static final int LOADING_TEXT = 1;
     private static final int COPYRIGHT_TEXT = 12;
+
     private static final long BLINK_MILLISECONDS = 500;
     private static final long MINIMUM_MILLISECONDS = 2000;
+
     private static final @NotNull String CURRENT_YEAR_KEY = "{CurrentYear}";
     private static final @NotNull String CURRENT_YEAR = "2020";
-    private static final @NotNull String TITLE_MUSIC = "title";
 
     private boolean loadingTextShown;
     private boolean loadingFinished;
@@ -56,9 +59,9 @@ public final class TitleScreen extends GlueScreen {
     }
 
     /**
-     * Sets whether the blinking loading string is shown (hidden while the client's loading panel shows the loading instead).
+     * Sets whether the blinking loading string is shown.
      *
-     * @param shown whether the string blinks
+     * @param shown whether the string is shown
      */
     public void setLoadingTextShown(boolean shown) {
         this.loadingTextShown = shown;
@@ -82,7 +85,7 @@ public final class TitleScreen extends GlueScreen {
      */
     @Override
     protected void onOpen(@NotNull GlueContext glueContext) throws IOException {
-        DialogControl copyright = ScrDialogControlUtils.findControl(this.getDialog(), COPYRIGHT_TEXT);
+        ControlDefinition copyright = ScrDialogControlUtils.findControl(this.getDialog(), COPYRIGHT_TEXT);
 
         if (copyright != null) {
             this.bindControl(COPYRIGHT_TEXT).setReplacedText(this.getControlString(copyright).replace(CURRENT_YEAR_KEY, CURRENT_YEAR));
@@ -114,13 +117,14 @@ public final class TitleScreen extends GlueScreen {
      * The blinking loading string is drawn after the controls while it is visible and shown.
      *
      * @param canvas the glue canvas
-     * @throws IOException if an image cannot be read
+     * @throws IOException           if an image cannot be read
+     * @throws IllegalStateException if the screen is not open
      */
     @Override
     protected void drawControls(@NotNull GlueCanvas canvas) throws IOException {
         super.drawControls(canvas);
 
-        DialogControl loading = ScrDialogControlUtils.findControl(this.getDialog(), LOADING_TEXT);
+        ControlDefinition loading = ScrDialogControlUtils.findControl(this.getDialog(), LOADING_TEXT);
 
         if (loading == null || !this.loadingVisible || !this.loadingTextShown) {
             return;

@@ -14,6 +14,11 @@ import java.util.Locale;
  */
 final class StormCrypt {
     /**
+     * The hash type of a table key ({@code "(hash table)"}, {@code "(block table)"}).
+     */
+    static final int HASH_TYPE_TABLE_KEY = 3;
+
+    /**
      * The mask of the low WORD.
      */
     private static final int WORD_MASK = 0xFFFF;
@@ -22,41 +27,24 @@ final class StormCrypt {
      */
     private static final int BYTE_MASK = 0xFF;
 
-    /**
-     * The hash type of a table key ({@code "(hash table)"}, {@code "(block table)"}).
-     */
-    static final int HASH_TYPE_TABLE_KEY = 3;
-
     private static final int TABLE_SIZE = 0x500;
-
     private static final int GROUPS = 5;
-
     private static final int GROUP_SIZE = 0x100;
-
     private static final int GROUP_SHIFT = 8;
 
     private static final int SEED = 0x100001;
-
     private static final int MULTIPLIER = 125;
-
     private static final int INCREMENT = 3;
-
     private static final int MODULUS = 0x2AAAAB;
 
     private static final int HASH_SEED = 0x7FED7FED;
-
     private static final int KEY_SEED = 0xEEEEEEEE;
-
     private static final int SEED_SHIFT = 5;
-
     private static final int SEED_INCREMENT = 3;
 
     private static final int DECRYPT_OFFSET = 0x400;
-
     private static final int KEY_SHIFT_LEFT = 21;
-
     private static final int KEY_INCREMENT = 0x11111111;
-
     private static final int KEY_SHIFT_RIGHT = 11;
 
     private final int @NotNull [] table;

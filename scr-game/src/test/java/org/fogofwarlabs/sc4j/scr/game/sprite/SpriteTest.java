@@ -18,6 +18,7 @@ final class SpriteTest {
      * The image type of the fixture images, which the tested links and flags do not depend on.
      */
     private static final int IMAGE_TYPE = 0;
+
     /**
      * An elevation one below {@code 0}.
      */
@@ -38,6 +39,7 @@ final class SpriteTest {
      * An elevation past the byte range.
      */
     private static final int OVERFLOWING_ELEVATION = BYTE_RANGE + LOW_BYTE_ELEVATION;
+
     /**
      * The owner of a new fixture sprite.
      */

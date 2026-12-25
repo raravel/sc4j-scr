@@ -15,10 +15,9 @@ import java.util.List;
 import java.util.function.LongConsumer;
 
 /**
- * A test-only command feed for the hidden client: replays the recorded commands of a saved game as the local player's commands of a live (LAN
- * developer lobby) game, so that a long play session can be reproduced for profiling. Set with {@code -Dsc4j.commandFeed=<replay>}; the game takes
- * the replay's seed. A command recorded at frame {@code f} is queued into the turn exchanged at frame {@code f - latency}
- * ({@code -Dsc4j.commandFeedLatency}, default {@code 3}, the LAN game's own turns in transit), so that it executes at its recorded frame.
+ * Submits the recorded commands of a replay as the local player's commands of a live LAN game, for profiling. Set with
+ * {@code -Dsc4j.commandFeed=<replay>}; the game takes the replay's seed. A command recorded at frame {@code f} is queued into the turn exchanged at
+ * frame {@code f - latency} ({@code -Dsc4j.commandFeedLatency}, default {@code 3}) and executes at its recorded frame.
  */
 public final class CommandFeed implements LongConsumer {
     /**

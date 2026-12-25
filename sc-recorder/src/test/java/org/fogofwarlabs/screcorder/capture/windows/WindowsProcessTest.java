@@ -72,6 +72,7 @@ final class WindowsProcessTest {
         }
     }
 
+
     @Test
     void read_should_copy_actual_process_memory_and_report_failures() throws IOException {
         byte[] expected = {0, 1, 2, 3, 4, 5, 6, (byte) 255};

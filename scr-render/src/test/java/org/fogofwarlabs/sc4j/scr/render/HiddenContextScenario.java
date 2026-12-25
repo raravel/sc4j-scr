@@ -3,29 +3,32 @@ package org.fogofwarlabs.sc4j.scr.render;
 import org.fogofwarlabs.sc4j.engine.client.host.ClientHost;
 import org.fogofwarlabs.sc4j.engine.client.host.HostWindow;
 import org.fogofwarlabs.sc4j.engine.client.host.WindowSettings;
+import org.fogofwarlabs.sc4j.engine.client.lwjgl.LwjglPlatform;
+import org.fogofwarlabs.sc4j.engine.client.render.GraphicsDevice;
+import org.fogofwarlabs.sc4j.engine.client.video.VideoDecoder;
 import org.jetbrains.annotations.NotNull;
 
 import java.io.IOException;
 
 /**
- * Runs the GPU checks of the render tests on a hidden OpenGL 3.3 core context of the engine host.
+ * Runs the GPU checks of the render tests on the graphics device of a hidden window of the engine's LWJGL platform.
  */
 public final class HiddenContextScenario {
     /**
-     * A check that runs on the hidden context.
+     * A check that runs on the hidden window's graphics device.
      */
     public interface Check {
         /**
-         * Runs the check while the hidden context is current.
+         * Runs the check.
          *
+         * @param device the graphics device of the hidden window, ready on the calling thread
          * @throws IOException if an installed asset cannot be read
          */
-        void run() throws IOException;
+        void run(@NotNull GraphicsDevice device) throws IOException;
     }
 
     /**
-     * Runs a check on a hidden window whose OpenGL 3.3 core context is current, then closes the host: the window, the context capabilities and
-     * the windowing library.
+     * Runs a check on the graphics device of a hidden window, then closes the host: the window and the windowing library.
      *
      * @param width  the window width in pixels
      * @param height the window height in pixels
@@ -34,13 +37,10 @@ public final class HiddenContextScenario {
      * @throws IOException if the check cannot read an installed asset
      */
     public static void run(int width, int height, @NotNull String title, @NotNull Check check) throws IOException {
-        try (ClientHost host = ClientHost.initialize()) {
+        try (ClientHost host = new LwjglPlatform(VideoDecoder.NONE).createHost()) {
             HostWindow window = host.createWindow(WindowSettings.builder(title, width, height).build());
 
-            window.makeContextCurrent();
-            host.createCapabilities();
-
-            check.run();
+            check.run(window.getGraphicsDevice());
         }
     }
 

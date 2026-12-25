@@ -4,6 +4,7 @@ import org.fogofwarlabs.sc4j.scr.content.ScrOrderIds;
 import org.fogofwarlabs.sc4j.scr.content.ScrUnitIds;
 import org.fogofwarlabs.sc4j.scr.game.production.ScrRequirementSystem;
 import org.fogofwarlabs.sc4j.scr.game.state.Game;
+import org.fogofwarlabs.sc4j.scr.game.trigger.ScrTriggerContext;
 import org.fogofwarlabs.sc4j.scr.game.unit.Unit;
 import org.fogofwarlabs.sc4j.scr.game.unit.UnitQueries;
 import org.fogofwarlabs.sc4j.scr.game.unit.UnitStatusFlags;
@@ -14,6 +15,11 @@ import org.jetbrains.annotations.NotNull;
  * self-targeting rules.
  */
 public final class UnitOrderEligibility {
+    /**
+     * The elapsed game seconds until which a flag beacon may still be placed.
+     */
+    public static final int FLAG_BEACON_PLACEMENT_SECONDS = 600;
+
     /**
      * @param unit the unit to inspect
      * @return {@code true} if the disabled flag or a disabling status timer is active, {@code false} otherwise
@@ -46,6 +52,42 @@ public final class UnitOrderEligibility {
      */
     public boolean canReceiveOrder(@NotNull Unit unit, int orderId, int owner) {
         return this.game.getRequirements().checkOrder(unit, orderId, owner) == 0;
+    }
+
+    /**
+     * Tests whether a builder may take a construction order for a building type. The construction orders ({@link ScrOrderIds#DRONE_START_BUILD},
+     * {@link ScrOrderIds#PLACE_BUILDING}, {@link ScrOrderIds#PLACE_PROTOSS_BUILDING}, {@link ScrOrderIds#CREATE_PROTOSS_BUILDING},
+     * {@link ScrOrderIds#PLACE_ADDON}) need the production requirements of the type and the order requirements. Landing and a Nydus exit need the
+     * builder's own type and the order requirements; a flag beacon ({@link ScrOrderIds#CTFCOP2}) also needs at most
+     * {@link #FLAG_BEACON_PLACEMENT_SECONDS} elapsed game seconds. Every other order fails.
+     *
+     * @param builder  the building unit
+     * @param orderId  the construction order
+     * @param unitType the building type
+     * @param owner    the command player
+     * @return {@code true} if the builder may take the order for the type, {@code false} otherwise
+     * @throws NullPointerException if the world was built without game data
+     */
+    public boolean canPlace(@NotNull Unit builder, int orderId, int unitType, int owner) {
+        return switch (orderId) {
+            // The orders.dat requirement script of the construction order names the builder types; an EUD map may rewrite it.
+            case ScrOrderIds.DRONE_START_BUILD,
+                 ScrOrderIds.PLACE_BUILDING,
+                 ScrOrderIds.PLACE_PROTOSS_BUILDING,
+                 ScrOrderIds.CREATE_PROTOSS_BUILDING,
+                 ScrOrderIds.PLACE_ADDON -> this.game.getRequirements().checkBuild(builder, unitType, owner) == 0 &&
+                                            this.canReceiveOrder(builder, orderId, owner);
+            case ScrOrderIds.BUILD_NYDUS_EXIT,
+                 ScrOrderIds.BUILDING_LAND -> builder.getUnitId() == unitType && this.canReceiveOrder(builder, orderId, owner);
+            case ScrOrderIds.CTFCOP2 -> {
+                ScrTriggerContext triggers = this.game.getTriggerContext();
+                int seconds = triggers == null ? 0 : triggers.getElapsedClockTicks();
+
+                yield Integer.compareUnsigned(seconds, FLAG_BEACON_PLACEMENT_SECONDS) <= 0 && builder.getUnitId() == unitType &&
+                      this.canReceiveOrder(builder, orderId, owner);
+            }
+            default -> false;
+        };
     }
 
     /**

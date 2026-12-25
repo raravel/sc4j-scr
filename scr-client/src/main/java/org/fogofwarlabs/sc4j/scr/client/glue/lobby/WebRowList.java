@@ -19,6 +19,7 @@ final class WebRowList {
      * The selection of a list without a selected row.
      */
     static final int NO_SELECTION = -1;
+
     /**
      * The space between a framed list's frame and its rows on every side ({@code .channelHolder}: border {@code 1}, {@code .channelSelector}:
      * padding {@code 4}).
@@ -125,7 +126,10 @@ final class WebRowList {
      * @throws IOException           if an image cannot be read
      * @throws IllegalStateException if the list has no scroll bar yet
      */
-    void draw(@NotNull GlueCanvas canvas, float left, float top, float width, float height, int rowCount, @NotNull RowPainter painter) throws IOException {
+    void draw(@NotNull GlueCanvas canvas,
+              float left, float top, float width, float height,
+              int rowCount,
+              @NotNull RowPainter painter) throws IOException {
         WebScrollBar bar = this.requireScrollBar();
         float rowWidth = rowCount * this.rowHeight > height ? width - WebScrollBar.WIDTH : width;
 
@@ -159,7 +163,10 @@ final class WebRowList {
      * @throws IOException           if an image cannot be read
      * @throws IllegalStateException if the list has no scroll bar yet
      */
-    void drawFramed(@NotNull GlueCanvas canvas, float left, float top, float width, float height, int rowCount, @NotNull RowPainter painter) throws IOException {
+    void drawFramed(@NotNull GlueCanvas canvas,
+                    float left, float top, float width, float height,
+                    int rowCount,
+                    @NotNull RowPainter painter) throws IOException {
         WebPanelStyleUtils.drawRoundedFrame(canvas, left, top, width, height, WebPanelStyleUtils.BORDER);
         this.draw(canvas,
                   left + FRAME_PADDING, top + FRAME_PADDING,

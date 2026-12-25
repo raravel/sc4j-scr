@@ -147,7 +147,7 @@ final class StatusPanelTest {
     private static final int ARMOR_ICON = 1;
     private static final int UNIT_ICON = 3;
     /**
-     * The color code of full health.
+     * The colour code of full health.
      */
     private static final char GREEN_CODE = 7;
     /**
@@ -179,14 +179,14 @@ final class StatusPanelTest {
     /**
      * Checks that the updated fixture panel exposes the required control.
      *
-     * @param panel      the updated selection panel
-     * @param identifier the required control identifier
+     * @param panel the updated selection panel
+     * @param id    the required control ID
      * @return the visible control
      */
-    private static @NotNull StatusPanel.Control requireControl(@NotNull StatusPanel panel, int identifier) {
-        StatusPanel.Control control = panel.getControl(identifier);
+    private static @NotNull StatusPanel.Control requireControl(@NotNull StatusPanel panel, int id) {
+        StatusPanel.Control control = panel.getControl(id);
 
-        Assertions.assertNotNull(control, "control " + identifier);
+        Assertions.assertNotNull(control, "control " + id);
 
         return control;
     }
@@ -196,7 +196,7 @@ final class StatusPanelTest {
      *
      * @param session   the running replay session
      * @param owner     the required player
-     * @param unitType  the required type identifier
+     * @param unitType  the required type ID
      * @param completed the required completion state
      * @return the updated panel
      * @throws IOException    if the installed status text cannot be read
@@ -208,7 +208,7 @@ final class StatusPanelTest {
 
         Assertions.assertNotNull(pool);
 
-        StatusPanel panel = new StatusPanel(StatText.load(session.getStorage(), LOCALE));
+        StatusPanel panel = new StatusPanel(StatText.load(session.getResources(), LOCALE));
         GameData gameData = game.getGameData();
 
         Assertions.assertNotNull(gameData);
@@ -234,7 +234,7 @@ final class StatusPanelTest {
     void update_should_show_production_stat_icons_and_multi_selection() throws IOException {
         try (ClientSession session = ClientReplayScenario.start(GameTestResources.REPLAY_TVT_BAEKDUDAEGAN, PRODUCTION_FRAME)) {
             Game game = session.getGame();
-            StatText text = StatText.load(session.getStorage(), LOCALE);
+            StatText text = StatText.load(session.getResources(), LOCALE);
             StatusPanel panel = new StatusPanel(text);
             GameData gameData = game.getGameData();
 
@@ -295,7 +295,7 @@ final class StatusPanelTest {
     void update_should_show_the_context_byte_as_the_armor_level_of_an_owner_past_the_players() throws IOException {
         try (ClientSession session = ClientReplayScenario.start(GameTestResources.REPLAY_TVT_BAEKDUDAEGAN, PRODUCTION_FRAME)) {
             Game game = session.getGame();
-            StatusPanel panel = new StatusPanel(StatText.load(session.getStorage(), LOCALE));
+            StatusPanel panel = new StatusPanel(StatText.load(session.getResources(), LOCALE));
             GameData gameData = game.getGameData();
 
             Assertions.assertNotNull(gameData);
@@ -322,7 +322,7 @@ final class StatusPanelTest {
     void update_should_hide_other_players_production_outside_replay() throws IOException {
         try (ClientSession session = ClientReplayScenario.start(GameTestResources.REPLAY_TVT_BAEKDUDAEGAN, PRODUCTION_FRAME)) {
             Game game = session.getGame();
-            StatusPanel panel = new StatusPanel(StatText.load(session.getStorage(), LOCALE));
+            StatusPanel panel = new StatusPanel(StatText.load(session.getResources(), LOCALE));
             GameData gameData = game.getGameData();
 
             Assertions.assertNotNull(gameData);
@@ -342,7 +342,7 @@ final class StatusPanelTest {
     @Test
     void update_should_show_supply_egg_and_construction_views() throws IOException {
         try (ClientSession session = ClientReplayScenario.start(GameTestResources.REPLAY_PVZ_GRAND_LINE, SUPPLY_FRAME)) {
-            StatText text = StatText.load(session.getStorage(), LOCALE);
+            StatText text = StatText.load(session.getResources(), LOCALE);
             StatusPanel overlord = showMatchingUnit(session, ZERG_PLAYER, ScrUnitIds.ZERG_OVERLORD, true);
 
             Assertions.assertEquals(SUPPLY_MODE, overlord.getMode(), "an empty Overlord shows the supply view");
@@ -376,7 +376,7 @@ final class StatusPanelTest {
             StatusPanel pylon = showMatchingUnit(session, PROTOSS_PLAYER, ScrUnitIds.PROTOSS_PYLON, false);
 
             Assertions.assertEquals(CONSTRUCTION_MODE, pylon.getMode(), "a Pylon under construction shows the construction view");
-            Assertions.assertEquals(StatText.load(session.getStorage(), LOCALE).getString(PROTOSS_CONSTRUCTION_LABEL_STRING),
+            Assertions.assertEquals(StatText.load(session.getResources(), LOCALE).getString(PROTOSS_CONSTRUCTION_LABEL_STRING),
                                     requireControl(pylon, CONSTRUCTION_LABEL_CONTROL).getText(),
                                     "Opening Warp Rift");
             Assertions.assertTrue(requireControl(pylon, CONSTRUCTION_PROGRESS_CONTROL).getValue() >= 0 &&
@@ -419,7 +419,7 @@ final class StatusPanelTest {
             StatusPanel factory = showMatchingUnit(session, FIRST_PLAYER, ScrUnitIds.TERRAN_FACTORY, true);
 
             Assertions.assertEquals(ADDON_MODE, factory.getMode(), "a Factory building its add-on shows the add-on view");
-            Assertions.assertEquals(StatText.load(session.getStorage(), LOCALE).getString(TERRAN_ADDON_LABEL_STRING),
+            Assertions.assertEquals(StatText.load(session.getResources(), LOCALE).getString(TERRAN_ADDON_LABEL_STRING),
                                     requireControl(factory, EGG_ADDON_LABEL_CONTROL).getText(),
                                     "Adding On");
 
@@ -437,8 +437,8 @@ final class StatusPanelTest {
 
             boolean cargo = false;
 
-            for (int identifier = FIRST_CARGO_CONTROL; identifier <= LAST_CARGO_CONTROL; identifier++) {
-                StatusPanel.Control control = dropship.getControl(identifier);
+            for (int id = FIRST_CARGO_CONTROL; id <= LAST_CARGO_CONTROL; id++) {
+                StatusPanel.Control control = dropship.getControl(id);
 
                 if (control != null) {
                     cargo |= control.getUnit() != null;
@@ -459,7 +459,7 @@ final class StatusPanelTest {
 
             Unit transport = ClientReplayScenario.findCompletedUnits(game, FIRST_PLAYER, ScrUnitIds.TERRAN_DROPSHIP).getFirst();
             InterfaceSelection selection = new InterfaceSelection(gameData.getUnitTypes());
-            StatusPanel panel = new StatusPanel(StatText.load(session.getStorage(), LOCALE));
+            StatusPanel panel = new StatusPanel(StatText.load(session.getResources(), LOCALE));
             LocalInterfaceState interfaceState = game.getInterfaceLink().getLocalInterface();
             int[] sentinels = new int[LocalInterfaceState.STATUS_PANEL_CACHE_DWORDS];
 
@@ -511,7 +511,7 @@ final class StatusPanelTest {
 
             Unit transport = ClientReplayScenario.findCompletedUnits(game, FIRST_PLAYER, ScrUnitIds.TERRAN_DROPSHIP).getFirst();
             InterfaceSelection selection = new InterfaceSelection(gameData.getUnitTypes());
-            StatusPanel panel = new StatusPanel(StatText.load(session.getStorage(), LOCALE));
+            StatusPanel panel = new StatusPanel(StatText.load(session.getResources(), LOCALE));
             int removedSlot = -1;
             int occupiedSlots = 0;
 
@@ -566,7 +566,7 @@ final class StatusPanelTest {
             StatusPanel archon = showMatchingUnit(session, ARCHON_PLAYER, ScrUnitIds.PROTOSS_ARCHON, true);
 
             Assertions.assertEquals(CONSTRUCTION_MODE, archon.getMode(), "an Archon warping in shows the summoning view");
-            Assertions.assertEquals(StatText.load(session.getStorage(), LOCALE).getString(ARCHON_LABEL_STRING),
+            Assertions.assertEquals(StatText.load(session.getResources(), LOCALE).getString(ARCHON_LABEL_STRING),
                                     requireControl(archon, CONSTRUCTION_LABEL_CONTROL).getText(),
                                     "Summoning");
         }

@@ -20,7 +20,7 @@ import java.util.List;
  * Defines the emulator descriptor tree and native object payload.
  */
 public final class EudSampleDefinition extends SampleDefinition<EudSample> {
-    private static final int SAMPLE_IDENTIFIER = 10;
+    private static final int SAMPLE_ID = 10;
 
     private static final int REGION_PAYLOAD_BYTES = 36;
     private static final int PREFIX_BYTES = 19;
@@ -164,7 +164,7 @@ public final class EudSampleDefinition extends SampleDefinition<EudSample> {
      * Creates a {@link EudSampleDefinition} instance.
      */
     public EudSampleDefinition() {
-        super(SAMPLE_IDENTIFIER, "eud", EudSample.class, MAXIMUM_PAYLOAD_BYTES);
+        super(SAMPLE_ID, "eud", EudSample.class, MAXIMUM_PAYLOAD_BYTES);
     }
 
 
@@ -228,13 +228,13 @@ public final class EudSampleDefinition extends SampleDefinition<EudSample> {
 
             for (EudMemory.Node node : nodes) {
                 byte[] region = node.getRegion();
+                long virtualTable = EudMemory.normalizePointer(LittleEndianUtils.readUnsigned(region, 0, Long.BYTES), moduleBase);
+                long host = EudMemory.normalizePointer(LittleEndianUtils.readUnsigned(region, EudMemory.REGION_HOST_OFFSET, Long.BYTES), moduleBase);
 
                 regions.add(new EudRegion(node.getKey(), LittleEndianUtils.readUnsigned32(region, EudMemory.REGION_BASE_OFFSET),
                                           LittleEndianUtils.readUnsigned32(region, EudMemory.REGION_SIZE_OFFSET),
                                           LittleEndianUtils.readUnsigned32(region, EudMemory.REGION_TYPE_OFFSET),
-                                          EudMemory.normalizePointer(LittleEndianUtils.readUnsigned(region, 0, Long.BYTES), moduleBase),
-                                          EudMemory.normalizePointer(LittleEndianUtils.readUnsigned(region, EudMemory.REGION_HOST_OFFSET, Long.BYTES),
-                                                                     moduleBase),
+                                          virtualTable, host,
                                           LittleEndianUtils.readUnsigned32(region, EudMemory.REGION_BOUND_OFFSET)));
             }
 

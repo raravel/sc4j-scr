@@ -1,7 +1,13 @@
 package org.fogofwarlabs.sc4j.scr.game.unit;
 
+import org.fogofwarlabs.sc4j.engine.state.snapshot.StateSnapshotReader;
+import org.fogofwarlabs.sc4j.engine.state.snapshot.StateSnapshotWriter;
+import org.jetbrains.annotations.NotNull;
+
+import java.io.IOException;
+
 /**
- * Retains the supplied creation and completion inputs for the active phase.
+ * Holds the inputs of unit creation and completion.
  */
 public final class UnitCreationContext {
     /**
@@ -9,36 +15,51 @@ public final class UnitCreationContext {
      */
     private static final int HASH_MULTIPLIER = 31;
 
+    /**
+     * Creates a {@link UnitCreationContext} instance from the creation inputs a state snapshot holds ({@link #writeSnapshot}).
+     *
+     * @param reader the reader of the snapshot
+     * @return the created {@link UnitCreationContext} instance
+     * @throws IOException if the snapshot ends early or a flag is no {@code boolean}
+     */
+    static @NotNull UnitCreationContext readSnapshot(@NotNull StateSnapshotReader reader) throws IOException {
+        boolean preserveNegativeTypeCounts = reader.readBoolean();
+        boolean registryPresent = reader.readBoolean();
+        boolean foliageEnabled = reader.readBoolean();
+        boolean completionRefreshSuppressed = reader.readBoolean();
+        int localPlayer = reader.readInt();
+
+        return new UnitCreationContext(preserveNegativeTypeCounts, registryPresent, foliageEnabled, completionRefreshSuppressed, localPlayer);
+    }
+
 
     private final boolean preserveNegativeTypeCounts;
     private final boolean registryPresent;
     private final boolean foliageEnabled;
-    private final boolean buildingRefreshEnabled;
     private final boolean completionRefreshSuppressed;
+
     private final int localPlayer;
 
     /**
-     * Creates a {@link UnitCreationContext} instance with established phase values.
+     * Creates a {@link UnitCreationContext} instance with the creation inputs.
      *
-     * @param preserveNegativeTypeCounts  the accounting compatibility flag
-     * @param registryPresent             whether the established registry exists
-     * @param foliageEnabled              whether the foliage context is enabled
-     * @param buildingRefreshEnabled      the building refresh flag
-     * @param completionRefreshSuppressed the completion refresh suppression flag
+     * @param preserveNegativeTypeCounts  whether negative accounting type counts are preserved
+     * @param registryPresent             whether the unit registry exists
+     * @param foliageEnabled              whether foliage is enabled
+     * @param completionRefreshSuppressed whether the completion refresh is suppressed
      * @param localPlayer                 the native local player comparison DWORD
      */
     public UnitCreationContext(boolean preserveNegativeTypeCounts,
                                boolean registryPresent,
                                boolean foliageEnabled,
-                               boolean buildingRefreshEnabled,
                                boolean completionRefreshSuppressed,
                                int localPlayer) {
         this.preserveNegativeTypeCounts  = preserveNegativeTypeCounts;
         this.registryPresent             = registryPresent;
         this.foliageEnabled              = foliageEnabled;
-        this.buildingRefreshEnabled      = buildingRefreshEnabled;
         this.completionRefreshSuppressed = completionRefreshSuppressed;
-        this.localPlayer                 = localPlayer;
+
+        this.localPlayer = localPlayer;
     }
 
     /**
@@ -49,7 +70,7 @@ public final class UnitCreationContext {
     }
 
     /**
-     * @return {@code true} if the established registry exists, {@code false} otherwise
+     * @return {@code true} if the unit registry exists, {@code false} otherwise
      */
     public boolean isRegistryPresent() {
         return this.registryPresent;
@@ -60,13 +81,6 @@ public final class UnitCreationContext {
      */
     public boolean isFoliageEnabled() {
         return this.foliageEnabled;
-    }
-
-    /**
-     * @return {@code true} if building refresh is enabled, {@code false} otherwise
-     */
-    public boolean isBuildingRefreshEnabled() {
-        return this.buildingRefreshEnabled;
     }
 
     /**
@@ -85,18 +99,29 @@ public final class UnitCreationContext {
 
 
     /**
-     * Includes all retained creation inputs in a state hash.
+     * Mixes the creation inputs that are the same on every machine into a state hash; the local player and the completion refresh
+     * suppression flag stay out.
      *
      * @param hash the preceding state hash
-     * @return the hash including all retained creation inputs
+     * @return the hash including the creation inputs
      */
     public int computeStateHash(int hash) {
         hash = HASH_MULTIPLIER * hash + (this.preserveNegativeTypeCounts ? 1 : 0);
         hash = HASH_MULTIPLIER * hash + (this.registryPresent ? 1 : 0);
-        hash = HASH_MULTIPLIER * hash + (this.foliageEnabled ? 1 : 0);
-        hash = HASH_MULTIPLIER * hash + (this.buildingRefreshEnabled ? 1 : 0);
-        hash = HASH_MULTIPLIER * hash + (this.completionRefreshSuppressed ? 1 : 0);
 
-        return HASH_MULTIPLIER * hash + this.localPlayer;
+        return HASH_MULTIPLIER * hash + (this.foliageEnabled ? 1 : 0);
+    }
+
+    /**
+     * Writes all creation inputs to a state snapshot, in the order of the constructor.
+     *
+     * @param writer the writer of the snapshot
+     */
+    void writeSnapshot(@NotNull StateSnapshotWriter writer) {
+        writer.writeBoolean(this.preserveNegativeTypeCounts);
+        writer.writeBoolean(this.registryPresent);
+        writer.writeBoolean(this.foliageEnabled);
+        writer.writeBoolean(this.completionRefreshSuppressed);
+        writer.writeInt(this.localPlayer);
     }
 }

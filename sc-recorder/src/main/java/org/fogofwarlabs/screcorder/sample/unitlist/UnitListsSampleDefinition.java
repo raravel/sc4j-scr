@@ -18,7 +18,7 @@ import java.util.Arrays;
  * Defines visible and hidden unit traversal payloads and pool-relative sampling.
  */
 public final class UnitListsSampleDefinition extends SampleDefinition<UnitListsSample> {
-    private static final int SAMPLE_IDENTIFIER = 7;
+    private static final int SAMPLE_ID = 7;
     private static final int LIST_COUNT = 2;
 
     private static final long VISIBLE_HEAD_OFFSET = 0xE77FC8;
@@ -40,8 +40,8 @@ public final class UnitListsSampleDefinition extends SampleDefinition<UnitListsS
     private static @NotNull UnitListsSample read(@NotNull ByteBuffer input) throws IOException {
         input.order(ByteOrder.LITTLE_ENDIAN);
 
-        int[] visible = readIdentifiers(input);
-        int[] hidden = readIdentifiers(input);
+        int[] visible = readIds(input);
+        int[] hidden = readIds(input);
 
         if (input.hasRemaining()) {
             throw Exceptions.newIOException("Trailing unit list payload");
@@ -50,7 +50,7 @@ public final class UnitListsSampleDefinition extends SampleDefinition<UnitListsS
         return new UnitListsSample(visible, hidden);
     }
 
-    private static int @NotNull [] readIdentifiers(@NotNull ByteBuffer input) throws IOException {
+    private static int @NotNull [] readIds(@NotNull ByteBuffer input) throws IOException {
         if (input.remaining() < Integer.BYTES) {
             throw Exceptions.newIOException("Missing unit list count");
         }
@@ -61,23 +61,23 @@ public final class UnitListsSampleDefinition extends SampleDefinition<UnitListsS
             throw Exceptions.newIOException("Invalid unit list count: {0}", count);
         }
 
-        int[] identifiers = new int[count];
+        int[] ids = new int[count];
 
         for (int index = 0; index < count; index++) {
-            identifiers[index] = Short.toUnsignedInt(input.getShort());
+            ids[index] = Short.toUnsignedInt(input.getShort());
         }
 
-        validateIdentifiers(identifiers);
+        validateIds(ids);
 
-        return identifiers;
+        return ids;
     }
 
     private static void write(@NotNull ByteBuffer output, @NotNull UnitListsSample sample) throws IOException {
         int[] visible = sample.getVisibleStorage();
         int[] hidden = sample.getHiddenStorage();
 
-        validateIdentifiers(visible);
-        validateIdentifiers(hidden);
+        validateIds(visible);
+        validateIds(hidden);
 
         int encodedSize = LIST_COUNT * Integer.BYTES + (visible.length + hidden.length) * Short.BYTES;
 
@@ -87,31 +87,31 @@ public final class UnitListsSampleDefinition extends SampleDefinition<UnitListsS
 
         output.order(ByteOrder.LITTLE_ENDIAN).putInt(visible.length);
 
-        for (int identifier : visible) {
-            output.putShort((short) identifier);
+        for (int id : visible) {
+            output.putShort((short) id);
         }
 
         output.putInt(hidden.length);
 
-        for (int identifier : hidden) {
-            output.putShort((short) identifier);
+        for (int id : hidden) {
+            output.putShort((short) id);
         }
     }
 
-    private static void validateIdentifiers(int @NotNull [] identifiers) throws IOException {
-        if (identifiers.length > StarCraftLayout.MAXIMUM_UNITS) {
-            throw Exceptions.newIOException("Unit list exceeds the pool limit: {0}", identifiers.length);
+    private static void validateIds(int @NotNull [] ids) throws IOException {
+        if (ids.length > StarCraftLayout.MAXIMUM_UNITS) {
+            throw Exceptions.newIOException("Unit list exceeds the pool limit: {0}", ids.length);
         }
 
         long[] visited = new long[VISITED_WORDS];
 
-        for (int identifier : identifiers) {
-            if (identifier < 1 || identifier > StarCraftLayout.MAXIMUM_UNITS) {
-                throw Exceptions.newIOException("Invalid unit list identifier: {0}", identifier);
+        for (int id : ids) {
+            if (id < 1 || id > StarCraftLayout.MAXIMUM_UNITS) {
+                throw Exceptions.newIOException("Invalid unit list identifier: {0}", id);
             }
 
-            if (!markVisited(visited, identifier - 1)) {
-                throw Exceptions.newIOException("Duplicate unit list identifier: {0}", identifier);
+            if (!markVisited(visited, id - 1)) {
+                throw Exceptions.newIOException("Duplicate unit list identifier: {0}", id);
             }
         }
     }
@@ -138,7 +138,7 @@ public final class UnitListsSampleDefinition extends SampleDefinition<UnitListsS
 
     private static int @NotNull [] traverse(long head,
                                             long poolAddress, int poolSlots, @NotNull ByteBuffer pool,
-                                            int @NotNull [] identifiers, long @NotNull [] visited) throws IOException {
+                                            int @NotNull [] ids, long @NotNull [] visited) throws IOException {
         Arrays.fill(visited, 0L);
 
         int count = 0;
@@ -158,11 +158,11 @@ public final class UnitListsSampleDefinition extends SampleDefinition<UnitListsS
                 throw Exceptions.newIOException("Cyclic unit list");
             }
 
-            identifiers[count++] = slotIndex + 1;
-            pointer              = pool.getLong(slotIndex * StarCraftLayout.UNIT_STRIDE + NEXT_OFFSET);
+            ids[count++] = slotIndex + 1;
+            pointer      = pool.getLong(slotIndex * StarCraftLayout.UNIT_STRIDE + NEXT_OFFSET);
         }
 
-        return Arrays.copyOf(identifiers, count);
+        return Arrays.copyOf(ids, count);
     }
 
 
@@ -170,7 +170,7 @@ public final class UnitListsSampleDefinition extends SampleDefinition<UnitListsS
      * Creates a {@link UnitListsSampleDefinition} instance.
      */
     public UnitListsSampleDefinition() {
-        super(SAMPLE_IDENTIFIER, "lists", UnitListsSample.class, MAXIMUM_PAYLOAD_BYTES);
+        super(SAMPLE_ID, "lists", UnitListsSample.class, MAXIMUM_PAYLOAD_BYTES);
     }
 
 
@@ -203,8 +203,8 @@ public final class UnitListsSampleDefinition extends SampleDefinition<UnitListsS
         int[] visible = sample.getVisibleStorage();
         int[] hidden = sample.getHiddenStorage();
 
-        validateIdentifiers(visible);
-        validateIdentifiers(hidden);
+        validateIds(visible);
+        validateIds(hidden);
 
         return LIST_COUNT * Integer.BYTES + (visible.length + hidden.length) * Short.BYTES;
     }
@@ -219,15 +219,19 @@ public final class UnitListsSampleDefinition extends SampleDefinition<UnitListsS
     public @NotNull Sampler<UnitListsSample> createSampler(@NotNull CaptureContext context) {
         byte[] metadataStorage = new byte[POOL_METADATA_BYTES];
         ByteBuffer metadata = ByteBuffer.wrap(metadataStorage).order(ByteOrder.LITTLE_ENDIAN);
+
         byte[] headStorage = new byte[HEAD_BYTES];
         ByteBuffer heads = ByteBuffer.wrap(headStorage).order(ByteOrder.LITTLE_ENDIAN);
+
         byte[] poolStorage = new byte[StarCraftLayout.MAXIMUM_UNITS * StarCraftLayout.UNIT_STRIDE];
         ByteBuffer pool = ByteBuffer.wrap(poolStorage).order(ByteOrder.LITTLE_ENDIAN);
-        int[] identifiers = new int[StarCraftLayout.MAXIMUM_UNITS];
+
+        int[] ids = new int[StarCraftLayout.MAXIMUM_UNITS];
         long[] visited = new long[VISITED_WORDS];
 
         return () -> {
             context.getMemory().read(context.getModuleBase() + StarCraftLayout.UNIT_POOL_POINTER, metadataStorage, 0, metadataStorage.length);
+
             long poolAddress = metadata.getLong(0);
             long declaredSlots = metadata.getLong(Long.BYTES);
 
@@ -243,8 +247,8 @@ public final class UnitListsSampleDefinition extends SampleDefinition<UnitListsS
                 context.getMemory().read(poolAddress, poolStorage, 0, poolSlots * StarCraftLayout.UNIT_STRIDE);
             }
 
-            int[] visible = traverse(heads.getLong(0), poolAddress, poolSlots, pool, identifiers, visited);
-            int[] hidden = traverse(heads.getLong(HIDDEN_HEAD_DISTANCE), poolAddress, poolSlots, pool, identifiers, visited);
+            int[] visible = traverse(heads.getLong(0), poolAddress, poolSlots, pool, ids, visited);
+            int[] hidden = traverse(heads.getLong(HIDDEN_HEAD_DISTANCE), poolAddress, poolSlots, pool, ids, visited);
 
             return new UnitListsSample(visible, hidden);
         };

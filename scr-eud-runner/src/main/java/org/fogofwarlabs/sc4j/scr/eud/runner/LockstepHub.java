@@ -2,7 +2,8 @@ package org.fogofwarlabs.sc4j.scr.eud.runner;
 
 import org.fogofwarlabs.sc4j.engine.lockstep.LockstepTransport;
 import org.fogofwarlabs.sc4j.engine.lockstep.PeerTurn;
-import org.fogofwarlabs.sc4j.engine.lockstep.TurnRate;
+import org.fogofwarlabs.sc4j.scr.game.session.TurnRate;
+import org.fogofwarlabs.sc4j.scr.game.session.TurnRateTransport;
 import org.fogofwarlabs.sc4j.scr.data.format.replay.ReplayCommandCodecs;
 import org.fogofwarlabs.sc4j.scr.data.format.replay.ReplayCommandIds;
 import org.fogofwarlabs.sc4j.scr.game.session.NetworkPeerUtils;
@@ -129,7 +130,8 @@ final class LockstepHub {
             throw new IndexOutOfBoundsException(index);
         }
 
-        return new LockstepTransport() {
+        interface Rated extends LockstepTransport, TurnRateTransport {}
+        return new Rated() {
             /**
              * @return the local turns sent and not yet received back
              */
@@ -164,8 +166,8 @@ final class LockstepHub {
              * @param reason the departure reason, whose low byte is the Leave Game command's
              */
             @Override
-            public void leave(int reason) {
-                LockstepHub.this.depart(index, reason & 0xFF);
+            public void leave(org.fogofwarlabs.sc4j.engine.lockstep.DepartureReason reason) {
+                LockstepHub.this.depart(index, reason.getCode() & 0xFF);
             }
 
             /**

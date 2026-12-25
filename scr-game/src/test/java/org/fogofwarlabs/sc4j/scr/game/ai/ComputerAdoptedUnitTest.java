@@ -5,6 +5,7 @@ import org.fogofwarlabs.sc4j.scr.content.ScrTechIds;
 import org.fogofwarlabs.sc4j.scr.content.ScrUnitIds;
 import org.fogofwarlabs.sc4j.scr.core.test.ExternalInput;
 import org.fogofwarlabs.sc4j.scr.core.test.RequiresInstallation;
+import org.fogofwarlabs.sc4j.scr.core.test.TestWorkUtils;
 import org.fogofwarlabs.sc4j.scr.data.type.constant.WeaponHitTypes;
 import org.fogofwarlabs.sc4j.scr.game.frame.GameSpeed;
 import org.fogofwarlabs.sc4j.scr.game.player.PlayerTechnology;
@@ -27,7 +28,7 @@ import org.junit.jupiter.api.Test;
 import java.io.IOException;
 
 /**
- * Checks that the computer adopts trigger-created units, the Broodlings of its Queens and its hallucinations.
+ * Checks that the computer player adopts trigger-created units, the Broodlings of its Queens and its hallucinations.
  */
 @RequiresInstallation
 final class ComputerAdoptedUnitTest {
@@ -60,6 +61,7 @@ final class ComputerAdoptedUnitTest {
 
     private static final int COMPUTER = 0;
     private static final int HUMAN = 1;
+
     private static final int QUEEN_POSITION_X = 3640;
     private static final int QUEEN_POSITION_Y = 2480;
     private static final int TARGET_POSITION_X = 3680;
@@ -77,7 +79,7 @@ final class ComputerAdoptedUnitTest {
      */
     private static final int VISION_FRAMES = 2;
     /**
-     * The order updates of a cast.
+     * The most frames that the Hallucination cast of the High Templar takes.
      */
     private static final int CAST_FRAMES = 48;
 
@@ -90,7 +92,7 @@ final class ComputerAdoptedUnitTest {
 
     @BeforeAll
     static void startGame() throws IOException {
-        runningGameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath());
+        runningGameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute());
         runtime         = RunningGameScenario.start(runningGameData);
     }
 
@@ -104,6 +106,7 @@ final class ComputerAdoptedUnitTest {
 
         runningGameData = null;
     }
+
 
     private static @NotNull Unit findZergling(@NotNull Game simulation) {
         UnitPool pool = simulation.getUnitSystem().getUnitPool();
@@ -148,10 +151,10 @@ final class ComputerAdoptedUnitTest {
             for (; frame < START_FRAMES; frame++) {
                 game.exchangeTurn(simulation.getCurrentFrame());
 
-                Assertions.assertTrue(live.step(GameSpeed.FASTEST_DURATION, frame * GameSpeed.FASTEST_DURATION));
+                Assertions.assertTrue(live.step(GameSpeed.FASTEST_DURATION));
             }
 
-            // The trigger "Create Unit" of the Nydus Canal at (1472, 1280) made this Zergling after the map units.
+            // A Create Unit trigger at the Nydus Canal creates this Zergling after the map units.
             Unit zergling = findZergling(simulation);
             ComputerUnitRecord record = zergling.getComputerRecord();
 
@@ -160,21 +163,17 @@ final class ComputerAdoptedUnitTest {
             Assertions.assertEquals(zergling.getPositionX(), record.guardX);
             Assertions.assertEquals(zergling.getPositionY(), record.guardY);
 
-            int unitTypeIdentifier = ScrUnitIds.PROTOSS_ZEALOT;
-
+            int unitTypeId = ScrUnitIds.PROTOSS_ZEALOT;
             int positionX = zergling.getPositionX();
             int positionY = zergling.getPositionY() - ZEALOT_DISTANCE;
-
             int owner = game.getLocalPlayer();
-
-            Unit zealot = CampaignMissionScenario.createUnit(simulation, unitTypeIdentifier, positionX, positionY, owner);
-
+            Unit zealot = CampaignMissionScenario.createUnit(simulation, unitTypeId, positionX, positionY, owner);
             boolean attacked = false;
 
             for (; frame < ATTACK_FRAME_LIMIT && !attacked; frame++) {
                 game.exchangeTurn(simulation.getCurrentFrame());
 
-                Assertions.assertTrue(live.step(GameSpeed.FASTEST_DURATION, frame * GameSpeed.FASTEST_DURATION));
+                Assertions.assertTrue(live.step(GameSpeed.FASTEST_DURATION));
 
                 attacked = zergling.getOrderTargetUnit() == zealot;
             }
@@ -191,7 +190,7 @@ final class ComputerAdoptedUnitTest {
             Game game = runtime.getGame();
             Unit queen = RunningGameScenario.createUnit(game, ScrUnitIds.ZERG_QUEEN, QUEEN_POSITION_X, QUEEN_POSITION_Y, COMPUTER);
 
-            ComputerUnitRecordScenario.ensureMilitaryRecord(queen);
+            ComputerUnitRecordScenario.ensureMilitaryRecord(game, queen);
 
             Unit target = RunningGameScenario.createUnit(game, ScrUnitIds.TERRAN_MARINE, TARGET_POSITION_X, TARGET_POSITION_Y, HUMAN);
             Sprite sprite = target.getSpriteOrNull();
@@ -265,7 +264,7 @@ final class ComputerAdoptedUnitTest {
         Game game = runtime.getGame();
 
         for (int frame = 0; frame < VISION_FRAMES; frame++) {
-            Assertions.assertTrue(runtime.step(0, game.getCurrentFrame() * runtime.getFrameDuration()));
+            Assertions.assertTrue(runtime.step(0));
         }
 
         Unit templar = caster[0];
@@ -284,7 +283,7 @@ final class ComputerAdoptedUnitTest {
         });
 
         for (int frame = 0; frame < CAST_FRAMES && templar.getPrimaryOrder() == ScrOrderIds.CAST_HALLUCINATION; frame++) {
-            Assertions.assertTrue(runtime.step(0, game.getCurrentFrame() * runtime.getFrameDuration()));
+            Assertions.assertTrue(runtime.step(0));
         }
 
         RunningGameScenario.runInCommandDispatch(runtime, () -> {

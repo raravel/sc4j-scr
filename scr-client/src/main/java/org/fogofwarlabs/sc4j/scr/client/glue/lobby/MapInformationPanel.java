@@ -1,7 +1,11 @@
 package org.fogofwarlabs.sc4j.scr.client.glue.lobby;
 
+import org.fogofwarlabs.sc4j.engine.client.render.Texture;
 import org.fogofwarlabs.sc4j.scr.client.glue.GlueCanvas;
+import org.fogofwarlabs.sc4j.scr.client.glue.GlueContext;
+import org.fogofwarlabs.sc4j.scr.client.glue.GlueTooltip;
 import org.fogofwarlabs.sc4j.scr.client.ui.dialog.WebPanelStyleUtils;
+import org.fogofwarlabs.sc4j.scr.client.ui.dialog.WebTooltip;
 import org.fogofwarlabs.sc4j.scr.client.ui.text.GluText;
 import org.fogofwarlabs.sc4j.scr.client.ui.text.StatText;
 import org.fogofwarlabs.sc4j.scr.game.frame.GameSpeed;
@@ -17,10 +21,11 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Draws map-browser, LAN-lobby and replay information with fitted previews, wrapped headings and summary rows.
+ * Draws map browser, lobby and replay information with fitted previews, wrapped headings and summary rows.
  */
 public final class MapInformationPanel {
     private static final int WHITE = 0xFFFFFFFF;
+
     /**
      * Halves the free space around an item, which centers the item in its box or row.
      */
@@ -29,18 +34,21 @@ public final class MapInformationPanel {
      * The sides an inset applies to: left and right.
      */
     private static final int SIDE_COUNT = 2;
+
     /**
      * The image box, the margin under its holder and the image border.
      */
     private static final float IMAGE_SIZE = 105;
     private static final float IMAGE_MARGIN = 5;
     private static final float IMAGE_BORDER_WIDTH = 0.5f;
+
     /**
      * The centered placeholder font for an unavailable preview.
      */
     private static final float IMAGE_TEXT_SIZE = 9;
     private static final int IMAGE_TEXT = WebPanelStyleUtils.getFontSlot(TrueTypeText.WEB_REGULAR_FAMILY,
                                                                          IMAGE_TEXT_SIZE, WebPanelStyleUtils.NORMAL_LINE_HEIGHT);
+
     /**
      * The gap between a summary label and its value.
      */
@@ -49,17 +57,23 @@ public final class MapInformationPanel {
      * The summary row columns sharing the row width: the label and the value.
      */
     private static final int ROW_COLUMN_COUNT = 2;
+
     /**
      * The indexes of the label and the value in a summary row or a lobby block.
      */
     private static final int LABEL_INDEX = 0;
     private static final int VALUE_INDEX = 1;
+    /**
+     * The index of the map name among the lobby blocks.
+     */
+    private static final int MAP_NAME_BLOCK = 1;
 
     /**
      * The browser panel insets.
      */
     private static final float BROWSER_PADDING = 4;
     private static final float BROWSER_PADDING_TOP = 8;
+
     /**
      * The browser heading font and maximum line count.
      */
@@ -68,6 +82,7 @@ public final class MapInformationPanel {
     private static final int BROWSER_HEADING = WebPanelStyleUtils.getFontSlot(TrueTypeText.WEB_EXTENDED_FAMILY,
                                                                               BROWSER_HEADING_SIZE, BROWSER_HEADING_LINE);
     private static final int BROWSER_HEADING_LINES = 2;
+
     /**
      * The description inset, font, line height and maximum line count.
      */
@@ -84,6 +99,7 @@ public final class MapInformationPanel {
      * The space above the description: two description insets.
      */
     private static final float DESCRIPTION_TOP_GAP = 2 * DESCRIPTION_INSET;
+
     /**
      * The summary row font.
      */
@@ -100,18 +116,21 @@ public final class MapInformationPanel {
      * The gap between centered lobby labels.
      */
     private static final float CENTER_MARGIN = 4;
+
     /**
      * The lobby text font: the labels, the summary rows and the countdown.
      */
     private static final float LOBBY_TEXT_SIZE = 8;
     private static final int LOBBY_TEXT = WebPanelStyleUtils.getFontSlot(TrueTypeText.WEB_REGULAR_FAMILY,
                                                                          LOBBY_TEXT_SIZE, WebPanelStyleUtils.NORMAL_LINE_HEIGHT);
+
     /**
      * The centered lobby value font and line height.
      */
     private static final float LOBBY_VALUE_SIZE = 9;
     private static final float LOBBY_VALUE_LINE = 10;
     private static final int LOBBY_VALUE = WebPanelStyleUtils.getFontSlot(TrueTypeText.WEB_EXTENDED_FAMILY, LOBBY_VALUE_SIZE, LOBBY_VALUE_LINE);
+
     /**
      * The gap before the lobby summary and between its rows.
      */
@@ -130,17 +149,19 @@ public final class MapInformationPanel {
     private static final int PLAYER_COUNT_PREFIX_LENGTH = 3;
 
     /**
-     * The replay player race identifiers selecting the race labels and colors.
+     * The replay player race IDs selecting the race labels and colours.
      */
-    private static final int ZERG_RACE_IDENTIFIER = 0;
-    private static final int TERRAN_RACE_IDENTIFIER = 1;
-    private static final int PROTOSS_RACE_IDENTIFIER = 2;
+    private static final int ZERG_RACE_ID = 0;
+    private static final int TERRAN_RACE_ID = 1;
+    private static final int PROTOSS_RACE_ID = 2;
+
     /**
-     * The player race label colors, with white reserved for a random race.
+     * The player race label colours, with white reserved for a random race.
      */
     private static final int TERRAN_COLOR = 0x80D4FFFF;
     private static final int ZERG_COLOR = 0xD480FFFF;
     private static final int PROTOSS_COLOR = 0xFFF066FF;
+
     /**
      * The replay header font, inset, line height and maximum line count.
      */
@@ -150,10 +171,12 @@ public final class MapInformationPanel {
     private static final int REPLAY_HEADER_LINES = 2;
     private static final float REPLAY_TEXT_LEFT = 3;
     private static final float REPLAY_HEADER_GAP = 5;
+
     /**
      * The replay summary block height.
      */
     private static final float REPLAY_INFORMATION_HEIGHT = 120;
+
     /**
      * The replay summary label and value fonts.
      */
@@ -171,6 +194,7 @@ public final class MapInformationPanel {
      * The gap below a replay summary row.
      */
     private static final float REPLAY_ROW_GAP = 2;
+
     /**
      * The gap below the player list heading.
      */
@@ -179,6 +203,7 @@ public final class MapInformationPanel {
      * The width of each player name and race column.
      */
     private static final float PLAYER_NAME_WIDTH = 100;
+
     /**
      * The replay file-name box dimensions.
      */
@@ -200,29 +225,34 @@ public final class MapInformationPanel {
         int getHeight();
 
         /**
-         * @return the preview texture
+         * @return the preview texture, or {@code null} without an image
          */
-        int getTexture();
+        @Nullable Texture getTexture();
     }
 
     /**
-     * Draws the selected map preview, heading, description and summary rows in the browser panel.
+     * Draws the selected map preview, heading, description and summary rows in the browser panel. The scenario name and description are
+     * map texts ({@link GlueContext#presentMapText}); while the pointer rests on one that shows another text, the screen's tooltip shows the
+     * original text, wrapped at the text's width.
      *
-     * @param canvas  the glue canvas (its palette gives the color codes of the heading)
-     * @param strings the {@code gluAll} strings
+     * @param canvas  the glue canvas (its palette gives the colour codes of the heading)
+     * @param context the glue context, which gives the {@code gluAll} strings
      * @param map     the selected map's information
      * @param preview the preview image, or {@code null} when there is none
      * @param left    the control left
      * @param top     the control top
      * @param width   the control width
      * @param height  the control height
+     * @param tooltip the screen's tooltip
      */
     public static void draw(@NotNull GlueCanvas canvas,
-                            @NotNull GluText strings,
+                            @NotNull GlueContext context,
                             @NotNull MapInformation map,
                             @Nullable Preview preview,
                             float left, float top,
-                            float width, float height) {
+                            float width, float height,
+                            @NotNull GlueTooltip tooltip) {
+        GluText strings = context.getGluText();
         float innerLeft = left + BROWSER_PADDING;
         float innerWidth = width - SIDE_COUNT * BROWSER_PADDING;
         float y = top + BROWSER_PADDING_TOP;
@@ -237,16 +267,19 @@ public final class MapInformationPanel {
             heading = heading.length() > PLAYER_COUNT_PREFIX_LENGTH ? heading.substring(PLAYER_COUNT_PREFIX_LENGTH) : "";
         }
 
-        int headingLines = canvas.measure(BROWSER_HEADING, StatText.stripColors(heading)) > innerWidth ? BROWSER_HEADING_LINES : 1;
+        String shownHeading = context.presentMapText(heading);
+        int headingLines = canvas.measure(BROWSER_HEADING, StatText.stripColors(shownHeading)) > innerWidth ? BROWSER_HEADING_LINES : 1;
+        float headingHeight = BROWSER_HEADING_LINE * headingLines;
 
         WebPanelStyleUtils.drawText(canvas,
                                     BROWSER_HEADING,
-                                    heading,
+                                    shownHeading,
                                     innerLeft, y,
-                                    innerWidth, BROWSER_HEADING_LINE * headingLines,
+                                    innerWidth, headingHeight,
                                     GlueCanvas.FORMAT_CENTER | GlueCanvas.FORMAT_TOP,
                                     WHITE);
-        y += BROWSER_HEADING_LINE * headingLines;
+        showOriginal(tooltip, heading, shownHeading, innerLeft, y, innerWidth, headingHeight);
+        y += headingHeight;
 
         String description = map.getDescription();
         String suggested = MINIMUM_PLAYERS + "-" + map.getPlayableSlots();
@@ -258,6 +291,7 @@ public final class MapInformationPanel {
             description = description.substring(lineEnd + 1).replaceFirst("^\r?\n", "");
         }
 
+        String shownDescription = context.presentMapText(description);
         List<String[]> rows = new ArrayList<>();
 
         rows.add(new String[]{strings.get("infoPane_size"), formatMapSize(map.getWidth(), map.getHeight())});
@@ -274,41 +308,50 @@ public final class MapInformationPanel {
         int lines = Math.min(image ? DESCRIPTION_LINES : DESCRIPTION_LINES_NO_IMAGE, (int) ((summaryTop - y) / DESCRIPTION_LINE));
 
         if (lines > 0) {
+            float descriptionLeft = innerLeft + DESCRIPTION_INSET;
+            float descriptionWidth = innerWidth - SIDE_COUNT * DESCRIPTION_INSET;
+            float descriptionHeight = lines * DESCRIPTION_LINE;
+
             WebPanelStyleUtils.drawText(canvas,
                                         DESCRIPTION,
-                                        description.replace("\r\n", "\n").replace('\r', '\n'),
-                                        innerLeft + DESCRIPTION_INSET, y,
-                                        innerWidth - SIDE_COUNT * DESCRIPTION_INSET, lines * DESCRIPTION_LINE,
+                                        toLineFeeds(shownDescription),
+                                        descriptionLeft, y,
+                                        descriptionWidth, descriptionHeight,
                                         GlueCanvas.FORMAT_LEFT | GlueCanvas.FORMAT_TOP,
                                         WebPanelStyleUtils.TEXT);
+            showOriginal(tooltip, toLineFeeds(description), toLineFeeds(shownDescription), descriptionLeft, y, descriptionWidth, descriptionHeight);
         }
 
         drawRows(canvas, BROWSER_ROW, rows, 0, innerLeft, summaryTop, innerWidth);
     }
 
     /**
-     * Draws lobby game and map details, fitting summary rows above the optional countdown.
+     * Draws lobby game and map details, fitting summary rows above the optional countdown. While the pointer rests on a shown map name that
+     * differs from the map's own name, the screen's tooltip shows the map's own name.
      *
-     * @param canvas    the glue canvas
-     * @param strings   the {@code gluAll} strings
-     * @param preview   the map preview, or {@code null}
-     * @param gameName  the game name
-     * @param mapName   the map name, with its color codes
-     * @param gameType  the game type's name
-     * @param rows      the summary rows, each a label (without the colon) and its value
-     * @param countdown the countdown line, or {@code null} while no countdown runs
-     * @param left      the control left
-     * @param top       the control top
-     * @param width     the control width
+     * @param canvas          the glue canvas
+     * @param strings         the {@code gluAll} strings
+     * @param preview         the map preview, or {@code null}
+     * @param gameName        the game name
+     * @param mapName         the shown map name ({@link GlueContext#presentMapText}), with its colour codes
+     * @param originalMapName the map's own name, with its colour codes
+     * @param gameType        the game type's name
+     * @param rows            the summary rows, each a label (without the colon) and its value
+     * @param countdown       the countdown line, or {@code null} while no countdown runs
+     * @param left            the control left
+     * @param top             the control top
+     * @param width           the control width
+     * @param tooltip         the screen's tooltip
      */
     public static void drawLobby(@NotNull GlueCanvas canvas,
                                  @NotNull GluText strings,
                                  @Nullable Preview preview,
-                                 @NotNull String gameName, @NotNull String mapName, @NotNull String gameType,
+                                 @NotNull String gameName, @NotNull String mapName, @NotNull String originalMapName, @NotNull String gameType,
                                  @NotNull List<String[]> rows,
                                  @Nullable String countdown,
                                  float left, float top,
-                                 float width) {
+                                 float width,
+                                 @NotNull GlueTooltip tooltip) {
         float innerLeft = left + LOBBY_PADDING;
         float innerWidth = width - SIDE_COUNT * LOBBY_PADDING;
         float y = top + LOBBY_PADDING;
@@ -344,6 +387,11 @@ public final class MapInformationPanel {
                                         innerWidth, LOBBY_VALUE_LINE,
                                         GlueCanvas.FORMAT_CENTER | GlueCanvas.FORMAT_TOP,
                                         WHITE);
+
+            if (index == MAP_NAME_BLOCK) {
+                showOriginal(tooltip, originalMapName, mapName, innerLeft, y, innerWidth, LOBBY_VALUE_LINE);
+            }
+
             y += LOBBY_VALUE_LINE;
         }
 
@@ -382,7 +430,7 @@ public final class MapInformationPanel {
     }
 
     /**
-     * Draws replay details, file name and player names with race labels and colors.
+     * Draws replay details, file name and player names with race labels and colours.
      *
      * @param canvas  the glue canvas
      * @param strings the {@code gluAll} strings
@@ -475,15 +523,15 @@ public final class MapInformationPanel {
 
         for (ReplayInformation.Player player : replay.getPlayers()) {
             String race = switch (player.getRace()) {
-                case ZERG_RACE_IDENTIFIER -> strings.get("scr.common.race.zerg");
-                case TERRAN_RACE_IDENTIFIER -> strings.get("scr.common.race.terran");
-                case PROTOSS_RACE_IDENTIFIER -> strings.get("scr.common.race.protoss");
+                case ZERG_RACE_ID -> strings.get("scr.common.race.zerg");
+                case TERRAN_RACE_ID -> strings.get("scr.common.race.terran");
+                case PROTOSS_RACE_ID -> strings.get("scr.common.race.protoss");
                 default -> strings.get("lobbyScreen_random");
             };
             int color = switch (player.getRace()) {
-                case ZERG_RACE_IDENTIFIER -> ZERG_COLOR;
-                case TERRAN_RACE_IDENTIFIER -> TERRAN_COLOR;
-                case PROTOSS_RACE_IDENTIFIER -> PROTOSS_COLOR;
+                case ZERG_RACE_ID -> ZERG_COLOR;
+                case TERRAN_RACE_ID -> TERRAN_COLOR;
+                case PROTOSS_RACE_ID -> PROTOSS_COLOR;
                 default -> WHITE;
             };
             float rowHeight = Math.max(canvas.getLineHeight(REPLAY_VALUE, player.getName()), canvas.getLineHeight(REPLAY_VALUE, race));
@@ -555,8 +603,7 @@ public final class MapInformationPanel {
      * @param slot   the font slot of the rows
      * @param rows   the rows, each a label (without the colon) and its value
      * @param margin the margin after each row
-     * @return the height of the summary rows: each row's height ({@link #getRowHeight}) and one margin after each row;
-     * the rows' margins collapse, one margin between two rows and one after the last
+     * @return the height of the summary rows: each row's height ({@link #getRowHeight}) and one margin after each row; the rows' margins collapse, one margin between two rows and one after the last
      */
     private static float getRowsHeight(@NotNull GlueCanvas canvas, int slot, @NotNull List<String[]> rows, float margin) {
         float height = 0;
@@ -579,8 +626,34 @@ public final class MapInformationPanel {
     }
 
     /**
-     * Draws summary rows from the first row's top: the label with its colon right aligned in the left half less the label padding, the value left
-     * aligned in the right half; each item's line box centered in the row; the rows' collapsed margins between them.
+     * Shows the original of a map text in the screen's tooltip while the pointer rests on the text's box and the text shows another text.
+     *
+     * @param tooltip  the screen's tooltip
+     * @param original the map's own text
+     * @param shown    the text the box shows
+     * @param left     the box's left
+     * @param top      the box's top
+     * @param width    the box's width, at which the original wraps
+     * @param height   the box's height
+     */
+    private static void showOriginal(@NotNull GlueTooltip tooltip, @NotNull String original, @NotNull String shown,
+                                     float left, float top, float width, float height) {
+        if (!original.equals(shown) && tooltip.isPointerIn(left, top, width, height)) {
+            tooltip.show(original, WebTooltip.FONT, left, top, top + height, width);
+        }
+    }
+
+    /**
+     * @param text a text with CR LF, lone CR or LF line ends
+     * @return the text with LF line ends
+     */
+    private static @NotNull String toLineFeeds(@NotNull String text) {
+        return text.replace("\r\n", "\n").replace('\r', '\n');
+    }
+
+    /**
+     * Draws summary rows from the first row's top: the label with its colon right aligned in the left half less the label padding, the value
+     * left aligned in the right half; each item's line box centered in the row; the rows' collapsed margins between them.
      *
      * @param canvas the glue canvas
      * @param slot   the font slot of the rows
@@ -590,7 +663,11 @@ public final class MapInformationPanel {
      * @param top    the top edge of the first row
      * @param width  the width of the rows
      */
-    private static void drawRows(@NotNull GlueCanvas canvas, int slot, @NotNull List<String[]> rows, float margin, float left, float top, float width) {
+    private static void drawRows(@NotNull GlueCanvas canvas,
+                                 int slot,
+                                 @NotNull List<String[]> rows,
+                                 float margin,
+                                 float left, float top, float width) {
         float rowLeft = left + margin;
         // Divide the space between the label and value after reserving the label padding.
         float share = (width - SIDE_COUNT * margin - LABEL_PADDING) / ROW_COLUMN_COUNT;
@@ -630,15 +707,18 @@ public final class MapInformationPanel {
      * @param boxTop  the top edge of the image box
      * @return {@code true} if a preview was drawn, {@code false} otherwise
      */
-    private static boolean drawImageBox(@NotNull GlueCanvas canvas, @NotNull GluText strings, @Nullable Preview preview, float boxLeft, float boxTop) {
-        if (preview != null && preview.getWidth() > 0 && preview.getHeight() > 0) {
+    private static boolean drawImageBox(@NotNull GlueCanvas canvas, @NotNull GluText strings, @Nullable Preview preview,
+                                        float boxLeft, float boxTop) {
+        Texture texture = preview != null ? preview.getTexture() : null;
+
+        if (preview != null && texture != null && preview.getWidth() > 0 && preview.getHeight() > 0) {
             float fit = Math.min(IMAGE_SIZE / (float) preview.getWidth(), IMAGE_SIZE / (float) preview.getHeight());
             float imageWidth = preview.getWidth() * fit;
             float imageHeight = preview.getHeight() * fit;
             float imageLeft = boxLeft + (IMAGE_SIZE - imageWidth) / CENTER_DIVISOR;
             float imageTop = boxTop + (IMAGE_SIZE - imageHeight) / CENTER_DIVISOR;
 
-            canvas.drawTexture(preview.getTexture(), imageLeft, imageTop, imageWidth, imageHeight, WHITE);
+            canvas.drawTexture(texture, imageLeft, imageTop, imageWidth, imageHeight, WHITE);
 
             // A border thinner than a device pixel is drawn one device pixel wide.
             float border = Math.max(IMAGE_BORDER_WIDTH, 1 / canvas.getScale());

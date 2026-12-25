@@ -6,14 +6,14 @@ import java.util.Map;
 import java.util.Set;
 
 /**
- * Describes how the game keeps the column blocks of a DAT file in its memory.
+ * Describes how the native game keeps the column blocks of a DAT file in its memory.
  * <p>
  * The blocks follow each other in file order, each one starting at the next multiple of its alignment. A block whose array holds references to loaded
  * data instead of the file values takes {@value #REFERENCE_SIZE} bytes per element, and its memory is not represented.
  */
 final class DatNativeLayout {
     /**
-     * The size of a reference to loaded data in the game's memory.
+     * The size of a reference to loaded data in the native game's memory.
      */
     static final int REFERENCE_SIZE = Long.BYTES;
 

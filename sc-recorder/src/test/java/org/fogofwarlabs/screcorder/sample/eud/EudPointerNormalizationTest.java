@@ -5,12 +5,13 @@ import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 
 /**
- * Checks that EUD pointers normalize to image offsets or a presence tag so that recordings do not depend on the process.
+ * Checks that EUD pointers normalize to image offsets or a presence tag.
  */
 final class EudPointerNormalizationTest {
     private static final long MODULE_BASE = 0x7FF686A90000L;
     private static final long HEAP_POINTER = 0x228957C7B50L;
     private static final long OTHER_HEAP_POINTER = 0x2D0DBF979C0L;
+
     private static final int MEMORY_BYTES = 3 * Long.BYTES;
     private static final int SECOND_WORD_OFFSET = Long.BYTES;
     private static final int THIRD_WORD_OFFSET = 2 * Long.BYTES;

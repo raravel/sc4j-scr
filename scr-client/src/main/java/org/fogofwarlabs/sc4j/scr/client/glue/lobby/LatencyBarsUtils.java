@@ -1,6 +1,6 @@
 package org.fogofwarlabs.sc4j.scr.client.glue.lobby;
 
-import org.fogofwarlabs.sc4j.engine.net.beaconlink.LatencyClass;
+import org.fogofwarlabs.sc4j.net.LatencyClass;
 import org.fogofwarlabs.sc4j.scr.client.glue.GlueCanvas;
 import org.jetbrains.annotations.NotNull;
 
@@ -23,14 +23,17 @@ final class LatencyBarsUtils {
 
     private static final float BAR_HEIGHT = 10;
     private static final int CENTER_DIVISOR = 2;
+
     private static final int GOOD_BARS = 3;
     private static final int FAIR_BARS = 1;
+
     /**
      * The bars of a Beacon.Link latency estimate's classes.
      */
     private static final int GOOD_CLASS_BARS = MAXIMUM_BARS;
     private static final int FAIR_CLASS_BARS = 3;
     private static final int POOR_CLASS_BARS = 1;
+
     /**
      * The bar images for good ({@code 4} or {@code 5} bars), fair ({@code 2} or {@code 3}) and poor ({@code 1}) connections.
      */
@@ -54,7 +57,7 @@ final class LatencyBarsUtils {
     }
 
     /**
-     * Draws bars from the left of a row, centered in its height, in the color of their count; no bars draw nothing.
+     * Draws bars from the left of a row, centered in its height, in the colour of their count; no bars draw nothing.
      *
      * @param canvas    the glue canvas
      * @param bars      the bar count, {@code 0..5}

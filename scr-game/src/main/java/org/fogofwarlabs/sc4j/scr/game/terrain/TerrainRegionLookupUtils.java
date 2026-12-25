@@ -5,27 +5,27 @@ import org.fogofwarlabs.sc4j.scr.data.format.terrain.TerrainTileset;
 import org.jetbrains.annotations.NotNull;
 
 /**
- * Applies the original partial-tile region remapping and signed pixel lookup.
+ * Splits the partially walkable tiles into two regions and looks up the region of a map pixel position.
  */
 public final class TerrainRegionLookupUtils {
     /**
-     * The mini-tiles of one tile row and column.
+     * The minitiles of one tile row and column.
      */
     private static final int MINI_TILES_PER_ROW = TerrainRegions.MINI_TILES_PER_ROW;
     /**
-     * The mini-tiles of one tile.
+     * The minitiles of one tile.
      */
     private static final int MINI_TILES_PER_TILE = MINI_TILES_PER_ROW * MINI_TILES_PER_ROW;
     /**
-     * The last mini-tile row and column of a tile.
+     * The last minitile row and column of a tile.
      */
     private static final int LAST_MINI_TILE = MINI_TILES_PER_ROW - 1;
     /**
-     * The mask of a mini-tile column or row within its tile.
+     * The mask of a minitile column or row within its tile.
      */
     private static final int MINI_TILE_COLUMN_MASK = MINI_TILES_PER_ROW - 1;
     /**
-     * The blocked bit of a miniature grid byte.
+     * The blocked bit of a minitile grid byte.
      */
     private static final int MINI_BLOCKED = 0x80;
     /**
@@ -37,11 +37,11 @@ public final class TerrainRegionLookupUtils {
      */
     private static final int MINI_BLOCKED_VALUE = MINI_BLOCKED >>> MINI_BLOCKED_SHIFT;
     /**
-     * The partial tile mask of a tile whose mini-tiles all belong to the second region.
+     * The partial tile mask of a tile whose minitiles all belong to the second region.
      */
     private static final int FULL_MINI_TILE_MASK = 0xFFFF;
     /**
-     * The partial tile mask bit of mini-tile {@code 0}; shifted left by a mini-tile index, it gives the bit of that mini-tile.
+     * The partial tile mask bit of minitile {@code 0}; shifted left by a minitile index, it gives the bit of that minitile.
      */
     private static final int MINI_TILE_MASK_BIT = 1;
     /**
@@ -100,17 +100,17 @@ public final class TerrainRegionLookupUtils {
      */
     private static final int EDGE_NEIGHBORS = 4;
     /**
-     * The mini-tiles a corner neighbor touches.
+     * The minitiles a corner neighbor touches.
      */
     private static final int CORNER_CONTACT_LENGTH = 1;
 
     /**
-     * Looks up a region while choosing the walkable half of a split tile.
+     * Looks up the region of a position; a split tile gives its walkable region, the first.
      *
-     * @param regions   the original region storage
-     * @param positionX the horizontal pixel coordinate
-     * @param positionY the vertical pixel coordinate
-     * @return the preferred region identifier
+     * @param regions   the terrain regions
+     * @param positionX the horizontal position in map pixels
+     * @param positionY the vertical position in map pixels
+     * @return the region index
      */
     public static int lookupPreferWalkable(@NotNull TerrainRegions regions, int positionX, int positionY) {
         int region = regions.getTileRegion((long) (positionY / TerrainTileset.TILE_SIZE) * TerrainRegions.GRID_WIDTH +
@@ -123,7 +123,7 @@ public final class TerrainRegionLookupUtils {
      * Moves a destination into a required region: a tile spiral around the destination clamped to the region bounds takes the center of the first
      * tile of the region, else the region center.
      *
-     * @param regions     the original tile and region storage
+     * @param regions     the terrain regions
      * @param widthTiles  the unsigned map width WORD
      * @param heightTiles the unsigned map height WORD
      * @param region      the required region WORD
@@ -179,10 +179,10 @@ public final class TerrainRegionLookupUtils {
     }
 
     /**
-     * Moves a destination to the first position of a pixel spiral whose extent lies inside the map and covers no blocked tile. Partial-tile
-     * identifiers are accepted without consulting their miniature masks.
+     * Moves a destination to the first position of a pixel spiral whose extent lies inside the map and covers no blocked tile. A split tile
+     * counts as open whatever its minitile mask.
      *
-     * @param regions      the original fixed-stride tile and region storage
+     * @param regions      the terrain regions
      * @param widthPixels  the unsigned map width WORD
      * @param heightPixels the unsigned map height WORD
      * @param left         the signed left extent WORD
@@ -190,7 +190,7 @@ public final class TerrainRegionLookupUtils {
      * @param right        the signed right extent WORD
      * @param bottom       the signed bottom extent WORD
      * @param destination  the mutable horizontal and vertical pixel WORDs
-     * @return {@code true} if a destination was found, {@code false} otherwise; unsuccessful searches also update the destination
+     * @return {@code true} if a destination was found, {@code false} otherwise; a failed search leaves the destination at the spiral's end
      */
     public static boolean adjustDestination(@NotNull TerrainRegions regions,
                                             int widthPixels, int heightPixels,
@@ -259,8 +259,8 @@ public final class TerrainRegionLookupUtils {
      * Tests whether the tile index that {@link #lookup} computes for a pixel position selects an entry of the fixed {@code 256}-column tile grid.
      * A position left of the grid or right of it in a row inside the grid selects a tile of a neighboring row.
      *
-     * @param positionX the original horizontal pixel DWORD
-     * @param positionY the original vertical pixel DWORD
+     * @param positionX the horizontal pixel DWORD
+     * @param positionY the vertical pixel DWORD
      * @return {@code true} if the tile index lies in the grid, {@code false} otherwise
      */
     public static boolean isInTileGrid(int positionX, int positionY) {
@@ -273,8 +273,8 @@ public final class TerrainRegionLookupUtils {
      * Computes the row-major tile index of a pixel position in the fixed {@code 256}-column tile grid, each coordinate divided with truncation toward
      * zero and neither bounded.
      *
-     * @param positionX the original horizontal pixel DWORD
-     * @param positionY the original vertical pixel DWORD
+     * @param positionX the horizontal pixel DWORD
+     * @param positionY the vertical pixel DWORD
      * @return the tile index
      */
     private static long getTileIndex(int positionX, int positionY) {
@@ -282,12 +282,12 @@ public final class TerrainRegionLookupUtils {
     }
 
     /**
-     * Looks up the region of a pixel position against the original fixed {@code 256}-column tile grid; a split tile selects its region by the
-     * mini-tile mask.
+     * Looks up the region of a pixel position against the fixed {@code 256}-column tile grid; a split tile selects its region by the
+     * minitile mask.
      *
-     * @param regions   the initialized region storage
-     * @param positionX the original horizontal pixel DWORD
-     * @param positionY the original vertical pixel DWORD
+     * @param regions   the terrain regions
+     * @param positionX the horizontal pixel DWORD
+     * @param positionY the vertical pixel DWORD
      * @return the unsigned region WORD
      */
     public static int lookup(@NotNull TerrainRegions regions, int positionX, int positionY) {
@@ -306,13 +306,13 @@ public final class TerrainRegionLookupUtils {
 
     /**
      * Splits the partially walkable tiles after the primary region assignment: each such tile gets a split record whose first region holds its
-     * blocked and whose second region holds its walkable mini-tiles, the other region chosen among the neighbors with the best mini-tile contact.
+     * walkable and whose second region holds its blocked minitiles, the other region chosen among the neighbors with the best minitile contact.
      *
-     * @param regions        the retained region records and fixed-stride tile grid
-     * @param map            the map supplying expanded tile flags and normalized tile identifiers
+     * @param regions        the terrain regions, whose tile grid holds the primary regions
+     * @param map            the map supplying expanded tile flags and normalized tile IDs
      * @param terrain        the installed VF4 data
-     * @param miniatureFlags the original {@code 1024}-column miniature byte grid
-     * @throws IllegalArgumentException      if the grids do not have the original extents
+     * @param miniatureFlags the {@code 1024}-column minitile byte grid
+     * @throws IllegalArgumentException      if the grids do not have the native extents
      * @throws UnsupportedOperationException if a partial tile has no primary region record
      */
     public static void remapPartialTiles(@NotNull TerrainRegions regions,
@@ -346,7 +346,7 @@ public final class TerrainRegionLookupUtils {
                 int mask = 0;
 
                 for (int miniatureIndex = 0; miniatureIndex < MINI_TILES_PER_TILE; miniatureIndex++) {
-                    mask |= (~terrain.getMiniatureFlags(map.getTileIdentifier(mapIndex), miniatureIndex) & TerrainTileset.MINI_TILE_WALKABLE) <<
+                    mask |= (~terrain.getMiniatureFlags(map.getTileId(mapIndex), miniatureIndex) & TerrainTileset.MINI_TILE_WALKABLE) <<
                             miniatureIndex;
                 }
 

@@ -11,7 +11,7 @@ import java.nio.file.Path;
  * Checks the saved identity, random state and lobby-to-record slot mapping.
  */
 final class SaveGameInformationTest {
-    private static final int SAVING_LOBBY_SLOT = 0;
+    private static final int SAVING_ROOM_SLOT = 0;
 
     private static final int MULTIPLAYER_SAVE_GAME_ID = 0x6ABFE896;
     private static final int MULTIPLAYER_RANDOM_STATE = 0xCB6CA4CF;
@@ -28,20 +28,20 @@ final class SaveGameInformationTest {
 
         byte[] multiplayerData = Files.readAllBytes(multiplayerPath);
 
-        Assertions.assertTrue(SaveGameFile.isNativeFile(multiplayerData));
+        Assertions.assertTrue(SaveGameFile.isSaveFile(multiplayerData));
 
         SaveGameInformation multiplayer = SaveGameInformation.read(multiplayerData);
 
         Assertions.assertEquals(MULTIPLAYER_SAVE_GAME_ID, multiplayer.getSaveGameId());
         Assertions.assertEquals(MULTIPLAYER_RANDOM_STATE, multiplayer.getRandomState());
-        Assertions.assertEquals(SAVING_LOBBY_SLOT, multiplayer.getLobbySlot());
+        Assertions.assertEquals(SAVING_ROOM_SLOT, multiplayer.getRoomSlot());
         Assertions.assertEquals(MULTIPLAYER_RECORD_SLOT, multiplayer.getRecordSlot());
 
         SaveGameInformation tomAndJerry = SaveGameInformation.read(Files.readAllBytes(tomAndJerryPath));
 
         Assertions.assertEquals(TOM_AND_JERRY_SAVE_GAME_ID, tomAndJerry.getSaveGameId());
         Assertions.assertEquals(TOM_AND_JERRY_RANDOM_STATE, tomAndJerry.getRandomState());
-        Assertions.assertEquals(SAVING_LOBBY_SLOT, tomAndJerry.getLobbySlot());
+        Assertions.assertEquals(SAVING_ROOM_SLOT, tomAndJerry.getRoomSlot());
         Assertions.assertEquals(TOM_AND_JERRY_RECORD_SLOT, tomAndJerry.getRecordSlot());
     }
 }

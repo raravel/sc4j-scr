@@ -1,6 +1,7 @@
 package org.fogofwarlabs.sc4j.scr.game.ability;
 
 import org.fogofwarlabs.sc4j.base.exception.Exceptions;
+import org.fogofwarlabs.sc4j.engine.movement.MovementSystem;
 import org.fogofwarlabs.sc4j.scr.content.ScrOrderIds;
 import org.fogofwarlabs.sc4j.scr.content.ScrTechIds;
 import org.fogofwarlabs.sc4j.scr.content.ScrUnitIds;
@@ -27,16 +28,16 @@ import org.jetbrains.annotations.NotNull;
  */
 public final class ArchonOrders {
     /**
-     * The templars of a merge.
+     * The number of templars in a merge.
      */
     private static final int PAIR_SIZE = 2;
     /**
-     * The distance at which {@link #PAIR_SIZE} Dark Templars or {@link #PAIR_SIZE} High Templars merge.
+     * The distances in map pixels up to which two Dark Templars or two High Templars merge.
      */
     private static final int DARK_MERGE_DISTANCE = 20;
     private static final int MERGE_DISTANCE = 2;
     /**
-     * The distance below which a merging templar moves to the midpoint instead of its partner.
+     * The distances in map pixels up to which a merging templar moves to the midpoint instead of to its partner.
      */
     private static final int DARK_MIDPOINT_DISTANCE = 19;
     private static final int MIDPOINT_DISTANCE = 10;
@@ -53,7 +54,7 @@ public final class ArchonOrders {
      */
     private static final int FIXED_POINT_FRACTION_BITS = 8;
     /**
-     * The divisor of the coordinate sum of the {@link #PAIR_SIZE} templars that gives their midpoint.
+     * The divisor of the coordinate sum of the two templars that gives their midpoint.
      */
     private static final int MIDPOINT_DIVISOR = 2;
 
@@ -104,7 +105,7 @@ public final class ArchonOrders {
     private final @NotNull Game game;
 
     /**
-     * Creates a {@link ArchonOrders} instance for one game.
+     * Creates an {@link ArchonOrders} instance for one game.
      *
      * @param game the game this system belongs to
      */
@@ -116,7 +117,7 @@ public final class ArchonOrders {
      * Pairs the issuer's selected templars.
      * <p>
      * The first selected unit must be able to use {@link ScrTechIds#ARCHON_WARP} or {@link ScrTechIds#DARK_ARCHON_MELD}. Each templar is paired with the
-     * nearest later templar; a replaced nearer candidate is put back into the replaced slot.
+     * nearest later templar, which leaves the list. A candidate that a nearer one replaces moves into the slot of the nearer one.
      *
      * @param owner            the issuing player
      * @param dark             whether Dark Templars merge into a Dark Archon
@@ -274,7 +275,7 @@ public final class ArchonOrders {
             this.game.getUnitMorphing().morph(unit, dark ? ScrUnitIds.PROTOSS_DARK_ARCHON : ScrUnitIds.PROTOSS_ARCHON, instructionLimit);
 
             if (dark) {
-                this.game.getEngineGame().getVisibility().setCloaked(unit, false);
+                this.game.getUnitCloaking().decloakUnit(unit);
             }
 
             sprite = unit.requireSprite();
@@ -312,11 +313,13 @@ public final class ArchonOrders {
         }
 
         if (distance <= (dark ? DARK_MIDPOINT_DISTANCE : MIDPOINT_DISTANCE)) {
-            this.game.getEngineGame().getMovement().setDestination(unit,
-                                                                   ((short) sprite.getX() + (short) targetSprite.getX()) / MIDPOINT_DIVISOR,
-                                                                   ((short) sprite.getY() + (short) targetSprite.getY()) / MIDPOINT_DIVISOR);
+            this.game.getEngineGame().getSystem(MovementSystem.KEY).setDestination(
+                    unit,
+                    ((short) sprite.getX() + (short) targetSprite.getX()) / MIDPOINT_DIVISOR,
+                    ((short) sprite.getY() + (short) targetSprite.getY()) / MIDPOINT_DIVISOR
+            );
         } else {
-            this.game.getEngineGame().getMovement().setDestination(unit, (short) targetSprite.getX(), (short) targetSprite.getY());
+            this.game.getEngineGame().getSystem(MovementSystem.KEY).setDestination(unit, (short) targetSprite.getX(), (short) targetSprite.getY());
         }
     }
 

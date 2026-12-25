@@ -1,6 +1,5 @@
 plugins {
     id 'java-library'
-    id 'application'
     id 'org.fogofwarlabs.sc4j.scr.java'
     id 'org.fogofwarlabs.sc4j.scr.natives'
 }
@@ -17,6 +16,9 @@ dependencies {
     implementation project(':scr-game')
     implementation project(':scr-render')
     implementation project(':scr-net')
+    // The desktop client platform (window, input, GPU, audio) and the FFmpeg video decoder the client runs on.
+    implementation "org.fogofwarlabs.sc4j:sc4j-engine-client-lwjgl:$sc4jVersion"
+    implementation "org.fogofwarlabs.sc4j:sc4j-engine-client-ffmpeg:$sc4jVersion"
 
     // Shared test fixtures: the external inputs and the tier annotations (org.fogofwarlabs.sc4j.scr.core.test).
     testImplementation testFixtures(project(':scr-data'))
@@ -24,73 +26,25 @@ dependencies {
     // resources, read as files from their source directory.
     testImplementation testFixtures(project(':scr-game'))
     testRuntimeOnly files('../scr-game/src/test/resources')
+    // The native LAN game of the network tests (LanReferenceGame), the reference of the session games.
+    testImplementation testFixtures(project(':scr-net'))
     // The engine's Beacon.Link session and community part played by hand (RecordingBeaconLink, RecordingCommunitySession) of the
     // community screen tests.
-    testImplementation testFixtures("org.fogofwarlabs.sc4j:sc4j-engine-net:$sc4jVersion")
+    testImplementation testFixtures("org.fogofwarlabs.sc4j:sc4j-beaconlink-api:$sc4jVersion")
+    // The engine's mod host booted in the test process (TestModHost) of the mod entry tests.
+    testImplementation testFixtures("org.fogofwarlabs.sc4j:sc4j-engine:$sc4jVersion")
 
-    implementation platform("org.lwjgl:lwjgl-bom:$LWJGL_VERSION")
-    implementation 'org.lwjgl:lwjgl'
-    implementation 'org.lwjgl:lwjgl-opengl'
-    // Ogg Vorbis decoding of remastered sounds (stb_vorbis).
-    implementation 'org.lwjgl:lwjgl-stb'
     nativeLibraries project(path: ':scr-render', configuration: 'nativeLibraries')
     nativeLibraries "org.lwjgl:lwjgl-openal:$LWJGL_VERSION:$LWJGL_NATIVES"
 
     // The native libraries of the engine's video default (FFmpeg through JavaCPP; the jars come with sc4j-engine), staged with the
-    // client's own for its tests, its run task and the install.
-    nativeLibraries 'org.bytedeco:javacpp:1.5.11:windows-x86_64'
-    nativeLibraries 'org.bytedeco:ffmpeg:7.1-1.5.11:windows-x86_64'
+    // client's own for its tests.
+    nativeLibraries "org.bytedeco:javacpp:1.5.11:$JAVACPP_NATIVES"
+    nativeLibraries "org.bytedeco:ffmpeg:7.1-1.5.11:$JAVACPP_NATIVES"
 }
 
-application {
-    // The start scripts and the distribution (build/install/sc4j) carry the product name, not the module name.
-    applicationName = 'sc4j'
-    mainClass = 'org.fogofwarlabs.sc4j.scr.client.Main'
-}
-
-// installDist syncs the install folder; keep the files the client writes next to the executable.
-tasks.named('installDist', Sync) {
-    preserve {
-        include '.cache/**'
-        include 'replays/**'
-        include 'save/**'
-        include 'logs/**'
-        include 'data/**'
-        include 'maps/**'
-        include 'characters/**'
-        include 'sc4j-settings.json'
-    }
-}
-
-def defaultRunRoot = layout.buildDirectory.dir('run')
-def runRoot = providers.gradleProperty('sc4j.root').map { configured ->
-    configured.isBlank() ? defaultRunRoot.get().asFile : layout.settingsDirectory.file(configured).asFile
-}.orElse(defaultRunRoot.map { directory -> directory.asFile })
-def runTemporaryDirectory = layout.dir(runRoot.map { directory -> new File(directory, '.cache/tmp') })
-def runNativeDirectory = runRoot.map { directory -> new File(directory, 'lib/natives') }
-def stageRunNativeLibraries = tasks.register('stageRunNativeLibraries', Sync) {
-    description = 'Stages the existing native libraries under the development run root.'
-    from tasks.named('stageNativeLibraries')
-    into runNativeDirectory
-    duplicatesStrategy = DuplicatesStrategy.FAIL
-}
-
-tasks.named('run', JavaExec) {
-    dependsOn stageRunNativeLibraries
-    processTemporaryDirectory = runTemporaryDirectory
-    setJvmArgs(jvmArgs.findAll { argument -> !processStorageArguments.contains(argument) })
-    processStorageArguments = ['-XX:-UsePerfData', '-Djava.io.tmpdir=' + runTemporaryDirectory.get().asFile.absolutePath]
-    jvmArgs processStorageArguments
-
-    systemProperty 'sc4j.root', runRoot.get().absolutePath
-    systemProperty 'sc4j.data', providers.gradleProperty('sc4j.data').getOrElse('')
-    systemProperty 'org.lwjgl.librarypath', runNativeDirectory.get().absolutePath
-    systemProperty 'java.library.path', runNativeDirectory.get().absolutePath
-    systemProperty 'org.lwjgl.system.SharedLibraryExtractPath', new File(runRoot.get(), '.cache/natives').absolutePath
-    systemProperty 'org.bytedeco.javacpp.cachedir', new File(runRoot.get(), '.cache/javacpp').absolutePath
-    systemProperty 'org.bytedeco.javacpp.platform.linkpath', runNativeDirectory.get().absolutePath
-    systemProperty 'org.bytedeco.javacpp.platform.preloadpath', runNativeDirectory.get().absolutePath
-}
+// The service files of the tests and the LAN lobby settings they need (src/test/services), outside the test resources folder that other builds use.
+sourceSets.test.resources.srcDir 'src/test/services'
 
 // Client game boundary: the client's interface code reaches the SC:R simulation only through the session's read-only
 // ScrGameView, its ScrPresentation and commands. No main source names the SC:R Game type or asks for a session's game, except the session

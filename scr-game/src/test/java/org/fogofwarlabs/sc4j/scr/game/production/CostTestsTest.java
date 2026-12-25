@@ -4,6 +4,7 @@ import org.fogofwarlabs.sc4j.scr.content.ScrTechIds;
 import org.fogofwarlabs.sc4j.scr.content.ScrUnitIds;
 import org.fogofwarlabs.sc4j.scr.core.test.ExternalInput;
 import org.fogofwarlabs.sc4j.scr.core.test.RequiresInstallation;
+import org.fogofwarlabs.sc4j.scr.core.test.TestWorkUtils;
 import org.fogofwarlabs.sc4j.scr.data.format.replay.ReplayFile;
 import org.fogofwarlabs.sc4j.scr.game.frame.GameSpeed;
 import org.fogofwarlabs.sc4j.scr.game.player.Player;
@@ -61,14 +62,12 @@ final class CostTestsTest {
         ReplayFile replay = ReplayFile.parse(Files.readAllBytes(GameTestResources.getPath(GameTestResources.REPLAY_TVT_BAEKDUDAEGAN)));
         ReplayRuntime runtime = RunningGameScenario.createRuntime(replay, gameData);
 
-        runtime.start(0, 0);
+        runtime.start(0);
 
         Assertions.assertNull(runtime.getFailure());
 
-        int tick = 0;
-
         while (runtime.getGame().getCurrentFrame() < START_FRAME) {
-            Assertions.assertTrue(runtime.step(GameSpeed.FASTEST_DURATION, tick += GameSpeed.FASTEST_DURATION));
+            Assertions.assertTrue(runtime.step(GameSpeed.FASTEST_DURATION));
         }
 
         return runtime.getGame();
@@ -77,7 +76,7 @@ final class CostTestsTest {
 
     @Test
     void cost_tests_store_their_costs_and_spend_charges_stored_values() throws Exception {
-        try (GameData gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath())) {
+        try (GameData gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute())) {
             Game game = startTerranGame(gameData);
             int commandCenterType = ScrUnitIds.TERRAN_COMMAND_CENTER;
             UnitPool unitPool = game.getUnitSystem().getUnitPool();
@@ -139,7 +138,7 @@ final class CostTestsTest {
 
     @Test
     void cost_tests_store_zero_costs_for_empty_queue_type() throws Exception {
-        try (GameData gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath())) {
+        try (GameData gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute())) {
             Game game = startTerranGame(gameData);
             CostTests costs = game.getCostTests();
 

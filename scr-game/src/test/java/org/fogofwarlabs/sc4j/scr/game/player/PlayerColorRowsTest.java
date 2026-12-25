@@ -2,6 +2,7 @@ package org.fogofwarlabs.sc4j.scr.game.player;
 
 import org.fogofwarlabs.sc4j.scr.core.test.ExternalInput;
 import org.fogofwarlabs.sc4j.scr.core.test.RequiresInstallation;
+import org.fogofwarlabs.sc4j.scr.core.test.TestWorkUtils;
 import org.fogofwarlabs.sc4j.scr.data.format.chk.ChkFile;
 import org.fogofwarlabs.sc4j.scr.data.format.replay.ReplayFile;
 import org.fogofwarlabs.sc4j.scr.game.replay.ReplayRuntime;
@@ -16,16 +17,16 @@ import org.junit.jupiter.api.Test;
 import java.nio.file.Files;
 
 /**
- * Checks that EUD, the named setters and renderers use the same live player color table, which the map's {@code COLR} section remapped.
+ * Checks that EUD, the named setters and renderers use the same live player colour table, which the map's {@code COLR} section remapped.
  */
 @RequiresInstallation
 final class PlayerColorRowsTest {
     /**
-     * The EUD address of the unit color rows.
+     * The classic address of the unit colour rows.
      */
     private static final int UNIT_COLOR_ROWS = 0x581D76;
     /**
-     * The EUD address of the minimap colors.
+     * The classic address of the minimap colours.
      */
     private static final int MINIMAP_COLORS = 0x581DD6;
     /**
@@ -33,51 +34,50 @@ final class PlayerColorRowsTest {
      */
     private static final int DWORD_ALIGNMENT_MASK = 3;
     /**
-     * The mask of one color byte.
+     * The mask of one colour byte.
      */
     private static final int BYTE_MASK = 0xFF;
     /**
-     * The bit position of player {@code 0}'s minimap color in its aligned DWORD.
+     * The bit position of player {@code 0}'s minimap colour in its aligned DWORD.
      */
     private static final int MINIMAP_COLOR_SHIFT = 16;
+
     /**
-     * The unit color that the EUD write stores.
+     * The unit colour that the EUD write stores.
      */
     private static final int WRITTEN_UNIT_COLOR = 0x55;
     /**
-     * The minimap color that the EUD write stores.
+     * The minimap colour that the EUD write stores.
      */
     private static final int WRITTEN_MINIMAP_COLOR = 0x66;
     /**
-     * The unit color that the named setter stores.
+     * The unit colour that the named setter stores.
      */
     private static final int SET_UNIT_COLOR = 0x77;
     /**
-     * The minimap color that the named setter stores.
+     * The minimap colour that the named setter stores.
      */
     private static final int SET_MINIMAP_COLOR = 0x88;
+
+    /**
+     * The number of remapped unit colours in a player colour table, before its minimap colour.
+     */
+    private static final int UNIT_COLOR_COUNT = 8;
+    /**
+     * The index of the minimap colour in a player colour table, after the unit colours.
+     */
+    private static final int MINIMAP_COLOR_INDEX = 8;
+
     /**
      * The elapsed host ticks of the replay runtime start.
      */
     private static final int START_ELAPSED_HOST_TICKS = 0;
     /**
-     * The host tick of the replay runtime start.
-     */
-    private static final int START_HOST_TICK = 0;
-    /**
-     * The number of remapped unit colors in a player color table, before its minimap color.
-     */
-    private static final int UNIT_COLOR_COUNT = 8;
-    /**
-     * The index of the minimap color in a player color table, after the unit colors.
-     */
-    private static final int MINIMAP_COLOR_INDEX = 8;
-    /**
-     * The player whose first unit color and minimap color the EUD writes replace.
+     * The player whose first unit colour and minimap colour the EUD writes replace.
      */
     private static final int FIRST_PLAYER = 0;
     /**
-     * The remapped color index of the first unit color.
+     * The remapped colour index of the first unit colour.
      */
     private static final int FIRST_UNIT_COLOR = 0;
 
@@ -85,7 +85,7 @@ final class PlayerColorRowsTest {
     void player_color_rows_follow_color_tables_and_receive_eud_writes() throws Exception {
         ReplayFile replay = ReplayFile.parse(Files.readAllBytes(GameTestResources.getPath(GameTestResources.REPLAY_TVT_BAEKDUDAEGAN)));
 
-        try (GameData gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath())) {
+        try (GameData gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute())) {
             byte[] mapContents = replay.getMapData();
 
             Assertions.assertNotNull(mapContents);
@@ -96,7 +96,7 @@ final class PlayerColorRowsTest {
                                                       RunningGameScenario.VIEWPORT_WIDTH, RunningGameScenario.VIEWPORT_HEIGHT,
                                                       RunningGameScenario.INSTRUCTION_LIMIT);
 
-            runtime.start(START_ELAPSED_HOST_TICKS, START_HOST_TICK);
+            runtime.start(START_ELAPSED_HOST_TICKS);
 
             Assertions.assertNull(runtime.getFailure());
 
@@ -111,7 +111,7 @@ final class PlayerColorRowsTest {
             Assertions.assertNotNull(mapColors);
 
             for (int player = 0; player < PlayerTable.PLAYABLE_PLAYER_SLOTS; player++) {
-                // The map's COLR section names the slot whose row, as the players' colors filled it, the player takes.
+                // The map's COLR section names the slot whose row the player takes.
                 int named = Byte.toUnsignedInt(mapColors[player]);
                 Player activePlayer = game.getPlayerTable().getPlayer(named < PlayerTable.PLAYER_SLOTS ? named : player);
 
@@ -138,7 +138,6 @@ final class PlayerColorRowsTest {
             PlayerColorRows updatedRows = game.getPlayerTable().getPlayerColorRows();
 
             Assertions.assertNotNull(updatedRows);
-
             Assertions.assertEquals(WRITTEN_UNIT_COLOR, updatedRows.getUnitColor(FIRST_PLAYER, FIRST_UNIT_COLOR));
 
             space.writeDword(minimapAligned,

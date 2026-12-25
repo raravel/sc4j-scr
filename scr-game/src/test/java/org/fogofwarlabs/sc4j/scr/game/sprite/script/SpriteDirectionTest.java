@@ -19,14 +19,16 @@ final class SpriteDirectionTest {
      * The image type of the fixture image, which the direction does not depend on.
      */
     private static final int IMAGE_TYPE = 0;
+
     /**
-     * The largest unsigned word.
+     * The largest unsigned WORD.
      */
     private static final int UNSIGNED_WORD_MAXIMUM = 65535;
     /**
-     * The mask of a word.
+     * The mask of a WORD.
      */
     private static final int WORD_MASK = 0xFFFF;
+
     /**
      * The heading bytes around the rounding edges of the frame directions.
      */
@@ -40,9 +42,10 @@ final class SpriteDirectionTest {
      */
     private static final int FIRST_FLIPPED_HEADING_INDEX = 6;
     /**
-     * A frame offset that no heading produces, so every heading rewrites it.
+     * A frame offset that no heading produces.
      */
     private static final int STALE_FRAME_OFFSET = 7;
+
     /**
      * The image flags after an unflipped heading: directional frames and redraw.
      */
@@ -51,12 +54,13 @@ final class SpriteDirectionTest {
      * The image flags after a flipped heading: directional frames, horizontally flipped and redraw.
      */
     private static final int FLIPPED_FLAGS = 0x0B;
+
     /**
      * The warp flash data before a heading is applied.
      */
     private static final int WARP_FLASH_DATA = 0xA5A5A5A5;
     /**
-     * The warp flash data after a heading: the high word kept and the low word restarted.
+     * The warp flash data after a heading: the high WORD kept and the low WORD restarted.
      */
     private static final int RESTARTED_WARP_FLASH_DATA = 0xA5A50230;
 

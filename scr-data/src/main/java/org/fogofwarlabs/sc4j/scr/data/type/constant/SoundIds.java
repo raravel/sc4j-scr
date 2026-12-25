@@ -1,7 +1,7 @@
 package org.fogofwarlabs.sc4j.scr.data.type.constant;
 
 /**
- * Names sfxdata.dat entries used by game code.
+ * Names {@code sfxdata.dat} entries used by game code.
  */
 public final class SoundIds {
     /**

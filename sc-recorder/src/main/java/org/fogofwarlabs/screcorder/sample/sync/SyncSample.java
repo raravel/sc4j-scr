@@ -50,14 +50,17 @@ public final class SyncSample implements Sample {
 
     private final long randomState;
     private final long randomTotal;
+
     private final long drawingRefreshFlag;
     private final long visibilityFold;
     private final long turnLength;
 
     private final byte @NotNull [] head;
     private final byte @NotNull [] status;
+
     private final byte @NotNull [] visibilityRows;
     private final byte @NotNull [] spriteVector;
+
     private final byte @NotNull [] vision;
     private final byte @NotNull [] players;
     private final byte @NotNull [] turn;
@@ -118,20 +121,23 @@ public final class SyncSample implements Sample {
             throw Exceptions.newIllegalArgumentException("Invalid ring block size: {0}", ring.length);
         }
 
-        this.randomState        = randomState;
-        this.randomTotal        = randomTotal;
+        this.randomState = randomState;
+        this.randomTotal = randomTotal;
+
         this.drawingRefreshFlag = drawingRefreshFlag;
         this.visibilityFold     = visibilityFold;
         this.turnLength         = turnLength;
 
-        this.head           = head.clone();
-        this.status         = status.clone();
+        this.head   = head.clone();
+        this.status = status.clone();
+
         this.visibilityRows = visibilityRows.clone();
         this.spriteVector   = spriteVector.clone();
-        this.vision         = vision.clone();
-        this.players        = players.clone();
-        this.turn           = turn.clone();
-        this.ring           = ring.clone();
+
+        this.vision  = vision.clone();
+        this.players = players.clone();
+        this.turn    = turn.clone();
+        this.ring    = ring.clone();
     }
 
 

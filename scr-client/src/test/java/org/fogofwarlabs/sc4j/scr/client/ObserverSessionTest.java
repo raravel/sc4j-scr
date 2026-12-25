@@ -5,7 +5,7 @@ import org.fogofwarlabs.sc4j.engine.lockstep.PeerTurn;
 import org.fogofwarlabs.sc4j.scr.content.ScrRaceIds;
 import org.fogofwarlabs.sc4j.scr.core.test.ExternalInput;
 import org.fogofwarlabs.sc4j.scr.core.test.RequiresInstallation;
-import org.fogofwarlabs.sc4j.scr.data.format.casc.CascStorage;
+import org.fogofwarlabs.sc4j.scr.core.test.TestWorkUtils;
 import org.fogofwarlabs.sc4j.scr.data.format.chk.ChkFile;
 import org.fogofwarlabs.sc4j.scr.data.format.mpq.MpqArchive;
 import org.fogofwarlabs.sc4j.scr.data.format.replay.ReplayCommandIds;
@@ -16,7 +16,6 @@ import org.fogofwarlabs.sc4j.scr.game.session.NetworkPeerUtils;
 import org.fogofwarlabs.sc4j.scr.game.session.setup.GameTemplate;
 import org.fogofwarlabs.sc4j.scr.game.session.setup.LobbyResolution;
 import org.fogofwarlabs.sc4j.scr.game.session.setup.MeleeGameSetup;
-import org.fogofwarlabs.sc4j.scr.game.state.GameData;
 import org.fogofwarlabs.sc4j.scr.game.test.RunningGameScenario;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
@@ -67,7 +66,7 @@ final class ObserverSessionTest {
         }
 
         /**
-         * @return the observer's turns sent and not yet received back
+         * @return the local turns sent and not yet received back
          */
         @Override
         public int getTurnsInTransit() {
@@ -75,7 +74,7 @@ final class ObserverSessionTest {
         }
 
         /**
-         * Sends the observer's next turn.
+         * Sends the local participant's next turn. The transport copies the bytes; the caller may reuse the array.
          *
          * @param turn the turn bytes
          */
@@ -85,9 +84,9 @@ final class ObserverSessionTest {
         }
 
         /**
-         * Takes the observer's next turn with the host's.
+         * Takes the next turn of every participant once all of them arrived. The list and its turns stay valid until the next receive.
          *
-         * @return the turns in execution order, or {@code null} while the observer sent none
+         * @return the participants' turns in execution order, or {@code null} while a participant's turn is missing
          */
         @Override
         public @Nullable List<@NotNull PeerTurn> receiveTurns() {
@@ -110,9 +109,9 @@ final class ObserverSessionTest {
         MeleeGameSetup setup = MeleeGameSetup.createNetwork(mapData, HOST_NAME, createTable(), MELEE, GameTemplate.MELEE, GameSpeed.FASTEST, true);
         ObserverTransport transport = new ObserverTransport();
 
-        try (CascStorage storage = CascStorage.open(gameDirectory); GameData gameData = GameData.load(storage);
-             ClientSession session = ClientSession.startNetwork(gameDirectory, storage, gameData, mapPath, setup, GAME_SEED, OBSERVER_PLAYER,
-                                                                transport, TURNS_IN_TRANSIT, false, null)) {
+        try (ScrInstallation installation = ScrInstallation.open(gameDirectory, TestWorkUtils.getCompute());
+             ClientSession session = ClientSession.startNetwork(TestWorkUtils.getScope(), gameDirectory, installation, mapPath, setup, GAME_SEED,
+                                                                OBSERVER_PLAYER, transport, TURNS_IN_TRANSIT, null)) {
             LiveGame live = session.getLiveGame();
 
             Assertions.assertNotNull(live);
@@ -143,7 +142,7 @@ final class ObserverSessionTest {
 
     /**
      * Creates a {@link LobbyResolution.Table} instance of a melee game of the host in slot {@code 0}, a computer in slot {@code 1} and an
-     * observer in the first observer record; the other slots are closed.
+     * observer in the first observer slot; the other slots are closed.
      *
      * @return the created {@link LobbyResolution.Table} instance
      */

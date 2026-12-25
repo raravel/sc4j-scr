@@ -1,7 +1,7 @@
 package org.fogofwarlabs.sc4j.scr.data.type.constant;
 
 /**
- * Names weapons.dat projectile behaviors that control movement and hit positions.
+ * Names {@code weapons.dat} bullet behaviors that control movement and hit positions.
  */
 public final class WeaponBehaviors {
     /**

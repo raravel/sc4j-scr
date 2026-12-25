@@ -5,11 +5,11 @@ import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
 /**
- * Owns palette-cycle timers, color ranges and optional animation color sequences.
+ * Holds the palette cycles of a game, their timers, colour ranges and optional source colours, and the palette they rotate.
  */
 public final class PaletteAnimation {
     /**
-     * The number of colors in the retained palette.
+     * The number of colours in the retained palette.
      */
     public static final int COLOR_COUNT = 256;
 
@@ -18,7 +18,7 @@ public final class PaletteAnimation {
      */
     private static final int CYCLE_COUNT = 8;
     /**
-     * The highest first color of a cycle that the first update pass handles.
+     * The highest first colour of a cycle that the first update pass handles.
      */
     private static final int FIRST_PASS_COLOR_LIMIT = 128;
     /**
@@ -30,7 +30,7 @@ public final class PaletteAnimation {
      */
     private static final int CYCLE_ENABLED = 1;
     /**
-     * The number of values of one color range: its first and its last color.
+     * The number of values of one colour range: its first and its last colour.
      */
     private static final int RANGE_VALUE_COUNT = 2;
     /**
@@ -76,13 +76,13 @@ public final class PaletteAnimation {
     private static final int TWILIGHT_TILESET = 7;
 
     /**
-     * Creates a {@link PaletteAnimation} instance for audited static tileset descriptors.
+     * Creates a {@link PaletteAnimation} instance with the palette cycles of a tileset.
      *
-     * @param tileset the original tileset index
-     * @param palette the independently established current palette
-     * @param dirty   the independently established palette dirty DWORD
+     * @param tileset the native tileset index
+     * @param palette the current palette
+     * @param dirty   the palette dirty DWORD
      * @return the created {@link PaletteAnimation} instance
-     * @throws UnsupportedOperationException if {@code tileset} is not one of the eight original tilesets
+     * @throws UnsupportedOperationException if {@code tileset} is not one of the eight native tilesets
      */
     public static @NotNull PaletteAnimation createForTileset(int tileset, int @NotNull [] palette, int dirty) {
         int[] ranges = switch (tileset) {
@@ -92,6 +92,7 @@ public final class PaletteAnimation {
             case DESERT_TILESET, ICE_TILESET, TWILIGHT_TILESET -> new int[]{1, 13, 248, 254};
             default -> throw Exceptions.newUnsupportedOperationException("Native tileset cycle descriptor producer is not established: {0}", tileset);
         };
+
         PaletteAnimation animation = new PaletteAnimation(palette, dirty);
 
         for (int index = 0; index < ranges.length / RANGE_VALUE_COUNT; index++) {
@@ -106,6 +107,7 @@ public final class PaletteAnimation {
         return animation;
     }
 
+
     private final byte @NotNull [] enabled;
     private final byte @NotNull [] periods;
     private final byte @NotNull [] countdowns;
@@ -113,17 +115,17 @@ public final class PaletteAnimation {
     private final byte @NotNull [] phases;
     private final byte @NotNull [] lastColors;
     private final byte @NotNull [] sourceColorCounts;
+    private final int @NotNull [] @Nullable [] frameColors;
 
     private final int @NotNull [] palette;
-    private final int @NotNull [] @Nullable [] frameColors;
     private int dirty;
 
     /**
      * Creates a {@link PaletteAnimation} instance with initially disabled palette cycles.
      *
-     * @param palette the {@link #COLOR_COUNT} current colors, copied on construction
+     * @param palette the {@link #COLOR_COUNT} current colours, copied on construction
      * @param dirty   the initial redraw flag
-     * @throws IllegalArgumentException if {@code palette} does not hold {@link #COLOR_COUNT} colors
+     * @throws IllegalArgumentException if {@code palette} does not hold {@link #COLOR_COUNT} colours
      */
     public PaletteAnimation(int @NotNull [] palette, int dirty) {
         if (palette.length != COLOR_COUNT) {
@@ -137,15 +139,15 @@ public final class PaletteAnimation {
         this.phases            = new byte[CYCLE_COUNT];
         this.lastColors        = new byte[CYCLE_COUNT];
         this.sourceColorCounts = new byte[CYCLE_COUNT];
+        this.frameColors       = new int[CYCLE_COUNT][];
 
-        this.palette     = palette.clone();
-        this.frameColors = new int[CYCLE_COUNT][];
-        this.dirty       = dirty;
+        this.palette = palette.clone();
+        this.dirty   = dirty;
     }
 
     /**
      * @param colorIndex the palette index from {@code 0} through {@code 255}
-     * @return the current packed color
+     * @return the current packed colour
      * @throws IndexOutOfBoundsException if the index is outside the palette
      */
     public int getColor(int colorIndex) {
@@ -216,7 +218,7 @@ public final class PaletteAnimation {
     }
 
     /**
-     * Sets one cycle, retaining unsigned eight-bit counters and copying its optional source colors. The color range is not validated here; a
+     * Sets one cycle, retaining unsigned eight-bit counters and copying its optional source colours. The colour range is not validated here; a
      * malformed range fails in {@link #update()}.
      *
      * @param index            the cycle index from {@code 0} through {@code 7}
@@ -227,7 +229,7 @@ public final class PaletteAnimation {
      * @param lastColor        the inclusive last destination palette index
      * @param phase            the current source phase
      * @param sourceColorCount the unsigned source cycle length
-     * @param sourceColors     the source colors, or {@code null} to rotate the palette range
+     * @param sourceColors     the source colours, or {@code null} to rotate the palette range
      */
     public void setCycle(int index,
                          int enabled,
@@ -247,7 +249,9 @@ public final class PaletteAnimation {
 
 
     /**
-     * Updates palette cycles in two color-range passes and unconditionally sets the redraw flag.
+     * Advances the enabled cycles by one update and sets the redraw flag. A cycle whose countdown runs out restarts it and rotates its palette
+     * range by one colour, or writes its source colours from the next phase. Cycles run in index order up to the first cycle with period
+     * {@code 0}.
      */
     public void update() {
         int index = this.updateRange(0, FIRST_PASS_COLOR_LIMIT);
@@ -263,7 +267,7 @@ public final class PaletteAnimation {
      * Computes a hash of the retained palette cycle state.
      *
      * @param hash the preceding deterministic state hash
-     * @return the hash including palette records, colors, sources and dirty state
+     * @return the hash including the cycles, the palette, the source colours and the redraw flag
      */
     public int computeStateHash(int hash) {
         hash = HASH_MULTIPLIER * hash + this.dirty;

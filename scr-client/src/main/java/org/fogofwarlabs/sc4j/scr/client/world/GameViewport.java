@@ -2,6 +2,7 @@ package org.fogofwarlabs.sc4j.scr.client.world;
 
 import org.fogofwarlabs.sc4j.engine.client.display.LetterboxFit;
 import org.fogofwarlabs.sc4j.engine.client.display.UiSurface;
+import org.fogofwarlabs.sc4j.engine.client.host.AspectRange;
 import org.fogofwarlabs.sc4j.engine.client.host.PointerClip;
 import org.fogofwarlabs.sc4j.scr.game.trigger.eud.region.LocalView;
 import org.fogofwarlabs.sc4j.scr.render.ui.InterfaceTransform;
@@ -13,7 +14,7 @@ import org.jetbrains.annotations.Nullable;
  * rows used by camera limits, edge scrolling and map-view conversion.
  * <p>
  * The window is the frame's interface surface ({@link UiSurface}); screen coordinates are its framebuffer pixels. The interface ({@code 640} or
- * wider by {@code 480}) is fitted into the surface's logical area ({@link LetterboxFit}), centred across and standing on the bottom edge, and
+ * wider by {@code 480}) is fitted into the surface's logical area ({@link LetterboxFit}), centered across and standing on the bottom edge, and
  * mapped to framebuffer pixels; pointer positions in framebuffer pixels map back to interface pixels through the same fit.
  * <p>
  * As an {@link InterfaceTransform} it places the game screen's interface pixels from the game view's top edge: the interface's columns and scale,
@@ -23,7 +24,7 @@ import org.jetbrains.annotations.Nullable;
  */
 public final class GameViewport implements InterfaceTransform {
     /**
-     * The interface height and the game screen height in game pixels.
+     * The interface height and the game screen height in interface pixels.
      */
     public static final int INTERFACE_HEIGHT = InterfaceTransform.INTERFACE_HEIGHT;
     /**
@@ -63,7 +64,7 @@ public final class GameViewport implements InterfaceTransform {
     private static final float UPPER_HALF_ROWS = INTERFACE_HEIGHT / 2f;
 
     /**
-     * Places an interface of a width on an interface surface: fitted into the surface's logical area, centred across and standing on its bottom
+     * Places an interface of a width on an interface surface: fitted into the surface's logical area, centered across and standing on its bottom
      * edge, in framebuffer pixels.
      *
      * @param interfaceWidth the interface width
@@ -105,11 +106,12 @@ public final class GameViewport implements InterfaceTransform {
     private float gameLeft;
     private float gameRight;
     private float playRows;
+
     private @NotNull PointerClip screenClip;
     private @NotNull PointerClip playClip;
 
     /**
-     * Creates a {@link GameViewport} instance with the original interface width and unit scale.
+     * Creates a {@link GameViewport} instance with the {@code 640}-pixel interface width and unit scale.
      */
     public GameViewport() {
         this.surface      = null;
@@ -126,9 +128,10 @@ public final class GameViewport implements InterfaceTransform {
         this.interfaceTop   = 0;
         this.extension      = 0;
 
-        this.gameLeft   = 0;
-        this.gameRight  = 0;
-        this.playRows   = 0;
+        this.gameLeft  = 0;
+        this.gameRight = 0;
+        this.playRows  = 0;
+
         this.screenClip = PointerClip.of(0, 0, 0, 0);
         this.playClip   = PointerClip.of(0, 0, 0, 0);
     }
@@ -162,15 +165,14 @@ public final class GameViewport implements InterfaceTransform {
     }
 
     /**
-     * @return the interface width {@code W}
+     * @return the interface width in interface pixels
      */
     public int getInterfaceWidth() {
         return this.interfaceWidth;
     }
 
     /**
-     * @return the logical width {@code W} of the interface pixels the transform maps
-     * ({@link org.fogofwarlabs.sc4j.engine.client.host.AspectRange#getLogicalWidth}): {@code 640}, or wider for the widescreen interface
+     * @return the logical width {@code W} of the interface pixels the transform maps ({@link AspectRange#getLogicalWidth}): {@code 640}, or wider for the widescreen interface
      */
     @Override
     public float getLogicalWidth() {
@@ -215,8 +217,7 @@ public final class GameViewport implements InterfaceTransform {
 
     /**
      * Returns the game screen as the window's pointer clip: its columns and the whole window height in screen pixels. The mouse confinement keeps
-     * the cursor in it (the native {@code ClipCursor}), so the bars beside a pillarboxed frame are outside; it follows every window size, graphics
-     * mode and aspect setting.
+     * the cursor in it; the bars beside a pillarboxed frame are outside.
      *
      * @return the game screen's clip, recomputed with the geometry
      */
@@ -242,6 +243,33 @@ public final class GameViewport implements InterfaceTransform {
     }
 
     /**
+     * @return {@code true} if the play view is the whole window height: no console is shown, or the shown console covers no rows ({@link #setInterface}), {@code false} if it ends at the console
+     */
+    public boolean isFullHeightView() {
+        return !this.consoleShown || this.fullHeightView;
+    }
+
+    /**
+     * Returns the right view inset of a screen: the columns right of the game screen, which the console covers.
+     *
+     * @param width the screen width in screen pixels
+     * @return the screen columns from the game screen's right edge to the screen's right edge, {@code 0} if the game screen reaches it
+     */
+    public float getViewInsetRight(float width) {
+        return Math.max(0, width - this.gameRight);
+    }
+
+    /**
+     * Returns the bottom view inset of a screen: the rows below the play view, which the console covers.
+     *
+     * @param height the screen height in screen rows
+     * @return the screen rows from the play view's bottom edge to the screen's bottom edge, {@code 0} if the play view reaches it
+     */
+    public float getViewInsetBottom(float height) {
+        return Math.max(0, height - this.playRows);
+    }
+
+    /**
      * @return the native camera scale: the interface scale, clamped to the camera's range
      */
     public float getNativeZoom() {
@@ -256,8 +284,8 @@ public final class GameViewport implements InterfaceTransform {
      * Returns the smallest camera scale at which the game screen columns and the whole window height still show only the map; a map smaller than the
      * native view keeps the native scale.
      *
-     * @param mapWidth  the map width in pixels
-     * @param mapHeight the map height in pixels
+     * @param mapWidth  the map width in map pixels
+     * @param mapHeight the map height in map pixels
      * @return the minimum zoom
      */
     public float getMinimumZoom(int mapWidth, int mapHeight) {
@@ -268,43 +296,6 @@ public final class GameViewport implements InterfaceTransform {
         float mapZoom = Math.max(this.getGameWidth() / mapWidth, (float) this.windowHeight / mapHeight);
 
         return Math.clamp(mapZoom, MINIMUM_ZOOM, this.getNativeZoom());
-    }
-
-    /**
-     * @param zoom the camera scale
-     * @return the smallest camera x: the map's left edge at the game screen's left edge
-     */
-    public float getMinimumCameraX(float zoom) {
-        return 0.0f - this.gameLeft / zoom;
-    }
-
-    /**
-     * @param zoom     the camera scale
-     * @param mapWidth the map width in pixels
-     * @return the largest camera x: the map's right edge at the game screen's right edge
-     */
-    public float getMaximumCameraX(float zoom, int mapWidth) {
-        float minimum = this.getMinimumCameraX(zoom);
-
-        return Math.max(minimum, mapWidth - this.gameRight / zoom);
-    }
-
-    /**
-     * @param zoom      the camera scale
-     * @param mapHeight the map height in pixels
-     * @return the largest camera y: the map's bottom edge at the play view's bottom
-     */
-    public float getMaximumCameraY(float zoom, int mapHeight) {
-        return Math.max(0, mapHeight - this.playRows / zoom);
-    }
-
-    /**
-     * @param zoom     the camera scale
-     * @param mapWidth the map width in pixels
-     * @return the largest map x of the game screen's left edge
-     */
-    public float getMaximumScreenX(float zoom, int mapWidth) {
-        return Math.max(0, mapWidth - this.getGameWidth() / zoom);
     }
 
     /**
@@ -360,6 +351,20 @@ public final class GameViewport implements InterfaceTransform {
         return Math.round(this.playRows / zoom);
     }
 
+    /**
+     * Returns the rows a camera jump centers a point in, those of trigger Center View: the game view height at the zoom
+     * ({@link #getViewTileHeight}) while the play view is the whole height ({@link #isFullHeightView}), else {@link LocalView#calculatePlayViewRows}
+     * of it, also in a window narrower than {@code 4:3}.
+     *
+     * @param zoom the camera scale
+     * @return the rows in whole map pixels
+     */
+    public int getCenteringMapRows(float zoom) {
+        int rows = this.getViewTileHeight(zoom);
+
+        return this.isFullHeightView() ? rows : LocalView.calculatePlayViewRows(rows);
+    }
+
 
     /**
      * Sets the window: its interface surface, whose framebuffer pixels are the screen pixels.
@@ -377,9 +382,9 @@ public final class GameViewport implements InterfaceTransform {
     /**
      * Sets what the interface covers.
      *
-     * @param widescreen     whether the interface may be wider than {@code 640} (remastered graphics without the original aspect ratio)
+     * @param widescreen     whether the interface may be wider than {@code 640} (HD or HD2 graphics without the Original Aspect Ratio option)
      * @param consoleShown   whether the console is shown, so that the game screen is the interface's columns and the play view ends at the console
-     * @param fullHeightView whether the play view is the full {@code 480} rows (the replay console)
+     * @param fullHeightView whether the play view is the full {@code 480} rows: the replay console, or a console that covers no rows of the game view
      */
     public void setInterface(boolean widescreen, boolean consoleShown, boolean fullHeightView) {
         this.widescreen     = widescreen;

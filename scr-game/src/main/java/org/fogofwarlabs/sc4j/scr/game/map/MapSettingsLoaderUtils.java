@@ -2,6 +2,7 @@ package org.fogofwarlabs.sc4j.scr.game.map;
 
 import org.fogofwarlabs.sc4j.base.binary.LittleEndianUtils;
 import org.fogofwarlabs.sc4j.base.exception.Exceptions;
+import org.fogofwarlabs.sc4j.engine.content.type.UnitType;
 import org.fogofwarlabs.sc4j.scr.data.format.chk.ChkFile;
 import org.fogofwarlabs.sc4j.scr.data.format.chk.ChkSection;
 import org.fogofwarlabs.sc4j.scr.data.format.chk.ChkThingy;
@@ -23,10 +24,10 @@ import java.util.Map;
  * <p>
  * Versions {@code 59} and {@code 63} read {@code UNIS}, {@code UPGS}, {@code TECS}, {@code PUNI}, {@code UPGR} and {@code PTEC} followed by the
  * optional expansion sections {@code UNIx}, {@code UPGx}, {@code TECx}, {@code PUPx} and {@code PTEx}; version {@code 205} requires the expansion
- * sections. The SC:R versions {@code 64} and {@code 206} load as {@code 63} and {@code 205}. Unit, weapon, upgrade and technology costs replace
- * values of the game's own tables ({@link GameData#createGameCopy}); the installed tables are never modified. Player availability, upgrade
- * levels and research are applied to the game state between {@code THG2} and {@code UNIT}, as in the section order of the loader. Every occurrence of
- * a section is applied in file order.
+ * sections. The StarCraft: Remastered versions {@code 64} and {@code 206} load as {@code 63} and {@code 205}. Unit, weapon, upgrade and
+ * technology costs replace values of the game's own tables ({@link GameData#createGameCopy}); the installed tables are never modified. Player
+ * availability, upgrade levels and research are applied to the game state between {@code THG2} and {@code UNIT}, as in the section order of the
+ * loader. Every occurrence of a section is applied in file order.
  */
 public final class MapSettingsLoaderUtils {
     /**
@@ -46,7 +47,7 @@ public final class MapSettingsLoaderUtils {
      */
     private static final int CLASSIC_WEAPON_COUNT = 100;
     /**
-     * The bytes of one unit's settings: the use-default byte, the hit point DWORD, the shield WORD, the armor byte and the build time, mineral, gas
+     * The bytes of one unit's settings: the use-default BYTE, the hit point DWORD, the shield WORD, the armor BYTE and the build time, mineral, gas
      * and string WORDs.
      */
     private static final int UNIT_SETTINGS_SIZE = 16;
@@ -55,15 +56,15 @@ public final class MapSettingsLoaderUtils {
      */
     private static final int WEAPON_SETTINGS_SIZE = 2 * Short.BYTES;
     /**
-     * The bytes of one upgrade's cost and time WORDs, which follow the use-default bytes of all upgrades.
+     * The bytes of one upgrade's cost and time WORDs, which follow the use-default BYTEs of all upgrades.
      */
     private static final int UPGRADE_SETTINGS_SIZE = 6 * Short.BYTES;
     /**
-     * The padding byte after the use-default bytes of the expansion upgrade settings section ({@code UPGx}).
+     * The padding BYTE after the use-default BYTEs of the expansion upgrade settings section ({@code UPGx}).
      */
     private static final int EXPANSION_UPGRADE_PADDING = 1;
     /**
-     * The bytes of one technology's settings: the use-default byte and the four cost, time and energy WORDs.
+     * The bytes of one technology's settings: the use-default BYTE and the four cost, time and energy WORDs.
      */
     private static final int TECHNOLOGY_SETTINGS_SIZE = 1 + 4 * Short.BYTES;
     /**
@@ -94,15 +95,15 @@ public final class MapSettingsLoaderUtils {
     /**
      * Writes the unit, upgrade and technology settings of a map-settings game into the game's own tables, which still hold the installed values.
      * <p>
-     * Unit settings replace hit points, shields, armor, build time, costs and the map string of every type without its use-default byte, and the
-     * damage and bonus of the ground and air weapons of the type or of its turret subunit, as read before the settings. Upgrade settings replace
-     * the six cost and time fields, technology settings the four cost, time and energy fields. {@code THG2} units are created before these handlers;
-     * a {@code THG2} unit whose type changes is rejected until the intermediate tables are represented. Nothing is written if the map is rejected.
+     * Unit settings replace hit points, shields, armor, build time, costs and the map string of every type whose use-default BYTE is {@code 0},
+     * and the damage and bonus of the ground and air weapons of the type or of its turret subunit, as the tables held them before the settings.
+     * Upgrade settings replace the six cost and time fields, technology settings the four cost, time and energy fields, of every entry whose
+     * use-default BYTE is {@code 0}. {@code THG2} units are created before the settings, so the map is rejected if the settings change the type of
+     * a {@code THG2} unit. Nothing is written if the map is rejected.
      *
      * @param gameData the game's own data ({@link GameData#createGameCopy}), whose tables are written
      * @param mapFile  the map
-     * @throws UnsupportedOperationException if the map version is unsupported, a required section is absent, a settings section is malformed, or a
-     *                                       {@code THG2} unit precedes its changed unit settings
+     * @throws UnsupportedOperationException if the map version is unsupported, a required section is absent, a settings section is malformed, or a {@code THG2} unit precedes its changed unit settings
      */
     public static void applyScenarioSettings(@NotNull GameData gameData, @NotNull ChkFile mapFile) {
         boolean classic = isClassicVersion(mapFile);
@@ -145,7 +146,7 @@ public final class MapSettingsLoaderUtils {
         applyTechnologies(getExpansionSections(mapFile, ChkFile.EXPANSION_TECHNOLOGY_SETTINGS_SECTION, classic), true, technologyColumns);
 
         for (ChkThingy thingy : mapFile.getThingies()) {
-            int unitType = thingy.getTypeIdentifier() & WORD_MASK;
+            int unitType = thingy.getTypeId() & WORD_MASK;
 
             if (!thingy.requestsUnitCreation(true) || unitType >= UnitsDat.UNIT_COUNT) {
                 continue;
@@ -183,10 +184,9 @@ public final class MapSettingsLoaderUtils {
     /**
      * Applies {@code PUNI}, {@code UPGR}/{@code PUPx} and {@code PTEC}/{@code PTEx} to the game state in loader order.
      *
-     * @param game    the game state with installed upgrade and technology storage
+     * @param game    the game, whose player upgrades and player technology exist
      * @param mapFile the map
-     * @throws UnsupportedOperationException if the map version is unsupported, a required section is absent, a settings section is malformed, or
-     *                                       storage is missing
+     * @throws UnsupportedOperationException if the map version is unsupported, a required section is absent, a settings section is malformed, or the player upgrades or player technology are missing
      */
     public static void applyPlayerSettings(@NotNull Game game, @NotNull ChkFile mapFile) {
         boolean classic = isClassicVersion(mapFile);
@@ -197,7 +197,7 @@ public final class MapSettingsLoaderUtils {
             throw Exceptions.newUnsupportedOperationException("Map player settings require installed upgrade and technology storage.");
         }
 
-        PlayerUnitAvailability availability = new PlayerUnitAvailability(game.getEngineGame().getContent().getProgress());
+        PlayerUnitAvailability availability = new PlayerUnitAvailability(game.getEngineGame().getContent().getPlayerTable(UnitType.KIND));
 
         for (ChkSection section : requireSections(mapFile, ChkFile.UNIT_AVAILABILITY_SECTION)) {
             availability.applySection(section.getPayload());
@@ -304,18 +304,13 @@ public final class MapSettingsLoaderUtils {
                     continue;
                 }
 
-                unitColumns.get(UnitsDat.HIT_POINTS)[unitType]       = LittleEndianUtils.readInt32(payload,
-                                                                                                   hitPointsOffset + unitType * Integer.BYTES);
-                unitColumns.get(UnitsDat.SHIELD_AMOUNT)[unitType]    = LittleEndianUtils.readUnsigned16(payload,
-                                                                                                        shieldsOffset + unitType * Short.BYTES);
+                unitColumns.get(UnitsDat.HIT_POINTS)[unitType]       = LittleEndianUtils.readInt32(payload, hitPointsOffset + unitType * Integer.BYTES);
+                unitColumns.get(UnitsDat.SHIELD_AMOUNT)[unitType]    = LittleEndianUtils.readUnsigned16(payload, shieldsOffset + unitType * Short.BYTES);
                 unitColumns.get(UnitsDat.ARMOR)[unitType]            = Byte.toUnsignedInt(payload[armorOffset + unitType]);
-                unitColumns.get(UnitsDat.BUILD_TIME)[unitType]       = LittleEndianUtils.readUnsigned16(payload,
-                                                                                                        buildTimeOffset + unitType * Short.BYTES);
-                unitColumns.get(UnitsDat.MINERAL_COST)[unitType]     = LittleEndianUtils.readUnsigned16(payload,
-                                                                                                        mineralOffset + unitType * Short.BYTES);
+                unitColumns.get(UnitsDat.BUILD_TIME)[unitType]       = LittleEndianUtils.readUnsigned16(payload, buildTimeOffset + unitType * Short.BYTES);
+                unitColumns.get(UnitsDat.MINERAL_COST)[unitType]     = LittleEndianUtils.readUnsigned16(payload, mineralOffset + unitType * Short.BYTES);
                 unitColumns.get(UnitsDat.GAS_COST)[unitType]         = LittleEndianUtils.readUnsigned16(payload, gasOffset + unitType * Short.BYTES);
-                unitColumns.get(UnitsDat.MAP_STRING_INDEX)[unitType] = LittleEndianUtils.readUnsigned16(payload,
-                                                                                                        stringOffset + unitType * Short.BYTES);
+                unitColumns.get(UnitsDat.MAP_STRING_INDEX)[unitType] = LittleEndianUtils.readUnsigned16(payload, stringOffset + unitType * Short.BYTES);
 
                 int turret = unitTypes.getFirstSubunit(unitType);
                 int attackingType = turret < UnitsDat.UNIT_COUNT ? turret : unitType;
@@ -325,10 +320,8 @@ public final class MapSettingsLoaderUtils {
                         continue;
                     }
 
-                    weaponColumns.get(WeaponsDat.DAMAGE_AMOUNT)[weapon] = LittleEndianUtils.readUnsigned16(payload,
-                                                                                                           damageOffset + weapon * Short.BYTES);
-                    weaponColumns.get(WeaponsDat.DAMAGE_BONUS)[weapon]  = LittleEndianUtils.readUnsigned16(payload,
-                                                                                                           bonusOffset + weapon * Short.BYTES);
+                    weaponColumns.get(WeaponsDat.DAMAGE_AMOUNT)[weapon] = LittleEndianUtils.readUnsigned16(payload, damageOffset + weapon * Short.BYTES);
+                    weaponColumns.get(WeaponsDat.DAMAGE_BONUS)[weapon]  = LittleEndianUtils.readUnsigned16(payload, bonusOffset + weapon * Short.BYTES);
                 }
             }
         }

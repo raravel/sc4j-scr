@@ -12,15 +12,19 @@ public final class CameraSample implements Sample {
     private final int maximumY;
     private final int previousX;
     private final int previousY;
+
     private final int centerViewX;
     private final int centerViewY;
     private final int centerViewActive;
+
     private final boolean eudMouseAvailable;
     private final int eudMouseX;
     private final int eudMouseY;
+
     private final int cursorX;
     private final int cursorY;
     private final int buttons;
+
     private final int tileX;
     private final int tileY;
 
@@ -49,23 +53,27 @@ public final class CameraSample implements Sample {
                         int centerViewX, int centerViewY, int centerViewActive,
                         boolean eudMouseAvailable, int eudMouseX, int eudMouseY,
                         int cursorX, int cursorY, int buttons, int tileX, int tileY) {
-        this.screenX           = screenX;
-        this.screenY           = screenY;
-        this.maximumX          = maximumX;
-        this.maximumY          = maximumY;
-        this.previousX         = previousX;
-        this.previousY         = previousY;
-        this.centerViewX       = centerViewX;
-        this.centerViewY       = centerViewY;
-        this.centerViewActive  = centerViewActive;
+        this.screenX   = screenX;
+        this.screenY   = screenY;
+        this.maximumX  = maximumX;
+        this.maximumY  = maximumY;
+        this.previousX = previousX;
+        this.previousY = previousY;
+
+        this.centerViewX      = centerViewX;
+        this.centerViewY      = centerViewY;
+        this.centerViewActive = centerViewActive;
+
         this.eudMouseAvailable = eudMouseAvailable;
         this.eudMouseX         = eudMouseX;
         this.eudMouseY         = eudMouseY;
-        this.cursorX           = cursorX;
-        this.cursorY           = cursorY;
-        this.buttons           = buttons;
-        this.tileX             = tileX;
-        this.tileY             = tileY;
+
+        this.cursorX = cursorX;
+        this.cursorY = cursorY;
+        this.buttons = buttons;
+
+        this.tileX = tileX;
+        this.tileY = tileY;
     }
 
 

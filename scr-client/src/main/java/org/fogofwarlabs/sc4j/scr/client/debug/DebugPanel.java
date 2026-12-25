@@ -10,32 +10,28 @@ import java.util.Locale;
 /**
  * Draws the development panel of the debug view ({@code /debug}) as a column of titled sections on the left of the game screen: Performance, Camera
  * and map, Selection, Orders and paths, Game state. Rows are label/value pairs with a fixed label column in the interface font; long values are
- * clipped. It is drawn after the console so that the replay and console overlays never cover it. A page selector ({@code /debug page}) shows all
+ * clipped. It is drawn after the console, over the replay and console overlays. A page selector ({@code /debug page}) shows all
  * sections or one section at a time, and the panel never extends below the given bottom edge (the console top).
- * <p>
- * The panel also measures the client's frame times: {@link #recordFrame(long)} once per rendered frame and {@link #recordUpdate(long)} with the
- * input-and-simulation time of the frame; values are averaged over one second. The frame rate itself is counted by
- * {@link org.fogofwarlabs.sc4j.scr.client.ui.overlay.StatusOverlay}.
  */
 public final class DebugPanel {
     /**
-     * The value color.
+     * The value colour.
      */
     public static final int VALUE_COLOR = 0xE6ECF2FF;
     /**
-     * A muted value color.
+     * A muted value colour.
      */
     public static final int MUTED_COLOR = 0x8E9BAEFF;
     /**
-     * A good-state value color.
+     * A good-state value colour.
      */
     public static final int GOOD_COLOR = 0x6FD6A0FF;
     /**
-     * A warning value color.
+     * A warning value colour.
      */
     public static final int WARNING_COLOR = 0xEBC77AFF;
     /**
-     * An error value color.
+     * An error value colour.
      */
     public static final int ERROR_COLOR = 0xFF8D8DFF;
 
@@ -61,8 +57,6 @@ public final class DebugPanel {
     private static final float RULE_HEIGHT = 1;
     private static final float FOOTER_RULE_OFFSET = 2;
     private static final float FOOTER_TEXT_OFFSET = 2;
-    private static final long NANOSECONDS_PER_SECOND = 1_000_000_000L;
-    private static final float NANOSECONDS_PER_MILLISECOND = 1e6f;
     private static final int SECTION_GAP = 5;
     private static final int TITLE_STRIPE_WIDTH = 3;
     private static final @NotNull String CLIP_MARK = "..";
@@ -131,7 +125,31 @@ public final class DebugPanel {
         }
 
         /**
-         * Adds a label/value row in the default value color.
+         * @param row the row index, below {@link #getRowCount()}
+         * @return the row label, empty for a continuation line
+         */
+        public @NotNull String getLabel(int row) {
+            return this.labels.get(row);
+        }
+
+        /**
+         * @param row the row index, below {@link #getRowCount()}
+         * @return the row value
+         */
+        public @NotNull String getValue(int row) {
+            return this.values.get(row);
+        }
+
+        /**
+         * @param row the row index, below {@link #getRowCount()}
+         * @return the packed {@code 0xRRGGBBAA} value colour
+         */
+        public int getColor(int row) {
+            return this.colors.get(row);
+        }
+
+        /**
+         * Adds a label/value row in the default value colour.
          *
          * @param label the row label
          * @param value the row value
@@ -146,7 +164,7 @@ public final class DebugPanel {
          *
          * @param label the row label (empty for a continuation line)
          * @param value the row value
-         * @param color the packed {@code 0xRRGGBBAA} value color
+         * @param color the packed {@code 0xRRGGBBAA} value colour
          * @return this instance for chaining
          */
         public @NotNull Section add(@NotNull String label, @NotNull String value, int color) {
@@ -174,33 +192,11 @@ public final class DebugPanel {
 
     private @NotNull Page page;
 
-    private long windowStartNanoseconds;
-    private long lastFrameNanoseconds;
-    private int windowFrames;
-    private long windowFrameNanoseconds;
-    private long windowMaximumFrameNanoseconds;
-    private long windowUpdateNanoseconds;
-
-    private float averageFrameMilliseconds;
-    private float maximumFrameMilliseconds;
-    private float averageUpdateMilliseconds;
-
     /**
      * Creates a {@link DebugPanel} instance showing all sections.
      */
     public DebugPanel() {
         this.page = Page.ALL;
-
-        this.windowStartNanoseconds        = 0;
-        this.lastFrameNanoseconds          = 0;
-        this.windowFrames                  = 0;
-        this.windowFrameNanoseconds        = 0;
-        this.windowMaximumFrameNanoseconds = 0;
-        this.windowUpdateNanoseconds       = 0;
-
-        this.averageFrameMilliseconds  = 0;
-        this.maximumFrameMilliseconds  = 0;
-        this.averageUpdateMilliseconds = 0;
     }
 
     /**
@@ -211,77 +207,12 @@ public final class DebugPanel {
     }
 
     /**
-     * @return the average frame time of the last complete second in milliseconds
-     */
-    public float getAverageFrameMilliseconds() {
-        return this.averageFrameMilliseconds;
-    }
-
-    /**
-     * @return the longest frame time of the last complete second in milliseconds
-     */
-    public float getMaximumFrameMilliseconds() {
-        return this.maximumFrameMilliseconds;
-    }
-
-    /**
-     * @return the average input-and-simulation time per frame of the last complete second in milliseconds
-     */
-    public float getAverageUpdateMilliseconds() {
-        return this.averageUpdateMilliseconds;
-    }
-
-    /**
      * Shows the next page (all sections, then each section alone).
      */
     public void cyclePage() {
         Page[] pages = Page.values();
 
         this.page = pages[(this.page.ordinal() + 1) % pages.length];
-    }
-
-    /**
-     * Records the start of a rendered frame.
-     *
-     * @param nanoTime the {@link System#nanoTime()} of the frame
-     */
-    public void recordFrame(long nanoTime) {
-        if (this.lastFrameNanoseconds != 0) {
-            long duration = nanoTime - this.lastFrameNanoseconds;
-
-            this.windowFrames++;
-            this.windowFrameNanoseconds += duration;
-            this.windowMaximumFrameNanoseconds = Math.max(this.windowMaximumFrameNanoseconds, duration);
-        }
-
-        this.lastFrameNanoseconds = nanoTime;
-
-        if (this.windowStartNanoseconds == 0) {
-            this.windowStartNanoseconds = nanoTime;
-        }
-
-        long elapsed = nanoTime - this.windowStartNanoseconds;
-
-        if (elapsed >= NANOSECONDS_PER_SECOND && this.windowFrames > 0) {
-            this.averageFrameMilliseconds  = this.windowFrameNanoseconds / NANOSECONDS_PER_MILLISECOND / this.windowFrames;
-            this.maximumFrameMilliseconds  = this.windowMaximumFrameNanoseconds / NANOSECONDS_PER_MILLISECOND;
-            this.averageUpdateMilliseconds = this.windowUpdateNanoseconds / NANOSECONDS_PER_MILLISECOND / this.windowFrames;
-
-            this.windowStartNanoseconds        = nanoTime;
-            this.windowFrames                  = 0;
-            this.windowFrameNanoseconds        = 0;
-            this.windowMaximumFrameNanoseconds = 0;
-            this.windowUpdateNanoseconds       = 0;
-        }
-    }
-
-    /**
-     * Records the input-and-simulation time of the current frame.
-     *
-     * @param nanoseconds the elapsed nanoseconds
-     */
-    public void recordUpdate(long nanoseconds) {
-        this.windowUpdateNanoseconds += nanoseconds;
     }
 
     /**
@@ -350,12 +281,12 @@ public final class DebugPanel {
             y += TITLE_HEIGHT;
 
             for (int row = 0; row < section.getRowCount() && y + ROW_HEIGHT <= limit; row++) {
-                renderer.drawText(section.labels.get(row), left + PADDING, y + ROW_TEXT_OFFSET, TEXT_HEIGHT, LABEL_COLOR);
-                renderer.drawText(clip(renderer, section.values.get(row), width - LABEL_WIDTH),
+                renderer.drawText(section.getLabel(row), left + PADDING, y + ROW_TEXT_OFFSET, TEXT_HEIGHT, LABEL_COLOR);
+                renderer.drawText(clip(renderer, section.getValue(row), width - LABEL_WIDTH),
                                   left + PADDING + LABEL_WIDTH,
                                   y + ROW_TEXT_OFFSET,
                                   TEXT_HEIGHT,
-                                  section.colors.get(row));
+                                  section.getColor(row));
 
                 y += ROW_HEIGHT;
             }

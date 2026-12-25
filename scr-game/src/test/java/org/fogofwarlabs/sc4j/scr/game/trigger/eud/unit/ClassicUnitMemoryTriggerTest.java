@@ -19,6 +19,7 @@ import java.nio.ByteOrder;
  */
 final class ClassicUnitMemoryTriggerTest {
     private static final int DEATH_TABLE = 0x58A364;
+
     /**
      * The execution flags of a disabled record whose actions run.
      */
@@ -31,6 +32,7 @@ final class ClassicUnitMemoryTriggerTest {
      * The execution flags of a record whose actions run.
      */
     private static final int RUNNING_FLAGS = 0x1;
+
     private static final int HIT_POINTS = 0x08;
     private static final int SHIELD_POINTS = 0x60;
     private static final int UNSUPPORTED_FIELD = 0xA0;
@@ -42,6 +44,7 @@ final class ClassicUnitMemoryTriggerTest {
     private static final int CONDITION_TYPE_FIELD = 15;
     private static final int CONDITION_FLAGS_FIELD = 17;
     private static final int CONDITION_EXTENSION_FIELD = 18;
+
     private static final int ACTIONS_OFFSET = 320;
     private static final int ACTION_SIZE = 32;
     private static final int SECOND_ACTION = ACTIONS_OFFSET + ACTION_SIZE;
@@ -52,9 +55,11 @@ final class ClassicUnitMemoryTriggerTest {
     private static final int ACTION_MODIFIER_FIELD = 27;
     private static final int ACTION_FLAGS_FIELD = 28;
     private static final int ACTION_EXTENSION_FIELD = 29;
+
     private static final int FLAGS_OFFSET = 0x940;
     private static final int OWNERS_OFFSET = 0x944;
     private static final int ACTION_INDEX_OFFSET = 0x95F;
+
     private static final int MASK_MARKER = 0x4353;
     private static final int INVALID_ENTRY_TYPE = 255;
 
@@ -96,17 +101,17 @@ final class ClassicUnitMemoryTriggerTest {
     }
 
     /**
-     * Creates a {@link TriggerContext} instance bound to one active player and the supplied unit pool.
+     * Creates a {@link ScrTriggerContext} instance bound to one active player and the supplied unit pool.
      *
      * @param resource the packed trigger record
      * @param units    the authoritative unit pool
-     * @return the created {@link TriggerContext} instance after its initial update
+     * @return the created {@link ScrTriggerContext} instance after its initial update
      */
-    private static @NotNull TriggerContext createContext(byte @NotNull [] resource, @NotNull UnitPool units) {
+    private static @NotNull ScrTriggerContext createContext(byte @NotNull [] resource, @NotNull UnitPool units) {
         int[] playerTypes = {PlayerTypes.HUMAN, PlayerTypes.NONE, PlayerTypes.NONE, PlayerTypes.NONE,
                              PlayerTypes.NONE, PlayerTypes.NONE, PlayerTypes.NONE, PlayerTypes.NONE,
                              PlayerTypes.NONE, PlayerTypes.NONE, PlayerTypes.NONE, PlayerTypes.NONE};
-        TriggerContext context = new TriggerContext();
+        ScrTriggerContext context = new ScrTriggerContext();
         Player[] players = new Player[PlayerTable.PLAYABLE_PLAYER_SLOTS];
 
         for (int player = 0; player < players.length; player++) {
@@ -116,7 +121,7 @@ final class ClassicUnitMemoryTriggerTest {
         context.initializeClassicPlayerRecords(players);
         context.initializeEvaluation(PlayerProgressTestUtils.createUnitAccounting(),
                                      new PlayerRelations(playerTypes, false, false, false),
-                                     new int[TriggerContext.CONTROL_COUNT]);
+                                     new int[ScrTriggerContext.CONTROL_COUNT]);
         context.loadAllPlayersResource(resource);
         context.setExtendedDeathsOperations(new ClassicUnitMemory(units));
         runFrame(context);
@@ -129,7 +134,7 @@ final class ClassicUnitMemoryTriggerTest {
      *
      * @param context the trigger context
      */
-    private static void runFrame(@NotNull TriggerContext context) {
+    private static void runFrame(@NotNull ScrTriggerContext context) {
         ScrTriggerSystem.update(context, FRAME_DURATION, 1, 1, 1);
     }
 
@@ -141,8 +146,7 @@ final class ClassicUnitMemoryTriggerTest {
         units.getUnit(1).setHitPoints(-1);
 
         byte[] resource = createResource(-1);
-
-        TriggerContext context = createContext(resource, units);
+        ScrTriggerContext context = createContext(resource, units);
 
         runFrame(context);
 
@@ -169,7 +173,7 @@ final class ClassicUnitMemoryTriggerTest {
         units.getUnit(1).setHitPoints(256);
         units.getUnit(1).setShieldPoints(123);
 
-        TriggerContext context = createContext(createResource(257), units);
+        ScrTriggerContext context = createContext(createResource(257), units);
 
         runFrame(context);
 
@@ -188,7 +192,7 @@ final class ClassicUnitMemoryTriggerTest {
         input.put(SECOND_ACTION + ACTION_TYPE_FIELD, (byte) TriggerActionIds.SET_DEATHS);
         input.put(SECOND_ACTION + ACTION_MODIFIER_FIELD, (byte) TriggerModifiers.SET_TO);
 
-        TriggerContext context = createContext(resource, units);
+        ScrTriggerContext context = createContext(resource, units);
 
         Assertions.assertThrows(UnsupportedOperationException.class, () -> runFrame(context));
         Assertions.assertEquals(WRITTEN_SHIELD_POINTS, units.getUnit(1).getShieldPoints());
@@ -206,7 +210,7 @@ final class ClassicUnitMemoryTriggerTest {
         input.putInt(FLAGS_OFFSET, TriggerFlags.EXECUTION_IGNORE_INTERFACE_ACTIONS | TriggerFlags.EXECUTION_WAIT_SKIPPING_DISABLED);
         input.put(SECOND_ACTION + ACTION_TYPE_FIELD, (byte) TriggerActionIds.PRESERVE_TRIGGER);
 
-        TriggerContext context = createContext(resource, units);
+        ScrTriggerContext context = createContext(resource, units);
 
         runFrame(context);
 
@@ -238,7 +242,7 @@ final class ClassicUnitMemoryTriggerTest {
         input.put(ACTIONS_OFFSET + ACTION_FLAGS_FIELD, (byte) TriggerFlags.ACTION_DISABLED);
         input.putInt(FOURTH_ACTION + ACTION_AMOUNT_FIELD, 999);
 
-        TriggerContext context = createContext(resource, units);
+        ScrTriggerContext context = createContext(resource, units);
 
         runFrame(context);
 
@@ -253,7 +257,7 @@ final class ClassicUnitMemoryTriggerTest {
 
         ByteBuffer.wrap(resource).order(ByteOrder.LITTLE_ENDIAN).putInt(CONDITION_PLAYER_FIELD, TriggerPlayerSelectors.CURRENT_PLAYER);
 
-        TriggerContext context = createContext(resource, units);
+        ScrTriggerContext context = createContext(resource, units);
 
         Assertions.assertThrows(UnsupportedOperationException.class, () -> runFrame(context));
         Assertions.assertEquals(0, units.getUnit(1).getShieldPoints());
@@ -277,7 +281,7 @@ final class ClassicUnitMemoryTriggerTest {
                 input.putShort(ACTIONS_OFFSET + ACTION_EXTENSION_FIELD, (short) MASK_MARKER);
             }
 
-            TriggerContext context = createContext(resource, units);
+            ScrTriggerContext context = createContext(resource, units);
 
             runFrame(context);
 

@@ -4,7 +4,7 @@ import org.jetbrains.annotations.NotNull;
 
 /**
  * Orders the held image quads of {@link WorldRenderer} for drawing: by draw level, then by texture, mode and effect value, while quads with equal
- * keys keep the order they were held in. The index buffers are reused, so ordering allocates only when the held quads outgrow them.
+ * keys keep the order they were held in. Ordering reuses the index buffers and allocates only when the held quads outgrow them.
  */
 final class HeldImageOrder {
     /**

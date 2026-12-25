@@ -2,7 +2,7 @@ package org.fogofwarlabs.sc4j.scr.game.trigger;
 
 /**
  * Holds the operands of the trigger condition under test: the fields of one {@code TRIG} condition record, read from a decoded definition,
- * from the rows of a node or from the record bytes in a region. The condition loop fills the one instance of its {@link TriggerContext}
+ * from the rows of a node or from the record bytes in a region. The condition loop fills the one instance of its {@link ScrTriggerContext}
  * before each test, so a test allocates nothing; a condition ({@link ScrTriggerCondition}) reads it only during its test.
  */
 public final class TriggerConditionOperands {

@@ -1,7 +1,7 @@
 package org.fogofwarlabs.sc4j.scr.client.glue.lobby;
 
-import org.fogofwarlabs.sc4j.engine.net.beaconlink.community.ChannelSummary;
-import org.fogofwarlabs.sc4j.engine.net.beaconlink.community.chat.ChannelChat;
+import org.fogofwarlabs.sc4j.beaconlink.api.community.ChannelSummary;
+import org.fogofwarlabs.sc4j.beaconlink.chat.ChannelChat;
 import org.fogofwarlabs.sc4j.scr.client.glue.GlueCanvas;
 import org.fogofwarlabs.sc4j.scr.client.glue.GlueContext;
 import org.fogofwarlabs.sc4j.scr.client.ui.dialog.WebPanelStyleUtils;
@@ -12,21 +12,24 @@ import java.io.IOException;
 import java.util.List;
 
 /**
- * Shows the Beacon.Link channel list over the channel chat on the install's channel popup ({@code gluBattlenetChannelListPopup}): the channels
- * the session knows of with their member counts, the shared channel among them, the install's hint and a name input. A pressed channel fills
+ * Shows the Beacon.Link channel list over the channel chat on the installed channel dialog ({@code gluBattlenetChannelListPopup}): the channels
+ * the session knows of with their member counts, the shared channel among them, the installed hint and a name input. A pressed channel fills
  * the input, a double press joins it; Ok joins the typed channel (a new name makes a new channel) and Cancel closes the list.
  */
 final class ChannelListPopup extends BeaconLinkPopup {
     private static final @NotNull String DIALOG = "gluBattlenetChannelListPopup";
+
     private static final int OK = 92;
     private static final int CANCEL = 93;
+
     /**
-     * The install's texts: the page's title and hint, the pages' Ok and Cancel.
+     * The installed texts: the page's title and hint, the pages' Ok and Cancel.
      */
     private static final @NotNull String TITLE_KEY = "bnet_chat_channelSelectPopup_title";
     private static final @NotNull String HINT_KEY = "bnet_chat_channelSelectPopup_body";
     private static final @NotNull String OK_KEY = "str_ok";
     private static final @NotNull String CANCEL_KEY = "str_cancel";
+
     /**
      * The most characters of a channel name ({@code .channelSelectionInput}: {@code maxLength 31}).
      */
@@ -38,14 +41,15 @@ final class ChannelListPopup extends BeaconLinkPopup {
      * ({@link ParticipantRowsUtils#ROW_HEIGHT}, {@link ParticipantRowsUtils#ROW_INSET}).
      */
     private static final float ROW_TEXT_SIZE = 11;
-    private static final int ROW_TEXT = WebPanelStyleUtils.getFontSlot(TrueTypeText.WEB_REGULAR_FAMILY, ROW_TEXT_SIZE, WebPanelStyleUtils.NORMAL_LINE_HEIGHT);
+    private static final int ROW_TEXT = WebPanelStyleUtils.getFontSlot(TrueTypeText.WEB_REGULAR_FAMILY,
+                                                                       ROW_TEXT_SIZE, WebPanelStyleUtils.NORMAL_LINE_HEIGHT);
     private static final float ICON_SIZE = 10;
     private static final float ICON_GAP = 4;
     private static final @NotNull String ICON = "chat_bubble_32.png";
     private static final int CENTER_DIVISOR = 2;
 
     /**
-     * Creates a {@link ChannelListPopup} instance with the install's labels.
+     * Creates a {@link ChannelListPopup} instance with the installed labels.
      *
      * @param glueContext   the shared services
      * @param paletteFolder the palette folder of the chat screen
@@ -67,7 +71,7 @@ final class ChannelListPopup extends BeaconLinkPopup {
      * Creates a {@link ChannelListPopup} instance.
      *
      * @param paletteFolder the palette folder of the chat screen
-     * @param locale        the install locale of the texts, for example {@code koKR}
+     * @param locale        the locale of the texts, for example {@code koKR}
      * @param okLabel       the Ok button's label
      * @param cancelLabel   the Cancel button's label
      * @param chat          the channel chat
@@ -130,6 +134,7 @@ final class ChannelListPopup extends BeaconLinkPopup {
     int getRowCount() {
         return this.channels.size();
     }
+
 
     /**
      * Draws a list row.

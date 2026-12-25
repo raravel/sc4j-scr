@@ -1,11 +1,12 @@
 package org.fogofwarlabs.sc4j.scr.client.ui.console;
 
 import org.fogofwarlabs.sc4j.base.exception.Exceptions;
-import org.fogofwarlabs.sc4j.engine.resource.dialog.DialogControl;
-import org.fogofwarlabs.sc4j.engine.resource.dialog.DialogDefinition;
-import org.fogofwarlabs.sc4j.scr.data.format.casc.CascStorage;
+import org.fogofwarlabs.sc4j.engine.client.ui.definition.ControlDefinition;
+import org.fogofwarlabs.sc4j.engine.client.ui.definition.DialogDefinition;
+import org.fogofwarlabs.sc4j.scr.data.resource.ScrResourceProvider;
+import org.fogofwarlabs.sc4j.scr.data.resource.dialog.ScrControlKinds;
 import org.fogofwarlabs.sc4j.scr.data.resource.dialog.ScrDialogControlUtils;
-import org.fogofwarlabs.sc4j.scr.data.resource.dialog.ScrDialogImportUtils;
+import org.fogofwarlabs.sc4j.scr.data.resource.dialog.ScrDialogFormat;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
@@ -19,9 +20,9 @@ import java.util.function.IntFunction;
  * Holds one installed interface dialog definition ({@code rez/<name>.ui.json}) in the {@code 640} by {@code 480} interface space.
  * <p>
  * The definitions are the SC:R conversions of the classic RC3 dialogs ({@code rez/UISchema.json}): a {@code DIALOG} with a
- * rectangle {@code [x, y, width, height]} and children with a type, content key, identifier, rectangle and flags. Child
- * rectangles are relative to the dialog. This class is a view over the one ui.json loader {@link DialogDefinition} that
- * resolves the top-level controls to absolute interface coordinates (dialog left/top plus control left/top).
+ * rectangle {@code [x, y, width, height]} and children with a type, content key, ID, rectangle and flags. Child
+ * rectangles are relative to the dialog. This class is a view over the loaded {@link DialogDefinition} that resolves the
+ * top-level controls to absolute interface coordinates (dialog left and top plus control left and top).
  */
 public final class DialogLayout {
     private static final int WIDTH_INDEX = 2;
@@ -32,28 +33,32 @@ public final class DialogLayout {
      */
     public static final class Control {
         private final @NotNull String type;
-        private final int identifier;
+        private final int id;
+
         private final int x;
         private final int y;
         private final int width;
         private final int height;
+
         private final @NotNull Set<String> flags;
         private final @NotNull String content;
 
         private Control(@NotNull String type,
-                        int identifier,
+                        int id,
                         int x, int y,
                         int width, int height,
                         @NotNull Set<String> flags,
                         @NotNull String content) {
-            this.type       = type;
-            this.identifier = identifier;
-            this.x          = x;
-            this.y          = y;
-            this.width      = width;
-            this.height     = height;
-            this.flags      = flags;
-            this.content    = content;
+            this.type = type;
+            this.id   = id;
+
+            this.x      = x;
+            this.y      = y;
+            this.width  = width;
+            this.height = height;
+
+            this.flags   = flags;
+            this.content = content;
         }
 
         /**
@@ -64,10 +69,10 @@ public final class DialogLayout {
         }
 
         /**
-         * @return the control identifier
+         * @return the control ID
          */
-        public int getIdentifier() {
-            return this.identifier;
+        public int getId() {
+            return this.id;
         }
 
         /**
@@ -116,13 +121,13 @@ public final class DialogLayout {
     /**
      * Creates a {@link DialogLayout} instance from an installed SD dialog definition.
      *
-     * @param storage the installed game storage
-     * @param name    the dialog file name without {@code .ui.json}, for example {@code statbtnt}
+     * @param resources the resources the dialog file is read from
+     * @param name      the dialog file name without {@code .ui.json}, for example {@code statbtnt}
      * @return the created {@link DialogLayout} instance
      * @throws IOException if the file is missing or malformed
      */
-    public static @NotNull DialogLayout load(@NotNull CascStorage storage, @NotNull String name) throws IOException {
-        return of(ScrDialogImportUtils.load(storage, name));
+    public static @NotNull DialogLayout load(@NotNull ScrResourceProvider resources, @NotNull String name) throws IOException {
+        return of(resources.readDialog(name));
     }
 
     /**
@@ -133,7 +138,7 @@ public final class DialogLayout {
      * @throws IOException if the contents are not a dialog definition
      */
     public static @NotNull DialogLayout parse(byte @NotNull [] contents) throws IOException {
-        return of(ScrDialogImportUtils.parse(contents, ""));
+        return of(ScrDialogFormat.parse(contents, "", ScrControlKinds.createRegistry()));
     }
 
     /**
@@ -145,7 +150,7 @@ public final class DialogLayout {
     public static @NotNull DialogLayout of(@NotNull DialogDefinition definition) {
         List<Control> controls = new ArrayList<>();
 
-        for (DialogControl control : definition.getControls()) {
+        for (ControlDefinition control : definition.getControls()) {
             controls.add(new Control(ScrDialogControlUtils.getType(control).name(),
                                      control.getId(),
                                      definition.getX() + control.getX(), definition.getY() + control.getY(),
@@ -161,14 +166,16 @@ public final class DialogLayout {
 
     private final @NotNull DialogDefinition definition;
     private final @NotNull String name;
+
     private final int @NotNull [] rectangle;
     private final @NotNull List<Control> controls;
 
     private DialogLayout(@NotNull DialogDefinition definition, int @NotNull [] rectangle, @NotNull List<Control> controls) {
         this.definition = definition;
         this.name       = definition.getName();
-        this.rectangle  = rectangle;
-        this.controls   = List.copyOf(controls);
+
+        this.rectangle = rectangle;
+        this.controls  = List.copyOf(controls);
     }
 
     /**
@@ -221,20 +228,20 @@ public final class DialogLayout {
     }
 
     /**
-     * Returns the first control with an identifier.
+     * Returns the first control with an ID.
      *
-     * @param identifier the control identifier
+     * @param id the control ID
      * @return the control
      * @throws IllegalArgumentException if the dialog has no such control
      */
-    public @NotNull Control getControl(int identifier) {
+    public @NotNull Control getControl(int id) {
         for (Control control : this.controls) {
-            if (control.getIdentifier() == identifier) {
+            if (control.getId() == id) {
                 return control;
             }
         }
 
-        throw Exceptions.newIllegalArgumentException("Dialog {0} has no control {1}.", this.name, identifier);
+        throw Exceptions.newIllegalArgumentException("Dialog {0} has no control {1}.", this.name, id);
     }
 
     /**
@@ -250,7 +257,7 @@ public final class DialogLayout {
         List<Control> movedControls = new ArrayList<>(this.controls.size());
 
         for (Control control : this.controls) {
-            movedControls.add(new Control(control.type, control.identifier,
+            movedControls.add(new Control(control.type, control.id,
                                           control.x + horizontalShift, control.y + verticalShift,
                                           control.width, control.height,
                                           control.flags, control.content));
@@ -268,31 +275,29 @@ public final class DialogLayout {
      * Creates a {@link DialogLayout} instance with a top-level control at another size and this dialog grown or shrunk by the same amounts, its
      * bottom-left corner kept; every control keeps its offset from the dialog's top-left corner.
      *
-     * @param identifier the control identifier
-     * @param width      the control's width
-     * @param height     the control's height
+     * @param id     the control id
+     * @param width  the control's width
+     * @param height the control's height
      * @return the created {@link DialogLayout} instance
      * @throws IllegalArgumentException if the dialog has no such control, or a size becomes negative
      */
-    public @NotNull DialogLayout createResizedLayout(int identifier, int width, int height) {
-        Control resized = this.getControl(identifier);
+    public @NotNull DialogLayout createResizedLayout(int id, int width, int height) {
+        Control resized = this.getControl(id);
         int growthX = width - resized.getWidth();
         int growthY = height - resized.getHeight();
-        List<DialogControl> resizedControls = new ArrayList<>(this.definition.getControls().size());
+        List<ControlDefinition> resizedControls = new ArrayList<>(this.definition.getControls().size());
 
-        for (DialogControl control : this.definition.getControls()) {
-            if (control.getId() == identifier) {
-                resizedControls.add(new DialogControl(control.getId(), control.getKind(),
-                                                      control.getX(), control.getY(), width, height,
-                                                      control.getText(), control.getTextAlignment(), control.getImage(),
-                                                      control.getAttributes(), control.getChildren()));
+        for (ControlDefinition control : this.definition.getControls()) {
+            if (control.getId() == id) {
+                resizedControls.add(control.toBuilder().setBounds(control.getX(), control.getY(), width, height).build());
             } else {
                 resizedControls.add(control);
             }
         }
 
-        return of(new DialogDefinition(this.definition.getName(), this.getX(), this.getY() - growthY, this.getWidth() + growthX,
-                                       this.getHeight() + growthY, resizedControls));
+        return of(new DialogDefinition(this.definition.getName(),
+                                       this.getX(), this.getY() - growthY, this.getWidth() + growthX, this.getHeight() + growthY,
+                                       resizedControls));
     }
 
     /**
@@ -302,26 +307,24 @@ public final class DialogLayout {
      *
      * @param left   the interface column of the dialog's left edge
      * @param top    the interface row of the dialog's top edge
-     * @param places the place of a control by identifier: its interface column and row, or {@code null} to keep its place in the dialog
+     * @param places the place of a control by id: its interface column and row, or {@code null} to keep its place in the dialog
      * @return the created {@link DialogLayout} instance
      */
     public @NotNull DialogLayout createPlacedLayout(int left, int top, @NotNull IntFunction<int @Nullable []> places) {
-        List<DialogControl> placedControls = new ArrayList<>(this.definition.getControls().size());
+        List<ControlDefinition> placedControls = new ArrayList<>(this.definition.getControls().size());
 
-        for (DialogControl control : this.definition.getControls()) {
+        for (ControlDefinition control : this.definition.getControls()) {
             int[] place = places.apply(control.getId());
 
             if (place == null) {
                 placedControls.add(control);
             } else {
-                placedControls.add(new DialogControl(control.getId(), control.getKind(),
-                                                     place[0] - left, place[1] - top, control.getWidth(), control.getHeight(),
-                                                     control.getText(), control.getTextAlignment(), control.getImage(),
-                                                     control.getAttributes(), control.getChildren()));
+                placedControls.add(control.toBuilder().setBounds(place[0] - left, place[1] - top, control.getWidth(), control.getHeight()).build());
             }
         }
 
-        return of(new DialogDefinition(this.definition.getName(), left, top, this.definition.getWidth(), this.definition.getHeight(),
+        return of(new DialogDefinition(this.definition.getName(),
+                                       left, top, this.definition.getWidth(), this.definition.getHeight(),
                                        placedControls));
     }
 }

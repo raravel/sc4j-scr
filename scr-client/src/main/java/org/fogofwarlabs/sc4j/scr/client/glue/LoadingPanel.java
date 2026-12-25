@@ -11,29 +11,32 @@ import java.util.Map;
 
 /**
  * Draws a centered loading panel with its title, caption, percentage and console progress bar.
- * The panel uses the glue popup frame while title and percentage share one font baseline.
+ * The panel uses the glue popup frame. The title and the percentage share one baseline.
  */
 public final class LoadingPanel {
     private static final @NotNull String PANEL_ART = GlueScreen.SHARED_PALETTE_FOLDER + GlueScreen.POPUP_PANEL_IMAGE;
     private static final @NotNull String EMPTY_BAR = "game/consoles/terran/pbrempt.DDS";
     private static final @NotNull String FULL_BAR = "game/consoles/terran/pbrfull.DDS";
+
     private static final @NotNull String LOADING_KEY = "titledlg-2";
     /**
      * The title shown when the control strings have no {@link #LOADING_KEY} text.
      */
     private static final @NotNull String DEFAULT_LOADING_TEXT = "Loading";
     private static final @NotNull String PERCENT_SIGN = "%";
-    private static final int TITLE_TOP_OFFSET = 2;
 
     private static final int PANEL_WIDTH = 320;
     private static final int PADDING = 18;
     private static final int LINE_HEIGHT = 20;
+    private static final int TITLE_TOP_OFFSET = 2;
     /**
      * The gap between the title and the percentage, and between the title line and the bar.
      */
     private static final int GAP = 10;
+
     private static final int DIM_COLOR = 0x00000090;
     private static final int PANEL_BACKING_COLOR = 0x000000FF;
+
     private static final int PERCENT = 100;
     /**
      * The number of edges across a width or height: the padding and the border lie on both sides.
@@ -54,7 +57,7 @@ public final class LoadingPanel {
     static @NotNull LoadingPanel load(@NotNull GlueContext glueContext) throws IOException {
         String text = glueContext.getControlText().get(LOADING_KEY);
 
-        return new LoadingPanel(GluePalette.load(glueContext.getCanvas().getStorage(), GlueScreen.SHARED_PALETTE_FOLDER),
+        return new LoadingPanel(GluePalette.load(glueContext.getCanvas().getResources(), GlueScreen.SHARED_PALETTE_FOLDER),
                                 text.isEmpty() ? DEFAULT_LOADING_TEXT : text);
     }
 
@@ -97,7 +100,7 @@ public final class LoadingPanel {
         float period = empty == null ? 0 : this.getSegmentPeriod(canvas);
 
         if (empty != null) {
-            // The bar repeats whole segments, so its width is the art's plus whole periods; the panel follows it.
+            // The bar width is the art's width plus whole segment periods; the panel follows it.
             innerWidth = DialogPainter.fitProgressBarWidth(empty.getWidth(), innerWidth, period);
         }
 
@@ -118,8 +121,7 @@ public final class LoadingPanel {
         canvas.setPalette(this.palette);
 
         float textLeft = left + PADDING;
-        // The title and the percentage are one line of one font laid out from the same top, so they share its baseline;
-        // the line is centered in its row by the font's line height.
+        // The title and the percentage share one baseline, centered in the row by the font's line height.
         float textTop = top + PADDING - TITLE_TOP_OFFSET + (int) ((LINE_HEIGHT - canvas.getLineHeight(GlueCanvas.BIG_FONT)) / CENTER_DIVISOR);
 
         canvas.drawText(GlueCanvas.BIG_FONT,

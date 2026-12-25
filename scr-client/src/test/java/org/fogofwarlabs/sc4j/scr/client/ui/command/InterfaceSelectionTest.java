@@ -16,14 +16,15 @@ import java.io.IOException;
 import java.util.List;
 
 /**
- * Checks that the active unit of an interface selection is the unit of the highest rank, the earlier slot on ties, and that a selection replaces
- * the slots only up to the first empty slot; the engine selection view lists the units without the empty slots.
+ * Verifies that the active unit of an interface selection is the unit of the highest rank, the earlier slot on ties, and that a selection
+ * replaces the slots only up to the first empty slot while the engine selection view lists the units without the empty slots.
  */
 @RequiresInstallation
 final class InterfaceSelectionTest {
     private static final int COMMAND_CENTER = ScrUnitIds.TERRAN_COMMAND_CENTER;
     private static final int TERRAN_WORKER = ScrUnitIds.TERRAN_SCV;
     private static final int INTERACTION_FRAME = 6000;
+
     private static final int FIRST_SLOT = 0;
     private static final int SECOND_SLOT = 1;
     private static final int THIRD_SLOT = 2;
@@ -41,10 +42,15 @@ final class InterfaceSelectionTest {
             int centerRank = units.get("Sublabel", COMMAND_CENTER);
 
             selection.set(0, worker, commandCenter);
+
             Assertions.assertSame(centerRank > workerRank ? commandCenter : worker, selection.getActiveUnit(), "a strictly higher rank wins");
+
             selection.set(0, commandCenter, worker);
+
             Assertions.assertSame(workerRank > centerRank ? worker : commandCenter, selection.getActiveUnit(), "ties keep the earlier slot");
+
             selection.set(0, worker, worker);
+
             Assertions.assertSame(worker, selection.getActiveUnit());
         }
     }

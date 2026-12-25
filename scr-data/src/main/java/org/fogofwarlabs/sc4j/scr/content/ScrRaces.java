@@ -1,8 +1,9 @@
 package org.fogofwarlabs.sc4j.scr.content;
 
 import org.fogofwarlabs.sc4j.base.exception.Exceptions;
-import org.fogofwarlabs.sc4j.engine.content.faction.Faction;
-import org.fogofwarlabs.sc4j.engine.content.faction.FactionDefinition;
+import org.fogofwarlabs.sc4j.engine.content.definition.FactionProperties;
+import org.fogofwarlabs.sc4j.engine.content.definition.TypeDefinition;
+import org.fogofwarlabs.sc4j.engine.content.type.Faction;
 import org.fogofwarlabs.sc4j.engine.content.type.UnitType;
 import org.jetbrains.annotations.NotNull;
 
@@ -23,48 +24,50 @@ public final class ScrRaces {
     /**
      * The Zerg (native race {@code 0}).
      */
-    public static final @NotNull Faction ZERG = new Faction("Zerg");
+    public static final @NotNull Faction ZERG = new Faction(ScrContentIds.of("Zerg"));
     /**
      * The Terran (native race {@code 1}).
      */
-    public static final @NotNull Faction TERRAN = new Faction("Terran");
+    public static final @NotNull Faction TERRAN = new Faction(ScrContentIds.of("Terran"));
     /**
      * The Protoss (native race {@code 2}).
      */
-    public static final @NotNull Faction PROTOSS = new Faction("Protoss");
+    public static final @NotNull Faction PROTOSS = new Faction(ScrContentIds.of("Protoss"));
 
     /**
      * The number of workers in the start units of a race.
      */
     private static final int START_WORKER_COUNT = 4;
     /**
-     * The refinery type of each race, in race order: SC:R race data the engine faction has no field for.
+     * The refinery type of each race, in race order.
      */
     private static final int @NotNull [] REFINERY_IDS = {ScrUnitIds.ZERG_EXTRACTOR, ScrUnitIds.TERRAN_REFINERY, ScrUnitIds.PROTOSS_ASSIMILATOR};
 
     private static final @NotNull List<@NotNull Faction> TYPE_LIST = List.of(ZERG, TERRAN, PROTOSS);
-    private static final @NotNull List<@NotNull FactionDefinition> DEFINITIONS;
+    private static final @NotNull List<@NotNull TypeDefinition<Faction>> DEFINITIONS;
 
     static {
         UnitType[] workers = {ScrUnits.ZERG_DRONE, ScrUnits.TERRAN_SCV, ScrUnits.PROTOSS_PROBE};
         UnitType[] townHalls = {ScrUnits.ZERG_HATCHERY, ScrUnits.TERRAN_COMMAND_CENTER, ScrUnits.PROTOSS_NEXUS};
         UnitType[] supplyProviders = {ScrUnits.ZERG_OVERLORD, ScrUnits.TERRAN_SUPPLY_DEPOT, ScrUnits.PROTOSS_PYLON};
-        List<FactionDefinition> definitions = new ArrayList<>(COUNT);
+        List<TypeDefinition<Faction>> definitions = new ArrayList<>(COUNT);
 
         for (int nativeId = 0; nativeId < COUNT; nativeId++) {
-            FactionDefinition.Builder definition = new FactionDefinition.Builder().setWorker(workers[nativeId])
-                                                                                  .setTownHall(townHalls[nativeId])
-                                                                                  .setSupplyProvider(supplyProviders[nativeId])
-                                                                                  .addResourceKind(ScrResources.MINERALS)
-                                                                                  .addResourceKind(ScrResources.GAS)
-                                                                                  .addStartUnit(townHalls[nativeId]);
+            TypeDefinition.Builder<Faction> definition = new TypeDefinition.Builder<>(Faction.KIND);
+
+            definition.set(FactionProperties.WORKER, workers[nativeId])
+                      .set(FactionProperties.TOWN_HALL, townHalls[nativeId])
+                      .set(FactionProperties.CAPACITY_PROVIDER, supplyProviders[nativeId])
+                      .add(FactionProperties.RESOURCE_KINDS, ScrResources.MINERALS)
+                      .add(FactionProperties.RESOURCE_KINDS, ScrResources.GAS)
+                      .add(FactionProperties.START_UNITS, townHalls[nativeId]);
 
             for (int worker = 0; worker < START_WORKER_COUNT; worker++) {
-                definition.addStartUnit(workers[nativeId]);
+                definition.add(FactionProperties.START_UNITS, workers[nativeId]);
             }
 
             if (nativeId == ScrRaceIds.ZERG) {
-                definition.addStartUnit(ScrUnits.ZERG_OVERLORD);
+                definition.add(FactionProperties.START_UNITS, ScrUnits.ZERG_OVERLORD);
             }
 
             definitions.add(definition.build());
@@ -90,40 +93,40 @@ public final class ScrRaces {
 
     /**
      * Returns the definition of a race: worker, town hall, supply provider, minerals and gas, and the start units (the town hall, four
-     * workers and, for Zerg, an Overlord). The importer registers these definitions; they are game-invariant.
+     * workers and, for Zerg, an Overlord). The content importer registers these definitions. They are the same in every game.
      *
-     * @param nativeId the race value, from {@code 0} to {@code COUNT - 1}
+     * @param nativeId the native race number, from {@code 0} to {@code COUNT - 1}
      * @return the definition
-     * @throws IllegalArgumentException if the value is not a race
+     * @throws IllegalArgumentException if the number is not a race
      */
-    public static @NotNull FactionDefinition getDefinition(int nativeId) {
+    public static @NotNull TypeDefinition<Faction> getDefinition(int nativeId) {
         get(nativeId);
 
         return DEFINITIONS.get(nativeId);
     }
 
     /**
-     * @param nativeId the race value, from {@code 0} to {@code COUNT - 1}
+     * @param nativeId the native race number, from {@code 0} to {@code COUNT - 1}
      * @return the units.dat entry of the race's worker
-     * @throws IllegalArgumentException if the value is not a race
+     * @throws IllegalArgumentException if the number is not a race
      */
     public static int getWorkerId(int nativeId) {
-        return ScrUnits.getNativeId(getDefinition(nativeId).getWorker());
+        return ScrUnits.getNativeId(getDefinition(nativeId).get(FactionProperties.WORKER));
     }
 
     /**
-     * @param nativeId the race value, from {@code 0} to {@code COUNT - 1}
+     * @param nativeId the native race number, from {@code 0} to {@code COUNT - 1}
      * @return the units.dat entry of the race's town hall, its first resource depot
-     * @throws IllegalArgumentException if the value is not a race
+     * @throws IllegalArgumentException if the number is not a race
      */
     public static int getTownHallId(int nativeId) {
-        return ScrUnits.getNativeId(getDefinition(nativeId).getTownHall());
+        return ScrUnits.getNativeId(getDefinition(nativeId).get(FactionProperties.TOWN_HALL));
     }
 
     /**
-     * @param nativeId the race value, from {@code 0} to {@code COUNT - 1}
+     * @param nativeId the native race number, from {@code 0} to {@code COUNT - 1}
      * @return the units.dat entry of the race's refinery
-     * @throws IllegalArgumentException if the value is not a race
+     * @throws IllegalArgumentException if the number is not a race
      */
     public static int getRefineryId(int nativeId) {
         get(nativeId);

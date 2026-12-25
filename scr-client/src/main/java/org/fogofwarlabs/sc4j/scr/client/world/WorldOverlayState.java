@@ -15,7 +15,7 @@ import org.jetbrains.annotations.Nullable;
  */
 public interface WorldOverlayState {
     /**
-     * @return the viewing player, whose color draws the ground click markers and the placement preview
+     * @return the viewing player, whose colour draws the ground click markers and the placement preview
      */
     int getViewingPlayer();
 
@@ -102,7 +102,7 @@ public interface WorldOverlayState {
 
     /**
      * @param index the marker index
-     * @return the {@code orders.dat} identifier of a targeted order, or {@code -1} for a right click
+     * @return the {@code orders.dat} ID of a targeted order, or {@code -1} for a right click
      */
     int getMarkerOrder(int index);
 

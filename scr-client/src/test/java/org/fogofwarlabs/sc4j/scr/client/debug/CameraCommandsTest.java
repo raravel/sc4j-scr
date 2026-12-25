@@ -5,16 +5,20 @@ import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 
 /**
- * Tests the {@code /zoom} and {@code /pan} commands that replace the client's wheel zoom and drag panning bindings.
+ * Tests the {@code /zoom} and {@code /pan} commands that set the zoom and switch the wheel zoom and the drag panning.
  */
 final class CameraCommandsTest {
     /**
      * The zoom that {@code /zoom off} resets to, in percent of the native scale.
      */
     private static final int NATIVE_ZOOM_PERCENT = 100;
+    /**
+     * The zoom that the game locks, in percent of the native scale.
+     */
+    private static final int LOCKED_ZOOM_PERCENT = 200;
 
     /**
-     * {@code /zoom} replaces the wheel zoom binding: off by default, on enables it, off disables it and resets.
+     * {@code /zoom} sets the zoom and switches the wheel zoom: off by default, on enables it, off disables it and resets the zoom.
      */
     @Test
     void zoom_command_zooms_and_switches_wheel_zoom() {
@@ -43,7 +47,31 @@ final class CameraCommandsTest {
     }
 
     /**
-     * {@code /pan} replaces the middle and right drag binding.
+     * A game that locks the zoom keeps it: a percent, a reset and {@code /zoom off} leave it as it is, while the wheel zoom still switches.
+     */
+    @Test
+    void zoom_command_keeps_the_zoom_that_the_game_locks() {
+        ViewerCommandScenario client = new ViewerCommandScenario();
+        ConsoleCommandRegistry registry = client.createRegistry();
+
+        registry.run("/zoom 200");
+        client.zoomLocked = true;
+
+        Assertions.assertEquals("Zoom locked.", registry.run("/zoom 150"));
+        Assertions.assertEquals("Zoom locked.", registry.run("/zoom reset"));
+        Assertions.assertEquals("Wheel zoom on.", registry.run("/zoom on"));
+        Assertions.assertEquals("Wheel zoom off. Zoom locked.", registry.run("/zoom off"));
+        Assertions.assertFalse(client.wheelZoom);
+        Assertions.assertEquals(LOCKED_ZOOM_PERCENT, client.zoomPercent, "the zoom stays as it was");
+        Assertions.assertEquals("Wheel zoom off, zoom 200%.", registry.run("/zoom"));
+
+        client.zoomLocked = false;
+
+        Assertions.assertEquals("Zoom 150%.", registry.run("/zoom 150"));
+    }
+
+    /**
+     * {@code /pan} switches the camera panning by a middle or right drag, also in a live game.
      */
     @Test
     void pan_command_switches_drag_panning() {

@@ -118,6 +118,9 @@ public final class ClassicImageGraphics implements ScrGamePlugin {
      * already in effect is not kept.
      */
     private final long @Nullable [] @NotNull [] tableGenerations;
+    private final long[] observed = new long[IMAGE_ENTRIES];
+    private final long[] allocatedAfter = new long[IMAGE_ENTRIES];
+    private long writeCount;
     /**
      * Per image type, the pointers of the table writes, in write order.
      */
@@ -413,7 +416,7 @@ public final class ClassicImageGraphics implements ScrGamePlugin {
         }
 
         for (int index = this.tableCounts[type] - 1; index >= 0; index--) {
-            if (generations[index] < generation) {
+            if (generations[index] <= (slot >= IMAGE_ENTRIES || this.observed[slot] != generation ? this.writeCount : this.allocatedAfter[slot])) {
                 return pointers[index];
             }
         }
@@ -421,10 +424,10 @@ public final class ClassicImageGraphics implements ScrGamePlugin {
         return 0;
     }
 
-    private long getGeneration() {
+    private long getGeneration(int slot) {
         SpriteImagePool pool = this.images.get();
 
-        return pool == null ? 0 : pool.getGeneration();
+        return pool == null || slot >= pool.getCapacity() ? 0 : pool.getGeneration(slot);
     }
 
     private void onTableWrite(int address, int value) {
@@ -443,7 +446,14 @@ public final class ClassicImageGraphics implements ScrGamePlugin {
             pointers    = Arrays.copyOf(pointers, count * HISTORY_GROWTH);
         }
 
-        generations[count] = this.getGeneration();
+        for (int slot = 0; slot < IMAGE_ENTRIES; slot++) {
+            long generation = this.getGeneration(slot);
+            if (this.observed[slot] != generation) {
+                this.observed[slot] = generation;
+                this.allocatedAfter[slot] = this.writeCount;
+            }
+        }
+        generations[count] = ++this.writeCount;
         pointers[count]    = value;
 
         this.tableGenerations[type] = generations;
@@ -457,14 +467,14 @@ public final class ClassicImageGraphics implements ScrGamePlugin {
 
         switch (offset % IMAGE_ENTRY_SIZE) {
             case IMAGE_GRP_OFFSET -> {
-                this.slotGenerations[slot] = this.getGeneration();
+                this.slotGenerations[slot] = this.getGeneration(slot);
                 this.slotPointers[slot]    = value;
             }
             case IMAGE_FRAME_OFFSET -> {
                 SpriteImage image = this.findImage(slot);
 
                 if (image != null) {
-                    this.frameGenerations[slot] = this.getGeneration();
+                    this.frameGenerations[slot] = this.getGeneration(slot);
                     this.frames[slot]           = value >>> FRAME_INDEX_SHIFT;
                     this.ownFrames[slot]        = image.getDrawnFrameIndex();
                 }
@@ -474,7 +484,7 @@ public final class ClassicImageGraphics implements ScrGamePlugin {
                 int drawFunction = findDrawFunction(value);
 
                 if (image != null && drawFunction >= 0) {
-                    this.drawGenerations[slot]  = this.getGeneration();
+                    this.drawGenerations[slot]  = this.getGeneration(slot);
                     this.drawFunctions[slot]    = drawFunction;
                     this.ownDrawFunctions[slot] = image.getModifier();
                 }

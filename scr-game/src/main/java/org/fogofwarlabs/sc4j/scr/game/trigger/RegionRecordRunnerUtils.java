@@ -1,6 +1,6 @@
 package org.fogofwarlabs.sc4j.scr.game.trigger;
 
-import org.fogofwarlabs.sc4j.engine.trigger.TriggerRegistry;
+import org.fogofwarlabs.sc4j.base.collection.FrozenSlotTable;
 import org.fogofwarlabs.sc4j.scr.game.trigger.eud.ClassicAddressSpace;
 import org.fogofwarlabs.sc4j.scr.game.trigger.eud.ClassicRegion;
 import org.jetbrains.annotations.NotNull;
@@ -26,6 +26,19 @@ final class RegionRecordRunnerUtils {
      * The changed actions of {@link DecodedRecordCache.DecodedRecord#update} after a run that wrote the record: all.
      */
     private static final long ALL_ACTIONS = -1L;
+    /**
+     * The mask of {@link #writeRecordBits} that replaces a whole DWORD.
+     */
+    private static final int ALL_BITS = -1;
+    /**
+     * The mask of the low BYTE.
+     */
+    private static final int BYTE_MASK = 0xFF;
+    /**
+     * The record offset of the DWORD that ends with the action cursor, and the shift of the cursor in it.
+     */
+    private static final int CURSOR_DWORD_OFFSET = TriggerRecordCodec.ACTION_INDEX_OFFSET - (Integer.BYTES - 1);
+    private static final int CURSOR_SHIFT = (Integer.BYTES - 1) * Byte.SIZE;
 
     /**
      * The memory of a record that runs in place inside another region: the running execution serves its bytes (the
@@ -33,7 +46,7 @@ final class RegionRecordRunnerUtils {
      * execution, so the rest of the run sees it.
      */
     static final class RunningRecordView implements ClassicRegion {
-        private final @NotNull RunningTrigger record;
+        private final @NotNull ScrRunningTrigger record;
 
         private @NotNull ClassicRegion region;
         private int offset;
@@ -45,7 +58,7 @@ final class RegionRecordRunnerUtils {
          * @param region the region holding the record
          * @param offset the record offset in the region
          */
-        RunningRecordView(@NotNull RunningTrigger record, @NotNull ClassicRegion region, int offset) {
+        RunningRecordView(@NotNull ScrRunningTrigger record, @NotNull ClassicRegion region, int offset) {
             this.record = record;
 
             this.region = region;
@@ -134,7 +147,7 @@ final class RegionRecordRunnerUtils {
      * @param player      the player whose walk runs the record
      * @param recordIndex the position of the record in the walk
      */
-    static void runRegionRecord(@NotNull TriggerContext context, @NotNull ClassicRegion region, int offset, int player, int recordIndex) {
+    static void runRegionRecord(@NotNull ScrTriggerContext context, @NotNull ClassicRegion region, int offset, int player, int recordIndex) {
         if (context.executionCounter != null) {
             context.executionCounter.record();
         }
@@ -184,18 +197,18 @@ final class RegionRecordRunnerUtils {
      * @param recordIndex the position of the record in the walk
      * @param first       the first action to run, or {@code -1} to run the whole record
      */
-    static void executeDecoded(@NotNull TriggerContext context, @NotNull ClassicRegion region, int offset, int player, int recordIndex, int first) {
+    static void executeDecoded(@NotNull ScrTriggerContext context, @NotNull ClassicRegion region, int offset, int player, int recordIndex, int first) {
         DecodedRecordCache.DecodedRecord decoded = context.decodedRecords.findCurrent(region, offset);
-        // One execution and view serve every record run in place (records do not run inside each other); a run while the
-        // pair is taken gets its own.
-        RunningTrigger record = context.regionRecord;
+
+        // One execution and view serve every record run in place (records do not run inside each other); a run while the pair is taken gets its own.
+        ScrRunningTrigger record = context.regionRecord;
         RunningRecordView view = context.regionRecordView;
 
         context.regionRecord     = null;
         context.regionRecordView = null;
 
         if (record == null) {
-            record = new RunningTrigger(decoded.getDefinition(), decoded.executionFlags, decoded.currentActionIndex, decoded.startedActions);
+            record = new ScrRunningTrigger(decoded.getDefinition(), decoded.executionFlags, decoded.currentActionIndex, decoded.startedActions);
             view   = new RunningRecordView(record, region, offset);
         } else {
             record.reset(decoded.getDefinition(), decoded.executionFlags, decoded.currentActionIndex, decoded.startedActions);
@@ -203,6 +216,7 @@ final class RegionRecordRunnerUtils {
         }
 
         record.setRecordBytes(decoded.bytes);
+        record.bind(context, player);
 
         int flags = record.executionFlags;
         int cursor = record.currentActionIndex;
@@ -236,10 +250,9 @@ final class RegionRecordRunnerUtils {
             int action = Long.numberOfTrailingZeros(changed);
             int position = offset + TriggerRecordCodec.ACTIONS_OFFSET + action * TriggerRecordCodec.ACTION_SIZE +
                            TriggerRecordCodec.ACTION_FLAGS_FIELD;
-            int value = region.readByte(position);
+            int value = (record.startedActions & 1L << action) != 0 ? TriggerFlags.ACTION_STARTED : 0;
 
-            region.writeByte(position, (record.startedActions & 1L << action) != 0 ? value | TriggerFlags.ACTION_STARTED
-                                                                                   : value & ~TriggerFlags.ACTION_STARTED);
+            writeRecordBits(region, position, TriggerFlags.ACTION_STARTED, value);
         }
     }
 
@@ -255,13 +268,39 @@ final class RegionRecordRunnerUtils {
      */
     private static void storeExecutionState(@NotNull ClassicRegion region, int offset, int previousFlags, int flags, int previousCursor, int cursor) {
         if (flags != previousFlags) {
-            for (int index = 0; index < Integer.BYTES; index++) {
-                region.writeByte(offset + TriggerRecordCodec.FLAGS_OFFSET + index, flags >>> (index * Byte.SIZE));
-            }
+            writeRecordBits(region, offset + TriggerRecordCodec.FLAGS_OFFSET, ALL_BITS, flags);
         }
 
         if (cursor != previousCursor) {
-            region.writeByte(offset + TriggerRecordCodec.ACTION_INDEX_OFFSET, cursor);
+            writeRecordBits(region, offset + CURSOR_DWORD_OFFSET, BYTE_MASK << CURSOR_SHIFT, cursor << CURSOR_SHIFT);
+        }
+    }
+
+    /**
+     * Replaces bits of a little-endian DWORD of a record: in plain memory ({@link ClassicRegion#isPlainMemory}) with one DWORD write,
+     * elsewhere with a byte write per byte the mask covers, which reads the byte first only when the mask covers part of it.
+     *
+     * @param region   the region holding the record
+     * @param position the region offset of the DWORD, with four bytes inside the record
+     * @param mask     the bits replaced
+     * @param value    the new bits, inside the mask
+     */
+    private static void writeRecordBits(@NotNull ClassicRegion region, int position, int mask, int value) {
+        if (region.isPlainMemory()) {
+            region.writeDword(position, mask == ALL_BITS ? value : region.readDword(position) & ~mask | value);
+
+            return;
+        }
+
+        for (int index = 0; index < Integer.BYTES; index++) {
+            int shift = index * Byte.SIZE;
+            int byteMask = mask >>> shift & BYTE_MASK;
+
+            if (byteMask == BYTE_MASK) {
+                region.writeByte(position + index, value >>> shift);
+            } else if (byteMask != 0) {
+                region.writeByte(position + index, region.readByte(position + index) & ~byteMask | value >>> shift & byteMask);
+            }
         }
     }
 
@@ -277,10 +316,9 @@ final class RegionRecordRunnerUtils {
      * @param previousCursor the action cursor before the run
      * @param first          the first action to run
      */
-    private static void executeInPlace(@NotNull TriggerContext context,
+    private static void executeInPlace(@NotNull ScrTriggerContext context,
                                        @NotNull ClassicRegion region, int offset,
-                                       int previousFlags,
-                                       int previousCursor,
+                                       int previousFlags, int previousCursor,
                                        int first) {
         int flags = TriggerActionsUtils.startActions(context, previousFlags);
         boolean completed = true;
@@ -332,12 +370,12 @@ final class RegionRecordRunnerUtils {
      * @param first   the first action the run executes
      * @return {@code true} if the actions can run in place, {@code false} otherwise
      */
-    private static boolean canRunInPlace(@NotNull TriggerContext context, @NotNull ClassicRegion region, int offset, int first) {
-        TriggerRegistry<ScrTriggerAction> actions = context.getActionRegistry();
+    private static boolean canRunInPlace(@NotNull ScrTriggerContext context, @NotNull ClassicRegion region, int offset, int first) {
+        FrozenSlotTable<ScrTriggerAction> actions = context.getActionRegistry();
 
         if (actions.find(TriggerActionIds.SET_DEATHS) != TriggerActionsUtils.SET_DEATHS ||
             actions.find(TriggerActionIds.PRESERVE_TRIGGER) != TriggerActionsUtils.PRESERVE_TRIGGER ||
-            actions.getCount() != TriggerActionIds.FIRST_WITHOUT_HANDLER) {
+            actions.getSlotCount() != TriggerActionIds.FIRST_WITHOUT_HANDLER) {
             return false;
         }
 
@@ -377,7 +415,7 @@ final class RegionRecordRunnerUtils {
      * @param action  the action offset in the region
      * @return {@link #ACTION_RAN}, {@link #ACTION_SKIPPED}, {@link #ACTION_END} or {@link #ACTION_PRESERVE}
      */
-    private static int executeActionInPlace(@NotNull TriggerContext context, @NotNull ClassicRegion region, int action) {
+    private static int executeActionInPlace(@NotNull ScrTriggerContext context, @NotNull ClassicRegion region, int action) {
         if ((region.readByte(action + TriggerRecordCodec.ACTION_FLAGS_FIELD) & TriggerFlags.ACTION_DISABLED) != 0) {
             return ACTION_SKIPPED;
         }

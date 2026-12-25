@@ -1,21 +1,21 @@
 package org.fogofwarlabs.sc4j.scr.client.ui.dialog;
 
-import org.fogofwarlabs.sc4j.base.text.TextBoundaryUtils;
-import org.fogofwarlabs.sc4j.engine.client.dialog.TextClipboard;
-import org.fogofwarlabs.sc4j.engine.client.dialog.TextEditKey;
-import org.fogofwarlabs.sc4j.engine.client.dialog.TextEditModel;
-import org.fogofwarlabs.sc4j.engine.client.dialog.TextEditOperation;
+import org.fogofwarlabs.sc4j.engine.client.ui.model.TextClipboard;
+import org.fogofwarlabs.sc4j.engine.client.ui.model.TextEditKey;
+import org.fogofwarlabs.sc4j.engine.client.ui.model.TextEditModel;
+import org.fogofwarlabs.sc4j.engine.client.ui.model.TextEditOperation;
 import org.fogofwarlabs.sc4j.scr.game.presentation.InterfaceTimers;
+import org.fogofwarlabs.sc4j.scr.render.ui.InterfaceText;
+import org.fogofwarlabs.sc4j.scr.render.ui.LineMeasure;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.function.Predicate;
-import java.util.function.ToDoubleFunction;
 
 /**
  * Edits the text of an edit control in the client's look: the engine {@link TextEditModel} holds the text, the limits, the selection, the
  * clipboard operations and the undo/redo history; this class adds the caret glyph, its blinking on the interface timers, the first visible
- * character that the active scroll mode selects and the left edge of the drawn text, which maps a pointer position to an index
+ * character that the active scroll mode selects and the box of the drawn text, whose first line maps a pointer position to an index
  * ({@link #findIndexAt}). Every key and press restarts the caret blink.
  */
 public final class EditText {
@@ -24,7 +24,7 @@ public final class EditText {
      */
     public static final int CARET_BLINK_MILLISECONDS = 500;
     /**
-     * The highlighted caret glyph followed by the normal text color code.
+     * The highlighted caret glyph followed by the normal text colour code.
      */
     public static final @NotNull String CARET = "\u0004¦\u0001";
     /**
@@ -52,9 +52,10 @@ public final class EditText {
      */
     private int scroll;
     /**
-     * The interface x of the first visible character at the last draw ({@link #setTextLeft}).
+     * The interface x of the first visible character and the width of the box the text is drawn in, at the last draw ({@link #setTextBox}).
      */
     private float textLeft;
+    private float textWidth;
 
     /**
      * The interface timer list used for caret blinking while attached.
@@ -70,9 +71,10 @@ public final class EditText {
      * @param rejected      the refused characters
      */
     public EditText(@NotNull String text, int maximumLength, @NotNull String rejected) {
-        this.model    = new TextEditModel(text, maximumLength, rejected);
-        this.scroll   = 0;
-        this.textLeft = 0;
+        this.model     = new TextEditModel(text, maximumLength, rejected);
+        this.scroll    = 0;
+        this.textLeft  = 0;
+        this.textWidth = 0;
 
         this.timers  = null;
         this.caretOn = true;
@@ -114,12 +116,15 @@ public final class EditText {
     }
 
     /**
-     * Sets the interface x of the first visible character, where the text was drawn.
+     * Sets the box the text is drawn in: the x of its first visible character and the width its characters wrap at
+     * ({@link InterfaceText#CHARACTER_WRAP}). Before the first draw the box has no width and the drawn line holds the whole visible text.
      *
-     * @param textLeft the left edge of the drawn text in interface pixels
+     * @param textLeft  the left edge of the drawn text in interface units
+     * @param textWidth the width of the text box in interface units
      */
-    public void setTextLeft(float textLeft) {
-        this.textLeft = textLeft;
+    public void setTextBox(float textLeft, float textWidth) {
+        this.textLeft  = textLeft;
+        this.textWidth = textWidth;
     }
 
     /**
@@ -141,46 +146,119 @@ public final class EditText {
      */
     public @NotNull String getDrawnText(boolean focused) {
         String text = this.model.getText();
-        int caret = this.model.getCaret();
-        int first = Math.min(this.scroll, text.length());
-        String current = text.substring(first);
+        String current = text.substring(Math.min(this.scroll, text.length()));
+        int caret = this.findDrawnCaret(focused);
 
-        if (!focused || !this.caretOn || caret < first) {
+        if (caret < 0) {
             return current;
         }
 
-        return current.substring(0, caret - first) + CARET + current.substring(caret - first);
+        return current.substring(0, caret) + CARET + current.substring(caret);
+    }
+
+    /**
+     * Returns the caret's index in the visible text while the caret shows: while focused and the caret blink is on, and not before the first
+     * visible character.
+     *
+     * @param focused whether the control has the keyboard focus (only then the caret shows)
+     * @return the UTF-16 index of the caret from the first visible character, or {@code -1} while the caret does not show
+     */
+    public int findDrawnCaret(boolean focused) {
+        int caret = this.model.getCaret();
+        int first = Math.min(this.scroll, this.model.getText().length());
+
+        if (!focused || !this.caretOn || caret < first) {
+            return -1;
+        }
+
+        return caret - first;
     }
 
 
     /**
-     * Finds the index under a pointer position on the drawn line ({@link TextBoundaryUtils#findIndexAt}): from the first visible character
+     * Finds the index under a pointer position on the drawn line ({@link ControlPainterUtils#findIndexAt}): from the first visible character
      * at the left edge of the last draw.
      *
      * @param x       the pointer's interface x
-     * @param measure the width of a text in the drawn font
+     * @param measure the advance of a line's characters before an index as the line is drawn
      * @return the UTF-16 index of the text
      */
-    public int findIndexAt(float x, @NotNull ToDoubleFunction<String> measure) {
+    public int findIndexAt(float x, @NotNull LineMeasure measure) {
         String text = this.model.getText();
         int first = Math.min(this.scroll, text.length());
 
-        return first + TextBoundaryUtils.findIndexAt(text.substring(first), x - this.textLeft, measure);
+        return first + ControlPainterUtils.findIndexAt(this.findDrawnLine(text, first, measure), x - this.textLeft, measure);
     }
 
     /**
-     * Updates the first visible character within the supplied text room.
-     * CARET mode first brings the caret into view; END mode starts at the text end. Both then walk backward by character advance.
+     * Returns the line drawn from the first visible character ({@link #findDrawnLine}).
+     *
+     * @param measure the advance of a line's characters before an index as the line is drawn
+     * @return the drawn line without the caret glyph
+     */
+    public @NotNull String getDrawnLine(@NotNull LineMeasure measure) {
+        String text = this.model.getText();
+
+        return this.findDrawnLine(text, Math.min(this.scroll, text.length()), measure);
+    }
+
+    /**
+     * Returns the line the text draws from a first character: the characters before the one the character wrap of the text box moves below
+     * the box, the wrap measuring each leading piece on its own. The caret glyph advances nothing, so the line holds the same characters with
+     * or without it.
+     *
+     * @param text    the text
+     * @param first   the index of the first drawn character
+     * @param measure the advance of a line's characters before an index as the line is drawn
+     * @return the drawn line without the caret glyph
+     */
+    private @NotNull String findDrawnLine(@NotNull String text, int first, @NotNull LineMeasure measure) {
+        if (first >= text.length()) {
+            return "";
+        }
+
+        String rest = text.substring(first);
+        int end = InterfaceText.findPieceEnd(rest, 0,
+                                             this.textWidth - 1,
+                                             InterfaceText.WrapMode.CHARACTER,
+                                             piece -> measure.measure(piece, piece.length()));
+
+        return rest.substring(0, end);
+    }
+
+    /**
+     * Tests whether the characters from a first character to an end stay on the line drawn from that first character and are narrower than a
+     * room, measured within that line.
+     *
+     * @param text    the text
+     * @param first   the index of the first drawn character
+     * @param end     the index after the measured characters
+     * @param width   the room in interface units
+     * @param measure the advance of a line's characters before an index as the line is drawn
+     * @return {@code true} if the characters fit the room on the line, {@code false} otherwise
+     */
+    private boolean canFitDrawnLine(@NotNull String text, int first, int end, float width, @NotNull LineMeasure measure) {
+        String line = this.findDrawnLine(text, first, measure);
+
+        return end - first <= line.length() && measure.measure(line, end - first) < width;
+    }
+
+    /**
+     * Updates the first visible character within the supplied text room. CARET mode first brings the caret into view; END mode starts at the
+     * text end. Both then step the first visible character back while the characters from it to the caret or the end stay on the line drawn
+     * from it and narrower than the room ({@link #canFitDrawnLine}).
      *
      * @param mode    the scroll mode
-     * @param width   the room in interface pixels
-     * @param advance the advance of one character
+     * @param width   the room in interface units
+     * @param measure the advance of a line's characters before an index as the line is drawn
      */
-    public void updateScroll(@NotNull ScrollMode mode, float width, @NotNull ToDoubleFunction<String> advance) {
+    public void updateScroll(@NotNull ScrollMode mode, float width, @NotNull LineMeasure measure) {
         String text = this.model.getText();
         int caret = this.model.getCaret();
 
         this.scroll = Math.min(this.scroll, text.length());
+
+        int end;
 
         if (mode == ScrollMode.CARET) {
             if (caret < this.scroll) {
@@ -189,31 +267,18 @@ public final class EditText {
                 return;
             }
 
-            float used = 0;
-
-            for (int index = this.scroll; index < caret; index++) {
-                used += (float) advance.applyAsDouble(String.valueOf(text.charAt(index)));
-            }
-
-            if (used < width) {
+            if (this.canFitDrawnLine(text, this.scroll, caret, width, measure)) {
                 return;
             }
 
-            this.scroll = caret;
+            end = caret;
         } else {
-            this.scroll = text.length();
+            end = text.length();
         }
 
-        float room = width;
+        this.scroll = end;
 
-        while (this.scroll > 0) {
-            float previous = (float) advance.applyAsDouble(String.valueOf(text.charAt(this.scroll - 1)));
-
-            if (previous >= room) {
-                break;
-            }
-
-            room -= previous;
+        while (this.scroll > 0 && this.canFitDrawnLine(text, this.scroll - 1, end, width, measure)) {
             this.scroll--;
         }
     }
@@ -312,7 +377,7 @@ public final class EditText {
     }
 
     /**
-     * Kills the caret timer (the control closes).
+     * Stops the caret timer when the control closes.
      */
     public void detach() {
         if (this.timers != null) {

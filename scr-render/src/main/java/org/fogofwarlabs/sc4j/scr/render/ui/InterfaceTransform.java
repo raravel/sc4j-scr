@@ -4,7 +4,9 @@ import org.fogofwarlabs.sc4j.engine.client.host.AspectRange;
 import org.jetbrains.annotations.NotNull;
 
 /**
- * Maps interface coordinates to screen pixels with a uniform scale and an offset. The game console and menu screens use different vertical anchors.
+ * Maps interface coordinates to screen pixels with a uniform scale and an offset.
+ * <p>
+ * The game console and menu screens use different vertical anchors.
  */
 public interface InterfaceTransform {
     /**
@@ -12,9 +14,10 @@ public interface InterfaceTransform {
      */
     int INTERFACE_HEIGHT = 480;
     /**
-     * The original game width: the interface width with the original aspect ratio or the classic graphics.
+     * The interface width with the original aspect ratio or the SD graphics.
      */
     int ORIGINAL_WIDTH = 640;
+
     /**
      * The narrowest aspect ratio of the widescreen interface ({@code 4:3}).
      */
@@ -32,7 +35,7 @@ public interface InterfaceTransform {
      * Calculates the interface width from the screen aspect ratio. Uses the original width when widescreen is disabled or the height is nonpositive;
      * otherwise clamps the aspect ratio to the supported range and truncates the scaled width to an integer ({@link AspectRange#getLogicalWidth}).
      *
-     * @param widescreen whether the game may be wider than {@code 640}: remastered graphics without the original aspect ratio
+     * @param widescreen whether the game may be wider than {@code 640}: HD or HD2 graphics without the original aspect ratio
      * @param width      the window width
      * @param height     the window height
      * @return the interface width {@code W}
@@ -63,8 +66,7 @@ public interface InterfaceTransform {
     float getScale();
 
     /**
-     * @return the logical width {@code W} of the interface pixels the transform maps ({@link AspectRange#getLogicalWidth}): {@code 640}, or wider
-     * for the widescreen interface
+     * @return the logical width {@code W} of the interface pixels the transform maps ({@link AspectRange#getLogicalWidth}): {@code 640}, or wider for the widescreen interface
      */
     float getLogicalWidth();
 

@@ -112,7 +112,7 @@ final class ChkDispatchTest {
 
     @Test
     void parse_tolerant_should_stop_at_cycles_and_headers_before_the_buffer() throws IOException {
-        // The original loops forever on a cycle and reads heap memory for a header before the buffer; both stop here.
+        // A section cycle and a header before the buffer both end the traversal.
         ChkFile cycle = ChkFile.parseTolerant(HexFormat.of().parseHex("4c4f4f50f8ffffff"));
 
         Assertions.assertEquals(1, cycle.getSections().size());
@@ -209,7 +209,7 @@ final class ChkDispatchTest {
 
         ChkThingy unit = thingies.getFirst();
 
-        Assertions.assertEquals(207, unit.getTypeIdentifier());
+        Assertions.assertEquals(207, unit.getTypeId());
         Assertions.assertEquals(65535, unit.getHorizontal());
         Assertions.assertEquals(32768, unit.getVertical());
         Assertions.assertEquals(255, unit.getOwner());
@@ -231,12 +231,12 @@ final class ChkDispatchTest {
 
     @Test
     void thingy_creation_owner_and_unit_request_follow_type_owner_and_flag_gates() {
-        for (int typeIdentifier : new int[]{0, 204, 205, 206, 207, 208, 209, 0xffff}) {
+        for (int typeId : new int[]{0, 204, 205, 206, 207, 208, 209, 0xffff}) {
             for (int owner : new int[]{0, 10, 11, 12, 255}) {
                 for (int flags : new int[]{0, 0x1000, 0x8000, 0x9000}) {
-                    ChkThingy thingy = new ChkThingy(8, typeIdentifier, 65535, 32768, owner, flags);
+                    ChkThingy thingy = new ChkThingy(8, typeId, 65535, 32768, owner, flags);
                     boolean sprite = (flags & SPRITE_FLAG) != 0;
-                    int creationOwner = !sprite && typeIdentifier >= FIRST_DOOR_TYPE && typeIdentifier <= LAST_DOOR_TYPE ? NEUTRAL_OWNER : owner;
+                    int creationOwner = !sprite && typeId >= FIRST_DOOR_TYPE && typeId <= LAST_DOOR_TYPE ? NEUTRAL_OWNER : owner;
 
                     Assertions.assertEquals(creationOwner, thingy.getCreationOwner());
                     Assertions.assertEquals(!sprite, thingy.requestsUnitCreation(true));

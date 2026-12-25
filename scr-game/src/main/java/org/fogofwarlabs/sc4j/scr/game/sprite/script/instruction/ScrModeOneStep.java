@@ -21,7 +21,7 @@ public interface ScrModeOneStep {
      * @param interpreter  the mode-one interpreter
      * @param game         the game, whose random generator the instruction may draw
      * @param unit         the unit whose speed modifiers the instruction may apply
-     * @param nextPosition the offset after the instruction
+     * @param nextPosition the program position after the instruction
      * @throws IOException if the instruction does not decode
      */
     void stepModeOne(@NotNull IscriptModeOneInterpreter interpreter, @NotNull Game game, @NotNull Unit unit, int nextPosition) throws IOException;

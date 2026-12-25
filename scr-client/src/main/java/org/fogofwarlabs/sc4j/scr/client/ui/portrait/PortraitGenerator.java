@@ -24,7 +24,7 @@ public final class PortraitGenerator {
      */
     private static final int TALK_MASK = 3;
     /**
-     * The noise color draw: the low bits of the next output.
+     * The noise colour draw: the low bits of the next output.
      */
     private static final int NIBBLE_MASK = 0xF;
 

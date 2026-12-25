@@ -3,6 +3,7 @@ package org.fogofwarlabs.sc4j.scr.data.format.dat;
 import org.fogofwarlabs.sc4j.scr.content.ScrWeaponIds;
 import org.fogofwarlabs.sc4j.scr.core.test.ExternalInput;
 import org.fogofwarlabs.sc4j.scr.core.test.RequiresInstallation;
+import org.fogofwarlabs.sc4j.scr.core.test.TestWorkUtils;
 import org.fogofwarlabs.sc4j.scr.data.format.casc.CascStorage;
 import org.jetbrains.annotations.Nullable;
 import org.junit.jupiter.api.Assertions;
@@ -22,7 +23,7 @@ final class WeaponsDatTest {
 
     @BeforeAll
     static void loadWeaponsDat() throws IOException {
-        try (CascStorage storage = CascStorage.open(ExternalInput.INSTALLATION.getPath())) {
+        try (CascStorage storage = CascStorage.open(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute())) {
             weaponsTable = WeaponsDat.createSchema().parse(storage.readFile("arr/weapons.dat"));
         }
     }

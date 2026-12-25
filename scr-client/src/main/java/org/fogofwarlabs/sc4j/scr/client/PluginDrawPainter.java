@@ -3,7 +3,9 @@ package org.fogofwarlabs.sc4j.scr.client;
 import org.fogofwarlabs.sc4j.engine.client.render.Canvas;
 import org.fogofwarlabs.sc4j.engine.client.render.Texture;
 import org.fogofwarlabs.sc4j.engine.resource.graphics.Picture;
+import org.fogofwarlabs.sc4j.scr.client.extension.ScrTextPresenter;
 import org.fogofwarlabs.sc4j.scr.client.ui.PictureTextureCache;
+import org.fogofwarlabs.sc4j.scr.client.ui.text.ShownTextUtils;
 import org.fogofwarlabs.sc4j.scr.game.extension.ScrDrawList;
 import org.fogofwarlabs.sc4j.scr.game.presentation.LocalDisplay;
 import org.fogofwarlabs.sc4j.scr.render.ui.InterfaceFonts;
@@ -12,15 +14,19 @@ import org.fogofwarlabs.sc4j.scr.render.ui.InterfaceTransform;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
+import java.util.Locale;
+
 /**
- * Draws the draw lists of the game's plugins ({@link ScrDrawList}) on a canvas in screen coordinates. Before the commands of a space, the client
- * sets the space's mapping ({@link #setSpace}): a space coordinate {@code v} is drawn at {@code origin + v * scale}, and line thicknesses, points
- * and texts are drawn at {@code unitScale} screen pixels per unit. Circles are drawn as polygons of about {@value #CIRCLE_SEGMENT_PIXELS} screen
- * pixels per side. Texts are drawn by the game's interface text ({@link InterfaceText#drawAligned}) in the game's interface fonts
- * ({@link InterfaceFonts}, the slot of the font's order) with the game's colour codes; without fonts no text is drawn. Pictures are uploaded once
- * per picture instance.
+ * Draws the draw lists of the game's plugins ({@link ScrDrawList}) on a canvas in screen coordinates and measures texts for the plugins
+ * ({@link LocalDisplay.TextMeasure}).
  * <p>
- * It also measures texts for the plugins ({@link LocalDisplay.TextMeasure}).
+ * Before the commands of a space, the client sets the space's mapping ({@link #setSpace}): a space coordinate {@code v} is drawn at
+ * {@code origin + v * scale}, and line thicknesses, points and texts are drawn at {@code unitScale} screen pixels per unit. Circles are drawn as
+ * polygons of about {@value #CIRCLE_SEGMENT_PIXELS} screen pixels per side. Pictures are uploaded once per picture instance.
+ * <p>
+ * Texts are drawn by the game's interface text ({@link InterfaceText#drawAligned}) in the game's interface fonts ({@link InterfaceFonts}, the
+ * slot of the font's order) with the game's colour codes; without fonts no text is drawn. A text is drawn and measured as the text presenter
+ * shows a map text ({@link ScrTextPresenter#presentMapText}).
  */
 final class PluginDrawPainter implements ScrDrawList.Painter, LocalDisplay.TextMeasure {
     /**
@@ -116,9 +122,14 @@ final class PluginDrawPainter implements ScrDrawList.Painter, LocalDisplay.TextM
 
     private final @NotNull Canvas canvas;
     private final @Nullable InterfaceFonts fonts;
+
     private final @NotNull PictureTextureCache textures;
+
     private final @NotNull TextTransform textTransform;
     private final float @NotNull [] corners;
+
+    private @NotNull ScrTextPresenter textPresenter;
+    private @NotNull Locale textTarget;
 
     private float originX;
     private float originY;
@@ -132,11 +143,16 @@ final class PluginDrawPainter implements ScrDrawList.Painter, LocalDisplay.TextM
      * @param fonts  the game's interface fonts, or {@code null} to draw no text
      */
     PluginDrawPainter(@NotNull Canvas canvas, @Nullable InterfaceFonts fonts) {
-        this.canvas        = canvas;
-        this.fonts         = fonts;
-        this.textures      = new PictureTextureCache();
+        this.canvas = canvas;
+        this.fonts  = fonts;
+
+        this.textures = new PictureTextureCache();
+
         this.textTransform = new TextTransform();
         this.corners       = new float[CORNER_COUNT];
+
+        this.textPresenter = ScrTextPresenter.UNCHANGED;
+        this.textTarget    = Locale.ROOT;
 
         this.originX   = 0;
         this.originY   = 0;
@@ -150,6 +166,17 @@ final class PluginDrawPainter implements ScrDrawList.Painter, LocalDisplay.TextM
      */
     boolean isFor(@NotNull Canvas canvas) {
         return this.canvas == canvas;
+    }
+
+    /**
+     * Sets how the texts are shown.
+     *
+     * @param presenter the text presenter
+     * @param target    the language of the shown texts
+     */
+    void setTextPresenter(@NotNull ScrTextPresenter presenter, @NotNull Locale target) {
+        this.textPresenter = presenter;
+        this.textTarget    = target;
     }
 
     /**
@@ -168,7 +195,8 @@ final class PluginDrawPainter implements ScrDrawList.Painter, LocalDisplay.TextM
     }
 
     /**
-     * Measures a text in the game's interface fonts.
+     * Measures a text: the width of its widest line, the lines broken at line feeds; colour codes do not advance. The text is measured in the
+     * game's interface fonts.
      *
      * @param text the text
      * @param font the font
@@ -178,7 +206,13 @@ final class PluginDrawPainter implements ScrDrawList.Painter, LocalDisplay.TextM
     public float measureText(@NotNull String text, ScrDrawList.@NotNull Font font) {
         InterfaceFonts shownFonts = this.fonts;
 
-        return shownFonts == null ? 0 : InterfaceText.measureAligned(shownFonts.getFont(font.ordinal()), text, InterfaceText.LEFT);
+        if (shownFonts == null) {
+            return 0;
+        }
+
+        String shown = ShownTextUtils.presentMapText(this.textPresenter, text, this.textTarget);
+
+        return InterfaceText.measureAligned(shownFonts.getFont(font.ordinal()), shown, InterfaceText.LEFT);
     }
 
     /**
@@ -332,8 +366,10 @@ final class PluginDrawPainter implements ScrDrawList.Painter, LocalDisplay.TextM
             case RIGHT -> InterfaceText.RIGHT;
         };
 
+        String shown = ShownTextUtils.presentMapText(this.textPresenter, text, this.textTarget);
+
         this.textTransform.set(this.toScreenX(x), this.toScreenY(y), this.unitScale);
-        InterfaceText.drawAligned(this.canvas, this.textTransform, shownFonts.getFont(font.ordinal()), text, 0, 0, format, toCanvasColor(color),
+        InterfaceText.drawAligned(this.canvas, this.textTransform, shownFonts.getFont(font.ordinal()), shown, 0, 0, format, toCanvasColor(color),
                                   InterfaceText.GAME_CODE_COLORS);
     }
 

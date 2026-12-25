@@ -19,6 +19,7 @@ final class FileNameUtilsTest {
      * The size of a character name buffer, terminator included.
      */
     private static final int CHARACTER_NAME_SIZE = 0x60;
+
     /**
      * A character of three UTF-8 bytes.
      */

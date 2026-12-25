@@ -18,7 +18,7 @@ import java.nio.ByteOrder;
  * Defines explicit simulation counter payloads and native capture.
  */
 public final class FrameStateSampleDefinition extends SampleDefinition<FrameStateSample> {
-    private static final int SAMPLE_IDENTIFIER = 4;
+    private static final int SAMPLE_ID = 4;
     private static final int COUNTER_FIELD_COUNT = 7;
     private static final int PAYLOAD_BYTES = COUNTER_FIELD_COUNT * Integer.BYTES;
 
@@ -82,7 +82,7 @@ public final class FrameStateSampleDefinition extends SampleDefinition<FrameStat
      * Creates a {@link FrameStateSampleDefinition} instance.
      */
     public FrameStateSampleDefinition() {
-        super(SAMPLE_IDENTIFIER, "frame", FrameStateSample.class, PAYLOAD_BYTES);
+        super(SAMPLE_ID, "frame", FrameStateSample.class, PAYLOAD_BYTES);
     }
 
 
@@ -129,6 +129,7 @@ public final class FrameStateSampleDefinition extends SampleDefinition<FrameStat
         byte[] counterStorage = new byte[COUNTER_BYTES];
         byte[] clockStorage = new byte[Integer.BYTES];
         byte[] capacityStorage = new byte[Integer.BYTES];
+
         ByteBuffer random = ByteBuffer.wrap(randomStorage).order(ByteOrder.LITTLE_ENDIAN);
         ByteBuffer counters = ByteBuffer.wrap(counterStorage).order(ByteOrder.LITTLE_ENDIAN);
         ByteBuffer clock = ByteBuffer.wrap(clockStorage).order(ByteOrder.LITTLE_ENDIAN);

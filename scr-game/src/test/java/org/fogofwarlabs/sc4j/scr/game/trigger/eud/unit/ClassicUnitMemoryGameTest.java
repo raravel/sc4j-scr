@@ -1,9 +1,9 @@
 package org.fogofwarlabs.sc4j.scr.game.trigger.eud.unit;
 
 import org.fogofwarlabs.sc4j.scr.content.ScrUnitIds;
-import org.fogofwarlabs.sc4j.scr.core.LcgRandom;
 import org.fogofwarlabs.sc4j.scr.core.test.ExternalInput;
 import org.fogofwarlabs.sc4j.scr.core.test.RequiresInstallation;
+import org.fogofwarlabs.sc4j.scr.core.test.TestWorkUtils;
 import org.fogofwarlabs.sc4j.scr.game.sprite.Sprite;
 import org.fogofwarlabs.sc4j.scr.game.sprite.SpritePool;
 import org.fogofwarlabs.sc4j.scr.game.state.Game;
@@ -23,8 +23,8 @@ final class ClassicUnitMemoryGameTest {
 
     @Test
     void unit_memory_serves_game_shield_regeneration_after_a_shield_write() throws Exception {
-        try (GameData data = GameData.loadFrom(ExternalInput.INSTALLATION.getPath())) {
-            Game game = Game.create(data, new GameMap(1, 1, 0, new int[1]), new LcgRandom(0));
+        try (GameData data = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute())) {
+            Game game = Game.create(data, new GameMap(1, 1, 0, new int[1]), 0);
 
             game.getUnitSystem().initializeUnitPool(UnitPool.CLASSIC_UNIT_CAPACITY);
 

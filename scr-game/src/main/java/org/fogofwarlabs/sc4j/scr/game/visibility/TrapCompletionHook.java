@@ -2,7 +2,7 @@ package org.fogofwarlabs.sc4j.scr.game.visibility;
 
 import org.fogofwarlabs.sc4j.base.exception.Exceptions;
 import org.fogofwarlabs.sc4j.engine.game.system.GameSystem;
-import org.fogofwarlabs.sc4j.engine.lifecycle.UnitCompletedHook;
+import org.fogofwarlabs.sc4j.scr.game.hook.UnitCompletedHook;
 import org.fogofwarlabs.sc4j.scr.game.state.Game;
 import org.fogofwarlabs.sc4j.scr.game.unit.Unit;
 import org.fogofwarlabs.sc4j.scr.game.unit.UnitStatusFlags;
@@ -26,14 +26,12 @@ public final class TrapCompletionHook implements UnitCompletedHook, GameSystem {
 
     /**
      * Resolves what this system uses from the game. Called once, after every system exists.
-     * <p>
-     * Binds the SC:R game system of the game.
      *
      * @param game the game
      */
     @Override
     public void attach(org.fogofwarlabs.sc4j.engine.game.@NotNull Game game) {
-        this.game = game.getModSystem(Game.SYSTEM_KEY);
+        this.game = game.getSystem(Game.SYSTEM_KEY);
     }
 
     /**
@@ -42,24 +40,21 @@ public final class TrapCompletionHook implements UnitCompletedHook, GameSystem {
      * A trap requires a detector, is cloaked and undetected, and updates its visibility in the next frame.
      *
      * @param unit the completed unit
-     * @throws IllegalArgumentException if the unit is not an SC:R unit
-     * @throws IllegalStateException    if the hook is not attached
-     * @throws NullPointerException     if the world was built without game data
+     * @throws IllegalStateException if the hook is not attached
+     * @throws NullPointerException  if the world was built without game data
      */
     @Override
-    public void onUnitCompleted(org.fogofwarlabs.sc4j.engine.entity.@NotNull Unit unit) {
+    public void onUnitCompleted(@NotNull Unit unit) {
         Game attached = this.game;
 
         if (attached == null) {
             throw Exceptions.newIllegalStateException("The SC:R trap completion hook is not attached.");
         }
 
-        Unit scrUnit = Unit.of(unit);
-
-        if (attached.requireGameData().getUnitTypes().isTrap(scrUnit.getUnitId())) {
-            scrUnit.setStatus(scrUnit.getStatus() | (UnitStatusFlags.REQUIRES_DETECTOR | UnitStatusFlags.CLOAKED));
-            scrUnit.setDetectionFlags(Unit.DETECTION_FLAGS_UNDETECTED);
-            scrUnit.setVisibilityUpdateCountdown(0);
+        if (attached.requireGameData().getUnitTypes().isTrap(unit.getUnitId())) {
+            unit.setStatus(unit.getStatus() | (UnitStatusFlags.REQUIRES_DETECTOR | UnitStatusFlags.CLOAKED));
+            unit.setDetectionFlags(Unit.DETECTION_FLAGS_UNDETECTED);
+            unit.setVisibilityUpdateCountdown(0);
         }
     }
 }

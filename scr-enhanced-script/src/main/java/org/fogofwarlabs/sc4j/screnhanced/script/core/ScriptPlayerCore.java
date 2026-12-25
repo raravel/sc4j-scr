@@ -174,7 +174,7 @@ final class ScriptPlayerCore {
 
             int player = this.readPlayerId(arguments, 0);
             String text = ScriptCoreUtils.readString(arguments, 1);
-            TriggerContext triggers = this.scriptGame.requireTriggerContext();
+            ScrTriggerContext triggers = this.scriptGame.requireTriggerContext();
 
             triggers.setMissionObjectives(player, this.scriptGame.findStringIndex(text));
 
@@ -404,7 +404,7 @@ final class ScriptPlayerCore {
                 throw ScriptRuntime.rangeError(Exceptions.format("The unit count {0} is negative.", count));
             }
 
-            TriggerContext triggers = this.scriptGame.requireTriggerContext();
+            ScrTriggerContext triggers = this.scriptGame.requireTriggerContext();
             int locationIndex = location == ScriptCoreUtils.NO_ID ? TriggerUnitActions.NO_LOCATION : location;
             int limit = count == EVERY_UNIT_COUNT ? ALL_UNITS : count;
 

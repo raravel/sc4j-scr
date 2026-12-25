@@ -1,6 +1,6 @@
 package org.fogofwarlabs.sc4j.scr.content;
 
-import org.fogofwarlabs.sc4j.engine.content.economy.ResourceKind;
+import org.fogofwarlabs.sc4j.engine.content.type.ResourceKind;
 import org.jetbrains.annotations.NotNull;
 
 import java.util.List;
@@ -13,11 +13,11 @@ public final class ScrResources {
     /**
      * Minerals (resource kind {@code 0}).
      */
-    public static final @NotNull ResourceKind MINERALS = new ResourceKind("Minerals");
+    public static final @NotNull ResourceKind MINERALS = new ResourceKind(ScrContentIds.of("Minerals"));
     /**
      * Vespene gas (resource kind {@code 1}).
      */
-    public static final @NotNull ResourceKind GAS = new ResourceKind("Vespene Gas");
+    public static final @NotNull ResourceKind GAS = new ResourceKind(ScrContentIds.of("Vespene Gas"));
 
     private static final @NotNull List<@NotNull ResourceKind> TYPE_LIST = List.of(MINERALS, GAS);
 

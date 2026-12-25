@@ -48,15 +48,11 @@ final class SoundSettingsTest {
     void volumes_map_to_linear_group_gains() {
         SoundSettings settings = new SoundSettings();
 
-        Assertions.assertEquals(0.25f, settings.getMusicGain());
         Assertions.assertEquals(0.5f, settings.getSoundEffectsGain());
 
-        settings.setMusicEnabled(false);
         settings.setSoundEffectsVolume(0);
 
-        Assertions.assertEquals(0.0f, settings.getMusicGain());
         Assertions.assertEquals(0.0f, settings.getSoundEffectsGain());
-        Assertions.assertFalse(settings.isMusicAudible());
         Assertions.assertFalse(settings.isSoundEffectsAudible(), "a volume of 0 stops sound effects from starting");
 
         Assertions.assertEquals(0.5f, ClientAudio.getGain(50));

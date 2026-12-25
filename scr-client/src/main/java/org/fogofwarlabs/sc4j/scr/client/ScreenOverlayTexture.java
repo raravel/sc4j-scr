@@ -1,5 +1,6 @@
 package org.fogofwarlabs.sc4j.scr.client;
 
+import org.fogofwarlabs.sc4j.engine.client.render.Texture;
 import org.fogofwarlabs.sc4j.scr.game.extension.ScrScreenOverlay;
 import org.fogofwarlabs.sc4j.scr.render.ui.InterfaceRenderer;
 import org.jetbrains.annotations.NotNull;
@@ -17,10 +18,12 @@ final class ScreenOverlayTexture {
      */
     private static final int OPAQUE = 0xFF;
 
-    private int texture;
+    private @Nullable Texture texture;
+
     private @Nullable ScrScreenOverlay drawn;
     private long change;
     private final int @NotNull [] palette;
+
     private int @NotNull [] texels;
 
     /**
@@ -29,11 +32,13 @@ final class ScreenOverlayTexture {
      * @param colorCount the number of palette colors
      */
     ScreenOverlayTexture(int colorCount) {
-        this.texture = 0;
+        this.texture = null;
+
         this.drawn   = null;
         this.change  = -1;
         this.palette = new int[colorCount];
-        this.texels  = new int[0];
+
+        this.texels = new int[0];
     }
 
     /**
@@ -44,17 +49,19 @@ final class ScreenOverlayTexture {
      * @param palette  the palette of this frame, colors packed {@code 0x00BBGGRR}
      * @return the texture
      */
-    int update(@NotNull InterfaceRenderer renderer, @NotNull ScrScreenOverlay overlay, int @NotNull [] palette) {
+    @NotNull Texture update(@NotNull InterfaceRenderer renderer, @NotNull ScrScreenOverlay overlay, int @NotNull [] palette) {
         int width = overlay.getWidth();
         int height = overlay.getHeight();
-        boolean resized = this.texels.length != width * height;
+        Texture texture = this.texture;
+        boolean resized = texture == null || this.texels.length != width * height;
 
         if (resized) {
-            if (this.texture != 0) {
-                renderer.deleteTexture(this.texture);
+            if (texture != null) {
+                texture.close();
             }
 
-            this.texture = renderer.createDynamicTexture(width, height, false);
+            texture      = renderer.createDynamicTexture(width, height, false);
+            this.texture = texture;
             this.texels  = new int[width * height];
         }
 
@@ -66,11 +73,12 @@ final class ScreenOverlayTexture {
                 this.texels[offset] = overlay.isShown(offset) ? Integer.reverseBytes(this.palette[overlay.getPixel(offset)]) | OPAQUE : 0;
             }
 
-            renderer.updateTexture(this.texture, width, height, this.texels);
+            texture.writePixels(this.texels);
+
             this.drawn  = overlay;
             this.change = overlay.getChangeCount();
         }
 
-        return this.texture;
+        return texture;
     }
 }

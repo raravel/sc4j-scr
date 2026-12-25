@@ -34,8 +34,7 @@ public final class UnitBuildTime {
     }
 
     /**
-     * Returns the construction hit point increment of a unit, shifted left by {@code 4} as a WORD under Operation Cwal. Its callers are Terran
-     * construction, repair, training, hangar training, Protoss warping, add-on construction and Zerg building morph.
+     * Returns the construction hit point increment of a unit, shifted left by {@code 4} as a WORD under Operation Cwal.
      *
      * @param unit the unit under construction or repair
      * @return the unsigned WORD increment

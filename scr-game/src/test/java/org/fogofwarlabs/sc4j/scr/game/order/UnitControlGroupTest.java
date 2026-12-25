@@ -1,8 +1,10 @@
 package org.fogofwarlabs.sc4j.scr.game.order;
 
+import org.fogofwarlabs.sc4j.engine.state.StateScope;
 import org.fogofwarlabs.sc4j.scr.content.ScrOrderIds;
 import org.fogofwarlabs.sc4j.scr.core.test.ExternalInput;
 import org.fogofwarlabs.sc4j.scr.core.test.RequiresInstallation;
+import org.fogofwarlabs.sc4j.scr.core.test.TestWorkUtils;
 import org.fogofwarlabs.sc4j.scr.game.sprite.Sprite;
 import org.fogofwarlabs.sc4j.scr.game.state.Game;
 import org.fogofwarlabs.sc4j.scr.game.state.GameData;
@@ -20,8 +22,7 @@ import org.junit.jupiter.api.Test;
 import java.io.IOException;
 
 /**
- * Checks how the hotkey records store, append, recall and prune the unit handles of the control groups of a player, and how the selection-history
- * records are recalled, stamped and overflow into the control-group records.
+ * Checks that the hotkey records store, append, recall and prune the control groups and the selection-history records of a player.
  */
 @RequiresInstallation
 final class UnitControlGroupTest {
@@ -76,7 +77,7 @@ final class UnitControlGroupTest {
 
     @BeforeAll
     static void loadGameData() throws IOException {
-        gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath());
+        gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute());
     }
 
     @AfterAll
@@ -85,6 +86,7 @@ final class UnitControlGroupTest {
             gameData.close();
         }
     }
+
 
     private static int findHistoryRecord(@NotNull Game game, int poolIndex) {
         UnitSelection selection = game.getSelection();
@@ -265,14 +267,14 @@ final class UnitControlGroupTest {
 
         ControlGroupScenario.selectUnits(game, 1, 2, 3);
 
-        long before = selection.computeStateHash();
+        long before = selection.computeStateHash(StateScope.MACHINE);
 
         Assertions.assertFalse(selection.executeControlGroup(game, 0, FIRST_IGNORED_RECORD, HOTKEY_SET));
         Assertions.assertFalse(selection.executeControlGroup(game, 0, MAXIMUM_RECORD_BYTE, HOTKEY_RECALL));
         Assertions.assertFalse(selection.executeControlGroup(game, 0, PRIMARY_CONTROL_GROUP, FIRST_UNKNOWN_OPERATION));
         Assertions.assertFalse(selection.executeControlGroup(game, 0, PRIMARY_CONTROL_GROUP, UNKNOWN_OPERATION_BYTE));
 
-        Assertions.assertEquals(before, selection.computeStateHash());
+        Assertions.assertEquals(before, selection.computeStateHash(StateScope.MACHINE));
 
         Assertions.assertTrue(selection.executeControlGroup(game, 0, NEXT_PLAYER_RECORD, HOTKEY_SET));
 

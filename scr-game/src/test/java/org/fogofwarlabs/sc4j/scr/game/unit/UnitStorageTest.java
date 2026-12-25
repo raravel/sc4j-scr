@@ -17,10 +17,10 @@ import java.nio.ByteOrder;
 import java.util.Arrays;
 
 /**
- * Checks the unit memory scenario and the unit fields that share its storage.
+ * Verifies the unit memory scenario and the unit fields that share its storage.
  * <p>
- * The byte offsets are the native {@code 488}-byte classic unit memory, which EUD triggers read and write; the layout is a
- * contract, so the tests read the exported image by offset.
+ * The byte offsets follow the {@code 488}-byte classic unit memory that EUD triggers read and write. This layout is a contract, so the
+ * tests read the exported image by offset.
  */
 final class UnitStorageTest {
     private static final int CLASSIC_UNIT_IMAGE_SIZE = 488;
@@ -29,11 +29,13 @@ final class UnitStorageTest {
      * The first offset whose DWORD crosses the end of the image.
      */
     private static final int FIRST_CROSSING_INTEGER_OFFSET = CLASSIC_UNIT_IMAGE_SIZE - Integer.BYTES + 1;
+
     private static final int LARVA_SIDE_COUNT = 4;
     private static final int BUILD_QUEUE_SLOT_COUNT = 5;
     private static final int THIRD_BUILD_QUEUE_SLOT = 2;
     private static final int FIRST_ALIASED_QUEUE_INDEX = -110;
     private static final int LAST_ALIASED_QUEUE_INDEX = 133;
+
     private static final int BYTE_PATTERN_MULTIPLIER = 37;
     private static final int PARTIAL_CLEAR_PATTERN_MULTIPLIER = 97;
     private static final int BOUNDS_PATTERN_MULTIPLIER = 53;
@@ -89,9 +91,12 @@ final class UnitStorageTest {
     private static final int TARGET_POOL_INDEX = 2;
     private static final int SNAPSHOT_POOL_INDEX = 7;
     private static final int POOL_CAPACITY = 1;
+    private static final int LINKED_POOL_CAPACITY = TARGET_POOL_INDEX;
+
     private static final int BYTE_MASK = 0xFF;
     private static final int WORD_MASK = 0xFFFF;
     private static final int HIGH_BYTE_SHIFT = Integer.SIZE - Byte.SIZE;
+
     /**
      * A DWORD whose four bytes differ, and a second one for the following DWORD.
      */
@@ -287,8 +292,9 @@ final class UnitStorageTest {
 
     @Test
     void partial_clears_keep_other_bytes_and_drop_cleared_references() {
-        Unit unit = UnitTestUtils.createUnit(UNIT_POOL_INDEX);
-        Unit target = UnitTestUtils.createUnit(TARGET_POOL_INDEX);
+        UnitPool pool = new UnitPool(LINKED_POOL_CAPACITY);
+        Unit unit = pool.getUnit(UNIT_POOL_INDEX);
+        Unit target = pool.getUnit(TARGET_POOL_INDEX);
 
         unit.setParentUnit(target);
         unit.setMovementTargetUnit(target);
@@ -326,8 +332,9 @@ final class UnitStorageTest {
 
     @Test
     void unresolved_capture_addresses_do_not_create_domain_relationships() {
-        Unit unit = UnitTestUtils.createUnit(UNIT_POOL_INDEX);
-        Unit target = UnitTestUtils.createUnit(TARGET_POOL_INDEX);
+        UnitPool pool = new UnitPool(LINKED_POOL_CAPACITY);
+        Unit unit = pool.getUnit(UNIT_POOL_INDEX);
+        Unit target = pool.getUnit(TARGET_POOL_INDEX);
         UnitMemoryScenario capture = UnitMemoryScenario.of(unit);
 
         for (int offset : REFERENCE_OFFSETS) {
@@ -366,7 +373,8 @@ final class UnitStorageTest {
 
     @Test
     void spider_mine_count_is_separate_from_unresolved_worker_capture_pointers() {
-        Unit unit = UnitTestUtils.createUnit(UNIT_POOL_INDEX);
+        UnitPool pool = new UnitPool(LINKED_POOL_CAPACITY);
+        Unit unit = pool.getUnit(UNIT_POOL_INDEX);
         UnitMemoryScenario capture = UnitMemoryScenario.of(unit);
 
         capture.writeMemoryInteger(CARRIED_POWERUP_REFERENCE_OFFSET, DWORD_PATTERN);
@@ -385,7 +393,7 @@ final class UnitStorageTest {
         Assertions.assertEquals(SECOND_DWORD_PATTERN, capture.readMemoryInteger(CARRIED_POWERUP_SECOND_DWORD_OFFSET));
         Assertions.assertFalse(unit.hasCarriedPowerup());
 
-        unit.setCarriedPowerup(UnitTestUtils.createUnit(TARGET_POOL_INDEX));
+        unit.setCarriedPowerup(pool.getUnit(TARGET_POOL_INDEX));
 
         Assertions.assertTrue(unit.hasCarriedPowerup());
 
@@ -635,7 +643,7 @@ final class UnitStorageTest {
                                                          UnitsDat.REQUIREMENT_INDEX,
                                                          (column, index) -> 0);
 
-        unit.applyIscriptMovementSpeed(traitTypes, ISCRIPT_MOVEMENT_SPEED);
+        unit.applyIscriptMovementSpeed(unit.calculateModifiedMovementSpeed(traitTypes, ISCRIPT_MOVEMENT_SPEED));
 
         Assertions.assertEquals(SCOUT_TYPE, unit.getUnitId());
         Assertions.assertEquals(NEUTRAL_PLAYER, unit.getOwnerIndex());

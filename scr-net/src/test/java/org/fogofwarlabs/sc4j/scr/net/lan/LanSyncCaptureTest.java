@@ -4,6 +4,7 @@ import org.fogofwarlabs.sc4j.engine.lockstep.LockstepTransport;
 import org.fogofwarlabs.sc4j.engine.lockstep.PeerTurn;
 import org.fogofwarlabs.sc4j.scr.core.test.ExternalInput;
 import org.fogofwarlabs.sc4j.scr.core.test.RequiresInstallation;
+import org.fogofwarlabs.sc4j.scr.core.test.TestWorkUtils;
 import org.fogofwarlabs.sc4j.scr.data.format.chk.ChkFile;
 import org.fogofwarlabs.sc4j.scr.data.format.mpq.MpqArchive;
 import org.fogofwarlabs.sc4j.scr.data.format.replay.ReplayCommandIds;
@@ -25,7 +26,7 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * Compares synchronization checksum words and sent commands with recorded host and joiner vectors.
+ * Verifies the Sync checksum words and the sent Sync commands against the recorded host and joiner turns.
  */
 @RequiresInstallation
 final class LanSyncCaptureTest {
@@ -55,14 +56,6 @@ final class LanSyncCaptureTest {
             "37013cc5314011", "37121572314011", "3721c582314011"
     };
     /**
-     * The recorded host's camera: its first drawn row {@code 0x40} is the camera's tile row less {@code 4}.
-     */
-    private static final int HOST_CAMERA_ROW = 0x44;
-    /**
-     * The recorded joiner's camera: it drew from row {@code 0x41}.
-     */
-    private static final int JOINER_CAMERA_ROW = 0x45;
-    /**
      * The recorded joiner's Sync commands of its in-game turns {@code 322..355}.
      */
     private static final @NotNull String @NotNull [] JOINER_SYNCS = {
@@ -76,6 +69,15 @@ final class LanSyncCaptureTest {
             "37c137e700410d", "37d2582d00410d", "37e1648500410d", "37f232d600410d",
             "37013cc500410d", "3712157200410d"
     };
+
+    /**
+     * The recorded host's camera: its first drawn row {@code 0x40} is the camera's tile row less {@code 4}.
+     */
+    private static final int HOST_CAMERA_ROW = 0x44;
+    /**
+     * The recorded joiner's camera: it drew from row {@code 0x41}.
+     */
+    private static final int JOINER_CAMERA_ROW = 0x45;
 
     private static final int SEED = 0x6ABCBEE2;
     private static final int HOST_PLAYER = 0;
@@ -114,6 +116,7 @@ final class LanSyncCaptureTest {
      * The host's Syncs the mismatch test changes.
      */
     private static final int CHANGED_RECORDS = 2;
+
     /**
      * The hex digits of a Sync command's WORD, from the start to the end.
      */
@@ -131,20 +134,20 @@ final class LanSyncCaptureTest {
         byte[] mapData = MpqArchive.open(mapPath).readFile("staredit\\scenario.chk");
         LiveGame live = new LiveGame(LanTestResources.createCapturedGameSetup(mapData), SEED, HOST_PLAYER);
 
-        try (GameData gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath())) {
+        try (GameData gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute())) {
             ReplayRuntime runtime = ReplayRuntime.createLiveGame(live.getReplay(), ChkFile.parseTolerant(mapData),
                                                                  gameData,
                                                                  live.getLocalPlayer(),
                                                                  VIEWPORT_WIDTH, VIEWPORT_HEIGHT,
                                                                  INSTRUCTION_LIMIT);
 
-            runtime.start(0, 0);
+            runtime.start(0);
 
             Game game = runtime.getGame();
 
             for (int update = 1; update <= UPDATES; update++) {
                 while (game.getCurrentFrame() < Math.max(0, update - UPDATE_FRAME_LAG)) {
-                    runtime.step(FRAME_MILLISECONDS, 0);
+                    runtime.step(FRAME_MILLISECONDS);
                 }
 
                 Integer expected = KIND_2_WORDS.get(update);
@@ -197,18 +200,18 @@ final class LanSyncCaptureTest {
      * Plays game {@code 1} as the given player, feeding the other player's recorded Syncs as its turns, and compares the sent
      * Syncs with the recorded ones.
      *
-     * @param localPlayerIdentifier the local player's network id
-     * @param cameraRow             the local camera's tile row
-     * @param expected              the local player's recorded Syncs
-     * @param other                 the other player's recorded Syncs
+     * @param localPlayerId the local player's network id
+     * @param cameraRow     the local camera's tile row
+     * @param expected      the local player's recorded Syncs
+     * @param other         the other player's recorded Syncs
      * @return the received Syncs that did not match the local records
      * @throws Exception if the map or the game data cannot be read
      */
-    private int assertSyncCommands(int localPlayerIdentifier, int cameraRow, @NotNull String @NotNull [] expected, @NotNull String @NotNull [] other) throws Exception {
+    private int assertSyncCommands(int localPlayerId, int cameraRow, @NotNull String @NotNull [] expected, @NotNull String @NotNull [] other) throws Exception {
         Path mapPath = ExternalInput.INSTALLATION.resolveFile(ExternalInput.MAPS_FOLDER, MAP_NAME);
 
         byte[] mapData = MpqArchive.open(mapPath).readFile("staredit\\scenario.chk");
-        LiveGame live = new LiveGame(LanTestResources.createCapturedGameSetup(mapData), SEED, localPlayerIdentifier);
+        LiveGame live = new LiveGame(LanTestResources.createCapturedGameSetup(mapData), SEED, localPlayerId);
         List<byte[]> sent = new ArrayList<>();
         // The lobby ended with its turns 320 and 321 in transit: the game start step consumes 320, the first frame 321.
         int[] received = {LOBBY_TURNS_IN_TRANSIT};
@@ -225,7 +228,7 @@ final class LanSyncCaptureTest {
 
 
             /**
-             * Sends the local player's next turn.
+             * Sends the local participant's next turn. The transport copies the bytes; the caller may reuse the array.
              *
              * @param turn the turn bytes
              */
@@ -235,7 +238,7 @@ final class LanSyncCaptureTest {
             }
 
             /**
-             * Takes the next turn of every participant once all of them arrived.
+             * Takes the next turn of every participant once all of them arrived. The list and its turns stay valid until the next receive.
              *
              * @return the participants' turns in execution order
              * @implSpec Advances the fixture receive index and immediately returns the opposing turn followed by the local turn.
@@ -250,19 +253,19 @@ final class LanSyncCaptureTest {
                                 ? new byte[]{ReplayCommandIds.KEEP_ALIVE}
                                 : HexFormat.of().parseHex(other[received[0] - 1]);
 
-                return List.of(new PeerTurn(NetworkPeerUtils.getPeer(1 - localPlayerIdentifier), others),
-                               new PeerTurn(NetworkPeerUtils.getPeer(localPlayerIdentifier), own));
+                return List.of(new PeerTurn(NetworkPeerUtils.getPeer(1 - localPlayerId), others),
+                               new PeerTurn(NetworkPeerUtils.getPeer(localPlayerId), own));
             }
-        }, TURNS_IN_TRANSIT, false);
+        }, TURNS_IN_TRANSIT);
 
-        try (GameData gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath())) {
+        try (GameData gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute())) {
             ReplayRuntime runtime = ReplayRuntime.createLiveGame(live.getReplay(), ChkFile.parseTolerant(mapData),
                                                                  gameData,
                                                                  live.getLocalPlayer(),
                                                                  VIEWPORT_WIDTH, VIEWPORT_HEIGHT,
                                                                  INSTRUCTION_LIMIT);
 
-            runtime.start(0, 0);
+            runtime.start(0);
 
             Game game = runtime.getGame();
 
@@ -276,7 +279,7 @@ final class LanSyncCaptureTest {
 
             while (sent.size() < expected.length) {
                 Assertions.assertTrue(live.exchangeTurn(game.getCurrentFrame()));
-                runtime.step(FRAME_MILLISECONDS, 0);
+                runtime.step(FRAME_MILLISECONDS);
             }
         }
 

@@ -27,7 +27,6 @@ final class ClassicButtonSetsTest {
     @Test
     void button_set_commit_rebuilds_the_written_host_table_or_restores_the_original() {
         Path executable = ExternalInput.INSTALLATION.resolveFile(GameData.EXECUTABLE_DIRECTORY, GameData.EXECUTABLE_FILE_NAME);
-
         NativeCodeConstants constants = new NativeCodeConstants();
 
         Assertions.assertTrue(constants.loadExecutable(executable));
@@ -59,7 +58,6 @@ final class ClassicButtonSetsTest {
 
         Assertions.assertNotNull(marine);
         Assertions.assertEquals(3, marine.length);
-
         Assertions.assertEquals(1, marine[0].getPosition());
         Assertions.assertEquals(228, marine[0].getIcon());
         Assertions.assertEquals(FIRST_BUTTON_CONDITION, marine[0].getCondition());

@@ -2,9 +2,9 @@ package org.fogofwarlabs.sc4j.scr.game.session;
 
 import org.fogofwarlabs.sc4j.scr.content.ScrRaceIds;
 import org.fogofwarlabs.sc4j.scr.content.ScrUnitIds;
-import org.fogofwarlabs.sc4j.scr.core.LcgRandom;
 import org.fogofwarlabs.sc4j.scr.core.test.ExternalInput;
 import org.fogofwarlabs.sc4j.scr.core.test.RequiresInstallation;
+import org.fogofwarlabs.sc4j.scr.core.test.TestWorkUtils;
 import org.fogofwarlabs.sc4j.scr.data.format.chk.ChkFile;
 import org.fogofwarlabs.sc4j.scr.data.format.chk.ChkUnit;
 import org.fogofwarlabs.sc4j.scr.data.format.dat.DatSchema;
@@ -36,13 +36,14 @@ import java.nio.file.Path;
 import java.util.stream.Stream;
 
 /**
- * Checks the local interface effects: attack-alert area marks with their shared finder query state, attack-alert mark decay, and the single-player
- * critter easter egg that kills the critter outside the command stream while the game keeps running and the recorded command stream stays empty.
+ * Checks the local interface effects: attack-alert area marks and their decay, and the single-player critter kill outside the command stream.
  */
 final class LocalInterfaceEffectsTest {
     private static final int MAP_TILE_DIMENSION = 8;
     private static final int MAP_TILE_COUNT = MAP_TILE_DIMENSION * MAP_TILE_DIMENSION;
     private static final int UNIT_POOL_CAPACITY = 5;
+
+    private static final int ATTACK_ALERT_MARK = 100;
     private static final int OVERFLOWING_ALERT_MARK = 0x1FF;
     private static final int FULL_ALERT_MARK = 255;
     /**
@@ -52,10 +53,18 @@ final class LocalInterfaceEffectsTest {
 
     private static final @NotNull String MELEE_MAP_EXTENSION = ".scm";
     private static final @NotNull String SCENARIO_FILE = "staredit\\scenario.chk";
+
     private static final @NotNull String PLAYER_NAME = "tester";
     private static final int GAME_SEED = 777;
     private static final int CRITTER_STARTUP_FRAMES = 5;
     private static final int FINAL_EFFECT_FRAME = 120;
+    /**
+     * The order of a dying unit.
+     */
+    private static final int DIE_ORDER = 0;
+
+    private static final int WORLD_TILE_DIMENSION = 64;
+    private static final int WORLD_TILE_COUNT = WORLD_TILE_DIMENSION * WORLD_TILE_DIMENSION;
 
     private static final int EXTENT_DIMENSION_COUNT = 4;
     private static final int UNIT_RECORD_SIZE = Integer.BYTES + EXTENT_DIMENSION_COUNT * Short.BYTES;
@@ -63,17 +72,9 @@ final class LocalInterfaceEffectsTest {
     private static final int NORMAL_UNIT_EXTENT = 16;
     private static final int WIDE_UNIT_TYPE = 2;
     private static final int WIDE_UNIT_EXTENT = 600;
-    private static final int ATTACK_ALERT_MARK = 100;
-
-    private static final int WORLD_TILE_DIMENSION = 64;
-    private static final int WORLD_TILE_COUNT = WORLD_TILE_DIMENSION * WORLD_TILE_DIMENSION;
-    /**
-     * The order of a dying unit.
-     */
-    private static final int DIE_ORDER = 0;
 
     /**
-     * Tests whether the scenario contains a native critter type.
+     * Checks whether the scenario places a critter.
      *
      * @param map the parsed scenario
      * @return {@code true} if a critter placement is present, {@code false} otherwise
@@ -89,9 +90,9 @@ final class LocalInterfaceEffectsTest {
     }
 
     /**
-     * Tests whether a unit type is one of the native critter types.
+     * Checks whether a unit type is one of the critter types.
      *
-     * @param unitType the unit type identifier
+     * @param unitType the unit type id
      * @return {@code true} if the type is a critter, {@code false} otherwise
      */
     private static boolean isCritter(int unitType) {
@@ -100,7 +101,7 @@ final class LocalInterfaceEffectsTest {
     }
 
     /**
-     * Creates a {@link Game} instance with six allocated units and fixture unit extents.
+     * Creates a {@link Game} instance with one allocated unit per position and fixture unit extents.
      *
      * @param positions the sprite positions
      * @param types     the fixture unit types: {@code 0} has 16-pixel extents, {@code 1} has none, and {@code 2} has 600-pixel extents
@@ -120,7 +121,7 @@ final class LocalInterfaceEffectsTest {
 
         ScrUnitTypeView unitTypes = UnitsDat.createTypeTable(schema.parse(contents.array()));
         GameMap map = new GameMap(WORLD_TILE_DIMENSION, WORLD_TILE_DIMENSION, 0, new int[WORLD_TILE_COUNT], new int[WORLD_TILE_COUNT]);
-        Game game = Game.create(null, map, new LcgRandom(1));
+        Game game = Game.create(null, map, 1);
 
         game.getUnitSystem().initializeUnitPool(positions.length);
         game.getUnitSystem().initializeUnitSpatialIndex(unitTypes);
@@ -135,7 +136,7 @@ final class LocalInterfaceEffectsTest {
             Unit unit = pool.getUnit(UnitPoolScenario.allocate(pool));
 
             unit.setUnitId(types[index]);
-            unit.setSprite(SpriteScenario.createSprite(0, positions[index][0], positions[index][1], 0));
+            unit.setSprite(SpriteScenario.createUnitSprite(game, 0, positions[index][0], positions[index][1], 0));
             finder.insert(unit, unitTypes);
         }
 
@@ -146,7 +147,7 @@ final class LocalInterfaceEffectsTest {
     @Test
     void decrement_attack_alert_marks_should_touch_only_nonzero_active_list_bytes() {
         GameMap map = new GameMap(MAP_TILE_DIMENSION, MAP_TILE_DIMENSION, 0, new int[MAP_TILE_COUNT], new int[MAP_TILE_COUNT]);
-        Game game = Game.create(null, map, new LcgRandom(1));
+        Game game = Game.create(null, map, 1);
 
         game.getUnitSystem().initializeUnitPool(UNIT_POOL_CAPACITY);
 
@@ -190,7 +191,7 @@ final class LocalInterfaceEffectsTest {
     @Test
     void attack_alert_effects_accept_an_uninitialized_world() {
         GameMap map = new GameMap(MAP_TILE_DIMENSION, MAP_TILE_DIMENSION, 0, new int[MAP_TILE_COUNT], new int[MAP_TILE_COUNT]);
-        Game game = Game.create(null, map, new LcgRandom(1));
+        Game game = Game.create(null, map, 1);
 
         Assertions.assertDoesNotThrow(() -> game.getLocalInterfaceEffects().decrementAttackAlertMarks());
         Assertions.assertDoesNotThrow(() -> game.getLocalInterfaceEffects().markAttackAlertArea(0, 0));
@@ -215,7 +216,7 @@ final class LocalInterfaceEffectsTest {
 
         byte[] mapData = MpqArchive.open(mapPath).readFile(SCENARIO_FILE);
 
-        try (GameData gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath())) {
+        try (GameData gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute())) {
             MeleeGameSetup setup = new MeleeGameSetup(mapData, PLAYER_NAME, ScrRaceIds.TERRAN, 0, new int[]{ScrRaceIds.ZERG}, GameSpeed.FASTEST);
             LiveGame game = new LiveGame(setup, GAME_SEED);
             ReplayRuntime live = ReplayRuntime.createLiveGame(game.getReplay(), ChkFile.parseTolerant(mapData), gameData,
@@ -223,7 +224,7 @@ final class LocalInterfaceEffectsTest {
                                                               RunningGameScenario.VIEWPORT_WIDTH, RunningGameScenario.VIEWPORT_HEIGHT,
                                                               RunningGameScenario.INSTRUCTION_LIMIT);
 
-            live.start(0, 0);
+            live.start(0);
 
             Assertions.assertNull(live.getFailure());
 
@@ -232,7 +233,7 @@ final class LocalInterfaceEffectsTest {
             for (int frame = 0; frame < CRITTER_STARTUP_FRAMES; frame++) {
                 game.exchangeTurn(state.getCurrentFrame());
 
-                Assertions.assertTrue(live.step(GameSpeed.FASTEST_DURATION, frame * GameSpeed.FASTEST_DURATION));
+                Assertions.assertTrue(live.step(GameSpeed.FASTEST_DURATION));
             }
 
             UnitPool pool = state.getUnitSystem().getUnitPool();
@@ -260,7 +261,7 @@ final class LocalInterfaceEffectsTest {
             for (int frame = CRITTER_STARTUP_FRAMES; frame < FINAL_EFFECT_FRAME; frame++) {
                 game.exchangeTurn(state.getCurrentFrame());
 
-                Assertions.assertTrue(live.step(GameSpeed.FASTEST_DURATION, frame * GameSpeed.FASTEST_DURATION));
+                Assertions.assertTrue(live.step(GameSpeed.FASTEST_DURATION));
             }
 
             Assertions.assertTrue(unit.getSpriteOrNull() == null || !pool.isAllocated(critter) ||
@@ -335,7 +336,7 @@ final class LocalInterfaceEffectsTest {
     @Test
     void mark_attack_alert_area_should_require_unit_finder_once_unit_pool_exists() {
         GameMap map = new GameMap(MAP_TILE_DIMENSION, MAP_TILE_DIMENSION, 0, new int[MAP_TILE_COUNT], new int[MAP_TILE_COUNT]);
-        Game game = Game.create(null, map, new LcgRandom(1));
+        Game game = Game.create(null, map, 1);
 
         game.getUnitSystem().initializeUnitPool(1);
 

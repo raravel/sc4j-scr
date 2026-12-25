@@ -12,8 +12,10 @@ final class GameRulesVersionTest {
     private static final int OLD_BUILD = 0x1fd8;
     private static final int BOUNDARY_BUILD = 0x1fd9;
     private static final int CURRENT_BUILD = 0x1fda;
+
     private static final int LAST_BUILD_WITHOUT_PRODUCER_MISMATCH = 0x18c5;
     private static final int FIRST_PRODUCER_MISMATCH_BUILD = 0x18c6;
+
     private static final int RELAXED_CAPACITY_KIND = 5;
     private static final int OTHER_KIND = 4;
     private static final int STRICT_CAPACITY_FLAG = 4;

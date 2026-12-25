@@ -73,7 +73,7 @@ public final class ImagePoolSection implements SaveSection {
      *
      * @param context the saved game
      * @param output  the file output
-     * @throws NullPointerException if the world was built without game data
+     * @throws NullPointerException if the game was built without game data
      */
     @Override
     public void write(@NotNull SaveGameContext context, @NotNull SaveFileWriter output) {
@@ -127,7 +127,7 @@ public final class ImagePoolSection implements SaveSection {
      * @param context the restored game
      * @param input   the file input
      * @throws UncheckedIOException if the saved image count or a saved slot does not fit the image pool
-     * @throws NullPointerException if the world was built without game data
+     * @throws NullPointerException if the game was built without game data
      */
     @Override
     public void read(@NotNull SaveGameContext context, @NotNull SaveFileReader input) {

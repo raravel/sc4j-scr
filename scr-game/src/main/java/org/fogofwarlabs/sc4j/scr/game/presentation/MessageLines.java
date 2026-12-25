@@ -1,7 +1,8 @@
 package org.fogofwarlabs.sc4j.scr.game.presentation;
 
 import org.fogofwarlabs.sc4j.base.exception.Exceptions;
-import org.fogofwarlabs.sc4j.base.text.TerminatedStringUtils;
+import org.fogofwarlabs.sc4j.engine.state.snapshot.*;
+import org.fogofwarlabs.sc4j.scr.core.TerminatedStringUtils;
 import org.fogofwarlabs.sc4j.scr.game.map.MapStringSection;
 import org.fogofwarlabs.sc4j.scr.game.player.PlayerTable;
 import org.fogofwarlabs.sc4j.scr.game.player.PlayerTypes;
@@ -10,7 +11,9 @@ import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
 import java.io.ByteArrayOutputStream;
+import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.function.IntFunction;
@@ -18,9 +21,19 @@ import java.util.function.IntSupplier;
 import java.util.function.IntUnaryOperator;
 
 /**
- * Holds the displayed message lines, their expiry ticks, styles and local text inputs.
+ * Holds the displayed message lines, their deadlines, styles and local text inputs.
+ * <p>
+ * The lines, which EUD reads see, are local state of this machine in the local section of the game's state snapshot
+ * ({@link #writeLocalSnapshot}): a restored game shows and reads the lines the captured game had. Every write runs through the game's local action
+ * journal ({@link #setLocalActions}): a write between ticks is kept and applied again after a restore that undid it, a write inside a run of a
+ * tick is applied only.
+ * <p>
+ * The host clock is a per-tick machine input ({@link #writeMachineInputs}): the deadlines and the expiry inside a run of a tick use the host clock
+ * as the tick's first run began, a write between ticks uses the live host clock. A write inside a run of a tick of a game whose effects are
+ * presented ({@link #setReporting}) holds its notifications as text reports ({@link #takeTextReports()}); other writes notify the listeners at
+ * once, and a write the journal applies again notifies nobody.
  */
-public final class MessageLines {
+public final class MessageLines implements LocalSnapshotContributor, MachineInputSource {
     /**
      * The number of lines, including the two lines outside the rotation.
      */
@@ -47,21 +60,26 @@ public final class MessageLines {
      */
     public static final int STYLE_GAME_MESSAGE = 3;
     /**
-     * The color code of chat text.
+     * The colour code of chat text.
      */
     public static final int STYLE_CHAT_TEXT = 2;
     /**
-     * The color code of the local player's own chat text.
+     * The colour code of the local player's own chat text.
      */
     public static final int STYLE_OWN_CHAT_TEXT = 7;
     /**
-     * The color code of a whisper line (yellow).
+     * The colour code of a whisper line (yellow).
      */
     public static final int STYLE_WHISPER = 3;
     /**
      * The style code of the system line.
      */
     public static final int STYLE_SYSTEM_LINE = 4;
+
+    /**
+     * The sender slot of a whisper from a player outside the game.
+     */
+    public static final int NO_SENDER_SLOT = -1;
 
     /**
      * The rotating line the first message of a game writes.
@@ -80,6 +98,10 @@ public final class MessageLines {
      * The display duration of trigger text per byte in milliseconds.
      */
     private static final int TRIGGER_CHARACTER_DURATION_MILLISECONDS = 50;
+    /**
+     * The host clock of a run of a tick without a host clock.
+     */
+    private static final long NO_HOST_CLOCK = Long.MIN_VALUE;
 
     /**
      * The most bytes a departure message keeps.
@@ -145,35 +167,35 @@ public final class MessageLines {
     private static final int BYTE_MASK = 0xFF;
 
     /**
-     * The first color code of the first color code range.
+     * The first colour code of the first colour code range.
      */
     private static final int FIRST_COLOR_RANGE_START = 0x01;
     /**
-     * The last color code of the first color code range.
+     * The last colour code of the first colour code range.
      */
     private static final int FIRST_COLOR_RANGE_END = 0x08;
     /**
-     * The first color code of the second color code range.
+     * The first colour code of the second colour code range.
      */
     private static final int SECOND_COLOR_RANGE_START = 0x0E;
     /**
-     * The last color code of the second color code range.
+     * The last colour code of the second colour code range.
      */
     private static final int SECOND_COLOR_RANGE_END = 0x11;
     /**
-     * The first color code of the third color code range.
+     * The first colour code of the third colour code range.
      */
     private static final int THIRD_COLOR_RANGE_START = 0x15;
     /**
-     * The last color code of the third color code range.
+     * The last colour code of the third colour code range.
      */
     private static final int THIRD_COLOR_RANGE_END = 0x19;
     /**
-     * The first color code of the fourth color code range.
+     * The first colour code of the fourth colour code range.
      */
     private static final int FOURTH_COLOR_RANGE_START = 0x1B;
     /**
-     * The last color code of the fourth color code range.
+     * The last colour code of the fourth colour code range.
      */
     private static final int FOURTH_COLOR_RANGE_END = 0x1F;
 
@@ -204,18 +226,72 @@ public final class MessageLines {
     }
 
     /**
-     * Receives every chat and whisper line as it is written.
+     * Receives every chat and whisper line as it is written, before the {@link TextListener} receives it.
      */
     @FunctionalInterface
     public interface ChatListener {
         /**
          * Called when a formatted chat or whisper line is written.
          *
-         * @param line  the formatted line bytes
-         * @param style the line's color code ({@link #STYLE_CHAT_TEXT} or {@link #STYLE_WHISPER})
-         * @param color the packed {@code 0xRRGGBBAA} starting color (the sender's player color), or {@code 0}
+         * @param line      the formatted line bytes, the same array the {@link TextListener} receives next
+         * @param style     the line's colour code ({@link #STYLE_CHAT_TEXT} or {@link #STYLE_WHISPER})
+         * @param color     the packed {@code 0xRRGGBBAA} starting colour (the sender's player colour), or {@code 0}
+         * @param sender    the sender slot, or {@link #NO_SENDER_SLOT} for a whisper of a player outside the game
+         * @param textStart the index of the text in the line, after the sender prefix
+         * @param source    the kind of the text the {@link TextListener} receives, or {@code null} for a line it does not receive
          */
-        void onChatWritten(byte @NotNull [] line, int style, int color);
+        void onChatWritten(byte @NotNull [] line, int style, int color, int sender, int textStart, @Nullable TextSource source);
+    }
+
+    /**
+     * The kinds of texts a {@link TextListener} receives.
+     */
+    public enum TextSource {
+        /**
+         * A chat line of a player slot other than the local player.
+         */
+        CHAT,
+        /**
+         * A received whisper.
+         */
+        WHISPER,
+        /**
+         * Trigger text: a map string or text that a trigger displays, such as Display Text Message and Transmission.
+         */
+        TRIGGER_TEXT
+    }
+
+    /**
+     * Receives the writes to the rotating lines and the system line: every line that shows a text of another player or of the map as it is
+     * written, with the rotating lines its pieces took, every piece written through this class, and every byte an EUD write changes.
+     */
+    public interface TextListener {
+        /**
+         * Called when a line with the text of another player or of the map is written.
+         *
+         * @param source    the kind of the text
+         * @param sender    the sender slot, or {@link #NO_SENDER_SLOT} for a whisper from a player outside the game and for trigger text
+         * @param line      the formatted line bytes
+         * @param textStart the index of the text in the line, after the sender prefix
+         * @param firstLine the rotating line of the first piece; each next piece is on the next rotating line
+         * @param lineCount the number of pieces
+         */
+        void onTextWritten(@NotNull TextSource source, int sender, byte @NotNull [] line, int textStart, int firstLine, int lineCount);
+
+        /**
+         * Called when a piece of any message is written to a rotating line, before {@link #onTextWritten} reports the message, and when a
+         * text is written to the system line.
+         *
+         * @param line the rotating line or {@link #SYSTEM_LINE}
+         */
+        void onLineWritten(int line);
+
+        /**
+         * Called when an EUD write ({@link #writeByte}) changes a byte of a rotating line or of the system line.
+         *
+         * @param line the rotating line or {@link #SYSTEM_LINE}
+         */
+        void onLineMemoryWritten(int line);
     }
 
     /**
@@ -233,14 +309,32 @@ public final class MessageLines {
         /**
          * Resolves a localized numbered text.
          *
-         * @param textIdentifier the 1-based {@code stat_txt} id
+         * @param textId the 1-based {@code stat_txt} id
          * @return the localized text bytes, or {@code null} when the id is unknown
          */
-        byte @Nullable [] resolveNumberedText(int textIdentifier);
+        byte @Nullable [] resolveNumberedText(int textId);
     }
 
     /**
-     * Returns the display duration of trigger text: a duration per character, at least the trigger text minimum and the supplied minimum.
+     * The ways a write notifies the listeners.
+     */
+    private enum Delivery {
+        /**
+         * Nobody: the local action journal applies a write again.
+         */
+        NONE,
+        /**
+         * Held text reports, which a presentation effect of the tick delivers ({@link #takeTextReports()}).
+         */
+        HELD,
+        /**
+         * The listeners at once.
+         */
+        AT_ONCE
+    }
+
+    /**
+     * Returns the display duration of trigger text: a duration per byte, at least the trigger text minimum and the supplied minimum.
      *
      * @param text                the text bytes
      * @param minimumMilliseconds the least duration, or {@code 0}
@@ -248,6 +342,31 @@ public final class MessageLines {
      */
     private static int getTriggerTextDuration(byte @NotNull [] text, int minimumMilliseconds) {
         return Math.max(Math.max(text.length * TRIGGER_CHARACTER_DURATION_MILLISECONDS, MINIMUM_TRIGGER_DURATION_MILLISECONDS), minimumMilliseconds);
+    }
+
+    /**
+     * Returns the style code the piece after a written piece starts with: the last colour code in the piece, or the piece's own style when it
+     * has none. A piece whose next style differs from its own also drops its starting colour.
+     *
+     * @param text  the message bytes
+     * @param start the index of the piece's first byte
+     * @param end   the index after the piece's last byte
+     * @param style the style code the piece starts with
+     * @return the style code of the next piece
+     */
+    public static int findNextPieceStyle(byte @NotNull [] text, int start, int end, int style) {
+        for (int index = end - 1; index >= start; index--) {
+            int code = text[index] & BYTE_MASK;
+
+            if (code >= FIRST_COLOR_RANGE_START && code <= FIRST_COLOR_RANGE_END ||
+                code >= SECOND_COLOR_RANGE_START && code <= SECOND_COLOR_RANGE_END ||
+                code >= THIRD_COLOR_RANGE_START && code <= THIRD_COLOR_RANGE_END ||
+                code >= FOURTH_COLOR_RANGE_START && code <= FOURTH_COLOR_RANGE_END) {
+                return code;
+            }
+        }
+
+        return style;
     }
 
     private static int advanceLine(int line) {
@@ -264,28 +383,42 @@ public final class MessageLines {
         return line;
     }
 
+
     private final byte @NotNull [] lines;
     private final int @NotNull [] deadlines;
     private final int @NotNull [] styles;
     private final int @NotNull [] colors;
     private final byte @NotNull [] triggerFlags;
+
     private final byte @NotNull [] @NotNull [] playerNames;
     private byte @Nullable [] @NotNull [] mapStrings;
 
     private int nextLine;
 
-    private @Nullable StatusTexts statusTexts;
     private int localPlayer;
     private boolean multiplayerSession;
-    private @Nullable IntUnaryOperator nameColors;
-    private @Nullable ChatListener chatListener;
-    private @Nullable IntFunction<@Nullable String> teamForceNames;
     private boolean replayPlayback;
+    private @Nullable IntUnaryOperator nameColors;
+    private @Nullable IntFunction<@Nullable String> teamForceNames;
 
+    private @Nullable ChatListener chatListener;
+    private @Nullable TextListener textListener;
+
+    private @Nullable StatusTexts statusTexts;
     private @Nullable TextLayout layout;
     private @Nullable IntSupplier hostClock;
     private @Nullable Boolean subtitles;
+
     private int transmissionSounds;
+
+    private @Nullable LocalActionJournal localActions;
+    private boolean reporting;
+    private final @NotNull List<@NotNull TextReport> textReports;
+    private int memoryWrittenLines;
+
+    private long tickClock;
+    private boolean tickClockKnown;
+    private boolean tickClockRecorded;
 
     private @Nullable MapStringSection mapStringSection;
     private byte @Nullable [] leftFormat;
@@ -305,23 +438,36 @@ public final class MessageLines {
         this.styles       = new int[LINE_COUNT];
         this.colors       = new int[LINE_COUNT];
         this.triggerFlags = new byte[LINE_COUNT];
-        this.playerNames  = new byte[PlayerTable.PLAYER_SLOTS][0];
-        this.mapStrings   = new byte[0][];
+
+        this.playerNames = new byte[PlayerTable.PLAYER_SLOTS][0];
+        this.mapStrings  = new byte[0][];
 
         this.nextLine = INITIAL_NEXT_LINE;
 
-        this.statusTexts        = null;
         this.localPlayer        = -1;
         this.multiplayerSession = false;
-        this.nameColors         = null;
-        this.chatListener       = null;
-        this.teamForceNames     = null;
         this.replayPlayback     = false;
+        this.nameColors         = null;
+        this.teamForceNames     = null;
 
-        this.layout             = null;
-        this.hostClock          = null;
-        this.subtitles          = null;
+        this.chatListener = null;
+        this.textListener = null;
+
+        this.statusTexts = null;
+        this.layout      = null;
+        this.hostClock   = null;
+        this.subtitles   = null;
+
         this.transmissionSounds = 0;
+
+        this.localActions       = null;
+        this.reporting          = false;
+        this.textReports        = new ArrayList<>();
+        this.memoryWrittenLines = 0;
+
+        this.tickClock         = NO_HOST_CLOCK;
+        this.tickClockKnown    = false;
+        this.tickClockRecorded = false;
 
         this.mapStringSection       = null;
         this.leftFormat             = null;
@@ -370,7 +516,7 @@ public final class MessageLines {
 
     /**
      * @param line the line index
-     * @return the packed {@code 0xRRGGBBAA} starting color of the line, or {@code 0} when it starts with its style code
+     * @return the packed {@code 0xRRGGBBAA} starting colour of the line, or {@code 0} when it starts with its style code
      */
     public int getColor(int line) {
         return this.colors[line];
@@ -404,6 +550,15 @@ public final class MessageLines {
      */
     public int getNextLine() {
         return this.nextLine & BYTE_MASK;
+    }
+
+    /**
+     * @return the rotating line the next written piece takes
+     */
+    private int getWriteLine() {
+        int current = this.nextLine & BYTE_MASK;
+
+        return current < ROTATING_LINES ? current : 0;
     }
 
     /**
@@ -482,12 +637,32 @@ public final class MessageLines {
     }
 
     /**
-     * Sets the local host tick source used to calculate message deadlines.
+     * Sets the local host tick source used to calculate message deadlines: a write between ticks reads it, a run of a tick reads the value its
+     * first run recorded ({@link #writeMachineInputs}).
      *
      * @param hostClock the local host tick source, or {@code null} when none is available
      */
     public void setHostClock(@Nullable IntSupplier hostClock) {
         this.hostClock = hostClock;
+    }
+
+    /**
+     * Sets the local action journal of the game, through which every write runs, or none for lines that are never restored.
+     *
+     * @param localActions the journal, or {@code null} to apply every write at once
+     */
+    public void setLocalActions(@Nullable LocalActionJournal localActions) {
+        this.localActions = localActions;
+    }
+
+    /**
+     * Sets whether a write inside a run of a tick holds its notifications as text reports ({@link #takeTextReports()}) instead of notifying the
+     * listeners at once, for a game whose effects are presented. A local section read of the lines then notifies nobody.
+     *
+     * @param reporting whether the notifications of a run of a tick are held
+     */
+    public void setReporting(boolean reporting) {
+        this.reporting = reporting;
     }
 
     /**
@@ -505,7 +680,7 @@ public final class MessageLines {
     /**
      * Sets whether cheat messages include the sender name.
      *
-     * @param multiplayerSession whether the session is a multiplayer one
+     * @param multiplayerSession whether the game is a multiplayer game
      */
     public void setMultiplayerSession(boolean multiplayerSession) {
         this.multiplayerSession = multiplayerSession;
@@ -521,9 +696,18 @@ public final class MessageLines {
     }
 
     /**
-     * Sets the source of player colors for chat names.
+     * Sets the receiver of the writes to the rotating lines and the system line.
      *
-     * @param nameColors the packed {@code 0xRRGGBBAA} color of a slot, or {@code null}
+     * @param textListener the receiver, or {@code null}
+     */
+    public void setTextListener(@Nullable TextListener textListener) {
+        this.textListener = textListener;
+    }
+
+    /**
+     * Sets the source of player colours for chat names.
+     *
+     * @param nameColors the packed {@code 0xRRGGBBAA} colour of a slot, or {@code null}
      */
     public void setNameColors(@Nullable IntUnaryOperator nameColors) {
         this.nameColors = nameColors;
@@ -580,7 +764,7 @@ public final class MessageLines {
      * @param value the value, of which only the low byte is kept
      */
     public void setNextLine(int value) {
-        this.nextLine = value & BYTE_MASK;
+        this.runAction(() -> this.putNextLine(value));
     }
 
 
@@ -741,13 +925,22 @@ public final class MessageLines {
     }
 
     /**
-     * Writes trigger text with the supplied duration and trigger flag.
+     * Writes trigger text with the supplied duration and trigger flag and reports it to the {@link TextListener}.
      *
      * @param text                 the resolved text bytes
      * @param durationMilliseconds the display duration in milliseconds
      */
     public void writeTriggerText(byte @NotNull [] text, int durationMilliseconds) {
-        this.writeMessage(text, durationMilliseconds, STYLE_TRIGGER_TEXT, TRIGGER_TEXT_FLAG, 0);
+        long clock = this.readHostClock();
+
+        if (!this.canWriteMessage(text, clock)) {
+            return;
+        }
+
+        byte[] written = text.clone();
+        int deadline = (int) clock + durationMilliseconds;
+
+        this.runAction(() -> this.putTriggerText(written, deadline));
     }
 
     /**
@@ -757,7 +950,16 @@ public final class MessageLines {
      * @param durationMilliseconds the display duration in milliseconds, or {@code 0}
      */
     public void writeGameMessage(byte @NotNull [] text, int durationMilliseconds) {
-        this.writeMessage(text, durationMilliseconds == 0 ? DEFAULT_DURATION_MILLISECONDS : durationMilliseconds, STYLE_GAME_MESSAGE, 0, 0);
+        long clock = this.readHostClock();
+
+        if (!this.canWriteMessage(text, clock)) {
+            return;
+        }
+
+        byte[] written = text.clone();
+        int deadline = (int) clock + (durationMilliseconds == 0 ? DEFAULT_DURATION_MILLISECONDS : durationMilliseconds);
+
+        this.runAction(() -> this.putMessage(written, deadline, STYLE_GAME_MESSAGE, 0, 0));
     }
 
     /**
@@ -766,18 +968,17 @@ public final class MessageLines {
      * @param text the message bytes without a terminator
      */
     public void writeErrorMessage(byte @NotNull [] text) {
-        this.writeMessage(text, DEFAULT_DURATION_MILLISECONDS, STYLE_GAME_MESSAGE, 0, 0);
+        this.writeGameMessage(text, DEFAULT_DURATION_MILLISECONDS);
     }
 
     /**
-     * Writes the localized placement warning with the unit name and pixel position.
+     * Writes the localized placement warning with the unit name and map pixel position.
      *
      * @param mapName   the map's name of the type ({@link Game#getUnitDisplayName}), or {@code null} for its default {@code stat_txt} name
      * @param unitType  the unit type
      * @param positionX the horizontal position the format receives
      * @param positionY the vertical position the format receives
-     * @throws UnsupportedOperationException if the localized format has a conversion other than {@code %%}, the first {@code %s} and the first two
-     *                                       {@code %d}
+     * @throws UnsupportedOperationException if the format has a conversion other than {@code %%}, the first {@code %s} and the first two {@code %d}
      */
     public void writeUnplaceable(@Nullable String mapName, int unitType, int positionX, int positionY) {
         StatusTexts texts = this.statusTexts;
@@ -824,7 +1025,7 @@ public final class MessageLines {
     }
 
     /**
-     * Writes a chat line with the sender prefix, local text style and player color. The prefix copies the sender's name without its control bytes: in
+     * Writes a chat line with the sender prefix, local text style and player colour. The prefix copies the sender's name without its control bytes: in
      * a replay's playback every byte below {@code 0x20} goes and at most {@code 0x50} bytes stay ({@link TerminatedStringUtils#copyPrintableText});
      * in a live game tab, line feed and carriage return stay and the name is cut to a {@code 0x50}-byte buffer
      * ({@link TerminatedStringUtils#cutTextWithoutControlBytes}).
@@ -844,13 +1045,14 @@ public final class MessageLines {
         }
 
         if (sender >= PlayerTable.PLAYABLE_PLAYER_SLOTS) {
-            this.writeChatLine(text, STYLE_CHAT_TEXT, 0);
+            this.writeChatLine(text, STYLE_CHAT_TEXT, 0, sender, 0, null);
 
             return;
         }
 
         byte[] name = this.replayPlayback ? TerminatedStringUtils.copyPrintableText(this.playerNames[sender], REPLAY_CHAT_NAME_LIMIT)
                                           : TerminatedStringUtils.cutTextWithoutControlBytes(this.playerNames[sender], CHAT_NAME_SIZE);
+        TextSource source = sender != this.localPlayer ? TextSource.CHAT : null;
 
         if (this.replayPlayback) {
             byte[] line = new byte[name.length + REPLAY_CHAT_PREFIX_SIZE + text.length];
@@ -860,7 +1062,7 @@ public final class MessageLines {
             line[name.length + REPLAY_CHAT_SPACE_OFFSET] = ' ';
             System.arraycopy(text, 0, line, name.length + REPLAY_CHAT_PREFIX_SIZE, text.length);
 
-            this.writeChatLine(line, STYLE_CHAT_TEXT, 0);
+            this.writeChatLine(line, STYLE_CHAT_TEXT, 0, sender, name.length + REPLAY_CHAT_PREFIX_SIZE, source);
 
             return;
         }
@@ -882,7 +1084,8 @@ public final class MessageLines {
 
         IntUnaryOperator colorSource = this.nameColors;
 
-        this.writeChatLine(line, STYLE_CHAT_TEXT, colorSource == null ? 0 : colorSource.applyAsInt(sender));
+        this.writeChatLine(line, STYLE_CHAT_TEXT, colorSource == null ? 0 : colorSource.applyAsInt(sender),
+                           sender, textOffset + CHAT_PREFIX_SIZE, source);
     }
 
     /**
@@ -895,24 +1098,31 @@ public final class MessageLines {
     public void writeWhisper(@NotNull String format, int sender, byte @NotNull [] text) {
         byte[] name = sender >= 0 && sender < this.playerNames.length ? this.playerNames[sender] : new byte[0];
 
-        this.writeWhisper(format, new String(name, StandardCharsets.UTF_8), text);
+        this.writeWhisper(format, new String(name, StandardCharsets.UTF_8), text, sender, true);
     }
 
     /**
-     * Writes a whisper line with a localized prefix that names the other player, a space and the text, all in the whisper style.
+     * Writes a whisper line of a player outside the game with a localized prefix that names the other player, a space and the text, all in
+     * the whisper style.
      *
-     * @param format the localized prefix format with one {@code %s} for the name, for example {@code "<From: %s>"} or {@code "<To: %s>"}
-     * @param name   the other player's name
-     * @param text   the text bytes
+     * @param format   the localized prefix format with one {@code %s} for the name, for example {@code "<From: %s>"} or {@code "<To: %s>"}
+     * @param name     the other player's name
+     * @param text     the text bytes
+     * @param received whether the other player sent the whisper
      */
-    public void writeWhisper(@NotNull String format, @NotNull String name, byte @NotNull [] text) {
+    public void writeWhisper(@NotNull String format, @NotNull String name, byte @NotNull [] text, boolean received) {
+        this.writeWhisper(format, name, text, NO_SENDER_SLOT, received);
+    }
+
+    private void writeWhisper(@NotNull String format, @NotNull String name, byte @NotNull [] text, int sender, boolean received) {
         byte[] prefix = format.replace("%s", name).getBytes(StandardCharsets.UTF_8);
 
-        this.writeChatLine(joinWithSeparator(prefix, text), STYLE_WHISPER, 0);
+        this.writeChatLine(joinWithSeparator(prefix, text), STYLE_WHISPER, 0, sender, prefix.length + SEPARATOR_SIZE,
+                           received ? TextSource.WHISPER : null);
     }
 
     /**
-     * Writes the localized cheat change message to the system line.
+     * Writes the localized cheat change message to the system line, after the sender's name in a multiplayer game.
      *
      * @param sender  the sender's player slot
      * @param enabled whether the stored flags are not below the previous ones
@@ -931,31 +1141,101 @@ public final class MessageLines {
             text = joinWithSeparator(this.playerNames[sender], text);
         }
 
-        if (this.hostClock == null) {
+        long clock = this.readHostClock();
+
+        if (clock == NO_HOST_CLOCK) {
             this.markUnknown("the cheat message without the host clock");
 
             return;
         }
 
-        this.writeSystemLine(text, this.hostClock.getAsInt());
+        this.writeSystemLine(text, (int) clock);
     }
 
     /**
-     * Writes a formatted chat or whisper line and reports its transmission sound and listener event.
+     * Writes a formatted chat or whisper line and reports its transmission sound and listener events.
      *
-     * @param line  the line bytes
-     * @param style the color code of the line ({@link #STYLE_CHAT_TEXT} or {@link #STYLE_WHISPER})
-     * @param color the packed {@code 0xRRGGBBAA} starting color, or {@code 0}
+     * @param line      the line bytes
+     * @param style     the colour code of the line ({@link #STYLE_CHAT_TEXT} or {@link #STYLE_WHISPER})
+     * @param color     the packed {@code 0xRRGGBBAA} starting colour, or {@code 0}
+     * @param sender    the sender slot, or {@link #NO_SENDER_SLOT} for a player outside the game
+     * @param textStart the index of the sender's text in the line
+     * @param source    the kind of the text the {@link TextListener} receives, or {@code null} for a text it does not receive
      */
-    private void writeChatLine(byte @NotNull [] line, int style, int color) {
-        this.writeMessage(line, DEFAULT_DURATION_MILLISECONDS, style, 0, color);
-        this.transmissionSounds++;
+    private void writeChatLine(byte @NotNull [] line, int style, int color, int sender, int textStart, @Nullable TextSource source) {
+        long clock = this.readHostClock();
+        boolean writable = this.canWriteMessage(line, clock);
+        int deadline = writable ? (int) clock + DEFAULT_DURATION_MILLISECONDS : 0;
 
-        ChatListener listener = this.chatListener;
+        this.runAction(() -> this.putChatLine(line, writable, deadline, style, color, sender, textStart, source));
+    }
 
-        if (listener != null) {
-            listener.onChatWritten(line, style, color);
+    /**
+     * Places a formatted chat or whisper line when it can be written, then notifies the listeners of it and counts its transmission sound, or
+     * holds its report.
+     */
+    private void putChatLine(byte @NotNull [] line, boolean writable, int deadline,
+                             int style, int color, int sender, int textStart, @Nullable TextSource source) {
+        int firstLine = this.getWriteLine();
+        int lineCount = writable ? this.putMessage(line, deadline, style, 0, color) : 0;
+        Delivery delivery = this.getDelivery();
+
+        if (delivery == Delivery.AT_ONCE) {
+            this.transmissionSounds++;
         }
+
+        if (delivery == Delivery.HELD || delivery == Delivery.AT_ONCE && (this.chatListener != null || this.textListener != null)) {
+            this.report(this.createTextReport(TextReport.Kind.CHAT, source, sender, line, style, color, textStart, firstLine, lineCount), delivery);
+        }
+    }
+
+    /**
+     * Places trigger text and reports it to the {@link TextListener}.
+     */
+    private void putTriggerText(byte @NotNull [] text, int deadline) {
+        int firstLine = this.getWriteLine();
+        int lineCount = this.putMessage(text, deadline, STYLE_TRIGGER_TEXT, TRIGGER_TEXT_FLAG, 0);
+        Delivery delivery = this.getDelivery();
+
+        if (lineCount > 0 && this.isTextHeard(delivery)) {
+            this.report(this.createTextReport(TextReport.Kind.TEXT, TextSource.TRIGGER_TEXT, NO_SENDER_SLOT, text, 0, 0, 0, firstLine, lineCount),
+                        delivery);
+        }
+    }
+
+    /**
+     * Takes the text reports that the writes inside runs of ticks held since the last call ({@link #setReporting}): every notification in writing
+     * order, then one report of each line that an EUD write changed.
+     *
+     * @return the reports
+     */
+    public @NotNull List<@NotNull TextReport> takeTextReports() {
+        for (int line = 0; line < LINE_COUNT; line++) {
+            if ((this.memoryWrittenLines & 1 << line) != 0) {
+                this.textReports.add(this.createLineReport(TextReport.Kind.LINE_MEMORY, line));
+            }
+        }
+
+        this.memoryWrittenLines = 0;
+
+        if (this.textReports.isEmpty()) {
+            return List.of();
+        }
+
+        List<TextReport> taken = List.copyOf(this.textReports);
+
+        this.textReports.clear();
+
+        return taken;
+    }
+
+    /**
+     * Clears the held text reports.
+     */
+    public void clearTextReports() {
+        this.textReports.clear();
+
+        this.memoryWrittenLines = 0;
     }
 
     /**
@@ -1003,40 +1283,30 @@ public final class MessageLines {
             throw Exceptions.newUnsupportedOperationException("Message lines need the local text layout.");
         }
 
-        int[] ends = this.layout.breakLines(text);
-        int start = 0;
+        byte[] written = text.clone();
 
-        for (int end : ends) {
-            int current = this.nextLine & BYTE_MASK;
-            int line = current < ROTATING_LINES ? current : 0;
-
-            this.nextLine = advanceLine(current);
-
-            TerminatedStringUtils.putText(text, start, end - start, this.lines, line * LINE_SIZE, LINE_SIZE);
-
-            this.deadlines[line] = deadline;
-
-            start = end;
-        }
+        this.runAction(() -> this.putText(written, deadline));
     }
 
     /**
      * Writes a localized status text to the system line, marking missing local inputs unknown.
      *
-     * @param key            the string key, or {@code null} for a numbered text
-     * @param textIdentifier the 1-based {@code stat_txt} id when {@code key} is {@code null}
+     * @param key    the string key, or {@code null} for a numbered text
+     * @param textId the 1-based {@code stat_txt} id when {@code key} is {@code null}
      */
-    public void writeStatus(@Nullable String key, int textIdentifier) {
+    public void writeStatus(@Nullable String key, int textId) {
         StatusTexts texts = this.statusTexts;
-        byte[] text = texts == null ? null : key != null ? texts.resolveKeyedText(key) : texts.resolveNumberedText(textIdentifier);
+        byte[] text = texts == null ? null : key != null ? texts.resolveKeyedText(key) : texts.resolveNumberedText(textId);
 
-        if (text == null || this.hostClock == null) {
+        long clock = this.readHostClock();
+
+        if (text == null || clock == NO_HOST_CLOCK) {
             this.markUnknown("the status line without the local display's localized texts");
 
             return;
         }
 
-        this.writeSystemLine(text, this.hostClock.getAsInt());
+        this.writeSystemLine(text, (int) clock);
     }
 
     /**
@@ -1046,22 +1316,16 @@ public final class MessageLines {
      * @param hostTicks the host tick of the write
      */
     public void writeSystemLine(byte @NotNull [] text, int hostTicks) {
-        TerminatedStringUtils.putText(text, 0, text.length, this.lines, SYSTEM_LINE * LINE_SIZE, LINE_SIZE);
+        byte[] written = text.clone();
 
-        this.deadlines[SYSTEM_LINE] = hostTicks + DEFAULT_DURATION_MILLISECONDS;
-        this.styles[SYSTEM_LINE]    = STYLE_SYSTEM_LINE;
-        this.colors[SYSTEM_LINE]    = 0;
+        this.runAction(() -> this.putSystemLine(written, hostTicks));
     }
 
     /**
      * Clears the first byte of every nonempty trigger-text line.
      */
     public void clearTriggerText() {
-        for (int line = 0; line < LINE_COUNT; line++) {
-            if (this.lines[line * LINE_SIZE] != 0 && (this.triggerFlags[line] & TRIGGER_TEXT_FLAG) != 0) {
-                this.lines[line * LINE_SIZE] = 0;
-            }
-        }
+        this.runAction(this::removeTriggerText);
     }
 
     /**
@@ -1070,10 +1334,18 @@ public final class MessageLines {
      * @param hostTicks the host clock
      */
     public void expire(int hostTicks) {
-        for (int line = 0; line < LINE_COUNT; line++) {
-            if (this.lines[line * LINE_SIZE] != 0 && hostTicks - this.deadlines[line] >= 0) {
-                this.lines[line * LINE_SIZE] = 0;
-            }
+        this.runAction(() -> this.removeExpiredLines(hostTicks));
+    }
+
+    /**
+     * Expires nonempty lines whose deadlines the host clock ({@link #setHostClock}) has passed ({@link #expire}): inside a run of a tick the host
+     * clock as the tick's first run began. Without a host clock nothing expires.
+     */
+    public void expireByHostClock() {
+        long clock = this.readHostClock();
+
+        if (clock != NO_HOST_CLOCK) {
+            this.expire((int) clock);
         }
     }
 
@@ -1088,13 +1360,116 @@ public final class MessageLines {
     }
 
     /**
-     * Stores one message byte without changing its deadline or style.
+     * Stores one message byte as an EUD write does, without changing its deadline or style. A changed byte of a rotating line or of the
+     * system line is reported to the {@link TextListener}.
      *
      * @param offset the byte offset from the first line, below {@link #LINE_COUNT} times {@link #LINE_SIZE}
      * @param value  the byte
      */
     public void writeByte(int offset, int value) {
-        this.lines[offset] = (byte) value;
+        this.runAction(() -> this.putByte(offset, value));
+    }
+
+    /**
+     * Writes the current values that the next tick reads.
+     * <p>
+     * Writes the host clock ({@link #setHostClock}).
+     *
+     * @param writer the writer of the values
+     */
+    @Override
+    public void writeMachineInputs(@NotNull StateSnapshotWriter writer) {
+        IntSupplier clock = this.hostClock;
+
+        this.tickClock         = clock == null ? NO_HOST_CLOCK : clock.getAsInt();
+        this.tickClockKnown    = true;
+        this.tickClockRecorded = true;
+
+        writer.writeLong(this.tickClock);
+    }
+
+    /**
+     * Reads values that {@link #writeMachineInputs} wrote and sets them as the values the next tick reads.
+     * <p>
+     * Reads the host clock.
+     *
+     * @param reader the reader of the values
+     * @throws IOException if the values end early or do not fit this source
+     */
+    @Override
+    public void readMachineInputs(@NotNull StateSnapshotReader reader) throws IOException {
+        this.tickClock         = reader.readLong();
+        this.tickClockKnown    = true;
+        this.tickClockRecorded = true;
+    }
+
+    /**
+     * Sets the host clock that the next run of a tick reads. Called after the tick's machine inputs were applied and before the tick runs.
+     * <p>
+     * The clock is the one the inputs wrote or read ({@link #writeMachineInputs}, {@link #readMachineInputs}), or the live host clock when they
+     * hold none, as for a rerun of a tick whose record was dropped after confirmation.
+     */
+    public void prepareTickClock() {
+        if (!this.tickClockRecorded) {
+            IntSupplier clock = this.hostClock;
+
+            this.tickClock = clock == null ? NO_HOST_CLOCK : clock.getAsInt();
+        }
+
+        this.tickClockKnown    = true;
+        this.tickClockRecorded = false;
+    }
+
+    /**
+     * Writes the local values of this part into the local section of a state snapshot.
+     * <p>
+     * Writes the bytes, deadlines, styles, colours and trigger flags of every line and the next rotating line.
+     *
+     * @param writer the writer of the snapshot
+     */
+    @Override
+    public void writeLocalSnapshot(@NotNull StateSnapshotWriter writer) {
+        writer.writeBytes(this.lines);
+        writer.writeInts(this.deadlines);
+        writer.writeInts(this.styles);
+        writer.writeInts(this.colors);
+        writer.writeBytes(this.triggerFlags);
+        writer.writeInt(this.nextLine);
+    }
+
+    /**
+     * Reads the local values of this part back from the local section of a state snapshot, replacing the current values.
+     * <p>
+     * Without reporting ({@link #setReporting}), tells the text listener that every rotating line and the system line were written
+     * ({@link TextListener#onLineWritten}). A tick that runs after the read uses the host clock of the tick's record, or the live host clock for
+     * a tick without one ({@link #prepareTickClock}).
+     *
+     * @param reader the reader of the snapshot
+     * @throws IOException if the local section ends early or its values do not fit this part
+     */
+    @Override
+    public void readLocalSnapshot(@NotNull StateSnapshotReader reader) throws IOException {
+        reader.readBytes(this.lines);
+        reader.readInts(this.deadlines);
+        reader.readInts(this.styles);
+        reader.readInts(this.colors);
+        reader.readBytes(this.triggerFlags);
+
+        this.nextLine          = reader.readInt();
+        this.tickClockKnown    = false;
+        this.tickClockRecorded = false;
+
+        TextListener listener = this.textListener;
+
+        if (listener == null || this.reporting) {
+            return;
+        }
+
+        for (int line = 0; line < ROTATING_LINES; line++) {
+            listener.onLineWritten(line);
+        }
+
+        listener.onLineWritten(SYSTEM_LINE);
     }
 
     private void markUnknown(@NotNull String reason) {
@@ -1106,32 +1481,282 @@ public final class MessageLines {
     }
 
     /**
-     * Writes an ordinary message with an optional starting color, retaining it until a color code changes it.
+     * Tests whether an ordinary message can be written: a nonempty one with the local text layout and a host clock. A missing layout or host clock
+     * marks the lines unknown.
      *
-     * @param text                 the message bytes without a terminator
-     * @param durationMilliseconds the display duration in milliseconds
-     * @param style                the style code of the first piece
-     * @param triggerFlag          the trigger flag of every written line
-     * @param color                the packed {@code 0xRRGGBBAA} starting color, or {@code 0}
+     * @param text  the message bytes without a terminator
+     * @param clock the host clock of the write, or {@link #NO_HOST_CLOCK}
+     * @return {@code true} if the message can be written, {@code false} otherwise
      */
-    private void writeMessage(byte @NotNull [] text, int durationMilliseconds, int style, int triggerFlag, int color) {
+    private boolean canWriteMessage(byte @NotNull [] text, long clock) {
         if (text.length == 0) {
-            return;
+            return false;
         }
 
-        if (this.layout == null || this.hostClock == null) {
+        if (this.layout == null || clock == NO_HOST_CLOCK) {
             this.markUnknown("a message without the local text layout or host clock");
 
+            return false;
+        }
+
+        return true;
+    }
+
+    /**
+     * Reads the host clock of a write: inside a run of a tick the host clock of the tick ({@link #prepareTickClock}), otherwise the live host
+     * clock.
+     *
+     * @return the host clock, or {@link #NO_HOST_CLOCK} without one
+     */
+    private long readHostClock() {
+        LocalActionJournal journal = this.localActions;
+
+        if (journal != null && journal.isRunning() && this.tickClockKnown) {
+            return this.tickClock;
+        }
+
+        IntSupplier clock = this.hostClock;
+
+        return clock == null ? NO_HOST_CLOCK : clock.getAsInt();
+    }
+
+    /**
+     * Runs a write through the local action journal, or applies it without one.
+     *
+     * @param action the write with its values
+     */
+    private void runAction(@NotNull LocalAction action) {
+        LocalActionJournal journal = this.localActions;
+
+        if (journal == null) {
+            action.apply();
+
             return;
         }
 
-        int deadline = this.hostClock.getAsInt() + durationMilliseconds;
-        int firstLine = this.nextLine & BYTE_MASK;
+        journal.run(action);
+    }
 
-        this.write(text, deadline);
+    /**
+     * @return how a write now notifies the listeners
+     */
+    private @NotNull Delivery getDelivery() {
+        LocalActionJournal journal = this.localActions;
 
-        int line = firstLine < ROTATING_LINES ? firstLine : 0;
-        int[] ends = this.layout.breakLines(text);
+        if (journal == null) {
+            return Delivery.AT_ONCE;
+        }
+
+        if (journal.isReplaying()) {
+            return Delivery.NONE;
+        }
+
+        return this.reporting && journal.isRunning() ? Delivery.HELD : Delivery.AT_ONCE;
+    }
+
+    /**
+     * @param delivery how the write notifies the listeners
+     * @return {@code true} if a report to the {@link TextListener} reaches anyone, {@code false} otherwise
+     */
+    private boolean isTextHeard(@NotNull Delivery delivery) {
+        return delivery == Delivery.HELD || delivery == Delivery.AT_ONCE && this.textListener != null;
+    }
+
+    /**
+     * Holds a report or delivers it to the listeners at once.
+     *
+     * @param report   the report
+     * @param delivery how the write notifies the listeners
+     */
+    private void report(@NotNull TextReport report, @NotNull Delivery delivery) {
+        if (delivery == Delivery.HELD) {
+            this.textReports.add(report);
+        } else if (delivery == Delivery.AT_ONCE) {
+            report.deliver(this.chatListener, this.textListener);
+        }
+    }
+
+    /**
+     * Reports the lines a write placed to the {@link TextListener}.
+     *
+     * @param written the rotating lines or the system line, in writing order
+     */
+    private void reportLines(int @NotNull [] written) {
+        Delivery delivery = this.getDelivery();
+
+        if (!this.isTextHeard(delivery)) {
+            return;
+        }
+
+        for (int line : written) {
+            this.report(this.createLineReport(TextReport.Kind.LINE, line), delivery);
+        }
+    }
+
+    /**
+     * Creates the report of a chat line or trigger text with the pieces the rotation still holds after the write.
+     *
+     * @return the created {@link TextReport} instance
+     */
+    private @NotNull TextReport createTextReport(@NotNull TextReport.Kind kind, @Nullable TextSource source, int sender,
+                                                 byte @NotNull [] text, int style, int color, int textStart, int firstLine, int lineCount) {
+        int pieceCount = Math.min(lineCount, ROTATING_LINES);
+        int firstPiece = lineCount - pieceCount;
+        int[] pieceLines = new int[pieceCount];
+        byte[][] pieceBytes = new byte[pieceCount][];
+        int[] pieceStyles = new int[pieceCount];
+        int[] pieceColors = new int[pieceCount];
+        int[] pieceDeadlines = new int[pieceCount];
+
+        for (int piece = 0; piece < pieceCount; piece++) {
+            int line = (firstLine + firstPiece + piece) % ROTATING_LINES;
+
+            pieceLines[piece]     = line;
+            pieceBytes[piece]     = this.getLine(line);
+            pieceStyles[piece]    = this.styles[line];
+            pieceColors[piece]    = this.colors[line];
+            pieceDeadlines[piece] = this.deadlines[line];
+        }
+
+        return new TextReport(kind, source, sender,
+                              text, style, color, textStart, firstLine, lineCount,
+                              pieceLines, pieceBytes, pieceStyles, pieceColors, pieceDeadlines);
+    }
+
+    /**
+     * Creates the report of one written or changed line with the line as its piece.
+     *
+     * @return the created {@link TextReport} instance
+     */
+    private @NotNull TextReport createLineReport(@NotNull TextReport.Kind kind, int line) {
+        byte[] bytes = this.getLine(line);
+
+        return new TextReport(kind, null, NO_SENDER_SLOT,
+                              bytes, 0, 0, 0, line, 1,
+                              new int[]{line}, new byte[][]{bytes}, new int[]{this.styles[line]}, new int[]{this.colors[line]},
+                              new int[]{this.deadlines[line]});
+    }
+
+    /**
+     * Places each text piece on the rotating lines, truncating it to the line capacity and advancing the next line, and reports the lines.
+     */
+    private void putText(byte @NotNull [] text, int deadline) {
+        TextLayout textLayout = this.layout;
+
+        if (textLayout == null) {
+            return;
+        }
+
+        this.reportLines(this.putPieces(text, textLayout.breakLines(text), deadline));
+    }
+
+    /**
+     * Places each text piece on the rotating lines, truncating it to the line capacity and advancing the next line.
+     *
+     * @param text     the message bytes without a terminator
+     * @param ends     the ascending exclusive piece ends
+     * @param deadline the host tick at which the lines expire
+     * @return the rotating line of each piece
+     */
+    private int @NotNull [] putPieces(byte @NotNull [] text, int @NotNull [] ends, int deadline) {
+        int[] written = new int[ends.length];
+        int start = 0;
+
+        for (int piece = 0; piece < ends.length; piece++) {
+            int current = this.nextLine & BYTE_MASK;
+            int line = current < ROTATING_LINES ? current : 0;
+
+            this.nextLine = advanceLine(current);
+
+            TerminatedStringUtils.putText(text, start, ends[piece] - start, this.lines, line * LINE_SIZE, LINE_SIZE);
+
+            this.deadlines[line] = deadline;
+            written[piece]       = line;
+
+            start = ends[piece];
+        }
+
+        return written;
+    }
+
+    /**
+     * Places text on the system line with the default expiry duration and reports it.
+     */
+    private void putSystemLine(byte @NotNull [] text, int hostTicks) {
+        TerminatedStringUtils.putText(text, 0, text.length, this.lines, SYSTEM_LINE * LINE_SIZE, LINE_SIZE);
+
+        this.deadlines[SYSTEM_LINE] = hostTicks + DEFAULT_DURATION_MILLISECONDS;
+        this.styles[SYSTEM_LINE]    = STYLE_SYSTEM_LINE;
+        this.colors[SYSTEM_LINE]    = 0;
+
+        this.reportLines(new int[]{SYSTEM_LINE});
+    }
+
+    private void putNextLine(int value) {
+        this.nextLine = value & BYTE_MASK;
+    }
+
+    private void removeTriggerText() {
+        for (int line = 0; line < LINE_COUNT; line++) {
+            if (this.lines[line * LINE_SIZE] != 0 && (this.triggerFlags[line] & TRIGGER_TEXT_FLAG) != 0) {
+                this.lines[line * LINE_SIZE] = 0;
+            }
+        }
+    }
+
+    private void removeExpiredLines(int hostTicks) {
+        for (int line = 0; line < LINE_COUNT; line++) {
+            if (this.lines[line * LINE_SIZE] != 0 && hostTicks - this.deadlines[line] >= 0) {
+                this.lines[line * LINE_SIZE] = 0;
+            }
+        }
+    }
+
+    /**
+     * Stores one message byte and reports a changed byte of a rotating line or of the system line: at once, or held as one report of the line
+     * per tick ({@link #takeTextReports()}).
+     */
+    private void putByte(int offset, int value) {
+        byte previous = this.lines[offset];
+
+        this.lines[offset] = (byte) value;
+
+        int line = offset / LINE_SIZE;
+
+        if (previous == (byte) value || line >= ROTATING_LINES && line != SYSTEM_LINE) {
+            return;
+        }
+
+        Delivery delivery = this.getDelivery();
+        TextListener listener = this.textListener;
+
+        if (delivery == Delivery.HELD) {
+            this.memoryWrittenLines |= 1 << line;
+        } else if (delivery == Delivery.AT_ONCE && listener != null) {
+            listener.onLineMemoryWritten(line);
+        }
+    }
+
+    /**
+     * Places an ordinary message with an optional starting colour, retaining it until a colour code changes it, and reports the placed lines.
+     *
+     * @param text        the message bytes without a terminator
+     * @param deadline    the host tick at which the lines expire
+     * @param style       the style code of the first piece
+     * @param triggerFlag the trigger flag of every written line
+     * @param color       the packed {@code 0xRRGGBBAA} starting colour, or {@code 0}
+     * @return the number of pieces written, {@code 0} without the local text layout
+     */
+    private int putMessage(byte @NotNull [] text, int deadline, int style, int triggerFlag, int color) {
+        TextLayout textLayout = this.layout;
+
+        if (textLayout == null) {
+            return 0;
+        }
+
+        int[] ends = textLayout.breakLines(text);
+        int line = this.getWriteLine();
+        int[] written = this.putPieces(text, ends, deadline);
         int pieceStyle = style;
         int pieceColor = color;
         int start = 0;
@@ -1143,20 +1768,7 @@ public final class MessageLines {
 
             line = advanceLine(line);
 
-            int nextStyle = pieceStyle;
-
-            for (int colorIndex = end - 1; colorIndex >= start; colorIndex--) {
-                int code = text[colorIndex] & BYTE_MASK;
-
-                if (code >= FIRST_COLOR_RANGE_START && code <= FIRST_COLOR_RANGE_END ||
-                    code >= SECOND_COLOR_RANGE_START && code <= SECOND_COLOR_RANGE_END ||
-                    code >= THIRD_COLOR_RANGE_START && code <= THIRD_COLOR_RANGE_END ||
-                    code >= FOURTH_COLOR_RANGE_START && code <= FOURTH_COLOR_RANGE_END) {
-                    nextStyle = code;
-
-                    break;
-                }
-            }
+            int nextStyle = findNextPieceStyle(text, start, end, pieceStyle);
 
             if (nextStyle != pieceStyle) {
                 pieceColor = 0;
@@ -1165,5 +1777,9 @@ public final class MessageLines {
             pieceStyle = nextStyle;
             start      = end;
         }
+
+        this.reportLines(written);
+
+        return ends.length;
     }
 }

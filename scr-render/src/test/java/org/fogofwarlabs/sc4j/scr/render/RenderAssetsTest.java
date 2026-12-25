@@ -4,10 +4,10 @@ import org.fogofwarlabs.sc4j.base.binary.LittleEndianUtils;
 import org.fogofwarlabs.sc4j.scr.content.ScrUnitIds;
 import org.fogofwarlabs.sc4j.scr.core.test.ExternalInput;
 import org.fogofwarlabs.sc4j.scr.core.test.RequiresInstallation;
+import org.fogofwarlabs.sc4j.scr.core.test.TestWorkUtils;
 import org.fogofwarlabs.sc4j.scr.data.format.casc.CascStorage;
 import org.fogofwarlabs.sc4j.scr.data.format.dat.UnitsDat;
 import org.fogofwarlabs.sc4j.scr.data.format.terrain.TerrainTileset;
-import org.fogofwarlabs.sc4j.scr.data.resource.ScrResourceProvider;
 import org.fogofwarlabs.sc4j.scr.data.resource.importer.PcxSheetUtils;
 import org.fogofwarlabs.sc4j.scr.data.resource.importer.TilesetGraphicsUtils;
 import org.jetbrains.annotations.NotNull;
@@ -19,7 +19,7 @@ import java.util.Arrays;
 import java.util.stream.IntStream;
 
 /**
- * Checks the terrain tile decoding, the player palette remapping, the installed image, creep edge and lighting table loading and the classic frame
+ * Checks the terrain tile decoding, the player palette remapping, the installed image, creep edge and lighting table loading and the SD frame
  * placement of {@link RenderAssets}.
  */
 final class RenderAssetsTest {
@@ -28,11 +28,11 @@ final class RenderAssetsTest {
      */
     private static final int GROUP_TILES = 16;
     /**
-     * The CV5 groups a tile identifier can reference.
+     * The CV5 groups a tile ID can reference.
      */
     private static final int GROUP_COUNT = 2048;
     /**
-     * The last CV5 group and the last variant a tile identifier can reference.
+     * The last CV5 group and the last variant a tile ID can reference.
      */
     private static final int LAST_GROUP = GROUP_COUNT - 1;
     private static final int LAST_VARIANT = GROUP_TILES - 1;
@@ -40,6 +40,7 @@ final class RenderAssetsTest {
      * The palette indices of a decoded terrain tile: {@code 32x32}.
      */
     private static final int TILE_PIXELS = 1024;
+
     /**
      * A VX4EX mini-tile reference to VR4 record {@code 1} ({@code 1 << 1}) and the same with the horizontal mirror bit.
      */
@@ -53,6 +54,7 @@ final class RenderAssetsTest {
      * The palette index that fills the VR4 records of the group reference case.
      */
     private static final int FILLED_PIXEL_INDEX = 42;
+
     /**
      * The {@code game/tunit.pcx} header size: the run-length data starts here.
      */
@@ -77,6 +79,7 @@ final class RenderAssetsTest {
      * A PCX run byte of length {@code 0}.
      */
     private static final byte PCX_EMPTY_RUN = (byte) 192;
+
     /**
      * The palette index that every player remaps indices {@code 8..15} to.
      */
@@ -108,6 +111,7 @@ final class RenderAssetsTest {
      * The shift of the vertical offset in a packed frame map offset.
      */
     private static final int MAP_OFFSET_VERTICAL_SHIFT = 16;
+
     /**
      * The Jungle tileset, the frames of its creep GRP, the columns of a lighting table, the lighting table of {@code bfire} and its rows.
      */
@@ -116,6 +120,7 @@ final class RenderAssetsTest {
     private static final int LIGHTING_TABLE_COLUMNS = 256;
     private static final int BFIRE_TABLE = 2;
     private static final int BFIRE_ROWS = 40;
+
     /**
      * The Marine shadow image and the checked frames of the Marine and its shadow.
      */
@@ -152,6 +157,7 @@ final class RenderAssetsTest {
 
         // A reference byte above the mirror bit points past the VR4 records.
         tiles[RenderAssets.VX4EX_RECORD_SIZE + MINI_TILE_REFERENCE_THIRD_BYTE] = MINI_TILE_ONE;
+
         Assertions.assertThrows(IOException.class,
                                 () -> RenderAssets.decodeTile(groups, TilesetGraphicsUtils.createTileGraphics(tiles, pixels), variant));
     }
@@ -208,6 +214,7 @@ final class RenderAssetsTest {
         byte[] groups = new byte[TerrainTileset.CV5_RECORD_SIZE];
 
         groups[TerrainTileset.CV5_MEGATILES_OFFSET] = 1;
+
         Assertions.assertThrows(IOException.class,
                                 () -> RenderAssets.decodeTile(groups,
                                                               TilesetGraphicsUtils.createTileGraphics(new byte[RenderAssets.VX4EX_RECORD_SIZE],
@@ -231,6 +238,7 @@ final class RenderAssetsTest {
         playerColors[PCX_MAXIMUM_X_OFFSET]      = PCX_MAXIMUM_X;
         playerColors[PCX_PLANE_COUNT_OFFSET]    = PCX_PLANE_COUNT;
         playerColors[PCX_BYTES_PER_LINE_OFFSET] = PCX_BYTES_PER_LINE;
+
         Arrays.fill(playerColors, PCX_HEADER_SIZE, playerColors.length, (byte) REMAPPED_INDEX);
 
         byte[] decoded = RenderAssets.createPalette(TilesetGraphicsUtils.createPalette(palette), PcxSheetUtils.createSheet(playerColors));
@@ -243,6 +251,7 @@ final class RenderAssetsTest {
 
         // A run byte at the end of the row has no value byte.
         playerColors[PCX_HEADER_SIZE] = PCX_EMPTY_RUN;
+
         Assertions.assertThrows(IOException.class,
                                 () -> RenderAssets.createPalette(TilesetGraphicsUtils.createPalette(palette),
                                                                  PcxSheetUtils.createSheet(playerColors)));
@@ -262,13 +271,13 @@ final class RenderAssetsTest {
                 ScrUnitIds.RESOURCE_VESPENE_GEYSER
         };
 
-        try (CascStorage storage = CascStorage.open(ExternalInput.INSTALLATION.getPath())) {
+        try (CascStorage storage = CascStorage.open(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute())) {
             for (int tilesetIndex = 0; tilesetIndex < names.length; tilesetIndex++) {
-                RenderAssets assets = RenderAssets.load(ScrResourceProvider.borrow(storage), tilesetIndex);
+                RenderAssets assets = RenderInstallationTestUtils.loadAssets(storage, tilesetIndex);
                 int groupCount = storage.readFile("tileset/" + names[tilesetIndex] + ".cv5").length / TerrainTileset.CV5_RECORD_SIZE;
 
-                for (int tileIdentifier = 0; tileIdentifier < groupCount * GROUP_TILES; tileIdentifier++) {
-                    Assertions.assertEquals(TILE_PIXELS, assets.decodeTile(tileIdentifier).length);
+                for (int tileId = 0; tileId < groupCount * GROUP_TILES; tileId++) {
+                    Assertions.assertEquals(TILE_PIXELS, assets.decodeTile(tileId).length);
                 }
 
                 if (tilesetIndex == 0) {
@@ -313,8 +322,8 @@ final class RenderAssetsTest {
     @RequiresInstallation
     @Test
     void is_previous_frame_repeated_should_find_the_repeated_classic_direction_frames() throws IOException {
-        try (CascStorage storage = CascStorage.open(ExternalInput.INSTALLATION.getPath())) {
-            RenderAssets assets = RenderAssets.load(ScrResourceProvider.borrow(storage), BADLANDS_TILESET);
+        try (CascStorage storage = CascStorage.open(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute())) {
+            RenderAssets assets = RenderInstallationTestUtils.loadAssets(storage, BADLANDS_TILESET);
 
             // The Zergling GRP has one frame for every two directions: odd frames of a 17-frame set repeat the one before.
             Assertions.assertTrue(!assets.isPreviousFrameRepeated(ZERGLING, 0));
@@ -328,8 +337,8 @@ final class RenderAssetsTest {
     @RequiresInstallation
     @Test
     void nydus_canal_shadow_is_placed_at_its_classic_map_position() throws IOException {
-        try (CascStorage storage = CascStorage.open(ExternalInput.INSTALLATION.getPath())) {
-            RenderAssets assets = RenderAssets.load(ScrResourceProvider.borrow(storage), BADLANDS_TILESET);
+        try (CascStorage storage = CascStorage.open(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute())) {
+            RenderAssets assets = RenderInstallationTestUtils.loadAssets(storage, BADLANDS_TILESET);
 
             // 128x128 canvas, frame 0 at (27, 36), 53x56.
             int offset = assets.getFrameMapOffset(NYDUS_CANAL_SHADOW, 0, false);
@@ -345,11 +354,12 @@ final class RenderAssetsTest {
     @RequiresInstallation
     @Test
     void render_assets_load_creep_edges_lighting_tables_and_even_sized_marine_frames() throws IOException {
-        try (CascStorage storage = CascStorage.open(ExternalInput.INSTALLATION.getPath())) {
-            RenderAssets assets = RenderAssets.load(ScrResourceProvider.borrow(storage), JUNGLE_TILESET);
+        try (CascStorage storage = CascStorage.open(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute())) {
+            RenderAssets assets = RenderInstallationTestUtils.loadAssets(storage, JUNGLE_TILESET);
             byte[] palette = assets.copyPalette();
 
             palette[0] ^= 1;
+
             Assertions.assertFalse(Arrays.equals(palette, assets.copyPalette()), "the palette is a copy");
             Assertions.assertEquals(CREEP_EDGE_FRAME_COUNT, assets.getCreepEdgeFrameCount());
 

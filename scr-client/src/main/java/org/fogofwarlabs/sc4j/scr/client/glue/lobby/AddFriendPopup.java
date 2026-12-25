@@ -1,7 +1,7 @@
 package org.fogofwarlabs.sc4j.scr.client.glue.lobby;
 
-import org.fogofwarlabs.sc4j.engine.net.beaconlink.community.PlayerPresence;
-import org.fogofwarlabs.sc4j.engine.net.beaconlink.community.chat.ChannelChat;
+import org.fogofwarlabs.sc4j.beaconlink.api.community.PlayerPresence;
+import org.fogofwarlabs.sc4j.beaconlink.chat.ChannelChat;
 import org.fogofwarlabs.sc4j.scr.client.glue.GlueCanvas;
 import org.fogofwarlabs.sc4j.scr.client.glue.GlueContext;
 import org.fogofwarlabs.sc4j.scr.client.glue.OwnText;
@@ -12,21 +12,24 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Adds a Beacon.Link friend over the channel chat on the install's add-friend popup ({@code gluBattlenetAddFriendPopup}): the suggested
- * friends (the channel's members who are not friends yet) in a group that folds open or shut at its label, the install's "or" between two
+ * Adds a Beacon.Link friend over the channel chat on the installed add-friend dialog ({@code gluBattlenetAddFriendPopup}): the suggested
+ * friends (the channel's members who are not friends yet) in a group that folds open or shut at its label, the installed "or" between two
  * lines, and a name input ({@code Name#tag}). A pressed member fills the input, a double press adds the member; Ok adds the typed player and
  * Cancel closes the popup.
  */
 final class AddFriendPopup extends BeaconLinkPopup {
     private static final @NotNull String DIALOG = "gluBattlenetAddFriendPopup";
+
     private static final int OK = 92;
     private static final int CANCEL = 93;
+
     /**
      * The most characters of a typed tagged name.
      */
     private static final int NAME_LENGTH = 48;
+
     /**
-     * The install's texts: the page's title, the suggested friends' group, the word between the list and the input, Ok and Cancel.
+     * The installed texts: the page's title, the suggested friends' group, the word between the list and the input, Ok and Cancel.
      */
     private static final @NotNull String TITLE_KEY = "bnet118_addFriendPopup_title";
     private static final @NotNull String SUGGESTED_KEY = "bnet119_addFriendPopup_suggestFriend";
@@ -40,7 +43,7 @@ final class AddFriendPopup extends BeaconLinkPopup {
     private static final int GROUP_ROW = 0;
 
     /**
-     * Creates an {@link AddFriendPopup} instance with the install's labels.
+     * Creates an {@link AddFriendPopup} instance with the installed labels.
      *
      * @param glueContext   the shared services
      * @param paletteFolder the palette folder of the chat screen
@@ -66,7 +69,7 @@ final class AddFriendPopup extends BeaconLinkPopup {
      * Creates an {@link AddFriendPopup} instance.
      *
      * @param paletteFolder the palette folder of the chat screen
-     * @param locale        the install locale of the texts, for example {@code koKR}
+     * @param locale        the locale of the texts, for example {@code koKR}
      * @param okLabel       the Ok button's label
      * @param cancelLabel   the Cancel button's label
      * @param chat          the channel chat
@@ -144,6 +147,7 @@ final class AddFriendPopup extends BeaconLinkPopup {
     int getRowCount() {
         return this.expanded ? this.getSuggested().size() + 1 : 1;
     }
+
 
     /**
      * Draws a list row.

@@ -19,13 +19,15 @@ import java.util.zip.DataFormatException;
 import java.util.zip.Inflater;
 
 /**
- * Tests replay encoding with synthetic command streams and native SC:R recordings.
+ * Tests replay encoding with synthetic command streams and native replays.
  */
 final class ReplayWriterTest {
     private static final int FIRST_COMMAND_FRAME = 3;
     private static final int SECOND_COMMAND_FRAME = 5;
     private static final int REPEATED_COMMAND_FRAME = 9;
     private static final int RIGHT_CLICK_PAYLOAD_SIZE = 11;
+    private static final int RIGHT_CLICK_COMMAND_COUNT = 30;
+
     private static final int SYNTHETIC_ENGINE = 1;
     private static final int SYNTHETIC_FRAME_COUNT = 10;
     private static final int SYNTHETIC_RANDOM_SEED = 1234;
@@ -33,12 +35,24 @@ final class ReplayWriterTest {
     private static final int SYNTHETIC_GAME_TYPE = 2;
     private static final int SYNTHETIC_GAME_SUBTYPE = 1;
     private static final int SYNTHETIC_BUILD_NUMBER = 13515;
-    private static final int LONG_NAME_SLOT = 1;
+    /**
+     * The unit capacity of the current limits the synthetic replay records.
+     */
+    private static final int CURRENT_UNIT_CAPACITY = 3400;
     /**
      * The speed override selector a written replay keeps.
      */
     private static final int SPEED_OVERRIDE_INDEX = 3;
-    private static final int SPLIT_NAME_SLOT = 2;
+
+    /**
+     * The room slot races of a team game of four teams: Protoss and Terran in the first team, Zerg in the second and fourth, Terran in the third.
+     */
+    private static final int @NotNull [] TEAM_SLOT_RACES = {2, 1, 0, 0, 1, 1, 0, 0};
+    /**
+     * A race outside a byte.
+     */
+    private static final int INVALID_RACE = 0x100;
+
     /**
      * The size of the large mod section: many chunks, the last one partly filled, half of them random and half compressible.
      */
@@ -54,21 +68,19 @@ final class ReplayWriterTest {
     private static final int EXTENSION_HEADER_SIZE = 2 * Integer.BYTES;
     private static final int ZLIB_HEADER_BYTE = 0x78;
     private static final int CHUNK_SIZE = 0x2000;
+
     private static final int COMMAND_SECTION_INDEX = 3;
     private static final int NAME_SECTION_INDEX = 6;
-    private static final int RIGHT_CLICK_COMMAND_COUNT = 30;
     private static final @NotNull String SKIN_TAG = "SKIN";
     private static final @NotNull String CUSTOM_COLORS_TAG = "CCLR";
-    /**
-     * The unit capacity of the current limits the synthetic replay records.
-     */
-    private static final int CURRENT_UNIT_CAPACITY = 3400;
 
     /**
      * The size of one record of the name section.
      */
     private static final int NAME_RECORD_SIZE = 0x60;
     private static final int NAME_COUNT = 12;
+    private static final int LONG_NAME_SLOT = 1;
+    private static final int SPLIT_NAME_SLOT = 2;
     /**
      * A name holding {@code a} and the first two UTF-8 bytes of a Hangul character, as a name cut inside a character holds
      * them.
@@ -148,6 +160,32 @@ final class ReplayWriterTest {
         return output.toByteArray();
     }
 
+    private static byte @NotNull [] createLargeModSection() {
+        byte[] data = new byte[LARGE_MOD_SECTION_SIZE];
+        Random random = new Random(MOD_SECTION_SEED);
+        byte[] noise = new byte[LARGE_MOD_SECTION_SIZE / 2];
+
+        random.nextBytes(noise);
+        System.arraycopy(noise, 0, data, 0, noise.length);
+
+        for (int index = noise.length; index < data.length; index++) {
+            data[index] = (byte) (index % Byte.SIZE);
+        }
+
+        return data;
+    }
+
+    private static @NotNull ReplayWriter createSyntheticWriter() throws IOException {
+        byte[] header = new ReplayHeaderBuilder().setEngine(SYNTHETIC_ENGINE)
+                                                 .setMapSize(SYNTHETIC_MAP_SIZE, SYNTHETIC_MAP_SIZE)
+                                                 .setGameType(SYNTHETIC_GAME_TYPE, SYNTHETIC_GAME_SUBTYPE)
+                                                 .build();
+
+        return new ReplayWriter(header, new byte[0], new byte[]{1}, ReplayWriter.encodeNames(new byte[NAME_COUNT][0]),
+                                new byte[ReplayWriter.SKIN_SIZE], ReplayWriter.CURRENT_LIMITS, ReplayWriter.CURRENT_FIX_FLAGS,
+                                new byte[ReplayWriter.CUSTOM_COLORS_SIZE], ReplayWriter.encodeVersionBlock(SYNTHETIC_BUILD_NUMBER, 0), SPEED_OVERRIDE_INDEX);
+    }
+
 
     @Test
     void write_should_rewrite_recorded_replays_byte_for_byte() throws IOException {
@@ -180,6 +218,7 @@ final class ReplayWriterTest {
                                               replay.getGameVersion().getBlock()).write();
 
             Assertions.assertArrayEquals(original, written, name);
+
             checked++;
         }
 
@@ -313,8 +352,10 @@ final class ReplayWriterTest {
         byte[] expected = new byte[NAME_COUNT * NAME_RECORD_SIZE];
 
         Arrays.fill(longName, LONG_NAME_BYTE);
+
         names[LONG_NAME_SLOT]  = longName;
         names[SPLIT_NAME_SLOT] = SPLIT_NAME;
+
         Arrays.fill(expected, NAME_RECORD_SIZE, SPLIT_NAME_SLOT * NAME_RECORD_SIZE - 1, LONG_NAME_BYTE);
         System.arraycopy(SPLIT_NAME, 0, expected, SPLIT_NAME_SLOT * NAME_RECORD_SIZE, SPLIT_NAME.length);
 
@@ -368,30 +409,24 @@ final class ReplayWriterTest {
         Assertions.assertArrayEquals(Arrays.copyOf(withOverride, plain.length), plain, "the section follows the native sections");
     }
 
-    private static byte @NotNull [] createLargeModSection() {
-        byte[] data = new byte[LARGE_MOD_SECTION_SIZE];
-        Random random = new Random(MOD_SECTION_SEED);
-        byte[] noise = new byte[LARGE_MOD_SECTION_SIZE / 2];
+    @Test
+    void set_team_slot_races_should_keep_the_races_in_their_section_and_write_no_section_without_them() throws IOException {
+        byte[] plain = createSyntheticWriter().write();
+        ReplayWriter writer = createSyntheticWriter();
 
-        random.nextBytes(noise);
-        System.arraycopy(noise, 0, data, 0, noise.length);
+        writer.setTeamSlotRaces(TEAM_SLOT_RACES);
 
-        for (int index = noise.length; index < data.length; index++) {
-            data[index] = (byte) (index % Byte.SIZE);
-        }
+        byte[] file = writer.write();
+        ReplayFile parsed = ReplayFile.parse(file);
 
-        return data;
-    }
-
-    private static @NotNull ReplayWriter createSyntheticWriter() throws IOException {
-        byte[] header = new ReplayHeaderBuilder().setEngine(SYNTHETIC_ENGINE)
-                                                 .setMapSize(SYNTHETIC_MAP_SIZE, SYNTHETIC_MAP_SIZE)
-                                                 .setGameType(SYNTHETIC_GAME_TYPE, SYNTHETIC_GAME_SUBTYPE)
-                                                 .build();
-
-        return new ReplayWriter(header, new byte[0], new byte[]{1}, ReplayWriter.encodeNames(new byte[NAME_COUNT][0]),
-                                new byte[ReplayWriter.SKIN_SIZE], ReplayWriter.CURRENT_LIMITS, ReplayWriter.CURRENT_FIX_FLAGS,
-                                new byte[ReplayWriter.CUSTOM_COLORS_SIZE], ReplayWriter.encodeVersionBlock(SYNTHETIC_BUILD_NUMBER, 0), SPEED_OVERRIDE_INDEX);
+        Assertions.assertNull(ReplayFile.parse(plain).getTeamSlotRaces());
+        Assertions.assertArrayEquals(TEAM_SLOT_RACES, parsed.getTeamSlotRaces());
+        Assertions.assertEquals(SPEED_OVERRIDE_INDEX, parsed.getSpeedOverrideIndex());
+        Assertions.assertArrayEquals(Arrays.copyOf(file, plain.length), plain, "the section follows the native sections");
+        Assertions.assertFalse(ReplayFile.isModSectionTag("XTSR"), "no mod section takes the tag");
+        Assertions.assertThrows(IllegalArgumentException.class,
+                                () -> writer.setTeamSlotRaces(Arrays.copyOf(TEAM_SLOT_RACES, TEAM_SLOT_RACES.length - 1)));
+        Assertions.assertThrows(IllegalArgumentException.class, () -> writer.setTeamSlotRaces(new int[]{INVALID_RACE, 0, 0, 0, 0, 0, 0, 0}));
     }
 
     @Test
@@ -444,6 +479,7 @@ final class ReplayWriterTest {
         ReplayWriter writer = createSyntheticWriter();
 
         new Random(MOD_SECTION_SEED).nextBytes(data);
+
         writer.addModSection(SMALL_MOD_SECTION_TAG, data);
 
         byte[] file = writer.write();

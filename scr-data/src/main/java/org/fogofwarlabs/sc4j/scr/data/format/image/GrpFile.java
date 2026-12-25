@@ -11,21 +11,24 @@ import java.util.Collections;
 import java.util.List;
 
 /**
- * Represents a parsed StarCraft GRP sprite file.
+ * Represents a parsed GRP, the SD frame file of an image.
  * <p>
- * This parser decodes the standard scanline RLE format used by unit and sprite GRPs. Palette indices are returned unchanged;
- * palette lookup and rendering belong to the renderer module.
+ * Frames use the scanline RLE format of unit and sprite GRPs and decode to unchanged palette indices.
  */
 public final class GrpFile {
     private static final int BYTE_MASK = 0xFF;
+    private static final long DWORD_MASK = 0xFFFFFFFFL;
+
     private static final int HEADER_SIZE = 6;
     private static final int WIDTH_OFFSET = 2;
     private static final int HEIGHT_OFFSET = 4;
+
     private static final int FRAME_HEADER_SIZE = 8;
     private static final int FRAME_Y_OFFSET = 1;
     private static final int FRAME_WIDTH_OFFSET = 2;
     private static final int FRAME_HEIGHT_OFFSET = 3;
     private static final int FRAME_DATA_OFFSET = 4;
+
     private static final int LINE_OFFSET_SIZE = 2;
 
     /**
@@ -40,9 +43,9 @@ public final class GrpFile {
      * The packet type of a run of literal palette indices.
      */
     private static final int PACKET_LITERAL = 0x00;
+
     private static final int TRANSPARENT_COUNT_MASK = 0x7F;
     private static final int COUNT_MASK = 0x3F;
-    private static final long DWORD_MASK = 0xFFFFFFFFL;
 
     /**
      * Represents a decoded GRP frame on its full canvas.
@@ -158,11 +161,10 @@ public final class GrpFile {
     }
 
     /**
-     * Creates a {@link GrpFile} instance from GRP bytes whose frame data offsets count from a base: {@code 0} for a file, the address of the
-     * first byte for a GRP in memory, whose offsets are absolute addresses.
+     * Creates a {@link GrpFile} instance from GRP bytes whose frame data offsets count from the given base.
      *
      * @param data the GRP bytes
-     * @param base the unsigned base the frame data offsets count from
+     * @param base the unsigned base of the frame data offsets: {@code 0} for a file, the address of the first byte for a GRP in memory
      * @return the created {@link GrpFile} instance
      * @throws IOException if the GRP header or frame table is malformed
      */
@@ -187,6 +189,7 @@ public final class GrpFile {
 
     private final byte @NotNull [] data;
     private final long base;
+
     private final int frameCount;
 
     private final int width;
@@ -205,8 +208,9 @@ public final class GrpFile {
      * @param frameTableOffset the frame table offset
      */
     private GrpFile(byte @NotNull [] data, int base, int frameCount, int width, int height, int frameTableOffset) {
-        this.data       = data;
-        this.base       = base & DWORD_MASK;
+        this.data = data;
+        this.base = base & DWORD_MASK;
+
         this.frameCount = frameCount;
 
         this.width  = width;
@@ -280,14 +284,15 @@ public final class GrpFile {
     }
 
     /**
-     * Tests compressed-run coverage at a frame-relative point.
-     * A point exactly at a run's end belongs to that run; palette index zero remains opaque.
+     * Tests whether the compressed run at a frame-relative point is opaque.
+     * A point at a run's end belongs to that run; palette index {@code 0} is opaque.
      *
      * @param frameIndex the frame index
      * @param positionX  the frame-relative horizontal point
      * @param positionY  the frame-relative scanline
      * @return {@code true} if the selected run is opaque, {@code false} otherwise
-     * @throws IOException if the compressed scanline is malformed
+     * @throws IOException               if the compressed scanline is malformed
+     * @throws IndexOutOfBoundsException if the frame index is outside the file
      */
     public boolean isFramePointCovered(int frameIndex, int positionX, int positionY) throws IOException {
         if (positionX < 0 || positionY < 0 || positionX >= this.getFrameWidth(frameIndex) || positionY >= this.getFrameHeight(frameIndex)) {

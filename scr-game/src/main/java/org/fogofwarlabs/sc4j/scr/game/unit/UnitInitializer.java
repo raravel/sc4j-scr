@@ -1,13 +1,10 @@
 package org.fogofwarlabs.sc4j.scr.game.unit;
 
 import org.fogofwarlabs.sc4j.base.exception.Exceptions;
-import org.fogofwarlabs.sc4j.engine.content.modifier.Stat;
-import org.fogofwarlabs.sc4j.engine.content.type.ContentType;
-import org.fogofwarlabs.sc4j.engine.movement.MovementFlags;
-import org.fogofwarlabs.sc4j.scr.content.ScrOrderIds;
-import org.fogofwarlabs.sc4j.scr.content.ScrTechIds;
-import org.fogofwarlabs.sc4j.scr.content.ScrUnitIds;
-import org.fogofwarlabs.sc4j.scr.content.ScrUpgradeIds;
+import org.fogofwarlabs.sc4j.engine.content.type.Stat;
+import org.fogofwarlabs.sc4j.engine.content.type.TypeRegistry;
+import org.fogofwarlabs.sc4j.engine.entity.UnitLifecycleState;
+import org.fogofwarlabs.sc4j.scr.content.*;
 import org.fogofwarlabs.sc4j.scr.data.format.iscript.IscriptFile;
 import org.fogofwarlabs.sc4j.scr.data.format.iscript.IscriptHeader;
 import org.fogofwarlabs.sc4j.scr.data.type.ScrFlingyTypeView;
@@ -15,6 +12,7 @@ import org.fogofwarlabs.sc4j.scr.data.type.ScrUnitTypeView;
 import org.fogofwarlabs.sc4j.scr.data.type.constant.UnitTypeFlags;
 import org.fogofwarlabs.sc4j.scr.game.modifier.ScrMaximumEnergyModifier;
 import org.fogofwarlabs.sc4j.scr.game.modifier.ScrSpeedModifier;
+import org.fogofwarlabs.sc4j.scr.game.movement.FlingyMovementFlags;
 import org.fogofwarlabs.sc4j.scr.game.movement.MovementStates;
 import org.fogofwarlabs.sc4j.scr.game.movement.UnitSpeed;
 import org.fogofwarlabs.sc4j.scr.game.player.PlayerTable;
@@ -30,10 +28,10 @@ import org.jetbrains.annotations.NotNull;
 import java.io.IOException;
 
 /**
- * Initializes a unit slot for {@link UnitStorageConstructor#create}: typed motion, role, order and path state, the sprite and its script.
+ * Initializes a unit slot as a new unit of a type for {@link UnitStorageConstructor#create}: its motion, role, order and path state, its sprite
+ * and the first run of its iscript.
  * <p>
- * The caller supplies the free unit slot. Success here does not commit the allocation, complete the unit creation, place the unit, or initialize a
- * replay world.
+ * The caller supplies a free unit slot; allocation, completion and placement are separate steps.
  */
 public final class UnitInitializer implements UnitEnergyLimits {
     /**
@@ -102,6 +100,49 @@ public final class UnitInitializer implements UnitEnergyLimits {
     }
 
     /**
+     * Gives the stand-in unit ({@link UnitPool#acquireScratch()}) the state a new unit of the type has when it is placed, as far as the placement
+     * rules read it: position {@code (0, 0)}, the native unit field outside the unit pool columns ({@link Unit#clearStorage()}), the unit type, the
+     * status flags the initialization sets from the type ({@link #initialize}) and the ground elevation path flag of the type's elevation. The other
+     * unit pool columns keep their defaults. The engine owner, type, type index, lifecycle state and release time keep the values of a new slot (no
+     * owner, no type, {@link UnitLifecycleState#REMOVED}): only the engine unit lifecycle writes them, and the stand-in unit never enters it.
+     *
+     * @param units    the unit type table
+     * @param unit     the stand-in unit
+     * @param unitType the unit type
+     */
+    public static void prepareStandIn(@NotNull ScrUnitTypeView units, @NotNull Unit unit, int unitType) {
+        unit.clearStorage();
+
+        unit.setUnitId(unitType);
+        unit.setStatus(applyTypeStatus(units, unitType, unitType, 0));
+        unit.setPathCollisionFlags(0);
+        updateGroundElevationPathFlag(unit, units.getElevationLevel(unitType));
+    }
+
+    /**
+     * Sets the status flags that a unit's type gives it: grounded building, flying and turning from the {@code units.dat} flags of the requested
+     * type, moving from those of the current type, the ground-unit status of a unit that does not fly, and the no-collide status of a
+     * collision-free current type.
+     *
+     * @param units       the unit type table
+     * @param unitType    the requested unit type
+     * @param currentType the unit's current type
+     * @param status      the status before
+     * @return the status after
+     */
+    private static int applyTypeStatus(@NotNull ScrUnitTypeView units, int unitType, int currentType, int status) {
+        int abilities = units.getFlags(unitType);
+
+        status = status & ~UnitStatusFlags.GROUNDED_BUILDING | abilities << GROUNDED_BUILDING_SHIFT & UnitStatusFlags.GROUNDED_BUILDING;
+        status = status & ~UnitStatusFlags.FLYING | abilities & UnitStatusFlags.FLYING;
+        status = status & ~UnitStatusFlags.CAN_TURN | abilities >>> CAN_TURN_SHIFT & UnitStatusFlags.CAN_TURN;
+        status = status & ~UnitStatusFlags.CAN_MOVE | units.getFlags(currentType) >>> CAN_MOVE_SHIFT & UnitStatusFlags.CAN_MOVE;
+        status = status & ~UnitStatusFlags.GROUND_UNIT | ((status & UnitStatusFlags.FLYING) == 0 ? UnitStatusFlags.GROUND_UNIT : 0);
+
+        return units.isCollisionFree(currentType) ? status | UnitStatusFlags.NO_COLLIDE : status;
+    }
+
+    /**
      * Initializes the flingy motion fields of a unit at a position: the flingy type and its speeds, the position, the movement destination and
      * waypoint (and a cleared movement target) when they differ, the direction target and the heading.
      *
@@ -137,7 +178,7 @@ public final class UnitInitializer implements UnitEnergyLimits {
             unit.setMovementWaypointX(unit.getMovementDestinationX());
             unit.setMovementWaypointY(unit.getMovementDestinationY());
             unit.setMovementTargetUnit(null);
-            unit.setMovementFlags(MovementFlags.ORDERED);
+            unit.setMovementFlags(FlingyMovementFlags.ORDERED);
         }
 
         if (unit.getDirectionTargetX() != positionX || unit.getDirectionTargetY() != positionY) {
@@ -195,7 +236,7 @@ public final class UnitInitializer implements UnitEnergyLimits {
      *
      * @param unit  the unit
      * @param units the unit type table
-     * @return {@code 0xFA00} for heroes and upgraded casters, otherwise {@code 0xC800}
+     * @return {@code 0xFA00} for heroes, otherwise {@code 0xC800} after the maximum energy modifiers, which give an upgraded caster {@code 0xFA00}
      * @throws IllegalStateException if the unit type has an energy upgrade and the player upgrade tables are not loaded
      */
     @Override
@@ -204,23 +245,23 @@ public final class UnitInitializer implements UnitEnergyLimits {
             return ScrMaximumEnergyModifier.UPGRADED_MAXIMUM_ENERGY;
         }
 
-        return this.game.applyModifiers(Stat.MAXIMUM_ENERGY, unit.getOwnerIndex(), unit.getUnitId(), ContentType.NO_INDEX, MAXIMUM_ENERGY);
+        return this.game.applyModifiers(ScrStats.MAXIMUM_ENERGY, unit.getOwnerIndex(), unit.getUnitId(), TypeRegistry.NO_INDEX, MAXIMUM_ENERGY);
     }
 
 
     /**
-     * Initializes the motion, sprite, script and remaining unit fields of a unit slot.
+     * Initializes a unit slot as a new unit of a type: its motion fields, its sprite and the first run of its iscript, its owner and order fields,
+     * its shields, energy, status and path state, its damage overlay count, its construction increments and its speed.
      *
      * @param unit             the unit being initialized
      * @param unitType         the requested unsigned WORD unit type
      * @param positionX        the input WORD x coordinate
      * @param positionY        the input WORD y coordinate
-     * @param owner            the owner byte
+     * @param owner            the owner player slot
      * @param instructionLimit the checked interpreter instruction limit
-     * @return {@code true} if the unit sprite was created and every initialization effect was applied, {@code false} otherwise
-     * @throws UnsupportedOperationException if the unit type is past {@link ScrUnitIds#NONE} or the sprite pool is not initialized
-     * @throws IllegalStateException         if the immediate iscript update removed the sprite, the main image is absent, the player upgrade tables
-     *                                       are missing or the damage overlay count cannot be read
+     * @return {@code true} if the unit sprite was created, {@code false} otherwise
+     * @throws UnsupportedOperationException if the unit type is past {@link ScrUnitIds#NONE} and not an added type, or the sprite pool is not initialized
+     * @throws IllegalStateException         if the immediate iscript update removed the sprite or the main image, upgrades or damage overlays are missing
      * @throws NullPointerException          if the world was built without game data
      */
     public boolean initialize(@NotNull Unit unit, int unitType, int positionX, int positionY, int owner, int instructionLimit) {
@@ -278,6 +319,7 @@ public final class UnitInitializer implements UnitEnergyLimits {
         int currentType = unit.getUnitId();
 
         unit.setShieldPoints(units.getShieldAmount(currentType) << FIXED_POINT_SHIFT);
+
         int initialEnergy = units.getInitialEnergy(unitType);
 
         unit.setEnergy(initialEnergy != ScrUnitTypeView.DEFAULT_INITIAL_ENERGY
@@ -296,21 +338,8 @@ public final class UnitInitializer implements UnitEnergyLimits {
 
         sprite.setElevationLevel(elevation);
 
-        int abilities = units.getFlags(unitType);
-        int status = unit.getStatus();
-
-        status = status & ~UnitStatusFlags.GROUNDED_BUILDING | abilities << GROUNDED_BUILDING_SHIFT & UnitStatusFlags.GROUNDED_BUILDING;
-        status = status & ~UnitStatusFlags.FLYING | abilities & UnitStatusFlags.FLYING;
-        status = status & ~UnitStatusFlags.CAN_TURN | abilities >>> CAN_TURN_SHIFT & UnitStatusFlags.CAN_TURN;
-        status = status & ~UnitStatusFlags.CAN_MOVE | units.getFlags(currentType) >>> CAN_MOVE_SHIFT & UnitStatusFlags.CAN_MOVE;
-        status = status & ~UnitStatusFlags.GROUND_UNIT | ((status & UnitStatusFlags.FLYING) == 0 ? UnitStatusFlags.GROUND_UNIT : 0);
-
-        unit.setStatus(status);
+        unit.setStatus(applyTypeStatus(units, unitType, currentType, unit.getStatus()));
         updateGroundElevationPathFlag(unit, elevation);
-
-        if (this.game.requireGameData().getUnitTypes().isCollisionFree(currentType)) {
-            unit.setStatus(unit.getStatus() | UnitStatusFlags.NO_COLLIDE);
-        }
 
         if ((units.getFlags(currentType) & UnitTypeFlags.BUILDING) != 0) {
             unit.setResearchType(ScrTechIds.NONE);
@@ -321,7 +350,7 @@ public final class UnitInitializer implements UnitEnergyLimits {
         unit.setMovementState(MovementStates.INIT);
         unit.setMovementDestinationCountdown(0);
 
-        if ((abilities & UnitTypeFlags.INVINCIBLE) != 0) {
+        if ((units.getFlags(unitType) & UnitTypeFlags.INVINCIBLE) != 0) {
             unit.setStatus(unit.getStatus() | UnitStatusFlags.INVINCIBLE);
         } else if ((units.getFlags(currentType) & UnitTypeFlags.INVINCIBLE) == 0) {
             unit.setStatus(unit.getStatus() & ~UnitStatusFlags.INVINCIBLE);
@@ -373,7 +402,7 @@ public final class UnitInitializer implements UnitEnergyLimits {
         }
 
         IscriptFile script = this.game.requireGameData().getIscript();
-        IscriptHeader header = script.findHeader(image.getScriptIdentifier());
+        IscriptHeader header = script.findHeader(image.getScriptId());
 
         if (header == null) {
             throw Exceptions.newIllegalStateException("The iscript header of the main image cannot be resolved.");
@@ -384,7 +413,7 @@ public final class UnitInitializer implements UnitEnergyLimits {
         }
 
         try {
-            int programCounter = script.getAnimationOffset(image.getScriptIdentifier(), IscriptExecutor.ANIMATION_WALKING);
+            int programCounter = script.getAnimationOffset(image.getScriptId(), IscriptExecutor.ANIMATION_WALKING);
 
             if (programCounter == 0) {
                 return;
@@ -440,17 +469,17 @@ public final class UnitInitializer implements UnitEnergyLimits {
         PlayerUpgrades upgrades = this.game.getPlayerTable().getPlayerUpgrades();
 
         if (!ScrSpeedModifier.isFixedSpeed(baseType) && upgrades == null) {
-            throw Exceptions.newIllegalStateException("The player upgrade tables are loaded before unit type {0} exists.", unitType);
+            throw Exceptions.newIllegalStateException("The player upgrade tables are not loaded for unit type {0}.", unitType);
         }
 
-        boolean increased = this.game.applyModifiers(Stat.TOP_SPEED, unit.getOwnerIndex(), unitType, ContentType.NO_INDEX, 0) > 0;
+        boolean increased = this.game.applyModifiers(Stat.TOP_SPEED, unit.getOwnerIndex(), unitType, TypeRegistry.NO_INDEX, 0) > 0;
 
         if (increased) {
             unit.setStatus(unit.getStatus() | UnitStatusFlags.SPEED_UPGRADE);
             this.game.getUnitSpeed().recalculate(unit, instructionLimit);
         }
 
-        if (this.game.applyModifiers(Stat.WEAPON_COOLDOWN, unit.getOwnerIndex(), unitType, ContentType.NO_INDEX, 0) > 0) {
+        if (this.game.applyModifiers(Stat.WEAPON_COOLDOWN, unit.getOwnerIndex(), unitType, TypeRegistry.NO_INDEX, 0) > 0) {
             unit.setStatus(unit.getStatus() | UnitStatusFlags.COOLDOWN_UPGRADE);
         }
 

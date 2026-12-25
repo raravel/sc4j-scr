@@ -2,9 +2,9 @@ package org.fogofwarlabs.sc4j.scr.game.unit;
 
 import org.fogofwarlabs.sc4j.scr.content.ScrOrderIds;
 import org.fogofwarlabs.sc4j.scr.content.ScrUnitIds;
-import org.fogofwarlabs.sc4j.scr.core.LcgRandom;
 import org.fogofwarlabs.sc4j.scr.core.test.ExternalInput;
 import org.fogofwarlabs.sc4j.scr.core.test.RequiresInstallation;
+import org.fogofwarlabs.sc4j.scr.core.test.TestWorkUtils;
 import org.fogofwarlabs.sc4j.scr.game.sprite.Sprite;
 import org.fogofwarlabs.sc4j.scr.game.sprite.SpriteImage;
 import org.fogofwarlabs.sc4j.scr.game.sprite.SpriteScenario;
@@ -24,7 +24,7 @@ import java.security.MessageDigest;
 import java.util.HexFormat;
 
 /**
- * Compares unit maintenance state against captured timer results.
+ * Verifies the unit timer update: captured timer cases, lifetime expiry, the failure without a sprite and cloak energy.
  */
 @RequiresInstallation
 final class UnitTimersTest {
@@ -40,6 +40,7 @@ final class UnitTimersTest {
     private static final int MAP_DIMENSION = 8;
     private static final int MAP_TILE_COUNT = MAP_DIMENSION * MAP_DIMENSION;
     private static final int ORDER_CAPACITY = 8;
+
     /**
      * The image offsets of the unit fields that the timer cases write and read.
      */
@@ -51,6 +52,7 @@ final class UnitTimersTest {
     private static final int HEALING_STATE_OFFSET = 0x193;
     private static final int REMAINING_LIFETIME_OFFSET = 0x19C;
     private static final int STATUS_CYCLE_ELAPSED_OFFSET = 0x1B2;
+
     /**
      * The timer update cases of each unit type and the case index bits that choose the image modifier, the sprite flags and the status.
      */
@@ -59,6 +61,7 @@ final class UnitTimersTest {
     private static final int HIDDEN_SPRITE_CASE_BIT = 2;
     private static final int FLAGGED_SPRITE_CASE_BIT = 4;
     private static final int MODIFIER_CASE_BIT = 16;
+
     /**
      * The image modifiers, the image flags, the sprite flags and the status that the timer cases choose from.
      */
@@ -68,6 +71,7 @@ final class UnitTimersTest {
     private static final int FLAGGED_SPRITE_FLAG = 0x8;
     private static final int SPRITE_HIDDEN_FLAG = 0x20;
     private static final int COMPLETED_BUILDING_STATUS = 0x3;
+
     /**
      * The shield fraction bits and the period, the center and the step of the shield points around the maximum shields.
      */
@@ -75,23 +79,27 @@ final class UnitTimersTest {
     private static final int SHIELD_CASE_PERIOD = 5;
     private static final int SHIELD_CASE_CENTER = 2;
     private static final int SHIELD_CASE_STEP = 5;
+
     /**
      * The multipliers of the case index for the second, third and fourth cooldown byte.
      */
     private static final int SECOND_COOLDOWN_MULTIPLIER = 3;
     private static final int THIRD_COOLDOWN_MULTIPLIER = 5;
     private static final int FOURTH_COOLDOWN_MULTIPLIER = 7;
+
     /**
      * The primary order countdown and the healing state that every timer case starts with.
      */
     private static final int PRIMARY_ORDER_COUNTDOWN = 0xA5;
     private static final int HEALING_STATE = 0x7E;
+
     /**
      * The period of the cases without a lifetime, and the smallest lifetime and the lifetime period of the others.
      */
     private static final int NO_LIFETIME_PERIOD = 3;
     private static final int MINIMUM_LIFETIME = 2;
     private static final int LIFETIME_PERIOD = 8;
+
     private static final @NotNull String DIGEST_ALGORITHM = "SHA-256";
     private static final @NotNull String TIMER_CASES_DIGEST = "4c0534eac8254eaf087454b4b0838df3add66c35f3bbd7efd32f2144fe8ca522";
 
@@ -105,6 +113,7 @@ final class UnitTimersTest {
     private static final int LAST_LIFETIME = 1;
     private static final int UPDATED_COOLDOWN = 3;
     private static final int DIE_ORDER = 0;
+
     /**
      * The spriteless failure test: the unit type WORD, the cooldown bytes before and after the cooldown update, the shield points and the
      * status cycle.
@@ -119,7 +128,7 @@ final class UnitTimersTest {
 
     @BeforeAll
     static void loadGameData() throws IOException {
-        gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath());
+        gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute());
     }
 
     @AfterAll
@@ -131,7 +140,7 @@ final class UnitTimersTest {
 
     @Test
     void matches_native_timer_update_cases() throws Exception {
-        Game game = Game.create(gameData, new GameMap(MAP_DIMENSION, MAP_DIMENSION, 0, new int[MAP_TILE_COUNT]), new LcgRandom(0));
+        Game game = Game.create(gameData, new GameMap(MAP_DIMENSION, MAP_DIMENSION, 0, new int[MAP_TILE_COUNT]), 0);
         MessageDigest digest = MessageDigest.getInstance(DIGEST_ALGORITHM);
 
         for (int unitType : new int[]{
@@ -151,8 +160,9 @@ final class UnitTimersTest {
                 ScrUnitIds.HERO_DEVOURING_ONE
         }) {
             for (int caseIndex = 0; caseIndex < TIMER_CASE_COUNT; caseIndex++) {
-                Unit unit = UnitTestUtils.createUnit(1);
-                Sprite sprite = SpriteScenario.createSprite(0, 0, 0, 0);
+                UnitPool unitPool = new UnitPool(1);
+                Unit unit = unitPool.getUnit(1);
+                Sprite sprite = SpriteScenario.createSprite(SpriteScenario.createBoundPool(unitPool, 1), 0, 0, 0, 0);
                 SpriteImage image = SpriteScenario.createImage(0, 0, 0);
 
                 image.setModifier((caseIndex & MODIFIER_CASE_BIT) != 0 ? SECOND_IMAGE_MODIFIER : FIRST_IMAGE_MODIFIER);
@@ -197,12 +207,12 @@ final class UnitTimersTest {
 
     @Test
     void update_should_kill_a_unit_whose_lifetime_expires_after_earlier_timer_writes() {
-        Game game = Game.create(gameData, new GameMap(MAP_DIMENSION, MAP_DIMENSION, 0, new int[MAP_TILE_COUNT]), new LcgRandom(0));
+        Game game = Game.create(gameData, new GameMap(MAP_DIMENSION, MAP_DIMENSION, 0, new int[MAP_TILE_COUNT]), 0);
 
         game.initializeOrderPool(ORDER_CAPACITY);
 
-        Unit unit = UnitTestUtils.createUnit(1);
-        Sprite sprite = SpriteScenario.createSprite(0, 0, 0, 0);
+        Unit unit = UnitPoolScenario.createUnit(game, 1);
+        Sprite sprite = SpriteScenario.createUnitSprite(game, 0, 0, 0, 0);
 
         unit.setSprite(sprite);
 
@@ -229,7 +239,7 @@ final class UnitTimersTest {
 
     @Test
     void update_should_fail_without_a_sprite_after_cooldowns_and_before_shield_writes() {
-        Game game = Game.create(gameData, new GameMap(1, 1, 0, new int[1]), new LcgRandom(0));
+        Game game = Game.create(gameData, new GameMap(1, 1, 0, new int[1]), 0);
         Unit unit = UnitTestUtils.createUnit(1);
 
         unit.setUnitId(LAST_TYPE_WORD);
@@ -249,10 +259,9 @@ final class UnitTimersTest {
 
     @Test
     void update_should_charge_no_cloak_energy_to_a_cloaked_spellcaster_whose_type_is_past_units_dat() {
-        Game game = Game.create(gameData, new GameMap(1, 1, 0, new int[1]), new LcgRandom(0));
-        Unit unit = UnitTestUtils.createUnit(1);
+        Game game = Game.create(gameData, new GameMap(1, 1, 0, new int[1]), 0);
+        Unit unit = SpriteScenario.createUnitWithSprite(1, 0, 0, 0, 0);
 
-        unit.setSprite(SpriteScenario.createSprite(0, 0, 0, 0));
         unit.setUnitId(PAST_UNITS_DAT_SPELLCASTER_TYPE);
         unit.setStatus(UnitStatusFlags.COMPLETED | UnitStatusFlags.CLOAKED);
         unit.setEnergy(CLOAKED_ENERGY);

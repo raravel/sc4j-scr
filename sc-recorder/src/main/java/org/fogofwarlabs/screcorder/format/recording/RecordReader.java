@@ -64,17 +64,20 @@ public final class RecordReader implements Closeable {
 
 
     private final @NotNull InputStream input;
+
     private final @NotNull Record record;
     private final @NotNull RecordQuality quality;
 
     private final @NotNull CRC32C checksum;
     private final byte @NotNull [] chunkHeader;
-
     private byte @NotNull [] payload;
+
     private long sequence;
+
     private boolean complete;
     private boolean faulted;
     private boolean closed;
+
     private @Nullable RecordSummary summary;
 
     /**
@@ -94,13 +97,15 @@ public final class RecordReader implements Closeable {
 
             this.checksum    = new CRC32C();
             this.chunkHeader = new byte[RecordFormatUtils.CHUNK_HEADER_BYTES];
+            this.payload     = new byte[INITIAL_BUFFER_BYTES];
 
-            this.payload  = new byte[INITIAL_BUFFER_BYTES];
             this.sequence = 0;
+
             this.complete = false;
             this.faulted  = false;
             this.closed   = false;
-            this.summary  = null;
+
+            this.summary = null;
         } catch (IOException | RuntimeException exception) {
             try {
                 input.close();
@@ -226,13 +231,13 @@ public final class RecordReader implements Closeable {
                 throw Exceptions.newIOException("Truncated sample observation header");
             }
 
-            int identifier = content.getInt();
+            int id = content.getInt();
             int storageCode = Byte.toUnsignedInt(content.get());
             int statusCode = Byte.toUnsignedInt(content.get());
             long sampledFrame = content.getLong();
             int sampleBytes = content.getInt();
 
-            if (identifier != definition.getIdentifier() ||
+            if (id != definition.getId() ||
                 storageCode >= STORAGE_MODES.length || statusCode >= SAMPLE_STATUSES.length ||
                 sampleBytes < 0 || sampleBytes > content.remaining()) {
                 throw Exceptions.newIOException("Invalid sample identity, ordering, representation, or bounds");
@@ -328,15 +333,11 @@ public final class RecordReader implements Closeable {
 
 
     /**
-     * Closes this stream and releases any system resources associated
-     * with it. If the stream is already closed then invoking this
+     * Closes this stream and releases any system resources associated with it. If the stream is already closed then invoking this
      * method has no effect.
-     *
      * <p>
-     * As noted in {@link AutoCloseable#close()}, cases where the
-     * close may fail require careful attention. It is strongly advised
-     * to relinquish the underlying resources and to internally
-     * <em>mark</em> the {@code Closeable} as closed, prior to throwing
+     * As noted in {@link AutoCloseable#close()}, cases where the close may fail require careful attention. It is strongly advised
+     * to relinquish the underlying resources and to internally <em>mark</em> the {@code Closeable} as closed, prior to throwing
      * the {@code IOException}.
      *
      * @throws IOException if an I/O error occurs

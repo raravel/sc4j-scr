@@ -1,8 +1,8 @@
 package org.fogofwarlabs.sc4j.scr.game.order;
 
 import org.fogofwarlabs.sc4j.base.exception.Exceptions;
-import org.fogofwarlabs.sc4j.engine.content.modifier.Stat;
-import org.fogofwarlabs.sc4j.engine.content.type.ContentType;
+import org.fogofwarlabs.sc4j.engine.content.type.Stat;
+import org.fogofwarlabs.sc4j.engine.content.type.TypeRegistry;
 import org.fogofwarlabs.sc4j.scr.content.ScrOrderIds;
 import org.fogofwarlabs.sc4j.scr.data.type.constant.UnitTypeFlags;
 import org.fogofwarlabs.sc4j.scr.game.movement.UnitMovement;
@@ -65,18 +65,18 @@ public final class UnitOrders {
 
         int range = this.game.requireGameData().getUnitTypes().getTargetAcquisitionRange(unitType);
 
-        return this.game.applyModifiers(Stat.TARGET_ACQUISITION_RANGE, unit.getOwnerIndex(), unitType, ContentType.NO_INDEX, range) & BYTE_MASK;
+        return this.game.applyModifiers(Stat.TARGET_ACQUISITION_RANGE, unit.getOwnerIndex(), unitType, TypeRegistry.NO_INDEX, range) & BYTE_MASK;
     }
 
 
     /**
      * Runs the per-frame update of one visible unit: the sprite flash timer with its solid circle, the unit timers, the main order
-     * ({@link #updatePrimary}), the secondary order, the subunit with the same player type, and the sprite script, which releases the sprite when it
-     * ends.
+     * ({@link #updatePrimary}), the secondary order, the subunit with the same player type, and the iscript of the sprite. A sprite left without an
+     * image is detached from the unit.
      *
      * @param unit             the unit
      * @param ownerPlayerType  the player type of the unit's owner for this frame, also used for its subunit
-     * @param instructionLimit the instruction budget of each sprite script invocation
+     * @param instructionLimit the instruction limit of each iscript run
      * @throws UnsupportedOperationException if the unit has no sprite, or its subunit belongs to another player
      * @throws NullPointerException          if the world was built without game data
      */
@@ -132,12 +132,12 @@ public final class UnitOrders {
     }
 
     /**
-     * Updates a hidden unit: its subunit, movement, timers, registered hidden main and secondary orders, then the sprite script.
+     * Updates a hidden unit: its subunit, movement, timers, registered hidden main and secondary orders, then the iscript of the sprite.
      *
      * @param movementContext  the shared movement controls of the frame
      * @param unit             the hidden unit
      * @param ownerPlayerType  the player type of the unit's owner for this frame
-     * @param instructionLimit the instruction budget of each sprite script invocation
+     * @param instructionLimit the instruction limit of each iscript run, also the transition limit of the movement
      * @throws NullPointerException if the world was built without game data
      */
     public void updateHidden(@NotNull UnitMovement.Context movementContext, @NotNull Unit unit, int ownerPlayerType, int instructionLimit) {
@@ -180,7 +180,7 @@ public final class UnitOrders {
      *
      * @param unit             the unit
      * @param ownerPlayerType  the player type of the unit's owner for this frame
-     * @param instructionLimit the instruction budget of order cleanup animations
+     * @param instructionLimit the instruction limit of each iscript run
      * @throws UnsupportedOperationException if the main order is not represented in the registry
      */
     public void updatePrimary(@NotNull Unit unit, int ownerPlayerType, int instructionLimit) {

@@ -18,7 +18,7 @@ import java.util.List;
  * Defines location rectangle payloads and bulk memory sampling.
  */
 public final class LocationsSampleDefinition extends SampleDefinition<LocationsSample> {
-    private static final int SAMPLE_IDENTIFIER = 6;
+    private static final int SAMPLE_ID = 6;
     private static final int LOCATION_COUNT = 255;
 
     private static final int MAXIMUM_UNSIGNED_SHORT = 0xFFFF;
@@ -30,8 +30,8 @@ public final class LocationsSampleDefinition extends SampleDefinition<LocationsS
     private static final int LOCATION_TOP_OFFSET = Integer.BYTES;
     private static final int LOCATION_RIGHT_OFFSET = 2 * Integer.BYTES;
     private static final int LOCATION_BOTTOM_OFFSET = 3 * Integer.BYTES;
-    private static final int LOCATION_STRING_IDENTIFIER_OFFSET = 4 * Integer.BYTES;
-    private static final int LOCATION_FLAGS_OFFSET = LOCATION_STRING_IDENTIFIER_OFFSET + Short.BYTES;
+    private static final int LOCATION_STRING_ID_OFFSET = 4 * Integer.BYTES;
+    private static final int LOCATION_FLAGS_OFFSET = LOCATION_STRING_ID_OFFSET + Short.BYTES;
 
     private static final int ROW_BYTES = Byte.BYTES + LOCATION_STRIDE;
 
@@ -52,7 +52,7 @@ public final class LocationsSampleDefinition extends SampleDefinition<LocationsS
         }
 
         List<LocationState> locations = new ArrayList<>(locationCount);
-        int previousIdentifier = 0;
+        int previousId = 0;
 
         for (int locationIndex = 0; locationIndex < locationCount; locationIndex++) {
             LocationState location = new LocationState(Byte.toUnsignedInt(input.get()),
@@ -60,12 +60,12 @@ public final class LocationsSampleDefinition extends SampleDefinition<LocationsS
                                                        Integer.toUnsignedLong(input.getInt()), Integer.toUnsignedLong(input.getInt()),
                                                        Short.toUnsignedInt(input.getShort()), Short.toUnsignedInt(input.getShort()));
 
-            if (location.getIdentifier() <= previousIdentifier) {
+            if (location.getId() <= previousId) {
                 throw Exceptions.newIOException("Invalid or noncanonical location identifier");
             }
 
             locations.add(location);
-            previousIdentifier = location.getIdentifier();
+            previousId = location.getId();
         }
 
         return new LocationsSample(locations);
@@ -82,10 +82,10 @@ public final class LocationsSampleDefinition extends SampleDefinition<LocationsS
         output.order(ByteOrder.LITTLE_ENDIAN).putInt(locations.size());
 
         for (LocationState location : locations) {
-            output.put((byte) location.getIdentifier());
+            output.put((byte) location.getId());
             output.putInt((int) location.getLeft()).putInt((int) location.getTop());
             output.putInt((int) location.getRight()).putInt((int) location.getBottom());
-            output.putShort((short) location.getStringIdentifier()).putShort((short) location.getFlags());
+            output.putShort((short) location.getStringId()).putShort((short) location.getFlags());
         }
     }
 
@@ -97,24 +97,24 @@ public final class LocationsSampleDefinition extends SampleDefinition<LocationsS
         }
 
         boolean ordered = true;
-        int previousIdentifier = 0;
+        int previousId = 0;
 
         for (LocationState location : locations) {
-            if (location.getIdentifier() < 1 || location.getIdentifier() > LOCATION_COUNT ||
+            if (location.getId() < 1 || location.getId() > LOCATION_COUNT ||
                 location.getLeft() < 0 || location.getLeft() > MAXIMUM_UNSIGNED_INTEGER ||
                 location.getTop() < 0 || location.getTop() > MAXIMUM_UNSIGNED_INTEGER ||
                 location.getRight() < 0 || location.getRight() > MAXIMUM_UNSIGNED_INTEGER ||
                 location.getBottom() < 0 || location.getBottom() > MAXIMUM_UNSIGNED_INTEGER ||
-                location.getStringIdentifier() < 0 || location.getStringIdentifier() > MAXIMUM_UNSIGNED_SHORT ||
+                location.getStringId() < 0 || location.getStringId() > MAXIMUM_UNSIGNED_SHORT ||
                 location.getFlags() < 0 || location.getFlags() > MAXIMUM_UNSIGNED_SHORT) {
                 throw Exceptions.newIOException("Invalid location value");
             }
 
-            if (location.getIdentifier() <= previousIdentifier) {
+            if (location.getId() <= previousId) {
                 ordered = false;
             }
 
-            previousIdentifier = location.getIdentifier();
+            previousId = location.getId();
         }
 
         if (ordered) {
@@ -123,10 +123,10 @@ public final class LocationsSampleDefinition extends SampleDefinition<LocationsS
 
         List<LocationState> sortedLocations = new ArrayList<>(locations);
 
-        sortedLocations.sort((first, second) -> Integer.compare(first.getIdentifier(), second.getIdentifier()));
+        sortedLocations.sort((first, second) -> Integer.compare(first.getId(), second.getId()));
 
         for (int locationIndex = 1; locationIndex < sortedLocations.size(); locationIndex++) {
-            if (sortedLocations.get(locationIndex - 1).getIdentifier() == sortedLocations.get(locationIndex).getIdentifier()) {
+            if (sortedLocations.get(locationIndex - 1).getId() == sortedLocations.get(locationIndex).getId()) {
                 throw Exceptions.newIOException("Duplicate location identifier");
             }
         }
@@ -139,7 +139,7 @@ public final class LocationsSampleDefinition extends SampleDefinition<LocationsS
      * Creates a {@link LocationsSampleDefinition} instance.
      */
     public LocationsSampleDefinition() {
-        super(SAMPLE_IDENTIFIER, "locations", LocationsSample.class, Integer.BYTES + LOCATION_COUNT * ROW_BYTES);
+        super(SAMPLE_ID, "locations", LocationsSample.class, Integer.BYTES + LOCATION_COUNT * ROW_BYTES);
     }
 
 
@@ -196,7 +196,7 @@ public final class LocationsSampleDefinition extends SampleDefinition<LocationsS
                                                 Integer.toUnsignedLong(memory.getInt(rowOffset + LOCATION_TOP_OFFSET)),
                                                 Integer.toUnsignedLong(memory.getInt(rowOffset + LOCATION_RIGHT_OFFSET)),
                                                 Integer.toUnsignedLong(memory.getInt(rowOffset + LOCATION_BOTTOM_OFFSET)),
-                                                Short.toUnsignedInt(memory.getShort(rowOffset + LOCATION_STRING_IDENTIFIER_OFFSET)),
+                                                Short.toUnsignedInt(memory.getShort(rowOffset + LOCATION_STRING_ID_OFFSET)),
                                                 Short.toUnsignedInt(memory.getShort(rowOffset + LOCATION_FLAGS_OFFSET))));
             }
 

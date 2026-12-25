@@ -26,6 +26,7 @@ final class TriggerActionsUtilsTest {
     private static final int REPLAY_OBSERVER = 8;
     private static final int UPDATE_CALLS = 200;
 
+
     @Test
     void center_view_waits_without_expiry_for_replay_observer() {
         int[] types = {PlayerTypes.HUMAN, PlayerTypes.NONE, PlayerTypes.NONE, PlayerTypes.NONE, PlayerTypes.NONE, PlayerTypes.NONE,
@@ -51,7 +52,7 @@ final class TriggerActionsUtilsTest {
             players[index] = new Player(index, index, types[index], 0, 0);
         }
 
-        TriggerContext context = new TriggerContext();
+        ScrTriggerContext context = new ScrTriggerContext();
 
         context.initializeClassicPlayerRecords(players);
         context.loadRecords(records);

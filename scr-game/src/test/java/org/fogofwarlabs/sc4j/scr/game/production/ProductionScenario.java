@@ -5,7 +5,6 @@ import org.fogofwarlabs.sc4j.scr.content.ScrOrderIds;
 import org.fogofwarlabs.sc4j.scr.content.ScrRaceIds;
 import org.fogofwarlabs.sc4j.scr.content.ScrTechIds;
 import org.fogofwarlabs.sc4j.scr.content.ScrUpgradeIds;
-import org.fogofwarlabs.sc4j.scr.core.LcgRandom;
 import org.fogofwarlabs.sc4j.scr.data.format.replay.SelectionRequest;
 import org.fogofwarlabs.sc4j.scr.data.type.constant.UnitTypeFlags;
 import org.fogofwarlabs.sc4j.scr.game.ai.UnitStrengthTable;
@@ -53,7 +52,7 @@ public final class ProductionScenario {
     public static final int STARTING_GAS = 1000;
 
     /**
-     * The player identifiers of {@link #PLAYER} and {@link #ENEMY_PLAYER}, and the team of every player.
+     * The network player IDs of {@link #PLAYER} and {@link #ENEMY_PLAYER}, and the team of every player.
      */
     private static final int PLAYER_ID = 0;
     private static final int ENEMY_PLAYER_ID = 1;
@@ -81,7 +80,7 @@ public final class ProductionScenario {
     private static final int IMAGE_POOL_CAPACITY = 256;
     private static final int ORDER_POOL_CAPACITY = 100;
     /**
-     * The pool index of the completed prerequisite that {@link #registerCompletedPrerequisite} counts.
+     * The pool slot of the completed prerequisite that {@link #registerCompletedPrerequisite} counts.
      */
     private static final int PREREQUISITE_POOL_INDEX = 3;
 
@@ -95,25 +94,25 @@ public final class ProductionScenario {
      */
     public static @NotNull Game createConstructionGame(@Nullable GameData gameData) {
         GameMap map;
-        int[] tileIdentifiers = new int[MAP_TILE_COUNT];
+        int[] tileIds = new int[MAP_TILE_COUNT];
 
         try {
             Assertions.assertNotNull(gameData);
 
-            int[] tileFlags = gameData.getTerrainTileset(TILESET).expandTileFlags(tileIdentifiers);
+            int[] tileFlags = gameData.getTerrainTileset(TILESET).expandTileFlags(tileIds);
 
             for (int index = 0; index < tileFlags.length; index++) {
                 tileFlags[index] &= ~MapTileFlags.NOT_VISIBLE_OR_EXPLORED;
             }
 
-            map = new GameMap(MAP_DIMENSION, MAP_DIMENSION, TILESET, tileIdentifiers, tileFlags);
+            map = new GameMap(MAP_DIMENSION, MAP_DIMENSION, TILESET, tileIds, tileFlags);
         } catch (IOException exception) {
             throw Exceptions.newIllegalStateException(exception, "{0}", exception);
         }
 
         GameMapScenario.setOverlays(map, new int[MAP_TILE_COUNT]);
 
-        Game game = Game.create(gameData, map, new LcgRandom(1));
+        Game game = Game.create(gameData, map, 1);
 
         try {
             game.getPathSystem().setTerrainContours(TerrainContours.create(map, gameData.getTerrainTileset(TILESET)));
@@ -139,7 +138,7 @@ public final class ProductionScenario {
         game.initializeExecutionScope();
         game.initializeUnitSpatialIndex();
         game.setUnitStrengthTable(new UnitStrengthTable(gameData.getUnitTypes(), gameData.getWeaponTypes()));
-        game.getUnitSystem().setUnitCreationContext(new UnitCreationContext(false, false, false, false, true, LOCAL_PLAYER));
+        game.getUnitSystem().setUnitCreationContext(new UnitCreationContext(false, false, false, true, LOCAL_PLAYER));
         game.getPlayerTable().setPlayerUpgrades(PlayerProgressTestUtils.createPlayerUpgrades(true));
         game.getPlayerTable().setPlayerRelations(new PlayerRelations(playerTypes, false, false, false));
 
@@ -207,7 +206,7 @@ public final class ProductionScenario {
             unit.setRemainingBuildTime(0);
             game.getUnitTerranConstruction().resumeBuilding(unit, INSTRUCTION_LIMIT);
         } else {
-            game.getUnitCompletion().completeAfterPlacement(new UnitCreationContext(false, false, false, false, false, PLAYER),
+            game.getUnitCompletion().completeAfterPlacement(new UnitCreationContext(false, false, false, false, PLAYER),
                                                             unit,
                                                             PlayerTypes.HUMAN,
                                                             INSTRUCTION_LIMIT);

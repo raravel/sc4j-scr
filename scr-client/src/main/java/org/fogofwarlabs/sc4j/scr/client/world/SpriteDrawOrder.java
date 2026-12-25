@@ -17,7 +17,7 @@ import java.util.Arrays;
  * the low {@code 32} bits, so elevations from {@code 32} wrap and a negative position fills the high bits. A larger key is drawn later and wins a
  * pick or a selection slot.
  * <p>
- * {@link #collect} walks the tile rows from four rows above the camera's top row through the camera row plus the view height in pixels and four, at
+ * {@link #collect} walks the tile rows from four rows above the camera's top row through the camera row plus the view height in map pixels and four, at
  * most the last map row. It pushes every sprite of a row list that the view sees into a binary max-heap and drains the heap: sprites are drawn in
  * ascending key order, equal keys in the order the heap releases them. The heap storage is reused and grows when needed.
  * <p>
@@ -136,7 +136,7 @@ public final class SpriteDrawOrder {
      *
      * @param sprites    the game sprite pool
      * @param cameraRow  the tile row of the camera's top edge
-     * @param viewHeight the view height in pixels
+     * @param viewHeight the view height in map pixels
      * @param mapHeight  the map height in tiles
      * @param vision     the vision of the local view
      * @return the number of ordered sprites

@@ -4,6 +4,7 @@ import org.fogofwarlabs.sc4j.engine.lockstep.LockstepTransport;
 import org.fogofwarlabs.sc4j.engine.lockstep.PeerTurn;
 import org.fogofwarlabs.sc4j.scr.core.test.ExternalInput;
 import org.fogofwarlabs.sc4j.scr.core.test.RequiresInstallation;
+import org.fogofwarlabs.sc4j.scr.core.test.TestWorkUtils;
 import org.fogofwarlabs.sc4j.scr.data.format.chk.ChkFile;
 import org.fogofwarlabs.sc4j.scr.data.format.mpq.MpqArchive;
 import org.fogofwarlabs.sc4j.scr.game.player.Player;
@@ -30,12 +31,13 @@ import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
 /**
- * Checks the desync dump of a LAN game: each client writes one at the first Sync mismatch, the state lines of the two dumps differ
+ * Verifies the desync dump of a LAN game: each client writes one at the first Sync mismatch, the state lines of the two dumps differ
  * exactly in the changed value, and a matching game writes none.
  */
 @RequiresInstallation
 final class LanDesyncDumpTest {
     private static final int SEED = 0x6ABCBEE2;
+
     private static final int PLAYERS = 2;
     private static final int HOST_PLAYER = 0;
     private static final int JOINER_PLAYER = 1;
@@ -92,7 +94,9 @@ final class LanDesyncDumpTest {
         }
 
         /**
-         * Sends the local participant's next turn.
+         * Sends the local participant's next turn. The transport copies the bytes; the caller may reuse the array.
+         * <p>
+         * Keeps the array without copying it.
          *
          * @param turn the turn bytes
          */
@@ -102,7 +106,7 @@ final class LanDesyncDumpTest {
         }
 
         /**
-         * Takes the next turn of every participant once all of them arrived.
+         * Takes the next turn of every participant once all of them arrived. The list and its turns stay valid until the next receive.
          *
          * @return the participants' turns in execution order, or {@code null} while a participant's turn is missing
          * @implSpec Returns the host's turn, then the joiner's.
@@ -230,8 +234,7 @@ final class LanDesyncDumpTest {
      * mismatch.
      *
      * @param folder the desync dump folder of both clients
-     * @param change whether the joiner's simulation gets {@value #CHANGED_MINERALS} more minerals for its own player at
-     *               {@value #CHANGE_FRAME}
+     * @param change whether the joiner's simulation gets {@value #CHANGED_MINERALS} more minerals for its own player at {@value #CHANGE_FRAME}
      * @return the host's and the joiner's games
      * @throws Exception if the map or the game data cannot be read
      */
@@ -248,12 +251,12 @@ final class LanDesyncDumpTest {
         List<LiveGame> games = new ArrayList<>();
         List<ReplayRuntime> runtimes = new ArrayList<>();
 
-        try (GameData gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath())) {
+        try (GameData gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute())) {
             for (int player = 0; player < PLAYERS; player++) {
                 LiveGame live = new LiveGame(LanTestResources.createCapturedGameSetup(mapData), SEED, player);
 
-                live.attachNetwork(player == HOST_PLAYER ? hostTransport : joinerTransport, TURNS_IN_TRANSIT, false);
-                live.setDesyncDumpTarget(folder, LanTestResources.CAPTURED_MAP_FILE_NAME, BUILD);
+                live.attachNetwork(player == HOST_PLAYER ? hostTransport : joinerTransport, TURNS_IN_TRANSIT);
+                live.getDesyncReport().setTarget(TestWorkUtils.getScope(), folder, LanTestResources.CAPTURED_MAP_FILE_NAME, BUILD);
 
                 ReplayRuntime runtime = ReplayRuntime.createLiveGame(live.getReplay(), ChkFile.parseTolerant(mapData),
                                                                      gameData,
@@ -261,7 +264,7 @@ final class LanDesyncDumpTest {
                                                                      VIEWPORT_WIDTH, VIEWPORT_HEIGHT,
                                                                      INSTRUCTION_LIMIT);
 
-                runtime.start(0, 0);
+                runtime.start(0);
                 live.setSyncSource(runtime.getGame(), () -> 0);
 
                 ReplaySession session = runtime.getSession();
@@ -299,7 +302,7 @@ final class LanDesyncDumpTest {
                     }
 
                     if (live.exchangeTurn(game.getCurrentFrame())) {
-                        runtime.step(FRAME_MILLISECONDS, 0);
+                        runtime.step(FRAME_MILLISECONDS);
 
                         Assertions.assertNull(runtime.getFailure());
                     }

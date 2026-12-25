@@ -16,7 +16,7 @@ import java.util.zip.DataFormatException;
 import java.util.zip.Inflater;
 
 /**
- * Reads and verifies the header section of modern Remastered replay files.
+ * Reads and verifies the header section of StarCraft: Remastered replay files in the {@code seRS} and {@code reRS} containers.
  */
 public final class ReplayHeaderUtils {
     private static final int HEADER_CHUNK_COUNT = 1;

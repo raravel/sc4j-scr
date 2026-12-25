@@ -15,7 +15,7 @@ import java.util.Locale;
  */
 public final class UnitAccountingAssert {
     /**
-     * The byte length of the original accounting snapshot.
+     * The byte length of the captured accounting snapshot.
      */
     public static final int CONTEXT_BYTE_COUNT = 0xDD34;
 
@@ -46,10 +46,10 @@ public final class UnitAccountingAssert {
     private static final int DWORD_ALIGNMENT_MASK = Integer.BYTES - 1;
 
     /**
-     * Creates a {@link UnitAccounting} instance from an original snapshot: every game-context DWORD the accounting owns
+     * Creates a {@link UnitAccounting} instance from a captured snapshot: every game-context DWORD the accounting owns
      * ({@link UnitAccounting#hasContextDword}) is written through {@link UnitAccounting#writeContextDword}.
      *
-     * @param words the original accounting words
+     * @param words the captured accounting words
      * @return the created {@link UnitAccounting} instance
      * @throws IllegalArgumentException if the snapshot has the wrong length
      */
@@ -70,10 +70,10 @@ public final class UnitAccountingAssert {
     }
 
     /**
-     * Reads a represented counter by its original snapshot offset.
+     * Reads a represented counter by its captured snapshot offset.
      *
      * @param accounting the accounting counters
-     * @param offset     the original byte offset
+     * @param offset     the byte offset in the captured snapshot
      * @return the counter value
      * @throws IllegalArgumentException if the offset is unsupported or has no represented counter
      */
@@ -90,7 +90,7 @@ public final class UnitAccountingAssert {
     }
 
     /**
-     * Compares every represented accounting counter with an original snapshot.
+     * Compares every represented accounting counter with a captured snapshot.
      *
      * @param expected   the expected snapshot bytes
      * @param accounting the accounting counters
@@ -104,7 +104,7 @@ public final class UnitAccountingAssert {
     }
 
     /**
-     * Compares every represented accounting counter with an original snapshot of DWORDs.
+     * Compares every represented accounting counter with a captured snapshot of DWORDs.
      *
      * @param expected   the expected snapshot DWORDs
      * @param accounting the accounting counters
@@ -119,7 +119,7 @@ public final class UnitAccountingAssert {
 
     /**
      * Compares the counters a trigger reads from its snapshot ({@link UnitAccounting.TriggerSnapshot#getBuildingCount} and
-     * {@link UnitAccounting.TriggerSnapshot#getCommandCount} for every player, unit type and unit group) with an original snapshot. The captured
+     * {@link UnitAccounting.TriggerSnapshot#getCommandCount} for every player, unit type and unit group) with a captured snapshot. The captured
      * snapshot holds the per-player counters from DWORD {@code 0} in game-context order and the type counters at their own indices.
      *
      * @param expected the expected snapshot bytes

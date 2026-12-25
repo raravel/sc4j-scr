@@ -10,12 +10,15 @@ import org.jetbrains.annotations.Nullable;
 public final class BulletHitEvent extends SimulationEvent {
     private final ProjectilePhase.@NotNull Bullet bullet;
     private final long bulletGeneration;
+
     private final int weapon;
     private final int ownerIndex;
     private final @Nullable SimulationUnit source;
+
     private final @Nullable SimulationUnit target;
     private final int targetX;
     private final int targetY;
+
     private final boolean missed;
 
     /**
@@ -39,13 +42,16 @@ public final class BulletHitEvent extends SimulationEvent {
                           boolean missed) {
         this.bullet           = bullet;
         this.bulletGeneration = bullet.getGeneration();
-        this.weapon           = weapon;
-        this.ownerIndex       = ownerIndex;
-        this.source           = source;
-        this.target           = target;
-        this.targetX          = targetX;
-        this.targetY          = targetY;
-        this.missed           = missed;
+
+        this.weapon     = weapon;
+        this.ownerIndex = ownerIndex;
+        this.source     = source;
+
+        this.target  = target;
+        this.targetX = targetX;
+        this.targetY = targetY;
+
+        this.missed = missed;
     }
 
     /**

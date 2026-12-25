@@ -1,6 +1,7 @@
 package org.fogofwarlabs.sc4j.scr.client.glue;
 
-import org.fogofwarlabs.sc4j.engine.resource.dialog.DialogDefinition;
+import org.fogofwarlabs.sc4j.engine.client.ui.definition.DialogDefinition;
+import org.fogofwarlabs.sc4j.scr.data.resource.dialog.ScrControlKinds;
 import org.fogofwarlabs.sc4j.scr.data.resource.dialog.ScrControlType;
 import org.fogofwarlabs.sc4j.scr.data.resource.dialog.ScrDialogControlUtils;
 import org.fogofwarlabs.sc4j.scr.game.presentation.InterfaceTimers;
@@ -13,10 +14,8 @@ import java.util.List;
 import java.util.Set;
 
 /**
- * Checks the panel slide of the glue screens: a panel held while the screen opens stays out and later slides in alone, a panel slides out
- * alone with a doubling step and back in from where it is, and the controls attached to a panel move with it while the other panels and the
- * screen's lock stay as they are. Each panel keeps its own motion: a panel that slid out stays out while another slides, and an entering
- * panel keeps entering while another slides out.
+ * Checks the panel slide of the glue screens: a panel held while the screen opens slides in later alone, a panel slides out with a doubling
+ * step and back in from where it is, attached controls move with their panel, and each panel keeps its own motion while another slides.
  */
 final class GlueSwishTest {
     private static final int INTERFACE_WIDTH = 640;
@@ -44,7 +43,8 @@ final class GlueSwishTest {
      */
     private static final int @NotNull [] LEAVING_OFFSETS = {-1, -3, -7, -15, -31, -63, -127, -255, -511, -1023};
     /**
-     * The pane's offsets after each tick of its slide in from {@link #PANE_OUT_OFFSET}: a quarter of the remaining distance, all of it below four.
+     * The pane's offsets after each tick of its slide in from {@link #PANE_OUT_OFFSET}: a quarter of the remaining distance, all of it below
+     * four.
      */
     private static final int @NotNull [] ENTERING_OFFSETS = {-233, -175, -132, -99, -75, -57, -43, -33, -25, -19, -15, -12, -9, -7, -6, -5, -4, -3, 0};
     /**
@@ -56,22 +56,27 @@ final class GlueSwishTest {
         Set<String> flags = Set.of("WS_VISIBLE");
 
         return new DialogDefinition("test", 0, 0, INTERFACE_WIDTH, GlueCanvas.INTERFACE_HEIGHT, List.of(
-                ScrDialogControlUtils.createControl(ScrControlType.RECT, FRAME_PANEL, 400, 20, 200, 300, flags, "", List.of()),
-                ScrDialogControlUtils.createControl(ScrControlType.RECT, PANE_PANEL, PANE_X, 250, PANE_WIDTH, 200, flags, "", List.of()),
-                ScrDialogControlUtils.createControl(ScrControlType.RECT, PANE_CONTENT, 20, 260, 280, 100, flags, "", List.of())
+                ScrDialogControlUtils.createControl(ScrControlKinds.of(ScrControlType.RECT), FRAME_PANEL, 400, 20, 200, 300,
+                                                    flags, "", List.of()),
+                ScrDialogControlUtils.createControl(ScrControlKinds.of(ScrControlType.RECT), PANE_PANEL, PANE_X, 250, PANE_WIDTH, 200,
+                                                    flags, "", List.of()),
+                ScrDialogControlUtils.createControl(ScrControlKinds.of(ScrControlType.RECT), PANE_CONTENT, 20, 260, 280, 100,
+                                                    flags, "", List.of())
         ));
     }
 
     private final @NotNull GlueSwish swish;
     private final @NotNull InterfaceTimers timers;
     private final @NotNull List<GlueAudio.Sound> sounds;
+
     private int time;
 
     GlueSwishTest() {
         this.swish  = new GlueSwish();
         this.timers = new InterfaceTimers();
         this.sounds = new ArrayList<>();
-        this.time   = 0;
+
+        this.time = 0;
     }
 
     /**

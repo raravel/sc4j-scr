@@ -19,8 +19,8 @@ import java.util.Locale;
 import java.util.Set;
 
 /**
- * Draws debug overlays over the game view from domain state only, in screen space after the world pass, so both the classic and the HD renderer show
- * them. Tile overlays read packed visibility, exploration and terrain flags from {@link GameMap#getTileFlags(int)}.
+ * Draws debug overlays over the game view from game state only, in screen space after the world pass, in SD and HD.
+ * Tile overlays read the packed visibility, exploration and terrain flags of {@link GameMap#getTileFlags(int, int)}.
  */
 public final class DebugOverlay {
     private static final int UNIT_CULL_MARGIN = 64;
@@ -76,7 +76,7 @@ public final class DebugOverlay {
         /**
          * Terrain region bounds and centers.
          */
-        REGIONS("terrain region bounds and centres"),
+        REGIONS("terrain region bounds and centers"),
         /**
          * Unwalkable and occupied tiles.
          */
@@ -215,7 +215,8 @@ public final class DebugOverlay {
         }
     }
 
-    private static void drawTargetLine(@NotNull InterfaceRenderer renderer, @NotNull View view, @NotNull Unit unit, @Nullable Unit target, int color) {
+    private static void drawTargetLine(@NotNull InterfaceRenderer renderer, @NotNull View view,
+                                       @NotNull Unit unit, @Nullable Unit target, int color) {
         if (target == null || target == unit || target.getSpriteOrNull() == null) {
             return;
         }

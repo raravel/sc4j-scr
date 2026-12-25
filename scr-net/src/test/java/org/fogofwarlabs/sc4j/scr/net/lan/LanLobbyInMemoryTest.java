@@ -1,12 +1,10 @@
 package org.fogofwarlabs.sc4j.scr.net.lan;
 
-import org.fogofwarlabs.sc4j.engine.net.lobby.GameLobby;
-import org.fogofwarlabs.sc4j.engine.net.lobby.LobbyMember;
 import org.fogofwarlabs.sc4j.engine.net.lobby.LobbyState;
-import org.fogofwarlabs.sc4j.engine.net.lobby.NetworkLobby;
 import org.fogofwarlabs.sc4j.scr.content.ScrRaceIds;
 import org.fogofwarlabs.sc4j.scr.core.test.ExternalInput;
 import org.fogofwarlabs.sc4j.scr.core.test.RequiresInstallation;
+import org.fogofwarlabs.sc4j.scr.core.test.TestWorkUtils;
 import org.fogofwarlabs.sc4j.scr.data.format.chk.ChkFile;
 import org.fogofwarlabs.sc4j.scr.data.format.mpq.MpqArchive;
 import org.fogofwarlabs.sc4j.scr.data.format.replay.ReplayCommandIds;
@@ -24,6 +22,8 @@ import org.fogofwarlabs.sc4j.scr.net.provider.ProviderPacket;
 import org.fogofwarlabs.sc4j.scr.net.provider.ProviderPeer;
 import org.fogofwarlabs.sc4j.scr.net.provider.ProviderSession;
 import org.fogofwarlabs.sc4j.scr.net.proxy.GameProxySocket;
+import org.fogofwarlabs.sc4j.scr.net.room.RoomGameOptions;
+import org.fogofwarlabs.sc4j.scr.net.room.ScrGameRoom;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 import org.junit.jupiter.api.Assertions;
@@ -38,16 +38,13 @@ import java.nio.file.Path;
 import java.util.*;
 
 /**
- * Verifies the {@link LanLobby} of a host and its joiners connected in memory: the color request {@code 0x67}, the
- * host's check and answer {@code 0x68}, the colors of the lobby data {@code 0x69} for a joiner, the lobby timeout, the
- * force changes of Use Map Settings ({@code 0x43}), the host's placement of joining players with the new net player
- * commands ({@code 0x3f}) and slot tables ({@code 0x5e}) of a join, and the slot changes ({@code 0x3e}) and download
- * percents ({@code 0x3d}) every client takes, and the speed override every client's game and replay take from the game name.
+ * Verifies the {@link LanLobby} of a host and its joiners connected in memory: colour requests, the ready room, the lobby timeout,
+ * departures, force, race and slot changes, the placement of joining players, download percents and the game name's speed override.
  */
 final class LanLobbyInMemoryTest {
     private static final @NotNull InetSocketAddress HOST = new InetSocketAddress("192.168.0.88", GameProxySocket.GAME_PORT);
     private static final @NotNull InetSocketAddress JOINER = new InetSocketAddress("192.168.0.2", GameProxySocket.GAME_PORT);
-    private static final byte @NotNull [] GAME_DATA = new byte[LanGameOptions.SIZE];
+    private static final byte @NotNull [] GAME_DATA = new byte[RoomGameOptions.SIZE];
     /**
      * The maximum players of the two-client network's game.
      */
@@ -67,10 +64,19 @@ final class LanLobbyInMemoryTest {
     private static final int SECOND_TEAM_SLOT = 3;
     private static final int NO_SLOT = -1;
     /**
-     * The record index and the slot identifier of the first observer slot.
+     * The record index and the slot ID of the first observer slot.
      */
     private static final int FIRST_OBSERVER_RECORD = 8;
     private static final int FIRST_OBSERVER_SLOT = 0x80;
+    /**
+     * The slots of the Use Map Settings setup with human slots ({@link #createHumanSlotsSetup}): open with a fixed map race, open with a race
+     * the player chooses, a computer of the map, and the first slot of the second force, which the joiner takes.
+     */
+    private static final int FIXED_RACE_SLOT = 1;
+    private static final int SELECTABLE_RACE_SLOT = 2;
+    private static final int MAP_COMPUTER_SLOT = 3;
+    private static final int SECOND_FORCE_SLOT = 4;
+    private static final int SECOND_FORCE_END = 7;
 
     private static final int HOST_PLAYER = 0;
     private static final int JOINER_PLAYER = 1;
@@ -128,7 +134,7 @@ final class LanLobbyInMemoryTest {
     private static final int OVERRIDE_INDEX = 3;
     private static final int OVERRIDE_FRAME_DURATION = 21;
     /**
-     * The scenario entry of a map archive.
+     * The scenario entry of a map file.
      */
     private static final @NotNull String SCENARIO_ENTRY = "staredit\\scenario.chk";
     /**
@@ -164,13 +170,13 @@ final class LanLobbyInMemoryTest {
     private static final int JOIN_COMMAND_MILLISECONDS = 3000;
 
     /**
-     * The saved game of the saved game lobby: its identifier and random state, and the lobby slots of its three players.
+     * The saved game of the saved game lobby: its ID and random state, and the lobby slots of its three players.
      */
-    private static final int SAVE_GAME_IDENTIFIER = 0x6A000190;
+    private static final int SAVE_GAME_ID = 0x6A000190;
     private static final int RANDOM_STATE = 0x12345678;
-    private static final int HOST_LOBBY_SLOT = 0;
-    private static final int FIRST_JOINER_LOBBY_SLOT = 2;
-    private static final int SECOND_JOINER_LOBBY_SLOT = 1;
+    private static final int HOST_ROOM_SLOT = 0;
+    private static final int FIRST_JOINER_ROOM_SLOT = 2;
+    private static final int SECOND_JOINER_ROOM_SLOT = 1;
 
     /**
      * The Team Melee options of the team game test.
@@ -182,11 +188,11 @@ final class LanLobbyInMemoryTest {
     private static final @NotNull String FIRST_JOINER_NAME = "joiner1";
 
     /**
-     * The identifier of the host's refusal message {@code 0x4e}, which carries the refusal reason.
+     * The ID of the host's refusal message {@code 0x4e}, which carries the refusal reason.
      */
     private static final int REFUSAL_MESSAGE = 0x4E;
     /**
-     * The identifier of the host's slot table message {@code 0x5e}, which carries a player identifier and its block.
+     * The ID of the host's slot table message {@code 0x5e}, which carries a network player ID and its block.
      */
     private static final int SLOT_TABLE_MESSAGE = 0x5E;
     /**
@@ -199,12 +205,12 @@ final class LanLobbyInMemoryTest {
      */
     private static final @NotNull String DEPARTED_NEW_NET_PLAYER = "3f02000000000000";
     /**
-     * A slot or player identifier byte after the player identifiers and before the observer identifiers {@code 0x80..0x83}: it
+     * A slot or network player ID byte after the network player IDs and before the observer IDs {@code 0x80..0x83}: it
      * names no one.
      */
-    private static final int UNNAMED_IDENTIFIER = 8;
+    private static final int UNNAMED_ID = 8;
     /**
-     * A slot byte above the observer slot identifiers: it names no slot and no record index.
+     * A slot byte above the observer slot IDs: it names no slot and no record index.
      */
     private static final int FOREIGN_SLOT_BYTE = 0x20;
     /**
@@ -216,7 +222,7 @@ final class LanLobbyInMemoryTest {
      */
     private static final byte MOVE_REQUEST_COMMAND = 0x38;
     /**
-     * The slot change command, which carries a slot, a player identifier, a type, a race and a force.
+     * The slot change command, which carries a slot, a network player ID, a type, a race and a force.
      */
     private static final byte CHANGE_GAME_SLOT_COMMAND = 0x3E;
     /**
@@ -231,8 +237,8 @@ final class LanLobbyInMemoryTest {
     private static final int EXCESSIVE_PERCENT = 150;
 
     /**
-     * The colors the color tests request: one the host grants, the host's own, one in the host color's group of similar
-     * colors, one reserved on tileset {@code 1}, one for another player's slot and one in the lobby data.
+     * The colours the colour tests request: one the host grants, the host's own, one in the host colour's group of similar
+     * colours, one reserved on tileset {@code 1}, one for another player's slot and one in the lobby data.
      */
     private static final int GRANTED_COLOR = 3;
     private static final int HOST_COLOR = 0xD;
@@ -241,19 +247,14 @@ final class LanLobbyInMemoryTest {
     private static final int OTHER_SLOT_COLOR = 5;
     private static final int LOBBY_DATA_COLOR = 4;
     /**
-     * The color of a slot that holds no granted color.
+     * The colour of a slot that holds no granted colour.
      */
     private static final int DEFAULT_COLOR = 0x16;
-
-    private static final int STATE_JOINED = 3;
-    private static final int STATE_COUNTDOWN = 5;
-    private static final int STATE_GAME = 9;
 
     private static final int BRIEFING_NONE = 0;
     private static final int BRIEFING_RUNNING = 1;
     private static final int BRIEFING_READY = 2;
 
-    private static final int NO_REFUSAL = -1;
     private static final int UNJOINABLE_ERROR = 4;
 
     private static final int STATE_STARTED = 8;
@@ -409,10 +410,10 @@ final class LanLobbyInMemoryTest {
     }
 
     private static byte @NotNull [] createDefaultLobbyData() {
-        byte[] lobbyData = new byte[LanLobby.LOBBY_DATA_SIZE];
+        byte[] lobbyData = new byte[LobbyTable.LOBBY_DATA_SIZE];
 
         for (int slot = 0; slot < PlayerTable.PLAYABLE_PLAYER_SLOTS; slot++) {
-            lobbyData[LanLobby.LOBBY_DATA_COLORS + slot] = (byte) LanLobby.COLOR_DEFAULT;
+            lobbyData[LobbyTable.LOBBY_DATA_COLORS + slot] = (byte) LobbyTable.COLOR_DEFAULT;
         }
 
         return lobbyData;
@@ -421,26 +422,24 @@ final class LanLobbyInMemoryTest {
     /**
      * Creates a {@link LanLobby.Setup} instance with four Use Map Settings slots. The host occupies slot {@code 0} in force
      * {@code 1}; slot {@code 1} is open in force {@code 1} and slots {@code 2} and {@code 3} are open in force {@code 2}.
-     * The joiner takes slot {@code 2}, in the force with the most open slots.
+     * The joiner takes slot {@code 2}, in the force with the most open slots. Observer slots {@code 0x80} and {@code 0x81} are open.
      *
      * @return the created {@link LanLobby.Setup} instance
      */
     private static @NotNull LanLobby.Setup createForcesSetup() {
-        MeleeGameSetup.PlayerRecord[] records = new MeleeGameSetup.PlayerRecord[LanLobby.RECORDS];
+        MeleeGameSetup.PlayerRecord[] records = new MeleeGameSetup.PlayerRecord[LobbyTable.RECORDS];
         int selectableRace = LobbyResolution.SELECTABLE_RACE;
 
         records[HOST_SLOT]        = new MeleeGameSetup.PlayerRecord(HOST_PLAYER, PlayerTypes.HUMAN, selectableRace, FIRST_FORCE, "host");
-        records[JOINER_SLOT]      = new MeleeGameSetup.PlayerRecord(NO_PLAYER, LanLobby.TYPE_OPEN, selectableRace, FIRST_FORCE, "");
-        records[SECOND_OPEN_SLOT] = new MeleeGameSetup.PlayerRecord(NO_PLAYER, LanLobby.TYPE_OPEN, selectableRace, SECOND_FORCE, "");
-        records[SECOND_TEAM_SLOT] = new MeleeGameSetup.PlayerRecord(NO_PLAYER, LanLobby.TYPE_OPEN, selectableRace, SECOND_FORCE, "");
+        records[JOINER_SLOT]      = new MeleeGameSetup.PlayerRecord(NO_PLAYER, LobbyTable.TYPE_OPEN, selectableRace, FIRST_FORCE, "");
+        records[SECOND_OPEN_SLOT] = new MeleeGameSetup.PlayerRecord(NO_PLAYER, LobbyTable.TYPE_OPEN, selectableRace, SECOND_FORCE, "");
+        records[SECOND_TEAM_SLOT] = new MeleeGameSetup.PlayerRecord(NO_PLAYER, LobbyTable.TYPE_OPEN, selectableRace, SECOND_FORCE, "");
 
         for (int slot = SECOND_TEAM_SLOT + 1; slot < PlayerTable.PLAYABLE_PLAYER_SLOTS; slot++) {
             records[slot] = new MeleeGameSetup.PlayerRecord(NO_PLAYER, PlayerTypes.NONE, 0, 0, "");
         }
 
-        for (int slot = PlayerTable.PLAYABLE_PLAYER_SLOTS; slot < LanLobby.RECORDS; slot++) {
-            records[slot] = new MeleeGameSetup.PlayerRecord(NO_PLAYER, PlayerTypes.CLOSED, 0, 0, "");
-        }
+        addObserverRecords(records);
 
         return new LanLobby.Setup(TILESET,
                                   MAP_SIZE, MAP_SIZE,
@@ -454,17 +453,56 @@ final class LanLobbyInMemoryTest {
     }
 
     /**
+     * Creates a {@link LanLobby.Setup} instance of a Use Map Settings map: in force {@code 1} the host (Terran) in slot {@code 0}, slot
+     * {@code 1} open with the map race Protoss, slot {@code 2} open where the player chooses the race and slot {@code 3} a computer of the map
+     * (Zerg); slots {@code 4} to {@code 6} open (Terran) in force {@code 2}, the force with the most open slots, which the joiner takes.
+     * Observer slots {@code 0x80} and {@code 0x81} are open.
+     *
+     * @return the created {@link LanLobby.Setup} instance
+     */
+    private static @NotNull LanLobby.Setup createHumanSlotsSetup() {
+        MeleeGameSetup.PlayerRecord[] records = new MeleeGameSetup.PlayerRecord[LobbyTable.RECORDS];
+        int selectableRace = LobbyResolution.SELECTABLE_RACE;
+        int computer = PlayerTypes.EITHER_PREFER_COMPUTER;
+
+        records[HOST_SLOT]            = new MeleeGameSetup.PlayerRecord(HOST_PLAYER, PlayerTypes.HUMAN, TERRAN_RACE, FIRST_FORCE, "host");
+        records[FIXED_RACE_SLOT]      = new MeleeGameSetup.PlayerRecord(NO_PLAYER, LobbyTable.TYPE_OPEN, PROTOSS_RACE, FIRST_FORCE, "");
+        records[SELECTABLE_RACE_SLOT] = new MeleeGameSetup.PlayerRecord(NO_PLAYER, LobbyTable.TYPE_OPEN, selectableRace, FIRST_FORCE, "");
+        records[MAP_COMPUTER_SLOT]    = new MeleeGameSetup.PlayerRecord(NO_PLAYER, computer, ZERG_RACE, FIRST_FORCE, "");
+
+        for (int slot = SECOND_FORCE_SLOT; slot < SECOND_FORCE_END; slot++) {
+            records[slot] = new MeleeGameSetup.PlayerRecord(NO_PLAYER, LobbyTable.TYPE_OPEN, TERRAN_RACE, SECOND_FORCE, "");
+        }
+
+        for (int slot = SECOND_FORCE_END; slot < PlayerTable.PLAYABLE_PLAYER_SLOTS; slot++) {
+            records[slot] = new MeleeGameSetup.PlayerRecord(NO_PLAYER, PlayerTypes.NONE, 0, 0, "");
+        }
+
+        addObserverRecords(records);
+
+        return new LanLobby.Setup(TILESET,
+                                  MAP_SIZE, MAP_SIZE,
+                                  HexFormat.of().parseHex("060606050606060000000000"),
+                                  HexFormat.of().parseHex("010207000101010000000000"),
+                                  HexFormat.of().parseHex("060606050606060000000000"),
+                                  HexFormat.of().parseHex("010101010202020000000000"), HexFormat.of().parseHex("0000010000000000"),
+                                  createDefaultLobbyData(),
+                                  records,
+                                  "slots.scx", 1, 1);
+    }
+
+    /**
      * Creates a {@link LanLobby.Setup} instance for Melee: host in slot {@code 0}, slot {@code 1} open, slot {@code 2} open,
      * observer slots {@code 0x80} and {@code 0x81} open.
      *
      * @return the created {@link LanLobby.Setup} instance
      */
     private static @NotNull LanLobby.Setup createMeleeSetup() {
-        MeleeGameSetup.PlayerRecord[] records = new MeleeGameSetup.PlayerRecord[LanLobby.RECORDS];
+        MeleeGameSetup.PlayerRecord[] records = new MeleeGameSetup.PlayerRecord[LobbyTable.RECORDS];
 
         records[HOST_SLOT]        = new MeleeGameSetup.PlayerRecord(HOST_PLAYER, PlayerTypes.HUMAN, ScrRaceIds.RANDOM, MELEE_FORCE, "host");
-        records[JOINER_SLOT]      = new MeleeGameSetup.PlayerRecord(NO_PLAYER, LanLobby.TYPE_OPEN, ScrRaceIds.RANDOM, MELEE_FORCE, "");
-        records[SECOND_OPEN_SLOT] = new MeleeGameSetup.PlayerRecord(NO_PLAYER, LanLobby.TYPE_OPEN, ScrRaceIds.RANDOM, MELEE_FORCE, "");
+        records[JOINER_SLOT]      = new MeleeGameSetup.PlayerRecord(NO_PLAYER, LobbyTable.TYPE_OPEN, ScrRaceIds.RANDOM, MELEE_FORCE, "");
+        records[SECOND_OPEN_SLOT] = new MeleeGameSetup.PlayerRecord(NO_PLAYER, LobbyTable.TYPE_OPEN, ScrRaceIds.RANDOM, MELEE_FORCE, "");
 
         for (int slot = SECOND_OPEN_SLOT + 1; slot < PlayerTable.PLAYABLE_PLAYER_SLOTS; slot++) {
             records[slot] = new MeleeGameSetup.PlayerRecord(NO_PLAYER, PlayerTypes.NONE, 0, 0, "");
@@ -477,7 +515,7 @@ final class LanLobbyInMemoryTest {
                                   HexFormat.of().parseHex("060606000000000000000000"),
                                   HexFormat.of().parseHex("060606000000000000000000"),
                                   HexFormat.of().parseHex("060606000000000000000000"),
-                                  new byte[LanLobby.RECORDS], new byte[FORCE_FLAGS_SIZE],
+                                  new byte[LobbyTable.RECORDS], new byte[FORCE_FLAGS_SIZE],
                                   createDefaultLobbyData(),
                                   records,
                                   "melee.scm", 1, 1);
@@ -490,12 +528,12 @@ final class LanLobbyInMemoryTest {
      * @return the created {@link LanLobby.Setup} instance
      */
     private static @NotNull LanLobby.Setup createTeamSetup() {
-        MeleeGameSetup.PlayerRecord[] records = new MeleeGameSetup.PlayerRecord[LanLobby.RECORDS];
+        MeleeGameSetup.PlayerRecord[] records = new MeleeGameSetup.PlayerRecord[LobbyTable.RECORDS];
 
         records[HOST_SLOT]        = new MeleeGameSetup.PlayerRecord(HOST_PLAYER, PlayerTypes.HUMAN, ScrRaceIds.RANDOM, FIRST_FORCE, "host");
-        records[JOINER_SLOT]      = new MeleeGameSetup.PlayerRecord(NO_PLAYER, LanLobby.TYPE_OPEN, ScrRaceIds.RANDOM, FIRST_FORCE, "");
-        records[SECOND_OPEN_SLOT] = new MeleeGameSetup.PlayerRecord(NO_PLAYER, LanLobby.TYPE_OPEN, ScrRaceIds.RANDOM, FIRST_FORCE, "");
-        records[SECOND_TEAM_SLOT] = new MeleeGameSetup.PlayerRecord(NO_PLAYER, LanLobby.TYPE_OPEN, ScrRaceIds.RANDOM, SECOND_FORCE, "");
+        records[JOINER_SLOT]      = new MeleeGameSetup.PlayerRecord(NO_PLAYER, LobbyTable.TYPE_OPEN, ScrRaceIds.RANDOM, FIRST_FORCE, "");
+        records[SECOND_OPEN_SLOT] = new MeleeGameSetup.PlayerRecord(NO_PLAYER, LobbyTable.TYPE_OPEN, ScrRaceIds.RANDOM, FIRST_FORCE, "");
+        records[SECOND_TEAM_SLOT] = new MeleeGameSetup.PlayerRecord(NO_PLAYER, LobbyTable.TYPE_OPEN, ScrRaceIds.RANDOM, SECOND_FORCE, "");
 
         for (int slot = SECOND_TEAM_SLOT + 1; slot < PlayerTable.PLAYABLE_PLAYER_SLOTS; slot++) {
             records[slot] = new MeleeGameSetup.PlayerRecord(NO_PLAYER, PlayerTypes.NONE, 0, 0, "");
@@ -508,7 +546,7 @@ final class LanLobbyInMemoryTest {
                                   HexFormat.of().parseHex("060606060000000000000000"),
                                   HexFormat.of().parseHex("060606060000000000000000"),
                                   HexFormat.of().parseHex("060606060000000000000000"),
-                                  new byte[LanLobby.RECORDS], new byte[FORCE_FLAGS_SIZE],
+                                  new byte[LobbyTable.RECORDS], new byte[FORCE_FLAGS_SIZE],
                                   createDefaultLobbyData(),
                                   records,
                                   "team.scm", 1, 1);
@@ -523,40 +561,40 @@ final class LanLobbyInMemoryTest {
      * @return the created {@link LanLobby.Setup} instance
      */
     private static @NotNull LanLobby.Setup createSavedMeleeSetup() {
-        MeleeGameSetup.PlayerRecord[] records = new MeleeGameSetup.PlayerRecord[LanLobby.RECORDS];
-        byte[] savedSlots = new byte[LanLobby.RECORDS];
-        byte[] savedRaces = new byte[LanLobby.RECORDS];
+        MeleeGameSetup.PlayerRecord[] records = new MeleeGameSetup.PlayerRecord[LobbyTable.RECORDS];
+        byte[] savedSlots = new byte[LobbyTable.RECORDS];
+        byte[] savedRaces = new byte[LobbyTable.RECORDS];
 
         records[HOST_SLOT]        = new MeleeGameSetup.PlayerRecord(HOST_PLAYER, PlayerTypes.HUMAN, ScrRaceIds.PROTOSS, MELEE_FORCE, "host");
-        records[JOINER_SLOT]      = new MeleeGameSetup.PlayerRecord(NO_PLAYER, LanLobby.TYPE_OPEN, ScrRaceIds.TERRAN, MELEE_FORCE, "");
-        records[SECOND_OPEN_SLOT] = new MeleeGameSetup.PlayerRecord(NO_PLAYER, LanLobby.TYPE_OPEN, ScrRaceIds.ZERG, MELEE_FORCE, "");
+        records[JOINER_SLOT]      = new MeleeGameSetup.PlayerRecord(NO_PLAYER, LobbyTable.TYPE_OPEN, ScrRaceIds.TERRAN, MELEE_FORCE, "");
+        records[SECOND_OPEN_SLOT] = new MeleeGameSetup.PlayerRecord(NO_PLAYER, LobbyTable.TYPE_OPEN, ScrRaceIds.ZERG, MELEE_FORCE, "");
 
         for (int slot = SECOND_OPEN_SLOT + 1; slot < PlayerTable.PLAYABLE_PLAYER_SLOTS; slot++) {
             records[slot] = new MeleeGameSetup.PlayerRecord(NO_PLAYER, PlayerTypes.NONE, 0, 0, "");
         }
 
-        for (int slot = PlayerTable.PLAYABLE_PLAYER_SLOTS; slot < LanLobby.RECORDS; slot++) {
+        for (int slot = PlayerTable.PLAYABLE_PLAYER_SLOTS; slot < LobbyTable.RECORDS; slot++) {
             records[slot] = new MeleeGameSetup.PlayerRecord(NO_PLAYER, PlayerTypes.CLOSED, 0, 0, "");
         }
 
-        Arrays.fill(savedSlots, (byte) LanLobby.NO_SAVED_SLOT);
-        savedSlots[HOST_SLOT] = HOST_LOBBY_SLOT;
+        Arrays.fill(savedSlots, (byte) LobbyTable.NO_SAVED_SLOT);
+        savedSlots[HOST_SLOT] = HOST_ROOM_SLOT;
 
-        savedRaces[HOST_LOBBY_SLOT]          = (byte) ScrRaceIds.PROTOSS;
-        savedRaces[SECOND_JOINER_LOBBY_SLOT] = (byte) ScrRaceIds.TERRAN;
-        savedRaces[FIRST_JOINER_LOBBY_SLOT]  = (byte) ScrRaceIds.ZERG;
+        savedRaces[HOST_ROOM_SLOT]          = (byte) ScrRaceIds.PROTOSS;
+        savedRaces[SECOND_JOINER_ROOM_SLOT] = (byte) ScrRaceIds.TERRAN;
+        savedRaces[FIRST_JOINER_ROOM_SLOT]  = (byte) ScrRaceIds.ZERG;
 
         LanLobby.Setup setup = new LanLobby.Setup(TILESET,
                                                   MAP_SIZE, MAP_SIZE,
                                                   HexFormat.of().parseHex("060606000000000000000000"),
                                                   HexFormat.of().parseHex("020100000000000000000000"),
                                                   HexFormat.of().parseHex("060606000000000000000000"),
-                                                  new byte[LanLobby.RECORDS], new byte[FORCE_FLAGS_SIZE],
+                                                  new byte[LobbyTable.RECORDS], new byte[FORCE_FLAGS_SIZE],
                                                   createDefaultLobbyData(),
                                                   records,
                                                   "saved.scm", 1, 1);
 
-        return setup.withSavedGame(new SaveGameInformation(SAVE_GAME_IDENTIFIER, RANDOM_STATE, HOST_LOBBY_SLOT, HOST_LOBBY_SLOT),
+        return setup.withSavedGame(new SaveGameInformation(SAVE_GAME_ID, RANDOM_STATE, HOST_ROOM_SLOT, HOST_ROOM_SLOT),
                                    savedSlots, savedRaces);
     }
 
@@ -568,24 +606,24 @@ final class LanLobbyInMemoryTest {
      * @return the created {@link LanLobby.Setup} instance
      */
     private static @NotNull LanLobby.Setup createSavedTeamSetup() {
-        MeleeGameSetup.PlayerRecord[] records = new MeleeGameSetup.PlayerRecord[LanLobby.RECORDS];
-        byte[] savedSlots = new byte[LanLobby.RECORDS];
-        byte[] savedRaces = new byte[LanLobby.RECORDS];
+        MeleeGameSetup.PlayerRecord[] records = new MeleeGameSetup.PlayerRecord[LobbyTable.RECORDS];
+        byte[] savedSlots = new byte[LobbyTable.RECORDS];
+        byte[] savedRaces = new byte[LobbyTable.RECORDS];
 
         records[HOST_SLOT]        = new MeleeGameSetup.PlayerRecord(HOST_PLAYER, PlayerTypes.HUMAN, ScrRaceIds.PROTOSS, FIRST_FORCE, "host");
-        records[JOINER_SLOT]      = new MeleeGameSetup.PlayerRecord(NO_PLAYER, LanLobby.TYPE_OPEN, ScrRaceIds.TERRAN, FIRST_FORCE, "");
-        records[SECOND_OPEN_SLOT] = new MeleeGameSetup.PlayerRecord(NO_PLAYER, LanLobby.TYPE_OPEN, ScrRaceIds.ZERG, SECOND_FORCE, "");
+        records[JOINER_SLOT]      = new MeleeGameSetup.PlayerRecord(NO_PLAYER, LobbyTable.TYPE_OPEN, ScrRaceIds.TERRAN, FIRST_FORCE, "");
+        records[SECOND_OPEN_SLOT] = new MeleeGameSetup.PlayerRecord(NO_PLAYER, LobbyTable.TYPE_OPEN, ScrRaceIds.ZERG, SECOND_FORCE, "");
 
         for (int slot = SECOND_OPEN_SLOT + 1; slot < PlayerTable.PLAYABLE_PLAYER_SLOTS; slot++) {
             records[slot] = new MeleeGameSetup.PlayerRecord(NO_PLAYER, PlayerTypes.NONE, 0, 0, "");
         }
 
-        for (int slot = PlayerTable.PLAYABLE_PLAYER_SLOTS; slot < LanLobby.RECORDS; slot++) {
+        for (int slot = PlayerTable.PLAYABLE_PLAYER_SLOTS; slot < LobbyTable.RECORDS; slot++) {
             records[slot] = new MeleeGameSetup.PlayerRecord(NO_PLAYER, PlayerTypes.CLOSED, 0, 0, "");
         }
 
-        Arrays.fill(savedSlots, (byte) LanLobby.NO_SAVED_SLOT);
-        savedSlots[HOST_SLOT] = HOST_LOBBY_SLOT;
+        Arrays.fill(savedSlots, (byte) LobbyTable.NO_SAVED_SLOT);
+        savedSlots[HOST_SLOT] = HOST_ROOM_SLOT;
 
         savedRaces[HOST_SLOT]        = (byte) ScrRaceIds.PROTOSS;
         savedRaces[JOINER_SLOT]      = (byte) ScrRaceIds.TERRAN;
@@ -596,12 +634,12 @@ final class LanLobbyInMemoryTest {
                                                   HexFormat.of().parseHex("060606000000000000000000"),
                                                   HexFormat.of().parseHex("020100000000000000000000"),
                                                   HexFormat.of().parseHex("060606000000000000000000"),
-                                                  new byte[LanLobby.RECORDS], new byte[FORCE_FLAGS_SIZE],
+                                                  new byte[LobbyTable.RECORDS], new byte[FORCE_FLAGS_SIZE],
                                                   createDefaultLobbyData(),
                                                   records,
                                                   "saved-team.scm", 1, 1);
 
-        return setup.withSavedGame(new SaveGameInformation(SAVE_GAME_IDENTIFIER, RANDOM_STATE, HOST_LOBBY_SLOT, HOST_LOBBY_SLOT),
+        return setup.withSavedGame(new SaveGameInformation(SAVE_GAME_ID, RANDOM_STATE, HOST_ROOM_SLOT, HOST_ROOM_SLOT),
                                    savedSlots, savedRaces);
     }
 
@@ -611,8 +649,8 @@ final class LanLobbyInMemoryTest {
      * @param records the lobby records
      */
     private static void addObserverRecords(@Nullable MeleeGameSetup.PlayerRecord @NotNull [] records) {
-        records[FIRST_OBSERVER_RECORD]     = new MeleeGameSetup.PlayerRecord(NO_PLAYER, LanLobby.TYPE_OBSERVER_OPEN, 0, 0, "");
-        records[FIRST_OBSERVER_RECORD + 1] = new MeleeGameSetup.PlayerRecord(NO_PLAYER, LanLobby.TYPE_OBSERVER_OPEN, 0, 0, "");
+        records[FIRST_OBSERVER_RECORD]     = new MeleeGameSetup.PlayerRecord(NO_PLAYER, LobbyTable.TYPE_OBSERVER_OPEN, 0, 0, "");
+        records[FIRST_OBSERVER_RECORD + 1] = new MeleeGameSetup.PlayerRecord(NO_PLAYER, LobbyTable.TYPE_OBSERVER_OPEN, 0, 0, "");
         records[FIRST_OBSERVER_RECORD + 2] = new MeleeGameSetup.PlayerRecord(NO_PLAYER, PlayerTypes.CLOSED, 0, 0, "");
         records[FIRST_OBSERVER_RECORD + 3] = new MeleeGameSetup.PlayerRecord(NO_PLAYER, PlayerTypes.CLOSED, 0, 0, "");
     }
@@ -675,7 +713,7 @@ final class LanLobbyInMemoryTest {
      * @param network     the network
      * @param client      the client
      * @param firstPacket the index of the client's first packet looked at
-     * @param player      the player identifier the slot table names
+     * @param player      the network player ID the slot table names
      * @return {@code true} if the client sent the player's slot table, {@code false} otherwise
      */
     private static boolean hasSentSlotTable(@NotNull InMemoryLanScenario network, int client, int firstPacket, int player) {
@@ -698,7 +736,7 @@ final class LanLobbyInMemoryTest {
      * Creates the bytes of a slot change command {@code 0x3e}.
      *
      * @param slot   the slot
-     * @param player the player identifier byte
+     * @param player the network player ID byte
      * @param type   the type
      * @param race   the race
      * @param force  the force
@@ -717,8 +755,8 @@ final class LanLobbyInMemoryTest {
     private static @NotNull List<String> pollDepartureNotices(@NotNull LanLobby lobby) {
         List<String> departures = new ArrayList<>();
 
-        for (LanLobby.Notice notice = lobby.pollNotice(); notice != null; notice = lobby.pollNotice()) {
-            if (notice.getKind() != LanLobby.Notice.JOINED) {
+        for (ScrGameRoom.Notice notice = lobby.pollNotice(); notice != null; notice = lobby.pollNotice()) {
+            if (notice.getKind() != ScrGameRoom.Notice.Kind.JOINED) {
                 departures.add(notice.getKind() + " " + notice.getName());
             }
         }
@@ -739,7 +777,7 @@ final class LanLobbyInMemoryTest {
                                               @NotNull SaveGameInformation second, int secondRace) {
         InMemoryLanScenario network = new InMemoryLanScenario(THREE_CLIENTS);
 
-        network.host(createSavedMeleeSetup(), LanGameOptions.MELEE.encode(), null);
+        network.host(createSavedMeleeSetup(), RoomGameOptions.MELEE.encode(), null);
         network.openLobby(JOINER_CLIENT, first);
         network.waitForSlot(JOINER_CLIENT);
         network.openLobby(SECOND_JOINER_CLIENT, second);
@@ -769,8 +807,8 @@ final class LanLobbyInMemoryTest {
 
         network.run(COUNTDOWN_MILLISECONDS);
 
-        Assertions.assertEquals(STATE_GAME, network.host.getState());
-        Assertions.assertEquals(STATE_GAME, network.requireJoinerLobby().getState());
+        Assertions.assertEquals(ScrGameRoom.State.GAME, network.host.getState());
+        Assertions.assertEquals(ScrGameRoom.State.GAME, network.requireJoinerLobby().getState());
 
         network.host.beginBriefing();
         network.requireJoinerLobby().beginBriefing();
@@ -796,7 +834,7 @@ final class LanLobbyInMemoryTest {
     }
 
     /**
-     * Checks the live case: the host's lobby ran alone for minutes before the joiner came (high turn numbers, the joiner taken as joined late until
+     * Checks a late join: the host's lobby ran alone for minutes before the joiner came (high turn numbers, the joiner taken as joined late until
      * its first turn), the host presses the ready room's Start first and the joiner seconds later. The host's room waits for the joiner's ready
      * command (every player whose turn status has {@link ProviderSession#TURN_PRESENT} must have its ready flag) and both rooms end after the same
      * turn.
@@ -824,7 +862,7 @@ final class LanLobbyInMemoryTest {
 
             Assertions.assertNotNull(currentHost);
 
-            if (currentHost.getState() != STATE_GAME) {
+            if (currentHost.getState() != ScrGameRoom.State.GAME) {
                 return false;
             }
 
@@ -832,10 +870,10 @@ final class LanLobbyInMemoryTest {
 
             Assertions.assertNotNull(currentJoiner);
 
-            return currentJoiner.getState() == STATE_GAME;
+            return currentJoiner.getState() == ScrGameRoom.State.GAME;
         });
 
-        Assertions.assertEquals(STATE_GAME, joiner.getState());
+        Assertions.assertEquals(ScrGameRoom.State.GAME, joiner.getState());
 
         host.beginBriefing();
         joiner.beginBriefing();
@@ -870,31 +908,18 @@ final class LanLobbyInMemoryTest {
     }
 
     @Test
-    void every_client_reads_the_room_as_an_engine_lobby() {
+    void every_client_reads_the_room_as_open() {
         Network network = new Network((byte[]) null);
 
         network.run(LOBBY_SETTLE_MILLISECONDS);
 
-        GameLobby host = network.host;
-        GameLobby joiner = network.requireJoinerLobby();
+        LanLobby host = network.host;
+        LanLobby joiner = network.requireJoinerLobby();
 
         Assertions.assertTrue(host.isHost());
         Assertions.assertFalse(joiner.isHost());
-
-        for (GameLobby lobby : List.of(host, joiner)) {
-            Assertions.assertEquals(LobbyState.OPEN, lobby.getLobbyState());
-            Assertions.assertEquals(List.of("host " + HOST_SLOT, "joiner " + JOINER_SLOT),
-                                    lobby.getMembers().stream().map(member -> member.getName() + " " + member.getSlotIndex()).toList());
-            Assertions.assertTrue(lobby.getMembers().stream().noneMatch(member -> member.getSlotIndex() == NetworkLobby.OBSERVER_SLOT));
-        }
-
-        LobbyMember hostMember = host.getLocalMember();
-        LobbyMember joinerMember = joiner.getLocalMember();
-
-        Assertions.assertNotNull(hostMember);
-        Assertions.assertNotNull(joinerMember);
-        Assertions.assertEquals(HOST_PLAYER, hostMember.getPeer().getNumber());
-        Assertions.assertEquals(JOINER_PLAYER, joinerMember.getPeer().getNumber());
+        Assertions.assertEquals(LobbyState.OPEN, host.getLobbyState());
+        Assertions.assertEquals(LobbyState.OPEN, joiner.getLobbyState());
     }
 
     @Test
@@ -935,14 +960,14 @@ final class LanLobbyInMemoryTest {
         network.host.changeColor(LanLobby.OWN_SLOT, HOST_COLOR);
         network.run(SETTLE_MILLISECONDS);
 
-        // 1 is in 0xD's group of similar colors.
+        // 1 is in 0xD's group of similar colours.
         network.requireJoinerLobby().changeColor(LanLobby.OWN_SLOT, SIMILAR_COLOR);
         network.run(SETTLE_MILLISECONDS);
 
         Assertions.assertEquals(DEFAULT_COLOR, network.host.getColor(JOINER_SLOT));
         Assertions.assertEquals(DEFAULT_COLOR, network.requireJoinerLobby().getColor(JOINER_SLOT));
 
-        // The reserved color 0xE and, on tileset 1, 0x14 and 0x15 are never granted.
+        // The reserved colour 0xE and, on tileset 1, 0x14 and 0x15 are never granted.
         network.requireJoinerLobby().changeColor(LanLobby.OWN_SLOT, RESERVED_COLOR);
         network.run(SETTLE_MILLISECONDS);
 
@@ -964,7 +989,7 @@ final class LanLobbyInMemoryTest {
     void joiner_takes_the_colors_of_the_lobby_data() {
         byte[] lobbyData = createDefaultLobbyData();
 
-        lobbyData[LanLobby.LOBBY_DATA_COLORS + HOST_SLOT] = LOBBY_DATA_COLOR;
+        lobbyData[LobbyTable.LOBBY_DATA_COLORS + HOST_SLOT] = LOBBY_DATA_COLOR;
 
         Network network = new Network(lobbyData);
 
@@ -984,7 +1009,7 @@ final class LanLobbyInMemoryTest {
 
         Assertions.assertTrue(network.host.isTimedOut());
         Assertions.assertFalse(network.host.hasLeft(), "one responsive and one stalled player: the stalled one is dropped");
-        Assertions.assertEquals(List.of(LanLobby.Notice.DROPPED + " joiner"), pollDepartureNotices(network.host), "the drop names the joiner");
+        Assertions.assertEquals(List.of(ScrGameRoom.Notice.Kind.DROPPED + " joiner"), pollDepartureNotices(network.host), "the drop names the joiner");
 
         // The departure reached its turn: the slot returns to the template's open slot, race and force kept.
         Assertions.assertEquals(NO_PLAYER, network.host.getRecord(JOINER_SLOT).getPlayerId());
@@ -999,7 +1024,7 @@ final class LanLobbyInMemoryTest {
     void every_other_client_names_a_joiner_that_left() {
         InMemoryLanScenario network = new InMemoryLanScenario(THREE_CLIENTS);
 
-        network.host(createMeleeSetup(), LanGameOptions.MELEE.encode(), null);
+        network.host(createMeleeSetup(), RoomGameOptions.MELEE.encode(), null);
         network.join(JOINER_CLIENT, null, null);
         network.join(SECOND_JOINER_CLIENT, null, null);
         network.run(SETTLE_MILLISECONDS);
@@ -1014,7 +1039,7 @@ final class LanLobbyInMemoryTest {
         network.leave(JOINER_CLIENT);
 
         for (LanLobby lobby : new LanLobby[]{host, secondJoiner}) {
-            Assertions.assertEquals(List.of(LanLobby.Notice.LEFT + " " + FIRST_JOINER_NAME), pollDepartureNotices(lobby));
+            Assertions.assertEquals(List.of(ScrGameRoom.Notice.Kind.LEFT + " " + FIRST_JOINER_NAME), pollDepartureNotices(lobby));
         }
     }
 
@@ -1026,7 +1051,7 @@ final class LanLobbyInMemoryTest {
     void every_other_client_names_a_joiner_the_host_dropped() {
         InMemoryLanScenario network = new InMemoryLanScenario(THREE_CLIENTS);
 
-        network.host(createMeleeSetup(), LanGameOptions.MELEE.encode(), null);
+        network.host(createMeleeSetup(), RoomGameOptions.MELEE.encode(), null);
         network.join(JOINER_CLIENT, null, null);
         network.join(SECOND_JOINER_CLIENT, null, null);
         network.run(SETTLE_MILLISECONDS);
@@ -1040,12 +1065,12 @@ final class LanLobbyInMemoryTest {
 
         network.silence(JOINER_CLIENT);
 
-        Assertions.assertTrue(network.sessions[HOST_CLIENT].dropPlayer(JOINER_PLAYER, LanLobby.DROP_REASON));
+        Assertions.assertTrue(network.sessions[HOST_CLIENT].dropPlayer(JOINER_PLAYER, LiveGame.DROP_REASON.getCode()));
 
         network.run(SETTLE_MILLISECONDS);
 
         for (LanLobby lobby : new LanLobby[]{host, secondJoiner}) {
-            Assertions.assertEquals(List.of(LanLobby.Notice.DROPPED + " " + FIRST_JOINER_NAME), pollDepartureNotices(lobby));
+            Assertions.assertEquals(List.of(ScrGameRoom.Notice.Kind.DROPPED + " " + FIRST_JOINER_NAME), pollDepartureNotices(lobby));
             Assertions.assertEquals(NO_SLOT, lobby.getPlayerSlot(JOINER_PLAYER));
         }
     }
@@ -1058,12 +1083,12 @@ final class LanLobbyInMemoryTest {
 
         network.run(CHAT_MILLISECONDS);
 
-        LanLobby.Chat chat = network.host.pollChat();
+        ScrGameRoom.Chat chat = network.host.pollChat();
 
         Assertions.assertNotNull(chat);
         Assertions.assertEquals(JOINER_PLAYER, chat.getPlayer());
         Assertions.assertEquals("gl hf", chat.getText());
-        Assertions.assertFalse(network.requireJoinerLobby().sendChat("x".repeat(LanLobby.CHAT_LIMIT)), "0x78 bytes with the NUL at most");
+        Assertions.assertFalse(network.requireJoinerLobby().sendChat("x".repeat(ScrGameRoom.CHAT_LIMIT)), "0x78 bytes with the NUL at most");
     }
 
     @Test
@@ -1139,6 +1164,25 @@ final class LanLobbyInMemoryTest {
     }
 
     @Test
+    void observer_moving_into_a_force_leaves_an_open_observer_slot() {
+        Network network = new Network(createForcesSetup());
+
+        network.requireJoinerLobby().requestObserver();
+        network.run(SETTLE_MILLISECONDS);
+
+        Assertions.assertEquals(FIRST_OBSERVER_RECORD, network.host.getPlayerSlot(JOINER_PLAYER));
+
+        network.requireJoinerLobby().requestForce(FIRST_FORCE);
+        network.run(SETTLE_MILLISECONDS);
+
+        for (LanLobby lobby : new LanLobby[]{network.host, network.requireJoinerLobby()}) {
+            Assertions.assertEquals(JOINER_SLOT, lobby.getPlayerSlot(JOINER_PLAYER));
+            Assertions.assertEquals(HUMAN_TYPE, lobby.getRecord(JOINER_SLOT).getType());
+            Assertions.assertEquals(OPEN_OBSERVER_TYPE, lobby.getRecord(FIRST_OBSERVER_RECORD).getType());
+        }
+    }
+
+    @Test
     void force_without_an_open_slot_takes_no_one() {
         Network network = new Network(createForcesSetup());
 
@@ -1153,10 +1197,10 @@ final class LanLobbyInMemoryTest {
      */
     @Test
     void host_changes_a_computer_slot_race_and_a_joiner_cannot() {
-        Network network = new Network(createMeleeSetup(), LanGameOptions.MELEE.encode());
+        Network network = new Network(createMeleeSetup(), RoomGameOptions.MELEE.encode());
         int free = network.host.getPlayerSlot(JOINER_PLAYER) == JOINER_SLOT ? SECOND_OPEN_SLOT : JOINER_SLOT;
 
-        Assertions.assertTrue(network.host.setSlotState(free, LanLobby.SLOT_COMPUTER));
+        Assertions.assertTrue(network.host.setSlotState(free, LobbyTable.SLOT_COMPUTER));
 
         network.run(SETTLE_MILLISECONDS);
         network.host.changeRace(free, ScrRaceIds.PROTOSS);
@@ -1180,12 +1224,12 @@ final class LanLobbyInMemoryTest {
     }
 
     /**
-     * Checks that the race request check identifies the sender by its provider identifier and maps that identifier to its slot: a joiner with the
+     * Checks that the race request check identifies the sender by its provider ID and maps that ID to its slot: a joiner with the
      * host's name may change only its own slot in a game without teams, even in the host's force.
      */
     @Test
     void joiner_with_the_host_name_changes_only_its_own_race() {
-        Network network = new Network(createMeleeSetup(), LanGameOptions.MELEE.encode(), "host");
+        Network network = new Network(createMeleeSetup(), RoomGameOptions.MELEE.encode(), "host");
         int own = network.host.getPlayerSlot(JOINER_PLAYER);
 
         Assertions.assertEquals(network.host.getRecord(HOST_SLOT).getTeam(), network.host.getRecord(own).getTeam());
@@ -1222,7 +1266,7 @@ final class LanLobbyInMemoryTest {
             Assertions.assertEquals(ZERG_RACE, lobby.getRecord(HOST_SLOT).getRace(), "a teammate's race");
         }
 
-        Assertions.assertTrue(network.host.setSlotState(otherTeamSlot, LanLobby.SLOT_COMPUTER));
+        Assertions.assertTrue(network.host.setSlotState(otherTeamSlot, LobbyTable.SLOT_COMPUTER));
 
         network.run(SETTLE_MILLISECONDS);
         network.requireJoinerLobby().changeRace(otherTeamSlot, ScrRaceIds.TERRAN);
@@ -1233,10 +1277,10 @@ final class LanLobbyInMemoryTest {
 
     @Test
     void host_sets_a_slot_closed_computer_and_open_again() {
-        Network network = new Network(createMeleeSetup(), LanGameOptions.MELEE.encode());
+        Network network = new Network(createMeleeSetup(), RoomGameOptions.MELEE.encode());
         int free = network.host.getPlayerSlot(JOINER_PLAYER) == JOINER_SLOT ? SECOND_OPEN_SLOT : JOINER_SLOT;
 
-        Assertions.assertTrue(network.host.setSlotState(free, LanLobby.SLOT_CLOSED));
+        Assertions.assertTrue(network.host.setSlotState(free, LobbyTable.SLOT_CLOSED));
 
         network.run(SETTLE_MILLISECONDS);
 
@@ -1244,7 +1288,7 @@ final class LanLobbyInMemoryTest {
             Assertions.assertEquals(CLOSED_TYPE, lobby.getRecord(free).getType());
         }
 
-        Assertions.assertTrue(network.host.setSlotState(free, LanLobby.SLOT_COMPUTER));
+        Assertions.assertTrue(network.host.setSlotState(free, LobbyTable.SLOT_COMPUTER));
 
         network.run(SETTLE_MILLISECONDS);
 
@@ -1253,20 +1297,119 @@ final class LanLobbyInMemoryTest {
             Assertions.assertEquals(RANDOM_RACE, lobby.getRecord(free).getRace());
         }
 
-        Assertions.assertTrue(network.host.setSlotState(free, LanLobby.SLOT_OPEN));
+        Assertions.assertTrue(network.host.setSlotState(free, LobbyTable.SLOT_OPEN));
 
         network.run(SETTLE_MILLISECONDS);
 
         Assertions.assertEquals(OPEN_TYPE, network.requireJoinerLobby().getRecord(free).getType());
 
         // The host's own slot and a joiner's own request are refused.
-        Assertions.assertFalse(network.host.setSlotState(HOST_SLOT, LanLobby.SLOT_CLOSED));
-        Assertions.assertFalse(network.requireJoinerLobby().setSlotState(free, LanLobby.SLOT_CLOSED));
+        Assertions.assertFalse(network.host.setSlotState(HOST_SLOT, LobbyTable.SLOT_CLOSED));
+        Assertions.assertFalse(network.requireJoinerLobby().setSlotState(free, LobbyTable.SLOT_CLOSED));
+    }
+
+    /**
+     * Checks a Use Map Settings lobby that allows computers in the slots the map leaves to humans: the host gives such a slot a computer of
+     * the slot's map race, Random where the player chooses the race, which the host may change there only; every client takes the slots; the
+     * game start resolves them to computers of their force; opening or closing a slot again restores the map race. A computer of the map
+     * and an observer slot take no computer.
+     */
+    @Test
+    void host_gives_computers_the_human_slots_of_a_use_map_settings_map() {
+        InMemoryLanScenario network = new InMemoryLanScenario(TWO_CLIENTS);
+
+        network.host(createHumanSlotsSetup(), GAME_DATA, null);
+        network.join(JOINER_CLIENT, null, null);
+        network.run(SETTLE_MILLISECONDS);
+
+        LanLobby host = requireLobby(network, HOST_CLIENT);
+        LanLobby[] lobbies = {host, requireLobby(network, JOINER_CLIENT)};
+
+        host.setComputersInHumanSlotsAllowed(true);
+
+        Assertions.assertEquals(SECOND_FORCE_SLOT, host.getPlayerSlot(JOINER_PLAYER), "the force with the most open slots");
+        Assertions.assertTrue(host.isComputerSlotAllowed(FIXED_RACE_SLOT));
+        Assertions.assertTrue(host.isComputerSlotAllowed(SELECTABLE_RACE_SLOT));
+        Assertions.assertFalse(host.isComputerSlotAllowed(MAP_COMPUTER_SLOT), "a computer of the map");
+        Assertions.assertFalse(host.isComputerSlotAllowed(FIRST_OBSERVER_RECORD), "an observer slot");
+
+        Assertions.assertTrue(host.setSlotState(FIXED_RACE_SLOT, LobbyTable.SLOT_COMPUTER));
+
+        network.run(SETTLE_MILLISECONDS);
+
+        Assertions.assertTrue(host.setSlotState(SELECTABLE_RACE_SLOT, LobbyTable.SLOT_COMPUTER));
+
+        network.run(SETTLE_MILLISECONDS);
+
+        for (LanLobby lobby : lobbies) {
+            Assertions.assertEquals(EITHER_PREFER_COMPUTER_TYPE, lobby.getRecord(FIXED_RACE_SLOT).getType());
+            Assertions.assertEquals(PROTOSS_RACE, lobby.getRecord(FIXED_RACE_SLOT).getRace(), "the slot's map race");
+            Assertions.assertEquals(FIRST_FORCE, lobby.getRecord(FIXED_RACE_SLOT).getTeam());
+            Assertions.assertEquals(EITHER_PREFER_COMPUTER_TYPE, lobby.getRecord(SELECTABLE_RACE_SLOT).getType());
+            Assertions.assertEquals(RANDOM_RACE, lobby.getRecord(SELECTABLE_RACE_SLOT).getRace(), "the player chooses the slot's race");
+        }
+
+        host.changeRace(FIXED_RACE_SLOT, ScrRaceIds.ZERG);
+        network.run(SETTLE_MILLISECONDS);
+        host.changeRace(SELECTABLE_RACE_SLOT, ScrRaceIds.ZERG);
+        network.run(SETTLE_MILLISECONDS);
+
+        for (LanLobby lobby : lobbies) {
+            Assertions.assertEquals(PROTOSS_RACE, lobby.getRecord(FIXED_RACE_SLOT).getRace(), "the map fixes the slot's race");
+            Assertions.assertEquals(ZERG_RACE, lobby.getRecord(SELECTABLE_RACE_SLOT).getRace());
+        }
+
+        LobbyResolution.Result result = LobbyResolution.resolve(host.createResolutionTable(), host.createResolutionOptions(), RANDOM_STATE);
+        MeleeGameSetup.PlayerRecord[] records = result.getRecords();
+
+        Assertions.assertEquals(PlayerTypes.COMPUTER, records[FIXED_RACE_SLOT].getType());
+        Assertions.assertEquals(PROTOSS_RACE, records[FIXED_RACE_SLOT].getRace());
+        Assertions.assertEquals(FIRST_FORCE, records[FIXED_RACE_SLOT].getTeam());
+        Assertions.assertEquals(PlayerTypes.COMPUTER, records[SELECTABLE_RACE_SLOT].getType());
+        Assertions.assertEquals(ZERG_RACE, records[SELECTABLE_RACE_SLOT].getRace());
+        Assertions.assertEquals(FIRST_FORCE, records[SELECTABLE_RACE_SLOT].getTeam());
+
+        Assertions.assertTrue(host.setSlotState(FIXED_RACE_SLOT, LobbyTable.SLOT_CLOSED));
+
+        network.run(SETTLE_MILLISECONDS);
+
+        Assertions.assertTrue(host.setSlotState(SELECTABLE_RACE_SLOT, LobbyTable.SLOT_OPEN));
+
+        network.run(SETTLE_MILLISECONDS);
+
+        for (LanLobby lobby : lobbies) {
+            Assertions.assertEquals(CLOSED_TYPE, lobby.getRecord(FIXED_RACE_SLOT).getType());
+            Assertions.assertEquals(PROTOSS_RACE, lobby.getRecord(FIXED_RACE_SLOT).getRace());
+            Assertions.assertEquals(OPEN_TYPE, lobby.getRecord(SELECTABLE_RACE_SLOT).getType());
+            Assertions.assertEquals(LobbyResolution.SELECTABLE_RACE, lobby.getRecord(SELECTABLE_RACE_SLOT).getRace(), "the map race again");
+        }
+    }
+
+    /**
+     * Checks the slot rule of a lobby that does not allow computers in human slots: in Use Map Settings no slot takes a computer from the host,
+     * in Melee every player slot does.
+     */
+    @Test
+    void use_map_settings_keeps_open_and_closed_slots_without_computers_in_human_slots() {
+        InMemoryLanScenario network = new InMemoryLanScenario(TWO_CLIENTS);
+
+        network.host(createHumanSlotsSetup(), GAME_DATA, null);
+
+        for (int slot = 0; slot < PlayerTable.PLAYABLE_PLAYER_SLOTS; slot++) {
+            Assertions.assertFalse(requireLobby(network, HOST_CLIENT).isComputerSlotAllowed(slot), "Use Map Settings slot " + slot);
+        }
+
+        InMemoryLanScenario melee = new InMemoryLanScenario(TWO_CLIENTS);
+
+        melee.host(createMeleeSetup(), RoomGameOptions.MELEE.encode(), null);
+
+        Assertions.assertTrue(requireLobby(melee, HOST_CLIENT).isComputerSlotAllowed(SECOND_OPEN_SLOT));
+        Assertions.assertFalse(requireLobby(melee, HOST_CLIENT).isComputerSlotAllowed(FIRST_OBSERVER_RECORD), "an observer slot");
     }
 
     @Test
     void player_moves_to_the_observers_and_back_through_the_move_request() {
-        Network network = new Network(createMeleeSetup(), LanGameOptions.MELEE.encode());
+        Network network = new Network(createMeleeSetup(), RoomGameOptions.MELEE.encode());
         int start = network.host.getPlayerSlot(JOINER_PLAYER);
 
         Assertions.assertTrue(start >= JOINER_SLOT && start < FIRST_OBSERVER_RECORD);
@@ -1293,7 +1436,7 @@ final class LanLobbyInMemoryTest {
 
     @Test
     void host_swaps_two_slots_on_every_client() {
-        Network network = new Network(createMeleeSetup(), LanGameOptions.MELEE.encode());
+        Network network = new Network(createMeleeSetup(), RoomGameOptions.MELEE.encode());
         int joiner = network.host.getPlayerSlot(JOINER_PLAYER);
 
         network.host.swapSlots(HOST_SLOT, joiner);
@@ -1307,9 +1450,9 @@ final class LanLobbyInMemoryTest {
 
     @Test
     void booted_player_is_told_and_dropped_and_the_host_cannot_boot_itself() {
-        Network network = new Network(createMeleeSetup(), LanGameOptions.MELEE.encode());
+        Network network = new Network(createMeleeSetup(), RoomGameOptions.MELEE.encode());
 
-        Assertions.assertEquals(NO_REFUSAL, network.requireJoinerLobby().getRefusal());
+        Assertions.assertNull(network.requireJoinerLobby().getLobbyError());
 
         int joiner = network.host.getPlayerSlot(JOINER_PLAYER);
 
@@ -1317,7 +1460,7 @@ final class LanLobbyInMemoryTest {
 
         network.run(SETTLE_MILLISECONDS);
 
-        Assertions.assertEquals(0, network.requireJoinerLobby().getRefusal(), "code 0: booted");
+        Assertions.assertEquals(ScrGameRoom.LobbyError.BOOTED, network.requireJoinerLobby().getLobbyError(), "code 0: booted");
         Assertions.assertEquals(NO_SLOT, network.host.getPlayerSlot(JOINER_PLAYER));
         Assertions.assertFalse(network.host.boot(HOST_SLOT, false), "not the host itself");
     }
@@ -1384,12 +1527,12 @@ final class LanLobbyInMemoryTest {
     void joiner_skips_the_slots_a_pending_swap_holds() {
         InMemoryLanScenario network = new InMemoryLanScenario(TWO_CLIENTS);
 
-        network.host(createMeleeSetup(), LanGameOptions.MELEE.encode(), null);
+        network.host(createMeleeSetup(), RoomGameOptions.MELEE.encode(), null);
 
         LanLobby host = requireLobby(network, HOST_CLIENT);
         LanLobby joiner = network.openLobby(JOINER_CLIENT, null);
 
-        network.runUntil(JOIN_COMMAND_MILLISECONDS, lan -> joiner.getState() >= STATE_JOINED);
+        network.runUntil(JOIN_COMMAND_MILLISECONDS, lan -> joiner.getState().compareTo(ScrGameRoom.State.JOINED) >= 0);
         host.swapSlots(HOST_SLOT, JOINER_SLOT);
         network.waitForSlot(JOINER_CLIENT);
         network.run(SETTLE_MILLISECONDS);
@@ -1409,7 +1552,7 @@ final class LanLobbyInMemoryTest {
     void host_refuses_a_join_that_executes_after_the_start() {
         InMemoryLanScenario network = new InMemoryLanScenario(TWO_CLIENTS);
 
-        network.host(createMeleeSetup(), LanGameOptions.MELEE.encode(), null);
+        network.host(createMeleeSetup(), RoomGameOptions.MELEE.encode(), null);
 
         LanLobby host = requireLobby(network, HOST_CLIENT);
 
@@ -1420,7 +1563,7 @@ final class LanLobbyInMemoryTest {
         network.run(SETTLE_MILLISECONDS);
 
         // The joiner's own start command reports the lobby error 4 in both cases; the host's slot and message tell them apart.
-        Assertions.assertEquals(STATE_COUNTDOWN, host.getState());
+        Assertions.assertEquals(ScrGameRoom.State.COUNTDOWN, host.getState());
         Assertions.assertEquals(NO_SLOT, host.getPlayerSlot(JOINER_PLAYER), "no slot after the start");
         Assertions.assertTrue(hasSentMessage(network, HOST_CLIENT, new byte[]{REFUSAL_MESSAGE, UNJOINABLE_ERROR}),
                               "the host refuses the join with the lobby error 4");
@@ -1432,10 +1575,10 @@ final class LanLobbyInMemoryTest {
      */
     @Test
     void saved_game_joiners_take_their_saved_lobby_races_in_any_join_order() {
-        SaveGameInformation zergPlayer = new SaveGameInformation(SAVE_GAME_IDENTIFIER, RANDOM_STATE,
-                                                                 FIRST_JOINER_LOBBY_SLOT, FIRST_JOINER_LOBBY_SLOT);
-        SaveGameInformation terranPlayer = new SaveGameInformation(SAVE_GAME_IDENTIFIER, RANDOM_STATE,
-                                                                   SECOND_JOINER_LOBBY_SLOT, SECOND_JOINER_LOBBY_SLOT);
+        SaveGameInformation zergPlayer = new SaveGameInformation(SAVE_GAME_ID, RANDOM_STATE,
+                                                                 FIRST_JOINER_ROOM_SLOT, FIRST_JOINER_ROOM_SLOT);
+        SaveGameInformation terranPlayer = new SaveGameInformation(SAVE_GAME_ID, RANDOM_STATE,
+                                                                   SECOND_JOINER_ROOM_SLOT, SECOND_JOINER_ROOM_SLOT);
 
         assertSavedLobbyRaces(zergPlayer, ZERG_RACE, terranPlayer, TERRAN_RACE);
         assertSavedLobbyRaces(terranPlayer, TERRAN_RACE, zergPlayer, ZERG_RACE);
@@ -1443,16 +1586,16 @@ final class LanLobbyInMemoryTest {
 
     /**
      * Checks that a joined-game command that comes again (a joiner answers every game settings message {@code 0x4a} with one) moves its player to the
-     * next open slot. The slot the player held becomes open and keeps the player's identifier, which its slot change {@code 0x3e} carries to every
-     * client; only the players' slots name the slot the player holds now. The lobby table of the game start keeps the identifier on the released
+     * next open slot. The slot the player held becomes open and keeps the player's ID, which its slot change {@code 0x3e} carries to every
+     * client; only the players' slots name the slot the player holds now. The lobby table of the game start keeps the ID on the released
      * slot too.
      */
     @Test
-    void repeated_join_leaves_the_player_identifier_on_the_released_slot() {
+    void repeated_join_leaves_the_player_id_on_the_released_slot() {
         InMemoryLanScenario network = new InMemoryLanScenario(TWO_CLIENTS);
         LanLobby.Setup setup = createMeleeSetup();
 
-        network.host(setup, LanGameOptions.MELEE.encode(), null);
+        network.host(setup, RoomGameOptions.MELEE.encode(), null);
         network.join(JOINER_CLIENT, null, null);
         network.run(SETTLE_MILLISECONDS);
 
@@ -1461,7 +1604,7 @@ final class LanLobbyInMemoryTest {
 
         Assertions.assertEquals(JOINER_PLAYER, host.getRecord(JOINER_SLOT).getPlayerId(), "the first join takes slot 1");
 
-        network.sessions[HOST_CLIENT].sendMessage(JOINER_PLAYER, LanLobby.createGameSettings(setup));
+        network.sessions[HOST_CLIENT].sendMessage(JOINER_PLAYER, setup.getGameSettings());
         network.run(SETTLE_MILLISECONDS);
 
         for (LanLobby lobby : new LanLobby[]{host, joiner}) {
@@ -1498,7 +1641,7 @@ final class LanLobbyInMemoryTest {
         LanLobby.Setup setup = createSavedTeamSetup();
 
         network.host(setup, HexFormat.of().parseHex(TEAM_MELEE_OPTIONS), null);
-        network.openLobby(JOINER_CLIENT, new SaveGameInformation(SAVE_GAME_IDENTIFIER, RANDOM_STATE, JOINER_SLOT, JOINER_SLOT));
+        network.openLobby(JOINER_CLIENT, new SaveGameInformation(SAVE_GAME_ID, RANDOM_STATE, JOINER_SLOT, JOINER_SLOT));
         network.waitForSlot(JOINER_CLIENT);
         network.run(SETTLE_MILLISECONDS);
 
@@ -1507,10 +1650,10 @@ final class LanLobbyInMemoryTest {
 
         Assertions.assertEquals(JOINER_PLAYER, host.getRecord(JOINER_SLOT).getPlayerId(), "the first join takes lobby slot 1");
 
-        network.sessions[HOST_CLIENT].sendMessage(JOINER_PLAYER, LanLobby.createGameSettings(setup));
+        network.sessions[HOST_CLIENT].sendMessage(JOINER_PLAYER, setup.getGameSettings());
         network.run(SETTLE_MILLISECONDS);
 
-        Assertions.assertEquals(NO_REFUSAL, joiner.getRefusal(), "the join that comes again is not refused");
+        Assertions.assertNull(joiner.getLobbyError(), "the join that comes again is not refused");
 
         for (LanLobby lobby : new LanLobby[]{host, joiner}) {
             Assertions.assertEquals(JOINER_PLAYER, lobby.getRecord(JOINER_SLOT).getPlayerId(), "lobby slot 1 again");
@@ -1522,31 +1665,31 @@ final class LanLobbyInMemoryTest {
     }
 
     /**
-     * Checks that only the host's slot change {@code 0x3e} runs, and only when its slot names a player or an observer slot and its player identifier
-     * a player, an observer or no one ({@code 0xff}): a host's command with the slot or the player identifier {@code 8} and a joiner's own command
-     * change no record; the host's valid command does.
+     * Checks that only the host's slot change {@code 0x3e} runs, and only when its slot names a player or an observer slot and its network
+     * player ID a player, an observer or no one ({@code 0xff}): a host's command with the slot or the network player ID {@code 8} and a joiner's
+     * own command change no record; the host's valid command does.
      */
     @Test
-    void slot_change_runs_only_from_the_host_with_player_or_observer_identifiers() {
+    void slot_change_runs_only_from_the_host_with_player_or_observer_ids() {
         InMemoryLanScenario network = new InMemoryLanScenario(TWO_CLIENTS);
 
-        network.host(createMeleeSetup(), LanGameOptions.MELEE.encode(), null);
+        network.host(createMeleeSetup(), RoomGameOptions.MELEE.encode(), null);
         network.join(JOINER_CLIENT, null, null);
         network.run(SETTLE_MILLISECONDS);
 
         LanLobby joiner = requireLobby(network, JOINER_CLIENT);
         int free = joiner.getPlayerSlot(JOINER_PLAYER) == JOINER_SLOT ? SECOND_OPEN_SLOT : JOINER_SLOT;
 
-        network.sessions[HOST_CLIENT].sendTurn(createSlotCommand(UNNAMED_IDENTIFIER, ProviderPeer.UNKNOWN_IDENTIFIER, PlayerTypes.CLOSED, 0, 0));
-        network.sessions[HOST_CLIENT].sendTurn(createSlotCommand(free, UNNAMED_IDENTIFIER, PlayerTypes.CLOSED, 0, 0));
-        network.sessions[JOINER_CLIENT].sendTurn(createSlotCommand(free, ProviderPeer.UNKNOWN_IDENTIFIER, PlayerTypes.CLOSED, 0, 0));
+        network.sessions[HOST_CLIENT].sendTurn(createSlotCommand(UNNAMED_ID, ProviderPeer.UNKNOWN_ID, PlayerTypes.CLOSED, 0, 0));
+        network.sessions[HOST_CLIENT].sendTurn(createSlotCommand(free, UNNAMED_ID, PlayerTypes.CLOSED, 0, 0));
+        network.sessions[JOINER_CLIENT].sendTurn(createSlotCommand(free, ProviderPeer.UNKNOWN_ID, PlayerTypes.CLOSED, 0, 0));
         network.run(SETTLE_MILLISECONDS);
 
         Assertions.assertEquals(OPEN_OBSERVER_TYPE, joiner.getRecord(FIRST_OBSERVER_RECORD).getType(), "slot 8 is no observer slot");
         Assertions.assertEquals(OPEN_TYPE, joiner.getRecord(free).getType(), "player id 8 and the joiner's command");
         Assertions.assertEquals(NO_PLAYER, joiner.getRecord(free).getPlayerId());
 
-        network.sessions[HOST_CLIENT].sendTurn(createSlotCommand(free, ProviderPeer.UNKNOWN_IDENTIFIER, PlayerTypes.CLOSED, 0, 0));
+        network.sessions[HOST_CLIENT].sendTurn(createSlotCommand(free, ProviderPeer.UNKNOWN_ID, PlayerTypes.CLOSED, 0, 0));
         network.run(SETTLE_MILLISECONDS);
 
         Assertions.assertEquals(CLOSED_TYPE, joiner.getRecord(free).getType(), "the host's valid command");
@@ -1559,7 +1702,7 @@ final class LanLobbyInMemoryTest {
     void download_percent_above_one_hundred_reads_zero() {
         InMemoryLanScenario network = new InMemoryLanScenario(TWO_CLIENTS);
 
-        network.host(createMeleeSetup(), LanGameOptions.MELEE.encode(), null);
+        network.host(createMeleeSetup(), RoomGameOptions.MELEE.encode(), null);
         network.join(JOINER_CLIENT, null, null);
         network.run(SETTLE_MILLISECONDS);
 
@@ -1577,22 +1720,22 @@ final class LanLobbyInMemoryTest {
     }
 
     /**
-     * Checks that the host's swap ({@code 0x45}) and slot state ({@code 0x44}) run only for slot bytes that are player or observer slot identifiers:
+     * Checks that the host's swap ({@code 0x45}) and slot state ({@code 0x44}) run only for slot bytes that are player or observer slot IDs:
      * slot byte {@code 8} names no slot, though its record index would be the first observer slot's.
      */
     @Test
-    void swap_and_slot_state_run_only_for_player_or_observer_slot_identifiers() {
+    void swap_and_slot_state_run_only_for_player_or_observer_slot_ids() {
         InMemoryLanScenario network = new InMemoryLanScenario(TWO_CLIENTS);
 
-        network.host(createMeleeSetup(), LanGameOptions.MELEE.encode(), null);
+        network.host(createMeleeSetup(), RoomGameOptions.MELEE.encode(), null);
         network.join(JOINER_CLIENT, null, null);
         network.run(SETTLE_MILLISECONDS);
 
         LanLobby host = requireLobby(network, HOST_CLIENT);
         int joinerSlot = host.getPlayerSlot(JOINER_PLAYER);
 
-        network.sessions[HOST_CLIENT].sendTurn(new byte[]{SWAP_PLAYERS_COMMAND, (byte) UNNAMED_IDENTIFIER, (byte) joinerSlot});
-        network.sessions[HOST_CLIENT].sendTurn(new byte[]{SLOT_STATE_COMMAND, (byte) UNNAMED_IDENTIFIER, (byte) LanLobby.SLOT_CLOSED});
+        network.sessions[HOST_CLIENT].sendTurn(new byte[]{SWAP_PLAYERS_COMMAND, (byte) UNNAMED_ID, (byte) joinerSlot});
+        network.sessions[HOST_CLIENT].sendTurn(new byte[]{SLOT_STATE_COMMAND, (byte) UNNAMED_ID, (byte) LobbyTable.SLOT_CLOSED});
         network.run(SETTLE_MILLISECONDS);
 
         for (LanLobby lobby : new LanLobby[]{host, requireLobby(network, JOINER_CLIENT)}) {
@@ -1609,7 +1752,7 @@ final class LanLobbyInMemoryTest {
     void move_request_to_the_observers_swaps_the_request_slot_byte_as_it_came() {
         InMemoryLanScenario network = new InMemoryLanScenario(TWO_CLIENTS);
 
-        network.host(createMeleeSetup(), LanGameOptions.MELEE.encode(), null);
+        network.host(createMeleeSetup(), RoomGameOptions.MELEE.encode(), null);
         network.join(JOINER_CLIENT, null, null);
         network.run(SETTLE_MILLISECONDS);
 
@@ -1627,18 +1770,18 @@ final class LanLobbyInMemoryTest {
     }
 
     /**
-     * Checks that the new net player command {@code 0x3f} names the player identifier, not the slot: in a team game whose slot {@code 2} the host
+     * Checks that the new net player command {@code 0x3f} names the network player ID, not the slot: in a team game whose slot {@code 2} the host
      * closed, the joiner (player {@code 1}) lands in slot {@code 3} and the host's turn names player {@code 1}.
      */
     @Test
-    void new_net_player_command_names_the_player_identifier_of_a_joiner_in_another_slot() {
+    void new_net_player_command_names_the_player_id_of_a_joiner_in_another_slot() {
         InMemoryLanScenario network = new InMemoryLanScenario(TWO_CLIENTS);
 
         network.host(createTeamSetup(), HexFormat.of().parseHex(TEAM_MELEE_OPTIONS), null);
 
         LanLobby host = requireLobby(network, HOST_CLIENT);
 
-        Assertions.assertTrue(host.setSlotState(SECOND_OPEN_SLOT, LanLobby.SLOT_CLOSED), "the host closes slot 2");
+        Assertions.assertTrue(host.setSlotState(SECOND_OPEN_SLOT, LobbyTable.SLOT_CLOSED), "the host closes slot 2");
 
         network.run(SETTLE_MILLISECONDS);
         network.join(JOINER_CLIENT, null, null);
@@ -1652,7 +1795,7 @@ final class LanLobbyInMemoryTest {
     /**
      * Checks that a player that left is still named by the slot it released: the next join queues the player's new net player command {@code 0x3f}
      * with zero versions and sends no slot table {@code 0x5e} of it. In a team game the second joiner's repeated joined-game command moves it from
-     * slot {@code 3} to slot {@code 2}; it and the first joiner leave, then a third player joins with the free identifier {@code 1}.
+     * slot {@code 3} to slot {@code 2}; it and the first joiner leave, then a third player joins with the free ID {@code 1}.
      */
     @Test
     void departed_player_of_a_released_slot_gets_zero_versions_and_no_slot_table() {
@@ -1664,7 +1807,7 @@ final class LanLobbyInMemoryTest {
         network.run(SETTLE_MILLISECONDS);
         network.join(SECOND_JOINER_CLIENT, null, null);
         network.run(SETTLE_MILLISECONDS);
-        network.sessions[HOST_CLIENT].sendMessage(SECOND_JOINER_PLAYER, LanLobby.createGameSettings(setup));
+        network.sessions[HOST_CLIENT].sendMessage(SECOND_JOINER_PLAYER, setup.getGameSettings());
         network.run(SETTLE_MILLISECONDS);
 
         LanLobby host = requireLobby(network, HOST_CLIENT);
@@ -1680,7 +1823,7 @@ final class LanLobbyInMemoryTest {
         network.join(THIRD_JOINER_CLIENT, null, null);
         network.run(SETTLE_MILLISECONDS);
 
-        Assertions.assertEquals(JOINER_PLAYER, network.sessions[THIRD_JOINER_CLIENT].getLocalIdentifier(), "the third joiner takes id 1");
+        Assertions.assertEquals(JOINER_PLAYER, network.sessions[THIRD_JOINER_CLIENT].getLocalId(), "the third joiner takes id 1");
         Assertions.assertEquals(SECOND_JOINER_PLAYER, host.getRecord(SECOND_TEAM_SLOT).getPlayerId(), "the released slot still names player 2");
         Assertions.assertTrue(hasSentTurnCommand(network, HOST_CLIENT, HexFormat.of().parseHex(DEPARTED_NEW_NET_PLAYER)),
                               "the host queues player 2's 0x3f with zero versions");
@@ -1697,12 +1840,12 @@ final class LanLobbyInMemoryTest {
         byte[] mapData = MpqArchive.open(mapPath).readFile(SCENARIO_ENTRY);
         ChkFile scenario = ChkFile.parseTolerant(mapData);
         InMemoryLanScenario network = new InMemoryLanScenario(TWO_CLIENTS);
-        LanLobby.Setup setup = LanLobby.Setup.create(scenario, LanGameOptions.MELEE, "host", LanTestResources.CAPTURED_MAP_FILE_NAME,
+        LanLobby.Setup setup = LanLobby.Setup.create(scenario, RoomGameOptions.MELEE, "host", LanTestResources.CAPTURED_MAP_FILE_NAME,
                                                      mapFile.length, LanMapTransfer.calculateChecksum(mapFile, mapFile.length));
 
         network.latency  = LATENCY;
         network.gameName = OVERRIDE_GAME_NAME;
-        network.host(setup, LanGameOptions.MELEE.encode(), mapPath);
+        network.host(setup, RoomGameOptions.MELEE.encode(), mapPath);
         network.join(JOINER_CLIENT, maps, maps.resolve("Download"));
         network.runUntil(MAP_TRANSFER_LIMIT_MILLISECONDS, lan -> {
             LanLobby host = lan.lobbies[HOST_CLIENT];
@@ -1722,7 +1865,7 @@ final class LanLobbyInMemoryTest {
             for (LanLobby lobby : lan.lobbies) {
                 Assertions.assertNotNull(lobby);
 
-                if (lobby.getState() != STATE_GAME) {
+                if (lobby.getState() != ScrGameRoom.State.GAME) {
                     return false;
                 }
             }
@@ -1730,7 +1873,7 @@ final class LanLobbyInMemoryTest {
             return true;
         });
 
-        try (GameData data = GameData.loadFrom(ExternalInput.INSTALLATION.getPath())) {
+        try (GameData data = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute())) {
             for (int client = 0; client < TWO_CLIENTS; client++) {
                 LanLobby lobby = network.lobbies[client];
                 ProviderSession session = network.sessions[client];
@@ -1739,10 +1882,10 @@ final class LanLobbyInMemoryTest {
                 Assertions.assertEquals(OVERRIDE_GAME_NAME, session.getGameName(), "client " + client);
 
                 MeleeGameSetup gameSetup = lobby.createGameSetup(mapData, GameSpeed.FASTEST, true);
-                LiveGame live = new LiveGame(gameSetup, lobby.getSeed(), session.getLocalIdentifier());
+                LiveGame live = new LiveGame(gameSetup, lobby.getSeed(), session.getLocalId());
                 LanTurnTransport transport = new LanTurnTransport(session, network::deliver);
 
-                live.attachNetwork(transport, TURNS_IN_TRANSIT, false);
+                live.attachNetwork(transport, TURNS_IN_TRANSIT);
 
                 ReplayRuntime runtime = ReplayRuntime.createLiveGame(live.getReplay(), scenario, data, live.getLocalPlayer(), true,
                                                                      VIEWPORT_WIDTH, VIEWPORT_HEIGHT, INSTRUCTION_LIMIT);

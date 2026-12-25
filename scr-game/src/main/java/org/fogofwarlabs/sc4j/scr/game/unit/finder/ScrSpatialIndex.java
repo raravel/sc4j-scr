@@ -1,7 +1,6 @@
 package org.fogofwarlabs.sc4j.scr.game.unit.finder;
 
 import org.fogofwarlabs.sc4j.base.exception.Exceptions;
-import org.fogofwarlabs.sc4j.engine.spatial.SortedEdgeIndex;
 import org.fogofwarlabs.sc4j.engine.spatial.SpatialIndex;
 import org.fogofwarlabs.sc4j.engine.spatial.UnitFilter;
 import org.fogofwarlabs.sc4j.engine.spatial.UnitList;
@@ -12,14 +11,13 @@ import org.jetbrains.annotations.Nullable;
 
 /**
  * Serves the SC:R unit finder ({@link UnitSpatialIndex}, a view over the engine {@link SortedEdgeIndex} of the unit pool) as the engine
- * {@link SpatialIndex}. The SC:R finder is created with the unit pool of a map, after the systems attach, so this view resolves it at every call
- * instead of registering the engine {@link org.fogofwarlabs.sc4j.engine.spatial.StandardSpatialIndex}. The view holds no simulation state and is
- * no state hash contributor: the SC:R game mixes the finder.
+ * {@link SpatialIndex}. The view resolves the finder, which is created with the unit pool of a map after the systems attach, at every call. It
+ * holds no simulation state and is no state hash contributor: the SC:R game mixes the finder.
  * <p>
  * A rectangle query returns the expanded candidates of {@link UnitSpatialIndex#findAllInRectangle} in its query order
  * ({@link SortedEdgeIndex#findInRectangle}); a nearest query is the finder's radius search around a point, whose candidate test runs before the
- * distance comparison ({@link SortedEdgeIndex#findNearestAccepted}). The finder moves a unit by the displacement of its
- * sprite ({@link UnitSpatialIndex#relocate}). The queries allocate nothing.
+ * distance comparison ({@link SortedEdgeIndex#findNearestAccepted}). The finder moves a unit by the displacement of its sprite
+ * ({@link UnitSpatialIndex#relocate}). The queries allocate nothing.
  */
 public final class ScrSpatialIndex implements SpatialIndex {
     private @Nullable Game game;
@@ -33,14 +31,12 @@ public final class ScrSpatialIndex implements SpatialIndex {
 
     /**
      * Resolves what this system uses from the game. Called once, after every system exists.
-     * <p>
-     * Binds the SC:R game system of the game.
      *
      * @param game the game
      */
     @Override
     public void attach(org.fogofwarlabs.sc4j.engine.game.@NotNull Game game) {
-        this.game = game.getModSystem(Game.SYSTEM_KEY);
+        this.game = game.getSystem(Game.SYSTEM_KEY);
     }
 
     /**
@@ -72,9 +68,6 @@ public final class ScrSpatialIndex implements SpatialIndex {
 
     /**
      * Moves a unit in the index by the displacement of its position; the unit has already moved. Its size is unchanged.
-     * <p>
-     * The SC:R move is {@link UnitSpatialIndex#relocate}: the unit's edges move by the signed DWORD displacement and are swapped past their
-     * neighbors until the edge arrays are sorted again.
      *
      * @param unit             the unit
      * @param horizontalChange the horizontal displacement
@@ -88,11 +81,9 @@ public final class ScrSpatialIndex implements SpatialIndex {
     }
 
     /**
-     * Finds the units whose bounds intersect a rectangle. The result is cleared first and collects the accepted units in
-     * index order up to its capacity.
+     * Finds the units whose bounds intersect a rectangle. The result is cleared first and collects the accepted units up to its capacity.
      * <p>
-     * The candidates are those of {@link UnitSpatialIndex#findAllInRectangle} (the rectangle as signed WORDs, expanded by the largest unit
-     * extents), in its query order.
+     * The units are collected in the query order of {@link UnitSpatialIndex#findAllInRectangle}; the rectangle is taken as signed WORDs.
      *
      * @param left   the left edge
      * @param top    the top edge
@@ -114,16 +105,12 @@ public final class ScrSpatialIndex implements SpatialIndex {
 
     /**
      * Finds the unit nearest to a point, measured between the point and the unit bounds.
-     * <p>
-     * The search is {@link UnitSpatialIndex#findNearest(int, int, int, java.util.function.Predicate)}: the point and the distance as WORDs, the
-     * filter as its candidate test.
      *
      * @param x               the x coordinate of the point
      * @param y               the y coordinate of the point
      * @param maximumDistance the largest distance searched
      * @param filter          selects the candidate units
-     * @return the nearest accepted unit, the first in index order among equally near ones, or {@code null} if none is
-     * within the distance
+     * @return the nearest accepted unit, the first in index order among equally near ones, or {@code null} if none is within the distance
      * @throws IllegalStateException if the system is not attached or the finder does not exist yet
      */
     @Override

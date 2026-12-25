@@ -1,17 +1,21 @@
 package org.fogofwarlabs.sc4j.scr.game.trigger.eud;
 
+import org.fogofwarlabs.sc4j.engine.game.GameOutcome;
+import org.fogofwarlabs.sc4j.engine.game.PlayerOutcome;
 import org.fogofwarlabs.sc4j.scr.content.ScrRaceIds;
 import org.fogofwarlabs.sc4j.scr.game.player.*;
 import org.fogofwarlabs.sc4j.scr.game.presentation.MessageLines;
+import org.fogofwarlabs.sc4j.scr.game.state.Game;
+import org.fogofwarlabs.sc4j.scr.game.terrain.GameMap;
 import org.fogofwarlabs.sc4j.scr.game.test.PlayerProgressTestUtils;
-import org.fogofwarlabs.sc4j.scr.game.trigger.TriggerContext;
+import org.fogofwarlabs.sc4j.scr.game.trigger.ScrTriggerContext;
 import org.fogofwarlabs.sc4j.scr.game.trigger.eud.ClassicAddressSpace.GameDataRegion;
 import org.fogofwarlabs.sc4j.scr.game.visibility.SightCoverage;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 
 /**
- * Checks trigger locations, switches, relations, counters and clocks.
+ * Checks trigger locations, switches, alliances, victory states, counters and clocks.
  */
 final class GameDataTriggerStateTest {
     private static final int GAME_DATA = 0x57F0F0;
@@ -38,7 +42,7 @@ final class GameDataTriggerStateTest {
 
     @Test
     void locations_are_twenty_byte_records_with_their_string_word() {
-        TriggerContext context = new TriggerContext();
+        ScrTriggerContext context = new ScrTriggerContext();
         byte[] payload = new byte[LOCATION_COUNT * LOCATION_SIZE];
         int record = 3 * LOCATION_SIZE;
 
@@ -67,7 +71,7 @@ final class GameDataTriggerStateTest {
 
     @Test
     void switches_are_eight_dwords_of_bits() {
-        TriggerContext context = new TriggerContext();
+        ScrTriggerContext context = new ScrTriggerContext();
         ClassicAddressSpace space = ClassicAddressSpace.create(context, PlayerProgressTestUtils.createPlayerScores(), null, null, new MessageLines());
 
         space.writeDword(GAME_DATA + SWITCHES + Integer.BYTES, 1 << 3);
@@ -78,7 +82,7 @@ final class GameDataTriggerStateTest {
 
     @Test
     void mission_objectives_are_string_dwords_of_twelve_players() {
-        TriggerContext context = new TriggerContext();
+        ScrTriggerContext context = new ScrTriggerContext();
         ClassicAddressSpace space = ClassicAddressSpace.create(context, PlayerProgressTestUtils.createPlayerScores(), null, null, new MessageLines());
 
         space.writeDword(GAME_DATA + MISSION_OBJECTIVES + 2 * Integer.BYTES, 17);
@@ -121,6 +125,33 @@ final class GameDataTriggerStateTest {
     }
 
     @Test
+    void victory_states_written_by_eud_decide_the_outcome_of_the_game() {
+        Game world = Game.create(null, new GameMap(1, 1, 0, new int[1]), 0);
+        GameOutcome outcome = world.getEngineGame().getOutcome();
+        Player[] players = new Player[PlayerTable.PLAYER_SLOTS];
+
+        for (int index = 0; index < PlayerTable.PLAYABLE_PLAYER_SLOTS; index++) {
+            players[index] = new Player(index, index, PlayerTypes.HUMAN, ScrRaceIds.ZERG, 0);
+        }
+
+        GameDataRegion region = new GameDataRegion(null, PlayerProgressTestUtils.createPlayerScores(), null, players, null, null, null, null);
+        ClassicAddressSpace space = new ClassicAddressSpace();
+
+        region.setPlayerDeparture(world.getPlayerDeparture());
+        space.add(region);
+
+        space.writeDword(GAME_DATA + VICTORY_STATES, Player.VICTORY_STATE_DEFEATED << Byte.SIZE);
+
+        Assertions.assertEquals(PlayerOutcome.PLAYING, outcome.getOutcome(world.getEngineGame().getPlayer(0)), "No victory state decides nothing.");
+        Assertions.assertEquals(PlayerOutcome.DEFEAT, outcome.getOutcome(world.getEngineGame().getPlayer(1)));
+
+        space.writeDword(GAME_DATA + VICTORY_STATES, Player.VICTORY_STATE_NONE);
+
+        Assertions.assertEquals(Player.VICTORY_STATE_NONE, players[1].getVictoryState());
+        Assertions.assertEquals(PlayerOutcome.DEFEAT, outcome.getOutcome(world.getEngineGame().getPlayer(1)), "A decided player keeps its outcome.");
+    }
+
+    @Test
     void shared_vision_written_by_eud_reaches_the_sight_of_the_game() {
         PlayerRelations relations = new PlayerRelations(new int[PlayerTable.PLAYER_SLOTS], false, false, false);
         SightCoverage sight = new SightCoverage(MAP_WIDTH);
@@ -157,13 +188,12 @@ final class GameDataTriggerStateTest {
         int[] scoreCounters = accounting.getScores().getPlayerCounters(UNITS_LOST);
 
         Assertions.assertNotNull(scoreCounters);
-
         Assertions.assertEquals(3, scoreCounters[1], "Score ranges stay with PlayerScores.");
     }
 
     @Test
     void clocks_and_leaderboard_start_at_reset_values_and_store_writes() {
-        TriggerContext context = new TriggerContext();
+        ScrTriggerContext context = new ScrTriggerContext();
         ClassicAddressSpace space = ClassicAddressSpace.create(context, PlayerProgressTestUtils.createPlayerScores(), null, null, new MessageLines());
 
         Assertions.assertEquals(1, space.readDword(GAME_DATA + LEADERBOARD_COMPUTERS), "Leaderboards include computers.");

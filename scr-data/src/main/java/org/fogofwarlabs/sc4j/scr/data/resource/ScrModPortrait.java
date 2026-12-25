@@ -10,10 +10,12 @@ import java.io.IOException;
 
 /**
  * Names the portrait that a mod ships in its jar ({@link ScrModFiles}) for an added unit type: the clips the console's portrait player plays, in
- * the format of the installed clips ({@code .webm}). As an installed portrait has two folders in {@code portdata.tbl}, the portrait has two clip
- * prefixes per quality, the idle clips and the talking clips; clip {@code n} is the prefix, {@code n} and {@code .webm}, and a missing clip number
- * plays the next lower one, as for installed clips. The idle clips are chosen by their chances in percent, as {@code portdata.dat} gives them.
- * The SD prefixes are required; a quality the mod does not give plays the SD clips.
+ * the format of the installed clips ({@code .webm}).
+ * <p>
+ * The portrait has two clip prefixes per graphics mode, the idle clips and the talking clips, like the two folders of an installed portrait in
+ * {@code portdata.tbl}. Clip {@code n} is the prefix, {@code n} and {@code .webm}; a missing clip number plays the next lower one. The idle
+ * clips are chosen by their chances in percent, like the chances of {@code portdata.dat}. The SD prefixes are required; a graphics mode the mod
+ * does not give plays the SD clips.
  */
 public final class ScrModPortrait {
     /**
@@ -35,6 +37,7 @@ public final class ScrModPortrait {
         private @Nullable String hd2TalkingPrefix;
         private @Nullable String hdIdlePrefix;
         private @Nullable String hdTalkingPrefix;
+
         private final int @NotNull [] idleChances;
 
         /**
@@ -53,7 +56,8 @@ public final class ScrModPortrait {
             this.hd2TalkingPrefix = null;
             this.hdIdlePrefix     = null;
             this.hdTalkingPrefix  = null;
-            this.idleChances      = new int[PortraitTypeTable.IDLE_CLIP_COUNT];
+
+            this.idleChances = new int[PortraitTypeTable.IDLE_CLIP_COUNT];
 
             this.idleChances[0] = PERCENT;
         }
@@ -91,8 +95,7 @@ public final class ScrModPortrait {
          *
          * @param chances the chance of each of the {@link PortraitTypeTable#IDLE_CLIP_COUNT} idle clips
          * @return this instance for chaining
-         * @throws IllegalArgumentException if the number of chances is not {@link PortraitTypeTable#IDLE_CLIP_COUNT}, a chance is negative or
-         *                                  their sum exceeds {@code 100}
+         * @throws IllegalArgumentException if the number of chances is not {@link PortraitTypeTable#IDLE_CLIP_COUNT}, a chance is negative or their sum exceeds {@code 100}
          */
         public @NotNull Builder setIdleChances(int @NotNull ... chances) {
             int sum = 0;
@@ -137,6 +140,7 @@ public final class ScrModPortrait {
     private final @Nullable String hd2TalkingPrefix;
     private final @Nullable String hdIdlePrefix;
     private final @Nullable String hdTalkingPrefix;
+
     private final int @NotNull [] idleChances;
 
     private ScrModPortrait(@NotNull Builder builder) {
@@ -148,14 +152,15 @@ public final class ScrModPortrait {
         this.hd2TalkingPrefix = builder.hd2TalkingPrefix;
         this.hdIdlePrefix     = builder.hdIdlePrefix;
         this.hdTalkingPrefix  = builder.hdTalkingPrefix;
-        this.idleChances      = builder.idleChances.clone();
+
+        this.idleChances = builder.idleChances.clone();
     }
 
     /**
-     * Returns the path prefix of the idle clips of a quality.
+     * Returns the path prefix of the idle clips of a graphics mode.
      *
-     * @param quality the asset quality
-     * @return the prefix of the quality, or the SD prefix if the mod gives no clips of the quality
+     * @param quality the graphics mode
+     * @return the prefix of the graphics mode, or the SD prefix if the mod gives no clips of the graphics mode
      */
     public @NotNull String getIdlePrefix(AssetResolver.@NotNull AssetSet quality) {
         String prefix = switch (quality) {
@@ -168,10 +173,10 @@ public final class ScrModPortrait {
     }
 
     /**
-     * Returns the path prefix of the talking clips of a quality.
+     * Returns the path prefix of the talking clips of a graphics mode.
      *
-     * @param quality the asset quality
-     * @return the prefix of the quality, or the SD prefix if the mod gives no clips of the quality
+     * @param quality the graphics mode
+     * @return the prefix of the graphics mode, or the SD prefix if the mod gives no clips of the graphics mode
      */
     public @NotNull String getTalkingPrefix(AssetResolver.@NotNull AssetSet quality) {
         String prefix = switch (quality) {

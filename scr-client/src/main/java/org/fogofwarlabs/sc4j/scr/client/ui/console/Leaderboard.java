@@ -6,7 +6,7 @@ import org.fogofwarlabs.sc4j.scr.client.world.ScrPresentation;
 import org.fogofwarlabs.sc4j.scr.core.GameSettings;
 import org.fogofwarlabs.sc4j.scr.game.player.Player;
 import org.fogofwarlabs.sc4j.scr.game.player.PlayerTable;
-import org.fogofwarlabs.sc4j.scr.game.trigger.TriggerContext;
+import org.fogofwarlabs.sc4j.scr.game.trigger.ScrTriggerContext;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
@@ -27,7 +27,7 @@ public final class Leaderboard {
     public static final int TICK_MILLISECONDS = 1000;
 
     /**
-     * The color boxes {@code -10..-17}.
+     * The colour boxes {@code -10..-17}.
      */
     public static final int FIRST_BOX = -10;
     /**
@@ -56,7 +56,7 @@ public final class Leaderboard {
     public static final int GAS_ICON = -49;
 
     /**
-     * The row player of a hidden row, and the trigger context's player index of an empty row.
+     * The row player of a hidden row, and the trigger context's player slot of an empty row.
      */
     private static final int NO_PLAYER = -1;
     /**
@@ -65,7 +65,7 @@ public final class Leaderboard {
     private static final int NO_LEADERBOARD = 0;
     private static final int GREED_TYPE = 40;
     /**
-     * Normal and goal leaderboard labels use their respective {@code stat_txt} identifier bases.
+     * The leaderboard types {@code 0x11..0x15} and goal types {@code 0x21..0x25}, and the {@code stat_txt} id bases of their default labels.
      */
     private static final int FIRST_LEADERBOARD = 0x11;
     private static final int LAST_LEADERBOARD = 0x15;
@@ -99,14 +99,16 @@ public final class Leaderboard {
     }
 
     /**
-     * Tests whether the game configuration includes a leaderboard.
+     * Tests whether the game configuration includes a leaderboard. A replay, a game outside a multiplayer session and a game without game
+     * settings always include one. A multiplayer game includes one with the resources or slaughter victory condition, or with the map's default
+     * victory condition, no initial units and no tournament mode.
      *
      * @param view   the game view
-     * @param replay whether displaying a replay
+     * @param replay whether a replay is shown
      * @return {@code true} if the console creates a leaderboard dialog, {@code false} otherwise
      */
     public static boolean isCreated(@NotNull ScrGameView view, boolean replay) {
-        TriggerContext context = view.getTriggerContext();
+        ScrTriggerContext context = view.getTriggerContext();
         GameSettings settings = view.getGameSettings();
         boolean multiplayer = context != null && context.getMultiplayerSession() != 0;
 
@@ -122,11 +124,15 @@ public final class Leaderboard {
 
     private @NotNull Mode mode;
     private boolean allPlayersShown;
+
     private final int @NotNull [] rowPlayers;
     private final @NotNull String @NotNull [] values;
     private final @NotNull String @NotNull [] minerals;
     private final @NotNull String @NotNull [] gas;
+
     private @Nullable String label;
+    private boolean mapLabel;
+
     private boolean due;
 
     /**
@@ -135,12 +141,16 @@ public final class Leaderboard {
     public Leaderboard() {
         this.mode            = Mode.NONE;
         this.allPlayersShown = true;
-        this.rowPlayers      = new int[ROWS];
-        this.values          = new String[ROWS];
-        this.minerals        = new String[ROWS];
-        this.gas             = new String[ROWS];
-        this.label           = null;
-        this.due             = false;
+
+        this.rowPlayers = new int[ROWS];
+        this.values     = new String[ROWS];
+        this.minerals   = new String[ROWS];
+        this.gas        = new String[ROWS];
+
+        this.label    = null;
+        this.mapLabel = false;
+
+        this.due = false;
 
         Arrays.fill(this.rowPlayers, NO_PLAYER);
         Arrays.fill(this.values, "");
@@ -157,7 +167,7 @@ public final class Leaderboard {
 
     /**
      * @param row the row {@code 0..7}
-     * @return the player whose color box and texts the row shows, or {@code -1} when the row is hidden
+     * @return the player whose colour box and texts the row shows, or {@code -1} when the row is hidden
      */
     public int getRowPlayer(int row) {
         return this.rowPlayers[row];
@@ -192,6 +202,13 @@ public final class Leaderboard {
      */
     public @Nullable String getLabel() {
         return this.label;
+    }
+
+    /**
+     * @return {@code true} if the label is the map's string, {@code false} if it is the leaderboard type's default or hidden
+     */
+    public boolean isMapLabel() {
+        return this.mapLabel;
     }
 
     /**
@@ -230,7 +247,7 @@ public final class Leaderboard {
 
         this.due = false;
 
-        TriggerContext context = view.getTriggerContext();
+        ScrTriggerContext context = view.getTriggerContext();
         int type = context == null ? NO_LEADERBOARD : context.getLeaderboardType();
 
         if (type == NO_LEADERBOARD) {
@@ -249,8 +266,9 @@ public final class Leaderboard {
     }
 
     private void clear() {
-        this.mode  = Mode.NONE;
-        this.label = null;
+        this.mode     = Mode.NONE;
+        this.label    = null;
+        this.mapLabel = false;
 
         Arrays.fill(this.rowPlayers, NO_PLAYER);
     }
@@ -258,7 +276,8 @@ public final class Leaderboard {
     /**
      * Updates each shown value row, then resolves its label.
      */
-    private void showValues(@NotNull ScrGameView view, @NotNull ScrPresentation presentation, @NotNull TriggerContext context, int type,
+    private void showValues(@NotNull ScrGameView view, @NotNull ScrPresentation presentation,
+                            @NotNull ScrTriggerContext context, int type,
                             @NotNull StatText text) {
         this.mode = Mode.VALUES;
 
@@ -284,15 +303,17 @@ public final class Leaderboard {
             shown = text.getString(view, type + GOAL_LABEL_BASE);
         }
 
-        this.label = this.values[0].isEmpty() ? null : shown;
+        this.label    = this.values[0].isEmpty() ? null : shown;
+        this.mapLabel = this.label != null && mapLabel != null && !mapLabel.isEmpty();
     }
 
     /**
      * Updates minerals and gas for each shown row without a label.
      */
-    private void showGreed(@NotNull ScrGameView view, @NotNull TriggerContext context) {
-        this.mode  = Mode.GREED;
-        this.label = null;
+    private void showGreed(@NotNull ScrGameView view, @NotNull ScrTriggerContext context) {
+        this.mode     = Mode.GREED;
+        this.label    = null;
+        this.mapLabel = false;
 
         for (int row = 0; row < ROWS; row++) {
             int player = context.getLeaderboardPlayerIndex(row);

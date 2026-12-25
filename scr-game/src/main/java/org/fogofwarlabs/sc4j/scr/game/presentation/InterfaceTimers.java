@@ -8,9 +8,10 @@ import org.jetbrains.annotations.Nullable;
  * Schedules the repeating interface timers shared by the client's dialogs, controls and briefing slots. Owners are compared by identity and can
  * remove all their timers when they close.
  * <p>
- * Arming replaces an existing timer or allocates one and sorts it by the wrapping due-time key; newly armed timers precede equal keys. A pump fires
- * only timers strictly past their deadline, at most once each, and preserves the saved successor across callbacks before reinserting surviving fired
- * timers.
+ * Arming replaces the owner's timer of that id or creates one. Armed timers are ordered by due time: the start (the clock of the timer's arming
+ * or last run) plus the interval, in wrapping {@code int} milliseconds. A timer armed later precedes timers with the same due time. A pump
+ * runs each timer strictly past its due time at most once, restarts its interval at the pump's clock and sorts it back in after the pass. The
+ * pass ends early when a callback kills the next timer.
  */
 public final class InterfaceTimers {
     /**
@@ -30,21 +31,23 @@ public final class InterfaceTimers {
      */
     private static final class Timer {
         private final @NotNull Object owner;
-        private final int identifier;
+        private final int id;
         private @NotNull Callback callback;
 
         private int start;
         private int interval;
+
         private @Nullable Timer next;
 
-        private Timer(@NotNull Object owner, int identifier, @NotNull Callback callback) {
-            this.owner      = owner;
-            this.identifier = identifier;
-            this.callback   = callback;
+        private Timer(@NotNull Object owner, int id, @NotNull Callback callback) {
+            this.owner    = owner;
+            this.id       = id;
+            this.callback = callback;
 
             this.start    = 0;
             this.interval = 0;
-            this.next     = null;
+
+            this.next = null;
         }
     }
 
@@ -58,15 +61,16 @@ public final class InterfaceTimers {
         return null;
     }
 
-    private static @Nullable Timer find(@Nullable Timer head, @NotNull Object owner, int identifier) {
+    private static @Nullable Timer find(@Nullable Timer head, @NotNull Object owner, int id) {
         for (Timer current = head; current != null; current = current.next) {
-            if (current.owner == owner && current.identifier == identifier) {
+            if (current.owner == owner && current.id == id) {
                 return current;
             }
         }
 
         return null;
     }
+
 
     private @Nullable Timer pendingHead;
     private @Nullable Timer firedHead;
@@ -80,29 +84,29 @@ public final class InterfaceTimers {
     }
 
     /**
-     * @param owner      the owning dialog or control
-     * @param identifier the timer identifier
+     * @param owner the owning dialog or control
+     * @param id    the timer id
      * @return {@code true} if the timer is armed, {@code false} otherwise
      */
-    public boolean isArmed(@NotNull Object owner, int identifier) {
-        return find(this.pendingHead, owner, identifier) != null || find(this.firedHead, owner, identifier) != null;
+    public boolean isArmed(@NotNull Object owner, int id) {
+        return find(this.pendingHead, owner, id) != null || find(this.firedHead, owner, id) != null;
     }
 
     /**
-     * @param owner      the owning dialog or control
-     * @param identifier the timer identifier
+     * @param owner the owning dialog or control
+     * @param id    the timer id
      * @return the start of the armed timer (the clock of its arming or last firing)
      * @throws IllegalStateException if the timer is not armed
      */
-    public int getStart(@NotNull Object owner, int identifier) {
-        Timer timer = find(this.pendingHead, owner, identifier);
+    public int getStart(@NotNull Object owner, int id) {
+        Timer timer = find(this.pendingHead, owner, id);
 
         if (timer == null) {
-            timer = find(this.firedHead, owner, identifier);
+            timer = find(this.firedHead, owner, id);
         }
 
         if (timer == null) {
-            throw Exceptions.newIllegalStateException("The timer {0} of {1} is not armed.", identifier, owner);
+            throw Exceptions.newIllegalStateException("The timer {0} of {1} is not armed.", id, owner);
         }
 
         return timer.start;
@@ -113,20 +117,20 @@ public final class InterfaceTimers {
      * Arms or re-arms a repeating timer.
      *
      * @param owner                the owning dialog or control
-     * @param identifier           the timer identifier
+     * @param id                   the timer id
      * @param interval             the interval in milliseconds
      * @param hostTimeMilliseconds the host millisecond clock
      * @param callback             the callback the timer runs
      */
-    public void arm(@NotNull Object owner, int identifier, int interval, int hostTimeMilliseconds, @NotNull Callback callback) {
-        Timer timer = this.unlinkPending(owner, identifier);
+    public void arm(@NotNull Object owner, int id, int interval, int hostTimeMilliseconds, @NotNull Callback callback) {
+        Timer timer = this.unlinkPending(owner, id);
 
         if (timer == null) {
-            timer = this.unlinkFired(owner, identifier);
+            timer = this.unlinkFired(owner, id);
         }
 
         if (timer == null) {
-            timer = new Timer(owner, identifier, callback);
+            timer = new Timer(owner, id, callback);
         }
 
         timer.callback = callback;
@@ -139,12 +143,12 @@ public final class InterfaceTimers {
     /**
      * Kills a timer; ignores a timer that is not armed.
      *
-     * @param owner      the owning dialog or control
-     * @param identifier the timer identifier
+     * @param owner the owning dialog or control
+     * @param id    the timer id
      */
-    public void kill(@NotNull Object owner, int identifier) {
-        if (this.unlinkPending(owner, identifier) == null) {
-            this.unlinkFired(owner, identifier);
+    public void kill(@NotNull Object owner, int id) {
+        if (this.unlinkPending(owner, id) == null) {
+            this.unlinkFired(owner, id);
         }
     }
 
@@ -161,14 +165,14 @@ public final class InterfaceTimers {
         }
 
         while ((timer = find(this.firedHead, owner)) != null) {
-            this.unlinkFired(owner, timer.identifier);
+            this.unlinkFired(owner, timer.id);
         }
     }
 
     /**
-     * Pumps due timers and reinserts surviving repeating timers.
+     * Runs the due timers and sorts them back in with their new start.
      *
-     * @param hostTimeMilliseconds the host millisecond clock, read once by the pump
+     * @param hostTimeMilliseconds the host millisecond clock of the pump
      */
     public void pump(int hostTimeMilliseconds) {
         Timer timer = this.pendingHead;
@@ -238,8 +242,8 @@ public final class InterfaceTimers {
         }
     }
 
-    private @Nullable Timer unlinkPending(@NotNull Object owner, int identifier) {
-        Timer timer = find(this.pendingHead, owner, identifier);
+    private @Nullable Timer unlinkPending(@NotNull Object owner, int id) {
+        Timer timer = find(this.pendingHead, owner, id);
 
         if (timer != null) {
             this.unlinkPending(timer);
@@ -268,11 +272,11 @@ public final class InterfaceTimers {
         return false;
     }
 
-    private @Nullable Timer unlinkFired(@NotNull Object owner, int identifier) {
+    private @Nullable Timer unlinkFired(@NotNull Object owner, int id) {
         Timer previous = null;
 
         for (Timer current = this.firedHead; current != null; current = current.next) {
-            if (current.owner == owner && current.identifier == identifier) {
+            if (current.owner == owner && current.id == id) {
                 if (previous == null) {
                     this.firedHead = current.next;
                 } else {

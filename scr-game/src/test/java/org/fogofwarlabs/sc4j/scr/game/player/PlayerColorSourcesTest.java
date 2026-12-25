@@ -9,7 +9,7 @@ import java.nio.ByteOrder;
 import java.util.Arrays;
 
 /**
- * Checks the color sources of the player colors: the map's {@code COLR} section and the custom color table.
+ * Checks the colour sources of the player colours: the map's {@code COLR} section and the custom colour table.
  */
 final class PlayerColorSourcesTest {
     /**
@@ -25,19 +25,20 @@ final class PlayerColorSourcesTest {
      */
     private static final int FIRST_MINIMAP_INDEX = 200;
     /**
-     * A map color past the twelve rows, which the section ignores.
+     * A map colour past the twelve rows, which the section ignores.
      */
     private static final int COLOR_PAST_ROWS = 12;
+
     /**
-     * The packed {@code 0xRRGGBB} orange of a map color.
+     * The packed {@code 0xRRGGBB} orange of a map colour.
      */
     private static final int MAP_ORANGE = 0xFF8000;
     /**
-     * The packed {@code 0xRRGGBB} pink network color.
+     * The packed {@code 0xRRGGBB} pink network colour.
      */
     private static final int NETWORK_PINK = 0xFFC4E4;
     /**
-     * The opaque alpha of a decoded custom color.
+     * The opaque alpha of a decoded custom colour.
      */
     private static final int OPAQUE_ALPHA = 0xFF;
     /**
@@ -45,15 +46,18 @@ final class PlayerColorSourcesTest {
      */
     private static final float TRUNCATED_CHANNEL = 0.999f;
     private static final int TRUNCATED_CHANNEL_BYTE = 254;
-    /**
-     * A slot past the playable ones whose custom entry a test fills.
-     */
-    private static final int NEUTRAL_SLOT_WITH_ENTRY = 9;
     private static final int RED_SHIFT = 24;
     private static final int BLUE_SHIFT = 8;
 
     /**
+     * A slot past the playable ones whose custom entry a test fills.
+     */
+    private static final int NEUTRAL_SLOT_WITH_ENTRY = 9;
+
+    /**
      * Creates rows whose row {@code r} holds the palette indices {@code r * 16 + i} and the minimap index {@code 200 + r}.
+     *
+     * @return the created rows
      */
     private static @NotNull PlayerColorRows createRows() {
         PlayerColorRows rows = new PlayerColorRows();
@@ -69,11 +73,12 @@ final class PlayerColorSourcesTest {
         return rows;
     }
 
+
     @Test
     void map_colors_remap_each_slot_from_the_rows_before_the_section() {
         PlayerColorRows rows = createRows();
 
-        // Slots 0 and 1 swap their rows, slot 2 keeps its own color, slot 3 names a color past the rows, slot 4 takes row 11.
+        // Slots 0 and 1 swap their rows, slot 2 keeps its own colour, slot 3 names a colour past the rows, slot 4 takes row 11.
         rows.applyMapColors(new byte[]{1, 0, 2, COLOR_PAST_ROWS, 11, 5, 6, 7});
 
         Assertions.assertEquals(ROW_STEP, rows.getUnitColor(0, 0), "slot 0 takes row 1");

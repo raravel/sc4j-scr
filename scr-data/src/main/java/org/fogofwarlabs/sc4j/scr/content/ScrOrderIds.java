@@ -3,9 +3,9 @@ package org.fogofwarlabs.sc4j.scr.content;
 import org.fogofwarlabs.sc4j.base.exception.Exceptions;
 
 /**
- * Holds the native order identifiers (orders.dat entries) of the SC:R mod as {@code int} constants: the values the SC:R
- * simulation stores and compares, and the values EUD, CHK sections, replays and saved games hold. {@link ScrOrders} holds the
- * engine identities; {@link ScrNativeIds} maps between the two.
+ * Holds the native order IDs (orders.dat entries) of the SC:R mod as {@code int} constants: the values the SC:R simulation,
+ * EUD, CHK sections, replays and saved games hold. {@link ScrOrders} holds the engine identities; {@link ScrNativeIds} maps
+ * between the two.
  */
 public final class ScrOrderIds {
     /**
@@ -775,37 +775,36 @@ public final class ScrOrderIds {
     private static final int VALUE_COUNT = 190;
 
     /**
-     * @param identifier the value to check
-     * @return {@code true} if the value is a order identifier, {@code false} otherwise
+     * @param id the value to check
+     * @return {@code true} if the value is an order ID or {@link #NONE}, {@code false} otherwise
      */
-    public static boolean isValid(int identifier) {
-        return identifier >= 0 && identifier < VALUE_COUNT;
+    public static boolean isValid(int id) {
+        return id >= 0 && id < VALUE_COUNT;
     }
 
     /**
-     * Checks that a value is a order identifier.
+     * Checks that a value is an order ID or {@link #NONE}.
      *
-     * @param identifier the value to check
+     * @param id the value to check
      * @return the value
-     * @throws IllegalArgumentException if the value is not a order identifier
+     * @throws IllegalArgumentException if the value is neither an order ID nor {@link #NONE}
      */
-    public static int requireValid(int identifier) {
-        if (!isValid(identifier)) {
-            throw Exceptions.newIllegalArgumentException("Invalid order type index: {0}", identifier);
+    public static int requireValid(int id) {
+        if (!isValid(id)) {
+            throw Exceptions.newIllegalArgumentException("Invalid order type index: {0}", id);
         }
 
-        return identifier;
+        return id;
     }
 
     /**
-     * Returns a value, or {@link #NONE} for a value outside the table: a {@code switch} over the result without a
-     * {@code NONE} case keeps its {@code default} branch for values read from replays, triggers or scripts.
+     * Returns a value, or {@link #NONE} for a value outside the table.
      *
-     * @param identifier the value
+     * @param id the value
      * @return the value if it is valid, {@link #NONE} otherwise
      */
-    public static int orNone(int identifier) {
-        return isValid(identifier) ? identifier : NONE;
+    public static int orNone(int id) {
+        return isValid(id) ? id : NONE;
     }
 
 

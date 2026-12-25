@@ -3,9 +3,9 @@ package org.fogofwarlabs.sc4j.scr.game.production;
 import org.fogofwarlabs.sc4j.base.exception.IgnoreException;
 import org.fogofwarlabs.sc4j.scr.content.ScrOrderIds;
 import org.fogofwarlabs.sc4j.scr.content.ScrUnitIds;
-import org.fogofwarlabs.sc4j.scr.core.LcgRandom;
 import org.fogofwarlabs.sc4j.scr.core.test.ExternalInput;
 import org.fogofwarlabs.sc4j.scr.core.test.RequiresInstallation;
+import org.fogofwarlabs.sc4j.scr.core.test.TestWorkUtils;
 import org.fogofwarlabs.sc4j.scr.data.type.constant.ImageIds;
 import org.fogofwarlabs.sc4j.scr.game.combat.ProjectilePhase;
 import org.fogofwarlabs.sc4j.scr.game.frame.GameFrame;
@@ -13,7 +13,6 @@ import org.fogofwarlabs.sc4j.scr.game.frame.UnitPhase;
 import org.fogofwarlabs.sc4j.scr.game.movement.UnitMovement;
 import org.fogofwarlabs.sc4j.scr.game.player.PlayerTypes;
 import org.fogofwarlabs.sc4j.scr.game.sprite.Sprite;
-import org.fogofwarlabs.sc4j.scr.game.sprite.SpriteEffectPool;
 import org.fogofwarlabs.sc4j.scr.game.sprite.SpriteImage;
 import org.fogofwarlabs.sc4j.scr.game.state.Game;
 import org.fogofwarlabs.sc4j.scr.game.state.GameCheats;
@@ -59,7 +58,7 @@ final class UnitWarpingTest {
     private static final int BUILDING_POSITION = 320;
 
     /**
-     * The unit pool index of the warping building.
+     * The unit pool slot of the warping building.
      */
     private static final int BUILDING_POOL_INDEX = 1;
 
@@ -116,7 +115,7 @@ final class UnitWarpingTest {
 
     @BeforeAll
     static void loadGameData() throws IOException {
-        gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath());
+        gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute());
     }
 
     @AfterAll
@@ -128,8 +127,9 @@ final class UnitWarpingTest {
         }
     }
 
+
     private static @NotNull Game createState() {
-        Game game = Game.create(gameData, new GameMap(MAP_DIMENSION, MAP_DIMENSION, TILESET, new int[MAP_TILE_COUNT]), new LcgRandom(0));
+        Game game = Game.create(gameData, new GameMap(MAP_DIMENSION, MAP_DIMENSION, TILESET, new int[MAP_TILE_COUNT]), 0);
 
         game.getUnitSystem().initializeUnitPool(UNIT_CAPACITY);
         game.getSpriteSystem().initializeSpritePool(SPRITE_CAPACITY);
@@ -167,10 +167,11 @@ final class UnitWarpingTest {
         MapVisibility visibility = new MapVisibility(gameData.getTerrainTileset(TILESET), new int[VISIBILITY_CONTROL_COUNT]);
 
         visibility.setCheatFlags(GameCheats.OPERATION_CWAL);
+        game.getSpriteSystem().initializeSecondarySpriteEffectPool(1);
         game.setFrame(new GameFrame(new UnitPhase.Context(PRIMARY_REDISTRIBUTION_TIMER, SECONDARY_REDISTRIBUTION_TIMER),
                                     new UnitMovement.Context(0, 0),
                                     new ProjectilePhase.Context(),
-                                    new SpriteEffectPool(1),
+                                    game.getSpriteSystem(),
                                     visibility));
 
         UnitPool unitPool = game.getUnitSystem().getUnitPool();
@@ -209,6 +210,8 @@ final class UnitWarpingTest {
         building.setShieldPoints(INITIAL_SHIELD_POINTS);
         building.setConstructionHitPointIncrement(HIT_POINT_INCREMENT);
         building.setConstructionShieldIncrement(SHIELD_INCREMENT);
+        building.requireSprite().setVisibilityFlags(Sprite.VISIBLE_TO_ALL_PLAYERS);
+        game.getLocalVision().setComparisonMask(1 << PLAYER);
 
         game.getUnitOrders().updatePrimary(building, PlayerTypes.HUMAN, INSTRUCTION_LIMIT);
 
@@ -225,7 +228,7 @@ final class UnitWarpingTest {
         game.getUnitOrders().updatePrimary(building, PlayerTypes.HUMAN, INSTRUCTION_LIMIT);
 
         Assertions.assertEquals(TEXTURE_STATE, building.getPrimaryOrderState());
-        Assertions.assertEquals(WARP_IN_SOUND, game.getInterfaceLink().getSoundEvents().getSoundId(0));
+        Assertions.assertEquals(WARP_IN_SOUND, game.getUnitSounds().getValues(0).getSoundId());
         Assertions.assertEquals(PRIMARY_ORDER_COUNTDOWN, building.getPrimaryOrderCountdown());
     }
 
@@ -251,11 +254,9 @@ final class UnitWarpingTest {
         SpriteImage textureImage = sprite.getMainImage();
 
         Assertions.assertNotNull(textureImage);
-
         Assertions.assertEquals(WARP_TEXTURE_MODIFIER, textureImage.getModifier());
         Assertions.assertNotNull(gameData);
-
-        Assertions.assertEquals(gameData.getImages().get("Iscript", textureImage.getImageTypeId()), textureImage.getScriptIdentifier());
+        Assertions.assertEquals(gameData.getImages().get("Iscript", textureImage.getImageTypeId()), textureImage.getScriptId());
 
         building.setOrderSignal(building.getOrderSignal() | WARP_SIGNAL);
 
@@ -267,7 +268,6 @@ final class UnitWarpingTest {
         SpriteImage animationImage = sprite.getMainImage();
 
         Assertions.assertNotNull(animationImage);
-
         Assertions.assertEquals(WARP_IN_ANIMATION, animationImage.getAnimationType());
         Assertions.assertEquals(PYLON_TYPE, building.getUnitId());
 
@@ -297,7 +297,6 @@ final class UnitWarpingTest {
             CampaignMissionScenario.exchangeTurnsAndStep(game, live, START_TURNS);
 
             int mobileOwner = game.getLocalPlayer();
-
             UnitPool homePool = state.getUnitSystem().getUnitPool();
 
             Assertions.assertNotNull(homePool);

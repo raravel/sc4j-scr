@@ -1,22 +1,23 @@
 package org.fogofwarlabs.sc4j.scr.render.ui;
 
+import org.fogofwarlabs.sc4j.engine.client.render.Texture;
 import org.fogofwarlabs.sc4j.scr.render.OverlayPass;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
-import java.io.Closeable;
 import java.io.IOException;
 import java.util.HashMap;
 import java.util.Iterator;
 import java.util.Map;
 
 /**
- * Caches uploaded interface textures by key and releases them when screens or asset sets change. Sheet frames apply a clamped RGB tint; dynamic
- * images replace their textures through {@link #update}.
+ * Caches uploaded interface textures by key and releases them by key or key prefix.
+ * <p>
+ * Sheet frames apply a clamped RGB tint; dynamic images replace their textures through {@link #update}.
  */
 public final class InterfaceImageCache implements AutoCloseable {
     /**
-     * The color channels of an RGBA pixel that a tint multiplies (red, green and blue).
+     * The colour channels of an RGBA pixel that a tint multiplies (red, green and blue).
      */
     private static final int COLOR_CHANNELS = 3;
     /**
@@ -24,11 +25,11 @@ public final class InterfaceImageCache implements AutoCloseable {
      */
     private static final int RED_CHANNEL = 0;
     /**
-     * The largest value of a color channel byte.
+     * The largest value of a colour channel byte.
      */
     private static final int MAXIMUM_CHANNEL = 0xFF;
     /**
-     * The mask that reads a color channel byte as an unsigned value.
+     * The mask that reads a colour channel byte as an unsigned value.
      */
     private static final int BYTE_MASK = 0xFF;
 
@@ -36,7 +37,7 @@ public final class InterfaceImageCache implements AutoCloseable {
      * Holds a texture with its size in interface pixels.
      */
     public static final class Sprite {
-        private final int texture;
+        private final @NotNull Texture texture;
 
         private final int width;
         private final int height;
@@ -48,11 +49,11 @@ public final class InterfaceImageCache implements AutoCloseable {
         private final int opaqueLeft;
         private final int opaqueTop;
 
-        Sprite(int texture, int textureWidth, int textureHeight, int scale) {
+        Sprite(@NotNull Texture texture, int textureWidth, int textureHeight, int scale) {
             this(texture, textureWidth, textureHeight, scale, 0, 0);
         }
 
-        Sprite(int texture, int textureWidth, int textureHeight, int scale, int opaqueLeft, int opaqueTop) {
+        Sprite(@NotNull Texture texture, int textureWidth, int textureHeight, int scale, int opaqueLeft, int opaqueTop) {
             this.texture = texture;
 
             this.width  = textureWidth / scale;
@@ -67,9 +68,9 @@ public final class InterfaceImageCache implements AutoCloseable {
         }
 
         /**
-         * @return the texture name
+         * @return the texture
          */
-        public int getTexture() {
+        public @NotNull Texture getTexture() {
             return this.texture;
         }
 
@@ -109,9 +110,9 @@ public final class InterfaceImageCache implements AutoCloseable {
         }
 
         /**
-         * @return the first column holding a pixel that is not fully transparent, in texture pixels ({@code 0} for images other than sheet frames):
-         * some SD {@code .dds.grp} frames (for example {@code glue\create\iCreate}) keep the classic frame offset as transparent columns,
-         * where the other sets crop the frame
+         * SD {@code .dds.grp} frames can keep the classic frame offset as transparent columns where the other sets crop the frame.
+         *
+         * @return the first column holding a pixel that is not fully transparent, in texture pixels ({@code 0} for images other than sheet frames)
          */
         public int getOpaqueLeft() {
             return this.opaqueLeft;
@@ -348,7 +349,7 @@ public final class InterfaceImageCache implements AutoCloseable {
 
 
     private @NotNull Sprite uploadSprite(int width, int height, byte @NotNull [] rgba, int scale) {
-        int texture = this.renderer.createTexture(width, height, rgba);
+        Texture texture = this.renderer.createTexture(width, height, rgba);
 
         return new Sprite(texture, width, height, Math.max(1, scale));
     }
@@ -363,7 +364,7 @@ public final class InterfaceImageCache implements AutoCloseable {
         Sprite sprite = this.sprites.remove(key);
 
         if (sprite != null) {
-            this.renderer.deleteTexture(sprite.texture);
+            sprite.texture.close();
         }
     }
 
@@ -377,7 +378,7 @@ public final class InterfaceImageCache implements AutoCloseable {
             Map.Entry<String, Sprite> entry = iterator.next();
 
             if (entry.getKey().startsWith(prefix)) {
-                this.renderer.deleteTexture(entry.getValue().texture);
+                entry.getValue().texture.close();
                 iterator.remove();
             }
         }
@@ -388,61 +389,14 @@ public final class InterfaceImageCache implements AutoCloseable {
      */
     public void releaseAll() {
         for (Sprite sprite : this.sprites.values()) {
-            this.renderer.deleteTexture(sprite.texture);
+            sprite.texture.close();
         }
 
         this.sprites.clear();
     }
 
     /**
-     * Closes this resource, relinquishing any underlying resources.
-     * This method is invoked automatically on objects managed by the
-     * {@code try}-with-resources statement.
-     *
-     * @apiNote While this interface method is declared to throw {@code
-     * Exception}, implementers are <em>strongly</em> encouraged to
-     * declare concrete implementations of the {@code close} method to
-     * throw more specific exceptions, or to throw no exception at all
-     * if the close operation cannot fail.
-     *
-     * <p>
-     * Cases where the close operation may fail require careful
-     * attention by implementers. It is strongly advised to relinquish
-     * the underlying resources and to internally <em>mark</em> the
-     * resource as closed, prior to throwing the exception. The {@code
-     * close} method is unlikely to be invoked more than once and so
-     * this ensures that the resources are released in a timely manner.
-     * Furthermore it reduces problems that could arise when the resource
-     * wraps, or is wrapped, by another resource.
-     *
-     * <p>
-     * <em>Implementers of this interface are also strongly advised
-     * to not have the {@code close} method throw {@link
-     * InterruptedException}.</em>
-     *
-     * <p>
-     * This exception interacts with a thread's interrupted status,
-     * and runtime misbehavior is likely to occur if an {@code
-     * InterruptedException} is {@linkplain Throwable#addSuppressed
-     * suppressed}.
-     *
-     * <p>
-     * More generally, if it would cause problems for an
-     * exception to be suppressed, the {@code AutoCloseable.close}
-     * method should not throw it.
-     *
-     * <p>
-     * Note that unlike the {@link Closeable#close close}
-     * method of {@link Closeable}, this {@code close} method
-     * is <em>not</em> required to be idempotent.  In other words,
-     * calling this {@code close} method more than once may have some
-     * visible side effect, unlike {@code Closeable.close} which is
-     * required to have no effect if called more than once.
-     *
-     * <p>
-     * However, implementers of this interface are strongly encouraged
-     * to make their {@code close} methods idempotent.
-     * @implSpec Releases every sprite ({@link #releaseAll}).
+     * Disposes resources: releases every sprite ({@link #releaseAll}).
      */
     @Override
     public void close() {

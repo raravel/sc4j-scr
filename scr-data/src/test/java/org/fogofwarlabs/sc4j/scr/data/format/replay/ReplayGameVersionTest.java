@@ -15,6 +15,7 @@ final class ReplayGameVersionTest {
     private static final int VERSION_BLOCK_SIZE = 25;
     private static final int VERSION_BLOCK_BUILD_OFFSET = 4;
     private static final int VERSION_BLOCK_KIND_OFFSET = 0x10;
+
     private static final int BUILD = 8152;
     private static final byte KIND = 5;
 

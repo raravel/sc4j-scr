@@ -24,10 +24,12 @@ final class SightCoverageTest {
      * The size in bytes of the seven fields of a sight record.
      */
     private static final int RECORD_SIZE = 28;
+
     /**
      * The map widths whose sight shapes are compared.
      */
     private static final int @NotNull [] SHAPE_MAP_DIMENSIONS = {8, 64, 128, 256};
+
     /**
      * The map widths and heights of the reveal cases.
      */

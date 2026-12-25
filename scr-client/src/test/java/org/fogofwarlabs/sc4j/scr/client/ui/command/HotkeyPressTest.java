@@ -1,5 +1,8 @@
 package org.fogofwarlabs.sc4j.scr.client.ui.command;
 
+import org.fogofwarlabs.sc4j.engine.client.input.Hotkey;
+import org.fogofwarlabs.sc4j.engine.client.input.Key;
+import org.fogofwarlabs.sc4j.engine.command.CommandSink;
 import org.fogofwarlabs.sc4j.scr.client.ClientSession;
 import org.fogofwarlabs.sc4j.scr.client.ClientSessionScenario;
 import org.fogofwarlabs.sc4j.scr.client.ui.console.ConsoleModel;
@@ -11,7 +14,9 @@ import org.fogofwarlabs.sc4j.scr.client.world.ScrPresentation;
 import org.fogofwarlabs.sc4j.scr.content.ScrUnitIds;
 import org.fogofwarlabs.sc4j.scr.core.test.ExternalInput;
 import org.fogofwarlabs.sc4j.scr.core.test.RequiresInstallation;
+import org.fogofwarlabs.sc4j.scr.core.test.TestWorkUtils;
 import org.fogofwarlabs.sc4j.scr.game.player.Player;
+import org.fogofwarlabs.sc4j.scr.game.replay.ReplayCommandExecutor;
 import org.fogofwarlabs.sc4j.scr.game.state.Game;
 import org.fogofwarlabs.sc4j.scr.game.test.RunningGameScenario;
 import org.fogofwarlabs.sc4j.scr.game.unit.Unit;
@@ -26,15 +31,16 @@ import java.util.Map;
 import java.util.function.IntUnaryOperator;
 
 /**
- * Checks the hotkey release timer, immediate second presses and the cancellation of presses by card refreshes, which in a
- * live game keeps Escape from activating Lift Off when the Cancel slot changes.
+ * Verifies the hotkey release timer, immediate second presses and the cancellation of presses by card refreshes, which keeps Escape from
+ * activating Lift Off in a live game when the Cancel slot changes.
  */
 final class HotkeyPressTest {
     /**
-     * A card whose refreshes canceled no press.
+     * A card whose refreshes cancelled no press.
      */
     private static final @NotNull IntUnaryOperator NONE = slot -> 0;
     private static final int NO_ACTIVATION = -1;
+
     private static final int TIMED_SLOT = 3;
     private static final long PRESS_TIME = 1000;
     private static final int SECOND_PRESS_SLOT = 2;
@@ -58,14 +64,19 @@ final class HotkeyPressTest {
     private static final int GAME_SPEED_SETTING = 4;
     private static final int REPLAY_SPEED = 1;
     private static final int TRAINING_MINERALS = 1000;
+
     private static final int COMMAND_FRAMES = 3;
     private static final int TRAINING_FRAMES = 2;
     private static final int TRAINING_COMMAND_COUNT = 3;
     private static final int AFTER_ESCAPE_FRAMES = 30;
     private static final int MAXIMUM_LIFT_OFF_FRAMES = 200;
     private static final int SETTLE_FRAMES = 60;
-    private static final char ESCAPE = 27;
+
+    private static final @NotNull Hotkey ESCAPE_HOTKEY = Hotkey.of(Key.ESCAPE);
+    private static final @NotNull Hotkey TRAIN_SCV_HOTKEY = Hotkey.of(Key.S);
+    private static final @NotNull Hotkey LIFT_OFF_HOTKEY = Hotkey.of(Key.L);
     private static final int ESCAPE_PRESSES = 12;
+
     private static final int SCV_TYPE = 7;
     private static final int COMMAND_CENTER_TYPE = 106;
 
@@ -79,6 +90,19 @@ final class HotkeyPressTest {
         for (int frame = 0; frame < frames; frame++) {
             session.stepFrame(false);
         }
+    }
+
+    /**
+     * Refreshes the console of a player and the command buttons of its card.
+     *
+     * @param console the console
+     * @param buttons the command buttons of the console's card
+     * @param profile the hotkey profile
+     * @param player  the player whose console is shown
+     */
+    private static void refresh(@NotNull ConsoleModel console, @NotNull CommandCardButtons buttons, @NotNull HotkeyProfile profile, int player) {
+        console.update(player, CommandCard.Perspective.PLAYER, true, GAME_SPEED_SETTING, REPLAY_SPEED);
+        buttons.update(profile, slot -> true, null);
     }
 
     @Test
@@ -160,7 +184,7 @@ final class HotkeyPressTest {
     @RequiresInstallation
     @Test
     void escape_cancels_queue_but_never_lifts_off() throws IOException {
-        try (ClientSession session = ClientSession.startCampaign(ExternalInput.INSTALLATION.getPath(),
+        try (ClientSession session = ClientSession.startCampaign(TestWorkUtils.getScope(), ExternalInput.INSTALLATION.getPath(),
                                                                  "bw-terran-1", "Tester", FASTEST_SPEED, ClientSessionScenario.GAME_SEED,
                                                                  "enUS")) {
             session.getCamera().setViewportSize(RunningGameScenario.VIEWPORT_WIDTH, RunningGameScenario.VIEWPORT_HEIGHT);
@@ -177,11 +201,13 @@ final class HotkeyPressTest {
             localPlayer.setMinerals(TRAINING_MINERALS);
 
             ConsoleModel console = new ConsoleModel(new ScrGameView(game), new ScrPresentation(game));
-            WorldInterface world = new WorldInterface(console, (owner, opcode, payload) -> session.submitLocalCommand(owner, opcode, payload), true);
+            CommandSink sink = new EncodedCommandSink(session::submitLocalCommand);
+            WorldInterface world = new WorldInterface(console, sink, new ReplayCommandExecutor().getCommandTypes(), true, () -> 0L);
+            CommandCardButtons buttons = world.getCommandButtons();
             CommandInput input = world.getCommandInput();
-            HotkeyProfile profile = new HotkeyProfile(StatText.load(session.getStorage(), "enUS"), HotkeyProfile.DEVICE, Map.of());
+            HotkeyProfile profile = new HotkeyProfile(StatText.load(session.getResources(), "enUS"), HotkeyProfile.DEVICE, Map.of());
 
-            console.update(player, CommandCard.Perspective.PLAYER, true, GAME_SPEED_SETTING, REPLAY_SPEED);
+            refresh(console, buttons, profile, player);
 
             int requiredType = ScrUnitIds.TERRAN_COMMAND_CENTER;
             UnitPool unitPool = game.getUnitSystem().getUnitPool();
@@ -199,28 +225,29 @@ final class HotkeyPressTest {
             }
 
             Assertions.assertNotNull(commandCenter);
+
             input.select(commandCenter);
             stepFrames(session, COMMAND_FRAMES);
-            console.update(player, CommandCard.Perspective.PLAYER, true, GAME_SPEED_SETTING, REPLAY_SPEED);
+            refresh(console, buttons, profile, player);
 
             for (int count = 0; count < TRAINING_COMMAND_COUNT; count++) {
-                Assertions.assertEquals(CommandInput.Result.COMMAND, input.pressHotkey(profile, 's', false));
+                Assertions.assertEquals(CommandInput.Result.COMMAND, input.pressSlot(buttons.findSlot(TRAIN_SCV_HOTKEY), false, true));
                 stepFrames(session, TRAINING_FRAMES);
-                console.update(player, CommandCard.Perspective.PLAYER, true, GAME_SPEED_SETTING, REPLAY_SPEED);
+                refresh(console, buttons, profile, player);
             }
 
             Assertions.assertTrue(commandCenter.getBuildQueueUnitType(commandCenter.getBuildQueueIndex()) == SCV_TYPE, "an SCV trains");
 
-            // Esc spam through the client's press / release path: each press matches the card of its time; a release
+            // Repeated Esc presses through the client's press / release path: each press matches the card of its time; a release
             // runs 20 ms later, after the frame that may have refreshed the card.
             HotkeyPress press = new HotkeyPress();
             CommandCard card = console.getCommandCard();
             long now = 0;
 
             for (int count = 0; count < ESCAPE_PRESSES; count++) {
-                int slot = input.findHotkeySlot(profile, ESCAPE);
+                int slot = buttons.findSlot(ESCAPE_HOTKEY);
 
-                if (slot >= 0) {
+                if (slot != CommandCardButtons.NO_SLOT) {
                     int activated = press.press(card::getPressCancellations, slot, false, now);
 
                     if (activated >= 0) {
@@ -229,7 +256,7 @@ final class HotkeyPressTest {
                 }
 
                 stepFrames(session, 1);
-                console.update(player, CommandCard.Perspective.PLAYER, true, GAME_SPEED_SETTING, REPLAY_SPEED);
+                refresh(console, buttons, profile, player);
                 now += HotkeyPress.RELEASE_DELAY_MILLISECONDS + 1;
 
                 int released = press.poll(card::getPressCancellations, now);
@@ -239,19 +266,19 @@ final class HotkeyPressTest {
                 }
 
                 stepFrames(session, 1);
-                console.update(player, CommandCard.Perspective.PLAYER, true, GAME_SPEED_SETTING, REPLAY_SPEED);
+                refresh(console, buttons, profile, player);
             }
 
             stepFrames(session, AFTER_ESCAPE_FRAMES);
 
             Assertions.assertEquals(COMMAND_CENTER_TYPE, commandCenter.getUnitId());
             Assertions.assertTrue((commandCenter.getStatus() & UnitStatusFlags.FLYING) == 0, "Esc never lifts the Command Center off");
-            Assertions.assertEquals(-1, input.findHotkeySlot(profile, ESCAPE), "no button of the empty card has the Esc hotkey");
+            Assertions.assertEquals(CommandCardButtons.NO_SLOT, buttons.findSlot(ESCAPE_HOTKEY), "no button of the empty card has the Esc hotkey");
 
             // Lift Off answers its own hotkey, L.
-            console.update(player, CommandCard.Perspective.PLAYER, true, GAME_SPEED_SETTING, REPLAY_SPEED);
+            refresh(console, buttons, profile, player);
 
-            Assertions.assertEquals(CommandInput.Result.COMMAND, input.pressHotkey(profile, 'l', false));
+            Assertions.assertEquals(CommandInput.Result.COMMAND, input.pressSlot(buttons.findSlot(LIFT_OFF_HOTKEY), false, true));
 
             boolean lifted = false;
 

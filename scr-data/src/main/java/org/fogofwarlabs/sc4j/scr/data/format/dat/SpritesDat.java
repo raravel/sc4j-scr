@@ -22,6 +22,7 @@ public final class SpritesDat {
      * The number of sprites.dat entries with a health bar and selection circle.
      */
     public static final int BAR_SPRITE_COUNT = 387;
+
     /**
      * The {@code Image} column name.
      */
@@ -46,6 +47,7 @@ public final class SpritesDat {
      * The {@code Y Position} column name.
      */
     public static final @NotNull String SELECTION_CIRCLE_OFFSET = "Y Position";
+
     /**
      * The alignment of the sprites.dat column arrays in the game's memory, where they follow each other in file order.
      */

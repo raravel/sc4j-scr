@@ -1,11 +1,10 @@
 package org.fogofwarlabs.sc4j.scr.game.movement;
 
-import org.fogofwarlabs.sc4j.engine.movement.MovementFlags;
 import org.fogofwarlabs.sc4j.scr.content.ScrOrderIds;
 import org.fogofwarlabs.sc4j.scr.content.ScrUnitIds;
-import org.fogofwarlabs.sc4j.scr.core.LcgRandom;
 import org.fogofwarlabs.sc4j.scr.core.test.ExternalInput;
 import org.fogofwarlabs.sc4j.scr.core.test.RequiresInstallation;
+import org.fogofwarlabs.sc4j.scr.core.test.TestWorkUtils;
 import org.fogofwarlabs.sc4j.scr.data.type.ScrFlingyTypeView;
 import org.fogofwarlabs.sc4j.scr.game.path.PathPool;
 import org.fogofwarlabs.sc4j.scr.game.path.UnitPath;
@@ -34,14 +33,18 @@ final class UnitMovementCollisionTest {
     private static final int MAP_DIMENSION = 32;
     private static final int MAP_TILE_COUNT = MAP_DIMENSION * MAP_DIMENSION;
     private static final int UNIT_COUNT = 2;
+
     private static final int UNIT_POSITION = 100;
     private static final int BLOCKER_X = 140;
     private static final int DISTANT_DESTINATION_X = 400;
     private static final int WAYPOINT_X = 200;
+
     private static final int MOVING_POOL_INDEX = 1;
     private static final int BLOCKER_POOL_INDEX = 2;
+
     private static final int UNIT_SPEED = 512;
     private static final int INSTRUCTION_LIMIT = 10000;
+
     /**
      * A handle bit that makes the recorded collision handle refer to a stale unit.
      */
@@ -55,7 +58,7 @@ final class UnitMovementCollisionTest {
 
     @BeforeAll
     static void loadGameData() throws IOException {
-        gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath());
+        gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute());
     }
 
     @AfterAll
@@ -66,7 +69,7 @@ final class UnitMovementCollisionTest {
     }
 
     private static @NotNull Game createState() {
-        Game game = Game.create(gameData, new GameMap(MAP_DIMENSION, MAP_DIMENSION, 0, new int[MAP_TILE_COUNT]), new LcgRandom(1));
+        Game game = Game.create(gameData, new GameMap(MAP_DIMENSION, MAP_DIMENSION, 0, new int[MAP_TILE_COUNT]), 1);
 
         game.getUnitSystem().initializeUnitPool(UNIT_COUNT);
         game.getPathSystem().setPathPool(new PathPool());
@@ -86,7 +89,7 @@ final class UnitMovementCollisionTest {
             unit.setMovementControl(ScrFlingyTypeView.MOVEMENT_CONTROL_ISCRIPT);
             unit.setPositionX(index == MOVING_POOL_INDEX ? UNIT_POSITION : BLOCKER_X);
             unit.setPositionY(UNIT_POSITION);
-            unit.setSprite(SpriteScenario.createSprite(0, unit.getPositionX(), unit.getPositionY(), 0));
+            unit.setSprite(SpriteScenario.createUnitSprite(game, 0, unit.getPositionX(), unit.getPositionY(), 0));
         }
 
         Unit unit = unitPool.getUnit(MOVING_POOL_INDEX);
@@ -137,7 +140,6 @@ final class UnitMovementCollisionTest {
         PathPool pathPool = game.getPathSystem().getPathPool();
 
         Assertions.assertNotNull(pathPool);
-
         Assertions.assertEquals(expectedCollisionHandle, pathPool.getLastCollisionHandle(unit.getPathIndex()));
         Assertions.assertEquals(0, game.getRandom().getTotalRandomCounts());
     }
@@ -157,7 +159,7 @@ final class UnitMovementCollisionTest {
         unit.setMovementWaypointX(WAYPOINT_X);
         unit.setMovementWaypointY(UNIT_POSITION);
         unit.setPathRecalculationCountdown(SATURATED_PATH_COUNTDOWN);
-        blocker.setMovementFlags(MovementFlags.ACCELERATING);
+        blocker.setMovementFlags(FlingyMovementFlags.ACCELERATING);
         blocker.setTargetHeading(FlingyMotionUtils.DIRECTION_QUARTER_TURN);
 
         Assertions.assertFalse(game.getUnitMovementCollision().fix(unit, INSTRUCTION_LIMIT));

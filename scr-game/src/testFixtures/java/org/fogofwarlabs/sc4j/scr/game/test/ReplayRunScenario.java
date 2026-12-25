@@ -7,7 +7,7 @@ import org.fogofwarlabs.sc4j.scr.game.replay.ReplayRuntime;
 import org.fogofwarlabs.sc4j.scr.game.replay.ReplaySession;
 import org.fogofwarlabs.sc4j.scr.game.state.Game;
 import org.fogofwarlabs.sc4j.scr.game.state.GameEnd;
-import org.fogofwarlabs.sc4j.scr.game.trigger.TriggerContext;
+import org.fogofwarlabs.sc4j.scr.game.trigger.ScrTriggerContext;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
@@ -113,6 +113,7 @@ public final class ReplayRunScenario {
 
 
     private final @NotNull ReplayRuntime runtime;
+
     private final int hostTicksPerFrame;
     private final @Nullable IntConsumer beforeStep;
 
@@ -140,7 +141,8 @@ public final class ReplayRunScenario {
      * @param beforeStep        the hook called with the current frame before every step, or {@code null}
      */
     public ReplayRunScenario(@NotNull ReplayRuntime runtime, int hostTicksPerFrame, @Nullable IntConsumer beforeStep) {
-        this.runtime           = runtime;
+        this.runtime = runtime;
+
         this.hostTicksPerFrame = hostTicksPerFrame;
         this.beforeStep        = beforeStep;
 
@@ -159,7 +161,6 @@ public final class ReplayRunScenario {
     public void runTo(int lastFrame) {
         Game game = this.runtime.getGame();
         ReplaySession session = this.runtime.getSession();
-        int hostTick = 0;
         int stalledSteps = 0;
 
         if (this.runtime.getFailure() != null || session == null) {
@@ -172,13 +173,11 @@ public final class ReplayRunScenario {
             while (!session.isFinished() && !session.isEnded() && game.getCurrentFrame() < lastFrame) {
                 int frame = game.getCurrentFrame();
 
-                hostTick += this.hostTicksPerFrame;
-
                 if (this.beforeStep != null) {
                     this.beforeStep.accept(frame);
                 }
 
-                this.runtime.step(this.hostTicksPerFrame, this.hostTicksPerFrame == 0 ? frame * this.runtime.getFrameDuration() : hostTick);
+                this.runtime.step(this.hostTicksPerFrame);
 
                 if (game.getCurrentFrame() == frame) {
                     stalledSteps++;
@@ -220,7 +219,7 @@ public final class ReplayRunScenario {
         ReplaySession session = this.runtime.getSession();
         int lastCompletedFrame = session == null ? -1 : session.getLastCompletedFrame();
         GameEnd end = session == null ? null : session.getEnd();
-        TriggerContext triggers = game.getTriggerContext();
+        ScrTriggerContext triggers = game.getTriggerContext();
         LcgRandom random = game.getRandom();
 
         values.put(COMPLETED_FRAMES_KEY, lastCompletedFrame);

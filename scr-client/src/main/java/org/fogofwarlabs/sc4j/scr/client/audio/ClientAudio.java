@@ -1,26 +1,30 @@
 package org.fogofwarlabs.sc4j.scr.client.audio;
 
-import org.fogofwarlabs.sc4j.base.log.Logger;
+import org.fogofwarlabs.sc4j.engine.app.SceneClient;
+import org.fogofwarlabs.sc4j.engine.app.SettingVolume;
 import org.fogofwarlabs.sc4j.engine.client.audio.AudioBus;
-import org.fogofwarlabs.sc4j.engine.client.audio.AudioDevice;
 import org.fogofwarlabs.sc4j.engine.client.audio.AudioMixer;
+import org.fogofwarlabs.sc4j.engine.client.audio.SoundDecoder;
+import org.fogofwarlabs.sc4j.engine.client.audio.VolumeSource;
+import org.fogofwarlabs.sc4j.manifest.settings.value.SettingValues;
+import org.fogofwarlabs.sc4j.scr.client.configuration.ScrOptions;
 import org.jetbrains.annotations.NotNull;
-import org.jetbrains.annotations.Nullable;
 
 /**
- * Holds the client's engine {@link AudioMixer} with the SC:R mixer groups: the master bus (every sound; cinematic audio plays on it alone), the
- * music bus and the sound effects bus (game, interface, glue and trigger sounds). Percentage volumes become linear gains within a group.
+ * Holds the SC:R mixer groups on the engine client's {@link AudioMixer} and the volumes the user sets for them: the master bus (every sound;
+ * cinematic audio plays on it alone), the music bus and the sound effects bus (game, interface, glue and trigger sounds). Percentage volumes
+ * become linear gains within a group. The mixer is the engine client's ({@link SceneClient#getAudio()}), one device for the engine and the
+ * client, which the client shell closes; the engine client sets the master gain from its sound volume and the audio fade the client sets
+ * ({@link SceneClient#setAudioFade}).
  * <p>
- * The group gains follow the client's {@link SoundSettings} from the start: the audio opens at the saved sound effect gain and the music
- * created on it at the saved music volume, before any sound plays.
+ * The sound effects bus follows its volume once the engine client binds it ({@link SceneClient#bindVolume(AudioBus, VolumeSource)}), the music
+ * bus follows its volume through the music player ({@link Music}), both from their gain at the start, before any sound plays.
  */
-public final class ClientAudio implements AutoCloseable {
+public final class ClientAudio {
     /**
      * The highest volume of a sound; it plays at gain {@code 1}.
      */
     public static final int MAXIMUM_VOLUME = 100;
-
-    private static final @NotNull Logger LOGGER = Logger.of(ClientAudio.class);
 
     /**
      * Returns the gain a sound of a volume plays at within its group.
@@ -32,43 +36,51 @@ public final class ClientAudio implements AutoCloseable {
         return Math.clamp(volume, 0, MAXIMUM_VOLUME) / (float) MAXIMUM_VOLUME;
     }
 
-    /**
-     * Opens the system's default output through the engine default device ({@link AudioDevice#openDefault}); without a usable device the client
-     * plays no sound.
-     *
-     * @param sound the client's sound settings
-     * @return the created {@link ClientAudio} instance, or {@code null} if no output device opens
-     */
-    public static @Nullable ClientAudio open(@NotNull SoundSettings sound) {
-        try {
-            return new ClientAudio(new AudioMixer(AudioDevice.openDefault()), sound);
-        } catch (RuntimeException | LinkageError exception) {
-            LOGGER.warning("SOUND DISABLED: " + exception.getMessage());
-
-            return null;
-        }
-    }
-
 
     private final @NotNull AudioMixer mixer;
-    private final @NotNull SoundSettings sound;
+    private final @NotNull SoundDecoder decoder;
+
     private final @NotNull AudioBus musicBus;
     private final @NotNull AudioBus effectsBus;
 
+    private final @NotNull VolumeSource musicVolume;
+    private final @NotNull VolumeSource effectsVolume;
+
     /**
-     * Creates a {@link ClientAudio} instance with the music and sound effect buses on a mixer, which it closes when it closes, and applies the
-     * sound settings to them.
+     * Creates a {@link ClientAudio} instance with the music and sound effect buses on a mixer, which stays its owner's, and the volumes of the
+     * client's options: the music volume ({@link ScrOptions#MUSIC_VOLUME}) silenced by the music switch ({@link ScrOptions#MUSIC_ENABLED}),
+     * and the sound effects volume ({@link ScrOptions#SOUND_EFFECTS_VOLUME}) silenced by the sound effects switch
+     * ({@link ScrOptions#SOUND_EFFECTS_ENABLED}).
      *
-     * @param mixer the mixer
-     * @param sound the client's sound settings, which the group gains follow
+     * @param mixer   the mixer: the engine client's, or a test's own
+     * @param decoder the decoder of the sound files (WAVE, Ogg Vorbis), the client platform's
+     * @param options the client's options, of {@link ScrOptions#SCHEMA}
+     * @throws IllegalArgumentException if the options have no volume or switch option of the music or the sound effects
      */
-    public ClientAudio(@NotNull AudioMixer mixer, @NotNull SoundSettings sound) {
-        this.mixer      = mixer;
-        this.sound      = sound;
+    public ClientAudio(@NotNull AudioMixer mixer, @NotNull SoundDecoder decoder, @NotNull SettingValues options) {
+        this(mixer, decoder,
+             new SettingVolume(options, ScrOptions.MUSIC_VOLUME, ScrOptions.MUSIC_ENABLED),
+             new SettingVolume(options, ScrOptions.SOUND_EFFECTS_VOLUME, ScrOptions.SOUND_EFFECTS_ENABLED));
+    }
+
+    /**
+     * Creates a {@link ClientAudio} instance with the music and sound effect buses on a mixer, which stays its owner's, and their volumes.
+     *
+     * @param mixer         the mixer: the engine client's, or a test's own
+     * @param decoder       the decoder of the sound files (WAVE, Ogg Vorbis), the client platform's
+     * @param musicVolume   the music volume, which the music follows
+     * @param effectsVolume the sound effects volume, which the engine client binds the sound effects bus to
+     */
+    public ClientAudio(@NotNull AudioMixer mixer, @NotNull SoundDecoder decoder,
+                       @NotNull VolumeSource musicVolume, @NotNull VolumeSource effectsVolume) {
+        this.mixer   = mixer;
+        this.decoder = decoder;
+
         this.musicBus   = mixer.createBus();
         this.effectsBus = mixer.createBus();
 
-        this.applySettings();
+        this.musicVolume   = musicVolume;
+        this.effectsVolume = effectsVolume;
     }
 
     /**
@@ -79,14 +91,14 @@ public final class ClientAudio implements AutoCloseable {
     }
 
     /**
-     * @return the client's sound settings, which the group gains follow
+     * @return the decoder of the sound files (WAVE, Ogg Vorbis), the client platform's
      */
-    public @NotNull SoundSettings getSoundSettings() {
-        return this.sound;
+    public @NotNull SoundDecoder getSoundDecoder() {
+        return this.decoder;
     }
 
     /**
-     * @return the master bus: every sound, and alone the cinematic audio
+     * @return the master bus: every sound, and alone the cinematic audio; the engine client sets its gain (the sound volume times the audio fade)
      */
     public @NotNull AudioBus getMasterBus() {
         return this.mixer.getMasterBus();
@@ -106,68 +118,17 @@ public final class ClientAudio implements AutoCloseable {
         return this.effectsBus;
     }
 
-
     /**
-     * Applies the sound effect gain of the sound settings to the sound effects bus; the music applies the music volume itself
-     * ({@link Music#applySettings}).
+     * @return the music volume, which the music follows ({@link Music})
      */
-    public void applySettings() {
-        this.effectsBus.setGain(this.sound.getSoundEffectsGain());
+    public @NotNull VolumeSource getMusicVolume() {
+        return this.musicVolume;
     }
 
-
     /**
-     * Closes this resource, relinquishing any underlying resources.
-     * This method is invoked automatically on objects managed by the
-     * {@code try}-with-resources statement.
-     *
-     * @apiNote While this interface method is declared to throw {@code
-     * Exception}, implementers are <em>strongly</em> encouraged to
-     * declare concrete implementations of the {@code close} method to
-     * throw more specific exceptions, or to throw no exception at all
-     * if the close operation cannot fail.
-     *
-     * <p>
-     * Cases where the close operation may fail require careful
-     * attention by implementers. It is strongly advised to relinquish
-     * the underlying resources and to internally <em>mark</em> the
-     * resource as closed, prior to throwing the exception. The {@code
-     * close} method is unlikely to be invoked more than once and so
-     * this ensures that the resources are released in a timely manner.
-     * Furthermore it reduces problems that could arise when the resource
-     * wraps, or is wrapped, by another resource.
-     *
-     * <p>
-     * <em>Implementers of this interface are also strongly advised
-     * to not have the {@code close} method throw {@link
-     * InterruptedException}.</em>
-     *
-     * <p>
-     * This exception interacts with a thread's interrupted status,
-     * and runtime misbehavior is likely to occur if an {@code
-     * InterruptedException} is {@linkplain Throwable#addSuppressed
-     * suppressed}.
-     *
-     * <p>
-     * More generally, if it would cause problems for an
-     * exception to be suppressed, the {@code AutoCloseable.close}
-     * method should not throw it.
-     *
-     * <p>
-     * Note that unlike the {@link java.io.Closeable#close close}
-     * method of {@link java.io.Closeable}, this {@code close} method
-     * is <em>not</em> required to be idempotent.  In other words,
-     * calling this {@code close} method more than once may have some
-     * visible side effect, unlike {@code Closeable.close} which is
-     * required to have no effect if called more than once.
-     *
-     * <p>
-     * However, implementers of this interface are strongly encouraged
-     * to make their {@code close} methods idempotent.
-     * @implSpec Closes the mixer: every channel, music channel and stream, then the device.
+     * @return the sound effects volume, which the engine client binds the sound effects bus to ({@link SceneClient#bindVolume(AudioBus, VolumeSource)})
      */
-    @Override
-    public void close() {
-        this.mixer.close();
+    public @NotNull VolumeSource getEffectsVolume() {
+        return this.effectsVolume;
     }
 }

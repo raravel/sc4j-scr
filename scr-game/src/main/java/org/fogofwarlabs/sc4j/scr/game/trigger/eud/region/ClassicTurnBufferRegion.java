@@ -7,7 +7,7 @@ import org.jetbrains.annotations.NotNull;
 
 /**
  * The generic host region over the local outgoing turn buffer: reads and writes copy the buffer bytes, so a map that
- * writes command bytes at the length ({@link #LENGTH}) and raises the length queues network commands of the local player
+ * writes command bytes at the length ({@link #LENGTH}) and raises the length queues commands of the local player
  * ({@link OutgoingTurnBuffer}).
  */
 final class ClassicTurnBufferRegion implements ClassicRegion {
@@ -27,7 +27,7 @@ final class ClassicTurnBufferRegion implements ClassicRegion {
     /**
      * Creates a {@link ClassicTurnBufferRegion} instance.
      *
-     * @param world the world whose outgoing turn buffer the region serves
+     * @param world the game whose outgoing turn buffer the region serves
      */
     ClassicTurnBufferRegion(@NotNull Game world) {
         this.world = world;

@@ -1,9 +1,13 @@
 package org.fogofwarlabs.sc4j.scr.client;
 
+import org.fogofwarlabs.sc4j.engine.client.console.ConsoleCommandRegistry;
 import org.fogofwarlabs.sc4j.engine.client.input.InputEvent;
 import org.fogofwarlabs.sc4j.engine.client.input.Key;
 import org.fogofwarlabs.sc4j.engine.client.input.KeyModifier;
-import org.fogofwarlabs.sc4j.scr.client.configuration.ClientOptions;
+import org.fogofwarlabs.sc4j.engine.client.platform.HeadlessPlatform;
+import org.fogofwarlabs.sc4j.manifest.settings.value.SettingValuesException;
+import org.fogofwarlabs.sc4j.scr.client.configuration.ClientLaunchScenario;
+import org.fogofwarlabs.sc4j.scr.client.debug.CameraCommands;
 import org.jetbrains.annotations.NotNull;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
@@ -50,13 +54,14 @@ final class ClientKeyBindingsTest {
      * Creates a {@link Main} instance of a hidden client.
      *
      * @return the created {@link Main} instance
+     * @throws SettingValuesException if the launch options are invalid
      */
-    private static @NotNull Main createClient() {
-        return new Main(ClientOptions.parse(HIDDEN_CLIENT_ARGUMENTS), null);
+    private static @NotNull Main createClient() throws SettingValuesException {
+        return new Main(new HeadlessPlatform(), ClientLaunchScenario.createOptions(HIDDEN_CLIENT_ARGUMENTS), null);
     }
 
     @Test
-    void removed_client_keys_change_nothing() {
+    void removed_client_keys_change_nothing() throws SettingValuesException {
         Main client = createClient();
         GameClientState state = client.gameClientState;
         int consolePlayer = client.consolePlayer;
@@ -82,10 +87,10 @@ final class ClientKeyBindingsTest {
     }
 
     /**
-     * Checks that the commands reach what the keys did.
+     * Checks that the chat-line commands reach the debug view, the console player and the replay file dialog.
      */
     @Test
-    void prompt_commands_reach_former_key_features() {
+    void prompt_commands_reach_former_key_features() throws SettingValuesException {
         Main client = createClient();
 
         Assertions.assertEquals("Debug view shown.", client.runPromptCommand("/debug"));
@@ -98,12 +103,17 @@ final class ClientKeyBindingsTest {
     }
 
     /**
-     * Checks that the wheel zoom and the drag panning are off until {@code /zoom on} and {@code /pan on}.
+     * Checks that the wheel zoom and the drag panning are off until {@code /zoom on} and {@code /pan on}, commands that a game screen registers
+     * with the client's commands until it closes, and that act on the client.
      */
     @Test
-    void wheel_zoom_and_drag_pan_start_off_until_enabled_by_command() {
+    void wheel_zoom_and_drag_pan_start_off_until_enabled_by_command() throws SettingValuesException {
         Main client = createClient();
         GameClientState state = client.gameClientState;
+
+        Assertions.assertEquals(ConsoleCommandRegistry.UNKNOWN_COMMAND, client.runPromptCommand("/zoom on"), "no game screen, no camera commands");
+
+        CameraCommands.register(client.getCommandRegistry(), new ClientCommandTarget(client));
 
         Assertions.assertFalse(state.isWheelZoom());
         Assertions.assertFalse(state.isDragPan());
@@ -113,5 +123,10 @@ final class ClientKeyBindingsTest {
         Assertions.assertTrue(state.isDragPan());
         Assertions.assertEquals("Wheel zoom off.", client.runPromptCommand("/zoom off"), "without a game view there is no zoom to reset");
         Assertions.assertFalse(state.isWheelZoom());
+
+        client.resetCommandRegistry();
+
+        Assertions.assertEquals(ConsoleCommandRegistry.UNKNOWN_COMMAND, client.runPromptCommand("/pan off"), "a closed screen drops its commands");
+        Assertions.assertEquals("Debug view shown.", client.runPromptCommand("/debug"), "the client's own commands stay");
     }
 }

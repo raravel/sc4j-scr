@@ -1,6 +1,5 @@
 package org.fogofwarlabs.sc4j.scr.game.movement;
 
-import org.fogofwarlabs.sc4j.engine.movement.MovementFlags;
 import org.fogofwarlabs.sc4j.scr.data.format.terrain.TerrainTileset;
 import org.fogofwarlabs.sc4j.scr.data.type.ScrFlingyTypeView;
 import org.fogofwarlabs.sc4j.scr.data.type.ScrUnitTypeView;
@@ -22,6 +21,7 @@ public final class UnitPointMovement {
      * The Move order state that waits for the unit to reach its move target.
      */
     private static final int MOVE_STATE_MOVING = 1;
+
     /**
      * The fraction bits of the fixed-point braking destination.
      */
@@ -39,12 +39,13 @@ public final class UnitPointMovement {
     }
 
     /**
-     * Updates the Move order without advancing the movement phase.
+     * Updates the Move order: the first update sets the movement destination toward the order target unit or position, and the order finishes
+     * once the unit reaches its movement target. The movement phase does not advance.
      * <p>
-     * A pickup keeps its own changes and facing but prevents the ordinary state store.
+     * A computer transport pickup that starts instead keeps its own changes and facing, and the order stays in its first state.
      *
      * @param unit             the unit executing Move
-     * @param instructionLimit the script budget for successor order activation
+     * @param instructionLimit the iscript instruction budget of the next order's activation
      */
     public void update(@NotNull Unit unit, int instructionLimit) {
         if (unit.getPrimaryOrderState() == MOVE_STATE_START) {
@@ -57,9 +58,7 @@ public final class UnitPointMovement {
                 int positionX = (short) unit.getOrderTargetX();
                 int positionY = (short) unit.getOrderTargetY();
 
-                moved = this.game.getUnitPositioning().setMovementDestination(unit, positionX, positionY);
-                unit.setDirectionTargetX(positionX);
-                unit.setDirectionTargetY(positionY);
+                moved = this.moveToPoint(unit, positionX, positionY);
             }
 
             if (!moved) {
@@ -78,6 +77,28 @@ public final class UnitPointMovement {
     }
 
     /**
+     * Sets the movement destination ({@link UnitPositioning#setMovementDestination}) and points the direction target at the position, also when
+     * the computer transport test starts a pickup instead.
+     *
+     * @param unit      the moving unit
+     * @param positionX the signed horizontal destination coordinate
+     * @param positionY the signed vertical destination coordinate
+     * @return {@code true} if the destination was processed, {@code false} if a computer transport pickup started instead
+     * @throws UnsupportedOperationException if required path storage is unavailable
+     * @throws NullPointerException          if the world was built without game data
+     */
+    public boolean moveToPoint(@NotNull Unit unit, int positionX, int positionY) {
+        boolean moved = this.game.getUnitPositioning().setMovementDestination(unit, positionX, positionY);
+
+        if ((short) unit.getDirectionTargetX() != positionX || (short) unit.getDirectionTargetY() != positionY) {
+            unit.setDirectionTargetX(positionX);
+            unit.setDirectionTargetY(positionY);
+        }
+
+        return moved;
+    }
+
+    /**
      * Stops movement at its fixed-point braking destination and clamps the footprint to map bounds.
      *
      * @param unit the stopping unit
@@ -88,15 +109,16 @@ public final class UnitPointMovement {
             unit.setPathCollisionFlags(unit.getPathCollisionFlags() | UnitInitializer.STOPPED_MOVING_TO_LEGAL_PATH_FLAG);
         }
 
-        if ((unit.getMovementFlags() & MovementFlags.BRAKING) == 0) {
-            unit.setMovementFlags(unit.getMovementFlags() & ~(MovementFlags.MOVING | MovementFlags.PASSING_THROUGH | MovementFlags.BRAKE_ON_PATH_STEP));
+        if ((unit.getMovementFlags() & FlingyMovementFlags.BRAKING) == 0) {
+            unit.setMovementFlags(unit.getMovementFlags() & ~(FlingyMovementFlags.MOVING | FlingyMovementFlags.PASSING_THROUGH |
+                                                              FlingyMovementFlags.BRAKE_ON_PATH_STEP));
             unit.setMovementDestinationX(unit.getPositionX());
             unit.setMovementDestinationY(unit.getPositionY());
             unit.setMovementTargetUnit(null);
             unit.setMovementWaypointX(unit.getPositionX());
             unit.setMovementWaypointY(unit.getPositionY());
 
-            if ((unit.getMovementFlags() & MovementFlags.ACCELERATING) != 0 &&
+            if ((unit.getMovementFlags() & FlingyMovementFlags.ACCELERATING) != 0 &&
                 unit.getMovementControl() == ScrFlingyTypeView.MOVEMENT_CONTROL_FLINGY) {
                 int distance = this.game.getUnitTargeting().getHaltDistance(unit);
                 long vector = FlingyMotionUtils.calculateDirectionVector(unit.getTargetHeading(), distance);
@@ -110,7 +132,7 @@ public final class UnitPointMovement {
                 unit.setMovementWaypointY(positionY);
 
                 if (!UnitTargetMovement.isAtMovementTarget(unit)) {
-                    unit.setMovementFlags(unit.getMovementFlags() | MovementFlags.BRAKING);
+                    unit.setMovementFlags(unit.getMovementFlags() | FlingyMovementFlags.BRAKING);
                 }
             }
         }

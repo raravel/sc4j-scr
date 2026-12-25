@@ -18,7 +18,7 @@ final class ProviderChannelTest {
 
         Assertions.assertEquals(0xFFFF, first.getSequence());
         Assertions.assertEquals(0xABCD, first.getAcknowledgement());
-        Assertions.assertEquals(7, first.getSenderIdentifier());
+        Assertions.assertEquals(7, first.getSenderId());
         Assertions.assertArrayEquals(new byte[]{5}, first.getPayloadBytes());
         Assertions.assertEquals(0, second.getSequence());
         Assertions.assertArrayEquals(new byte[]{9, 1, 0x26, 0x0E}, second.getPayloadBytes());
@@ -140,7 +140,7 @@ final class ProviderChannelTest {
         Assertions.assertSame(pending, channel.getOldestPendingPacket());
         Assertions.assertSame(packet, channel.pollExpectedPacket());
         Assertions.assertEquals(0xA5, packet.getSubtype());
-        Assertions.assertEquals(7, packet.getSenderIdentifier());
+        Assertions.assertEquals(7, packet.getSenderId());
     }
 
     @Test

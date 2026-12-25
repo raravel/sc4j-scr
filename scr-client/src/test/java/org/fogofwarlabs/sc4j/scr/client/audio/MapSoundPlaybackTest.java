@@ -3,6 +3,14 @@ package org.fogofwarlabs.sc4j.scr.client.audio;
 import org.fogofwarlabs.sc4j.engine.client.audio.AudioMixer;
 import org.fogofwarlabs.sc4j.engine.client.audio.PlayingSound;
 import org.fogofwarlabs.sc4j.engine.client.audio.SilentAudioDevice;
+import org.fogofwarlabs.sc4j.engine.client.audio.SoundDecoder;
+import org.fogofwarlabs.sc4j.engine.client.lwjgl.LwjglPlatform;
+import org.fogofwarlabs.sc4j.engine.client.video.VideoDecoder;
+import org.fogofwarlabs.sc4j.engine.resource.ResourceKey;
+import org.fogofwarlabs.sc4j.engine.resource.ResourceNotFoundException;
+import org.fogofwarlabs.sc4j.engine.resource.ResourceProvider;
+import org.fogofwarlabs.sc4j.engine.resource.ResourceType;
+import org.fogofwarlabs.sc4j.scr.data.resource.ScrSoundFiles;
 import org.jetbrains.annotations.NotNull;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
@@ -15,7 +23,7 @@ import java.util.List;
 
 /**
  * Checks that map sound files play on the native number of map sound channels and that a map sound started while every channel plays does not
- * replace a playing one, so a long map music keeps playing under short trigger sounds.
+ * replace a playing one.
  */
 final class MapSoundPlaybackTest {
     private static final int SAMPLE_RATE = 22050;
@@ -31,6 +39,7 @@ final class MapSoundPlaybackTest {
      * The RIFF size field counts the file from the WAVE tag on.
      */
     private static final int RIFF_SIZE_EXCLUDED = 8;
+
     private static final int VOLUME = 100;
 
     /**
@@ -52,18 +61,34 @@ final class MapSoundPlaybackTest {
         return file.array();
     }
 
+    /**
+     * Creates the sound files of a provider without resources.
+     *
+     * @return the sound files
+     */
+    private static @NotNull ScrSoundFiles createEmptySoundFiles() {
+        return new ScrSoundFiles(new ResourceProvider() {
+            @Override
+            public <T> @NotNull T load(@NotNull ResourceType<T> type, @NotNull ResourceKey key) throws ResourceNotFoundException {
+                throw ResourceNotFoundException.create(type, key);
+            }
+        });
+    }
+
     @Test
     void play_data_should_not_replace_a_playing_map_sound_when_every_channel_plays() {
         byte[] wave = createWave();
         List<PlayingSound> sounds = new ArrayList<>();
+        SoundDecoder decoder = new LwjglPlatform(VideoDecoder.NONE).getSoundDecoder();
 
         // The clock stands still, so every started sound keeps playing.
-        try (ClientAudio audio = new ClientAudio(new AudioMixer(new SilentAudioDevice(() -> 0L)), new SoundSettings());
-             ClientSoundPlayback playback = new ClientSoundPlayback(audio)) {
+        try (AudioMixer mixer = new AudioMixer(new SilentAudioDevice(() -> 0L));
+             ClientSoundPlayback playback = new ClientSoundPlayback(decoder, createEmptySoundFiles(), FixedVolume.createFullAudio(mixer, decoder))) {
             for (int channel = 0; channel < ClientSoundPlayback.DATA_CHANNEL_COUNT; channel++) {
                 PlayingSound sound = playback.playData(wave, VOLUME);
 
                 Assertions.assertNotNull(sound, "Every map sound channel takes a sound.");
+
                 sounds.add(sound);
             }
 

@@ -5,8 +5,10 @@ import org.fogofwarlabs.sc4j.engine.client.console.ConsoleCommandRegistry;
 import org.jetbrains.annotations.NotNull;
 
 /**
- * Registers camera zoom and drag-panning commands. Wheel zoom starts enabled in the replay viewer and disabled in live games; drag panning starts
- * disabled. Neither choice is saved across launches. Zoom changes animate about the pointer or the view center.
+ * Registers the SC:R camera zoom and drag-panning commands after the engine camera commands
+ * ({@link org.fogofwarlabs.sc4j.scr.client.world.ScrCameraDriver#registerCommands}); {@code /zoom} replaces the engine's command. Wheel zoom starts
+ * enabled in the replay viewer and disabled in live games; drag panning starts disabled. Neither choice is saved across launches. Zoom changes
+ * animate about the pointer or the view center. While the game locks the zoom ({@link Target#isZoomLocked}), the commands leave it as it is.
  */
 public final class CameraCommands {
     /**
@@ -15,6 +17,7 @@ public final class CameraCommands {
     static final int NATIVE_ZOOM_PERCENT = 100;
     private static final @NotNull String PERCENT_SIGN = "%";
     private static final @NotNull String NO_GAME_VIEW = "No game view to zoom.";
+    private static final @NotNull String ZOOM_LOCKED = "Zoom locked.";
 
     /**
      * Receives the effect of a camera command.
@@ -50,6 +53,11 @@ public final class CameraCommands {
         boolean hasGameView();
 
         /**
+         * @return {@code true} if the game blocks the client's zoom, {@code false} otherwise
+         */
+        boolean isZoomLocked();
+
+        /**
          * @return the game view's zoom in percent of the native scale
          */
         int getZoomPercent();
@@ -63,7 +71,7 @@ public final class CameraCommands {
     }
 
     /**
-     * Registers {@code /zoom} and {@code /pan}.
+     * Registers {@code /zoom} and {@code /pan}, replacing commands of the same name.
      *
      * @param registry the command registry
      * @param target   where the commands act
@@ -73,7 +81,8 @@ public final class CameraCommands {
                                         .describe("SC:R's game view has no zoom and its mouse wheel does nothing there; this " +
                                                   "client feature is on in the replay viewer and off in live games until " +
                                                   "/zoom on or off chooses, and is not saved. Zoom changes animate smoothly. " +
-                                                  "The message history keeps its native wheel scrolling either way.")
+                                                  "The message history keeps its native wheel scrolling either way. " +
+                                                  "A game that locks the zoom keeps it as it is.")
                                         .whenEmpty("show whether the wheel zoom is on and the current zoom", arguments -> {
                                             String wheel = "Wheel zoom " + (target.isWheelZoom() ? "on" : "off");
 
@@ -116,6 +125,10 @@ public final class CameraCommands {
                                                            return NO_GAME_VIEW;
                                                        }
 
+                                                       if (target.isZoomLocked()) {
+                                                           return ZOOM_LOCKED;
+                                                       }
+
                                                        target.setZoomPercent(percent);
 
                                                        return "Zoom " + target.getZoomPercent() + "%.";
@@ -126,7 +139,8 @@ public final class CameraCommands {
                                         .example("/zoom 150"));
         registry.register(ConsoleCommand.of("/pan", "[on|off]", "drag the camera with the middle or right mouse button")
                                         .describe("A client feature, off at start and not saved. With the game console shown, " +
-                                                  "only the middle button drags: the right button keeps its native orders.")
+                                                  "only the middle button drags: the right button keeps its native orders. " +
+                                                  "A game that locks the edge scroll stops the drag.")
                                         .whenEmpty("show whether drag panning is on",
                                                    arguments -> "Drag panning " + (target.isDragPan() ? "on." : "off."))
                                         .subcommand(ConsoleCommand.ON, "", "a middle or right drag over the game view pans the camera", arguments -> {
@@ -144,14 +158,18 @@ public final class CameraCommands {
     }
 
     /**
-     * Resets the game view to the native scale when a game view is shown.
+     * Resets the game view to the native scale when a game view is shown and the game does not lock the zoom.
      *
      * @param target where the command acts
-     * @return {@code " Zoom 100%."} after resetting the zoom, or an empty string without a game view
+     * @return {@code " Zoom 100%."} after resetting the zoom, {@code " Zoom locked."} while the game locks it, or an empty string without a game view
      */
     private static @NotNull String resetZoom(@NotNull Target target) {
         if (!target.hasGameView()) {
             return "";
+        }
+
+        if (target.isZoomLocked()) {
+            return " " + ZOOM_LOCKED;
         }
 
         target.setZoomPercent(NATIVE_ZOOM_PERCENT);

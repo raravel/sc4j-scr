@@ -1,6 +1,8 @@
 package org.fogofwarlabs.sc4j.scr.game.path;
 
 import org.fogofwarlabs.sc4j.base.exception.Exceptions;
+import org.fogofwarlabs.sc4j.engine.state.snapshot.StateSnapshotReader;
+import org.fogofwarlabs.sc4j.engine.state.snapshot.StateSnapshotWriter;
 import org.fogofwarlabs.sc4j.scr.data.format.terrain.TerrainTileset;
 import org.fogofwarlabs.sc4j.scr.data.type.ScrUnitTypeView;
 import org.fogofwarlabs.sc4j.scr.game.state.Game;
@@ -11,6 +13,7 @@ import org.fogofwarlabs.sc4j.scr.game.unit.finder.UnitSpatialIndex;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
+import java.io.IOException;
 import java.util.Arrays;
 import java.util.Objects;
 
@@ -123,8 +126,9 @@ public final class PathObstacleCollector {
     /**
      * Checks whether a candidate unit blocks the local path of a moving unit.
      * <p>
-     * A moving candidate blocks only when it is the selected unit or when moving units are included; the four door types never block; otherwise the
-     * movement blocking rules of {@link UnitCollisionRules#isBlockingMovement(Unit, Unit)} decide.
+     * A moving candidate blocks only when it is the selected unit or when moving units are included; a type that never blocks a local path
+     * ({@link ScrUnitTypeView#isPathTransparent}) never blocks; otherwise the movement blocking rules of
+     * {@link UnitCollisionRules#isBlockingMovement(Unit, Unit)} decide.
      *
      * @param rules             the collision rules of the game
      * @param units             the unit type table
@@ -156,6 +160,7 @@ public final class PathObstacleCollector {
     private final int @NotNull [] boundaryCounts;
     private final int @NotNull [] dimensions;
     private final int @NotNull [] bounds;
+    private final int @NotNull [] nearestBoundaries;
 
     private @Nullable Game game;
     private @Nullable Unit unit;
@@ -166,7 +171,6 @@ public final class PathObstacleCollector {
 
     private final long @NotNull [] candidates;
     private final long @NotNull [] segments;
-    private final int @NotNull [] nearestBoundaries;
     private int candidateCount;
     private int segmentCount;
     private boolean savedTerrainListsOverwritten;
@@ -184,10 +188,11 @@ public final class PathObstacleCollector {
      * Creates a {@link PathObstacleCollector} instance with empty storage and unknown movement collision controls.
      */
     public PathObstacleCollector() {
-        this.boundaries     = new long[DIRECTION_COUNT][BOUNDARY_CAPACITY];
-        this.boundaryCounts = new int[DIRECTION_COUNT];
-        this.dimensions     = new int[DIRECTION_COUNT];
-        this.bounds         = new int[DIRECTION_COUNT];
+        this.boundaries        = new long[DIRECTION_COUNT][BOUNDARY_CAPACITY];
+        this.boundaryCounts    = new int[DIRECTION_COUNT];
+        this.dimensions        = new int[DIRECTION_COUNT];
+        this.bounds            = new int[DIRECTION_COUNT];
+        this.nearestBoundaries = new int[DIRECTION_COUNT];
 
         this.game               = null;
         this.unit               = null;
@@ -198,7 +203,6 @@ public final class PathObstacleCollector {
 
         this.candidates                   = new long[CANDIDATE_CAPACITY + SAVED_TERRAIN_LIST_ENTRIES];
         this.segments                     = new long[SEGMENT_CAPACITY];
-        this.nearestBoundaries            = new int[DIRECTION_COUNT];
         this.candidateCount               = 0;
         this.segmentCount                 = 0;
         this.savedTerrainListsOverwritten = false;
@@ -660,6 +664,80 @@ public final class PathObstacleCollector {
         }
 
         this.directions = directions;
+    }
+
+    /**
+     * Writes the retained collection state: the target and the destination, the exclusion rectangle, the scan position and directions, the
+     * movement collision controls, the dimensions, bounds and edge records of every direction, and every candidate and segment.
+     *
+     * @param writer the writer of the snapshot
+     */
+    public void writeSnapshot(@NotNull StateSnapshotWriter writer) {
+        writer.writeInt(this.targetUnitIndex);
+        writer.writeInt(this.destinationX);
+        writer.writeInt(this.destinationY);
+        writer.writeLong(this.exclusionRectangle);
+
+        writer.writeInt(this.currentX);
+        writer.writeInt(this.currentY);
+        writer.writeInt(this.directions);
+        writer.writeBoolean(this.terminalFound);
+
+        writer.writeBoolean(this.movementContextKnown);
+        writer.writeBoolean(this.includeMoving);
+        writer.writeInt(this.selectedUnitIndex);
+
+        writer.writeInts(this.dimensions);
+        writer.writeInts(this.bounds);
+        writer.writeInts(this.nearestBoundaries);
+        writer.writeInts(this.boundaryCounts);
+
+        for (long[] directionBoundaries : this.boundaries) {
+            writer.writeLongs(directionBoundaries);
+        }
+
+        writer.writeInt(this.candidateCount);
+        writer.writeInt(this.segmentCount);
+        writer.writeBoolean(this.savedTerrainListsOverwritten);
+        writer.writeLongs(this.candidates);
+        writer.writeLongs(this.segments);
+    }
+
+    /**
+     * Reads the retained collection state written by {@link #writeSnapshot} back, replacing the current values.
+     *
+     * @param reader the reader of the snapshot
+     * @throws IOException if the snapshot ends early or holds other capacities
+     */
+    public void readSnapshot(@NotNull StateSnapshotReader reader) throws IOException {
+        this.targetUnitIndex    = reader.readInt();
+        this.destinationX       = reader.readInt();
+        this.destinationY       = reader.readInt();
+        this.exclusionRectangle = reader.readLong();
+
+        this.currentX      = reader.readInt();
+        this.currentY      = reader.readInt();
+        this.directions    = reader.readInt();
+        this.terminalFound = reader.readBoolean();
+
+        this.movementContextKnown = reader.readBoolean();
+        this.includeMoving        = reader.readBoolean();
+        this.selectedUnitIndex    = reader.readInt();
+
+        reader.readInts(this.dimensions);
+        reader.readInts(this.bounds);
+        reader.readInts(this.nearestBoundaries);
+        reader.readInts(this.boundaryCounts);
+
+        for (long[] directionBoundaries : this.boundaries) {
+            reader.readLongs(directionBoundaries);
+        }
+
+        this.candidateCount               = reader.readInt();
+        this.segmentCount                 = reader.readInt();
+        this.savedTerrainListsOverwritten = reader.readBoolean();
+        reader.readLongs(this.candidates);
+        reader.readLongs(this.segments);
     }
 
     /**

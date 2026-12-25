@@ -18,11 +18,8 @@ import java.util.List;
 final class ChkFileTest {
     private static final @NotNull String SCENARIO_CHK_NAME = "staredit\\scenario.chk";
 
-    // The shipped installation holds 278 sequentially parseable maps (including the five imploded iCCup ladder maps)
-    // and 45 protected maps; users may add maps (for example Maps/zergling.scm or a protected EUD map), so both are
-    // lower bounds.
+    // Lower bounds of the sequentially parseable and the protected maps of the installation.
     private static final int MINIMUM_VALID_COUNT = 278;
-
     private static final int MINIMUM_INVALID_COUNT = 45;
 
     private static final int MAXIMUM_TILESET = 7;

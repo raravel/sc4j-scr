@@ -7,7 +7,7 @@ import java.io.ByteArrayOutputStream;
 import java.util.zip.Deflater;
 
 /**
- * Writes saved-game parts in their established order.
+ * Writes the parts of a saved game in the order of the calls.
  * <p>
  * Mixes plain values (little-endian WORDs and DWORDs, raw byte blocks) with sections of the replay section codec
  * ({@link ReplayWriter#encodeSection}) and one bare zlib stream (the foliage). {@link SaveFileReader} reads the parts back

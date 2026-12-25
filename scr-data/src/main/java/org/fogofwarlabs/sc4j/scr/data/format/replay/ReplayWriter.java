@@ -2,8 +2,9 @@ package org.fogofwarlabs.sc4j.scr.data.format.replay;
 
 import org.fogofwarlabs.sc4j.base.binary.LittleEndianUtils;
 import org.fogofwarlabs.sc4j.base.exception.Exceptions;
-import org.fogofwarlabs.sc4j.base.text.TerminatedStringUtils;
+import org.fogofwarlabs.sc4j.scr.core.TerminatedStringUtils;
 import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.Nullable;
 
 import java.io.ByteArrayOutputStream;
 import java.nio.charset.StandardCharsets;
@@ -15,11 +16,12 @@ import java.util.zip.CRC32;
 import java.util.zip.Deflater;
 
 /**
- * Writes a modern {@code 1.21+} replay container with checksummed, chunked sections and tagged extensions.
+ * Writes a replay in the {@code 1.21} and later container format ({@link ReplayContainerFormat#MODERN_121}) with checksummed, chunked
+ * sections and tagged extensions.
  * Each chunk uses zlib compression when it produces fewer bytes than the raw payload.
  * <p>
- * Mod sections ({@link #addModSection}) follow SC:R's own tagged sections. The whole file is built in one array, so a replay holds less than
- * {@code 2} GiB in all.
+ * Mod sections ({@link #addModSection}) follow the tagged sections with reserved tags ({@link ReplayFile#isModSectionTag}).
+ * A written file holds less than {@code 2} GiB.
  */
 public final class ReplayWriter {
     /**
@@ -30,6 +32,7 @@ public final class ReplayWriter {
      * The size of a name record of the player name section, terminator included.
      */
     public static final int NAME_RECORD_SIZE = 0x60;
+
     /**
      * The size of the {@code SKIN} extension payload.
      */
@@ -39,13 +42,19 @@ public final class ReplayWriter {
      */
     public static final int CUSTOM_COLORS_SIZE = 0xC0;
     /**
+     * The size of the {@code XTSR} extension payload: one race byte per room slot.
+     */
+    public static final int TEAM_SLOT_RACES_SIZE = 8;
+
+    /**
      * The recording limits written to {@code LMTS}, in resource field order.
      */
     public static final int @NotNull [] CURRENT_LIMITS = ReplayLimits.MAXIMUM_VALUES.clone();
     /**
-     * The classic limits: a game whose lobby selects them has a unit capacity of {@code 1700}.
+     * The classic limits: a game started with them has a unit capacity of {@code 1700}.
      */
     public static final int @NotNull [] CLASSIC_LIMITS = ReplayLimits.MINIMUM_VALUES.clone();
+
     /**
      * The recorded {@code BFIX} QWORD.
      */
@@ -58,7 +67,9 @@ public final class ReplayWriter {
      * The room of the deflate buffer past twice the chunk size.
      */
     private static final int DEFLATE_BUFFER_MARGIN = 64;
+
     private static final int MAXIMUM_BLOCK_LENGTH = 0xFF;
+
     /**
      * The size from which a command (type byte and payload) is not recorded.
      */
@@ -120,19 +131,20 @@ public final class ReplayWriter {
     /**
      * Checks whether a command type and payload length are recorded.
      * <p>
-     * Ten command types are excluded; commands of {@code 256} bytes or more are not recorded.
+     * The Sync, Keep Alive, Save Game, Load Game, Restart Game, Pause, Resume, Latency, Turn Rate and Dynamic Turn Rate commands are not
+     * recorded, nor is a command of {@code 256} bytes or more, type byte included.
      *
-     * @param typeIdentifier the command type byte
-     * @param payloadLength  the payload length after the type byte
+     * @param typeId        the command type byte
+     * @param payloadLength the payload length after the type byte
      * @return {@code true} if the command is recorded, {@code false} otherwise
      */
-    public static boolean isRecorded(int typeIdentifier, int payloadLength) {
+    public static boolean isRecorded(int typeId, int payloadLength) {
         if (ReplayFile.COMMAND_TYPE_SIZE + payloadLength >= MAXIMUM_RECORDED_COMMAND_SIZE) {
             return false;
         }
 
         for (byte excluded : UNRECORDED_TYPES) {
-            if ((excluded & BYTE_MASK) == (typeIdentifier & BYTE_MASK)) {
+            if ((excluded & BYTE_MASK) == (typeId & BYTE_MASK)) {
                 return false;
             }
         }
@@ -192,6 +204,7 @@ public final class ReplayWriter {
             if (blockFrame >= 0 &&
                 (command.getFrame() != blockFrame || blockLength + ReplayFile.COMMAND_PLAYER_SIZE + commandLength >= MAXIMUM_BLOCK_LENGTH)) {
                 blocks.add(new ReplayCommandBlock(blockFrame, blockLength, firstCommandIndex, commandIndex - firstCommandIndex));
+
                 blockLength       = 0;
                 firstCommandIndex = commandIndex;
             }
@@ -259,6 +272,33 @@ public final class ReplayWriter {
         writeSection(output, payload);
 
         return output.toByteArray();
+    }
+
+    /**
+     * Encodes the room slot races of a team game as the {@code XTSR} payload.
+     *
+     * @param teamSlotRaces the {@link #TEAM_SLOT_RACES_SIZE} races in room slot order
+     * @return the race bytes
+     * @throws IllegalArgumentException if there is another number of races or a race is outside {@code 0..255}
+     */
+    static byte @NotNull [] encodeTeamSlotRaces(int @NotNull [] teamSlotRaces) {
+        if (teamSlotRaces.length != TEAM_SLOT_RACES_SIZE) {
+            throw Exceptions.newIllegalArgumentException("A team game has {0} slot races, not {1}.", TEAM_SLOT_RACES_SIZE, teamSlotRaces.length);
+        }
+
+        byte[] races = new byte[TEAM_SLOT_RACES_SIZE];
+
+        for (int slot = 0; slot < TEAM_SLOT_RACES_SIZE; slot++) {
+            int race = teamSlotRaces[slot];
+
+            if (race < 0 || race > BYTE_MASK) {
+                throw Exceptions.newIllegalArgumentException("The race {0} of slot {1} is not a byte.", race, slot);
+            }
+
+            races[slot] = (byte) race;
+        }
+
+        return races;
     }
 
     /**
@@ -363,6 +403,10 @@ public final class ReplayWriter {
     private final byte @NotNull [] customColors;
     private final byte @NotNull [] versionBlock;
     private final int speedOverrideIndex;
+    /**
+     * A team game's room slot races ({@link #setTeamSlotRaces}), or {@code null} for none.
+     */
+    private byte @Nullable [] teamSlotRaces;
 
     /**
      * The data of each mod section by its tag DWORD, in the order they were added.
@@ -441,15 +485,26 @@ public final class ReplayWriter {
         this.customColors       = customColors.clone();
         this.versionBlock       = versionBlock.clone();
         this.speedOverrideIndex = speedOverrideIndex;
+        this.teamSlotRaces      = null;
 
         this.modSections = new LinkedHashMap<>();
     }
 
     /**
-     * Adds a mod section, which the file holds after SC:R's own tagged sections, in the order the sections are added; SC:R skips it, and
-     * {@link ReplayFile#readModSection} reads it back. Mods choose their own tags ({@link ReplayFile#isModSectionTag}).
+     * Sets the room slot races of a team game, written as the {@code XTSR} section.
      *
-     * @param tag  the section tag: four printable ASCII characters other than SC:R's own tags
+     * @param teamSlotRaces the {@link #TEAM_SLOT_RACES_SIZE} races in room slot order
+     * @throws IllegalArgumentException if there is another number of races or a race is outside {@code 0..255}
+     */
+    public void setTeamSlotRaces(int @NotNull [] teamSlotRaces) {
+        this.teamSlotRaces = encodeTeamSlotRaces(teamSlotRaces);
+    }
+
+    /**
+     * Adds a mod section, which the file holds after the tagged sections with reserved tags, in the order the sections are added.
+     * {@link ReplayFile#readModSection} reads it back.
+     *
+     * @param tag  the section tag: four printable ASCII characters other than the reserved tags ({@link ReplayFile#isModSectionTag})
      * @param data the section data, retained, not copied, until the file is written
      * @throws IllegalArgumentException if the tag is not a mod section tag or this writer already has a section of the tag
      */
@@ -483,7 +538,7 @@ public final class ReplayWriter {
 
         ReplayOutput output = new ReplayOutput((int) capacity);
 
-        writeSection(output, ReplayFile.EXTENDED_REPLAY_IDENTIFIER.getBytes(StandardCharsets.US_ASCII));
+        writeSection(output, ReplayFile.EXTENDED_REPLAY_ID.getBytes(StandardCharsets.US_ASCII));
 
         int extensionOffsetPosition = output.size();
 
@@ -519,6 +574,7 @@ public final class ReplayWriter {
         }
 
         writeExtension(output, ReplayFile.LIMITS_TAG, limitBytes);
+
         LittleEndianUtils.writeInt64(flagBytes, 0, this.fixFlags);
         writeExtension(output, ReplayFile.FIX_FLAGS_TAG, flagBytes);
         writeExtension(output, ReplayFile.CUSTOM_COLORS_TAG, this.customColors);
@@ -529,6 +585,10 @@ public final class ReplayWriter {
 
             LittleEndianUtils.writeInt32(speedOverrideBytes, 0, this.speedOverrideIndex);
             writeExtension(output, ReplayFile.SPEED_OVERRIDE_TAG, speedOverrideBytes);
+        }
+
+        if (this.teamSlotRaces != null) {
+            writeExtension(output, ReplayFile.TEAM_SLOT_RACES_TAG, this.teamSlotRaces);
         }
 
         for (Map.Entry<Integer, byte[]> section : this.modSections.entrySet()) {

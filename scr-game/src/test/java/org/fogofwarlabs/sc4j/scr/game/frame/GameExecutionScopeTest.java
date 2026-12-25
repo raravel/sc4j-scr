@@ -1,9 +1,9 @@
 package org.fogofwarlabs.sc4j.scr.game.frame;
 
 import org.fogofwarlabs.sc4j.scr.content.ScrUnitIds;
-import org.fogofwarlabs.sc4j.scr.core.LcgRandom;
 import org.fogofwarlabs.sc4j.scr.core.test.ExternalInput;
 import org.fogofwarlabs.sc4j.scr.core.test.RequiresInstallation;
+import org.fogofwarlabs.sc4j.scr.core.test.TestWorkUtils;
 import org.fogofwarlabs.sc4j.scr.game.state.Game;
 import org.fogofwarlabs.sc4j.scr.game.state.GameData;
 import org.fogofwarlabs.sc4j.scr.game.terrain.GameMap;
@@ -65,15 +65,14 @@ final class GameExecutionScopeTest {
     @RequiresInstallation
     @Test
     void execution_scope_allows_one_frame_phase_at_a_time_after_initialization() throws IOException {
-        try (GameData gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath())) {
-            Game game = Game.create(gameData, new GameMap(1, 1, 0, new int[1]), new LcgRandom(0));
+        try (GameData gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute())) {
+            Game game = Game.create(gameData, new GameMap(1, 1, 0, new int[1]), 0);
 
             game.initializeExecutionScope();
 
             GameExecutionScope executionScope = game.getExecutionScope();
 
             Assertions.assertNotNull(executionScope);
-
             Assertions.assertThrows(IllegalStateException.class, () -> executionScope.beginFramePhase(0));
 
             executionScope.finishInitialization();

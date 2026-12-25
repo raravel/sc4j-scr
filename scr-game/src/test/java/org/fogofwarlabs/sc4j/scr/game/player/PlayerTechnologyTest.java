@@ -11,10 +11,8 @@ import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 
 /**
- * Checks that the technology section applies the player and default values, that the classic availability bytes follow player rows of
- * {@code 24} technologies, read by DWORD index because the bytes are EUD-visible game-context state that the death counters past the death
- * table read as DWORDs, and that an availability, researched or researching access past the tables reads or writes the game-context byte it
- * addresses.
+ * Verifies the technology section, the classic availability rows of {@code 24} technologies and the game-context bytes that accesses past the
+ * tables address.
  */
 final class PlayerTechnologyTest {
     /**
@@ -38,7 +36,7 @@ final class PlayerTechnologyTest {
      */
     private static final int PLAYER_1_FIRST_AVAILABILITY = 0x01000101;
     /**
-     * The availability bytes {@code 1, 1, 1, 1} as a little-endian DWORD: every technology of the DWORD is available.
+     * The availability bytes {@code 1, 1, 1, 1} as a little-endian DWORD, every technology of the DWORD available.
      */
     private static final int FOUR_AVAILABLE = 0x01010101;
     /**
@@ -49,6 +47,11 @@ final class PlayerTechnologyTest {
      * The availability byte of an unavailable technology.
      */
     private static final int UNAVAILABLE = 0;
+
+    /**
+     * The first player slot.
+     */
+    private static final int FIRST_PLAYER = 0;
     /**
      * The second player slot.
      */
@@ -58,6 +61,16 @@ final class PlayerTechnologyTest {
      */
     private static final int THIRD_PLAYER = 2;
     /**
+     * The first player past the player slots: its classic availability bytes lie on the classic researched bytes of player {@code 0}, its classic
+     * researched bytes on the legacy researching bits of player {@code 0}.
+     */
+    private static final int PAST_PLAYER = 12;
+    /**
+     * A player whose bytes lie past the game context.
+     */
+    private static final int CONTEXT_END_PLAYER = 0x2000;
+
+    /**
      * A technology section size that matches no section layout.
      */
     private static final int INVALID_SECTION_SIZE = 100;
@@ -65,15 +78,7 @@ final class PlayerTechnologyTest {
      * The section BYTE of a set allowed, available, researched or use-default value.
      */
     private static final byte SECTION_SET = 1;
-    /**
-     * The first player past the player slots: its classic availability bytes lie on the classic researched bytes of player {@code 0}, its classic
-     * researched bytes on the legacy researching bits of player {@code 0}.
-     */
-    private static final int PAST_PLAYER = 12;
-    /**
-     * The first player slot.
-     */
-    private static final int FIRST_PLAYER = 0;
+
     /**
      * The first classic technology.
      */
@@ -90,10 +95,6 @@ final class PlayerTechnologyTest {
      * The bit byte of {@link #SECOND_BYTE_TECHNOLOGY} once its researching bit is set.
      */
     private static final int SECOND_BIT = 2;
-    /**
-     * A player whose bytes lie past the game context.
-     */
-    private static final int CONTEXT_END_PLAYER = 0x2000;
 
     /**
      * Serves a whole game context from a byte array.
@@ -127,6 +128,7 @@ final class PlayerTechnologyTest {
             this.contents[contextOffset] = (byte) value;
         }
     }
+
 
     @Test
     void get_by_native_index_should_read_the_classic_availability_in_player_rows_of_24() {

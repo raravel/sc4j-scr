@@ -1,23 +1,51 @@
 package org.fogofwarlabs.sc4j.scr.game.sprite;
 
 import org.fogofwarlabs.sc4j.base.exception.Exceptions;
+import org.fogofwarlabs.sc4j.engine.column.BooleanColumn;
+import org.fogofwarlabs.sc4j.engine.column.ColumnKey;
+import org.fogofwarlabs.sc4j.engine.column.ColumnReset;
+import org.fogofwarlabs.sc4j.engine.column.IntColumn;
+import org.fogofwarlabs.sc4j.engine.entity.pool.EntityAllocator;
+import org.fogofwarlabs.sc4j.engine.entity.pool.EntityPool;
+import org.fogofwarlabs.sc4j.engine.entity.pool.PoolGrowth;
+import org.fogofwarlabs.sc4j.engine.entity.pool.SlotList;
+import org.fogofwarlabs.sc4j.engine.state.snapshot.StateSnapshotReader;
+import org.fogofwarlabs.sc4j.engine.state.snapshot.StateSnapshotWriter;
 import org.fogofwarlabs.sc4j.scr.data.format.terrain.TerrainTileset;
 import org.fogofwarlabs.sc4j.scr.game.terrain.GameMap;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
+import java.io.IOException;
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.List;
+import java.util.stream.Stream;
 
 /**
- * Tracks persistent sprite storage, free order, row membership and registration values.
+ * Holds the sprites of one sprite pool with their native free-list order, row lists and registrations.
  * <p>
- * The decoded position representation preserves the coordinate consumers' unsigned WORD values. Each map row holds a doubly linked sprite list, up to
- * {@link GameMap#MAXIMUM_DIMENSION} tile rows.
+ * Positions are unsigned WORD coordinates. Each map row holds a doubly linked sprite list, up to {@link GameMap#MAXIMUM_DIMENSION} tile rows.
  * <p>
- * Every allocation stamps its slot with a generation ({@link #getGeneration(int)}), a serial that tells sprites apart that reuse a slot. The
- * generations are bookkeeping of the pool: no simulation rule reads them, the state hash and saved games leave them out.
+ * The sprites are the slots of an engine sprite pool ({@link Sprite#KIND}, {@link SpritePoolLayout}): the game's pool, or a pool of its own outside
+ * an engine game. Its slot policy keeps the native free list in the pool's links and clears the row links a commit clears ({@link SpriteSlotPolicy});
+ * the row links, rows, registrations and fog metadata are the pool's columns, and the view marks of the sprites its machine columns
+ * ({@link #getColumns()}, {@link SpriteViewMarks}). An allocation commits the free head, a recycled sprite is freed through the allocator, and the
+ * EUD emulation's free-list commit grows the pool ({@link #expandFreeList}). A sprite names no pool, so the storage is created over the allocator of
+ * a pool that already exists.
+ * <p>
+ * Every allocation advances the generation of its slot ({@link #getGeneration(int)}), which tells apart the sprites that reuse a slot. No
+ * simulation rule reads the generations; the SC:R state hash and saved games leave them out, the engine pool hashes and snapshots them.
+ * <p>
+ * The engine pool snapshots the slots with their columns; the pool writes the row heads and tails and the image lists of the sprites
+ * itself ({@link #writeSnapshot}); the sprite system calls it after every pool.
  */
 public final class SpritePool {
+    /**
+     * The entity index of the first sprite: the native table index.
+     */
+    static final int INDEX_BASE = 0;
+
     /**
      * The mask of a WORD coordinate or unit type value.
      */
@@ -30,6 +58,51 @@ public final class SpritePool {
      * The bit position of the creation-tag BYTE in the fog metadata, just above the unit type WORD.
      */
     private static final int FOG_CREATION_TAG_SHIFT = Short.SIZE;
+    /**
+     * The state snapshot value of a reference to no sprite ({@link #writeSprite}).
+     */
+    private static final int NO_SPRITE = -1;
+    /**
+     * The row whose list holds a sprite, {@code -1} for none.
+     */
+    private static final @NotNull ColumnKey<IntColumn> ROW_COLUMN = ColumnKey.ofInt("spriteRow", -1, ColumnReset.KEEP);
+    /**
+     * Whether a sprite's storage key is registered; a freed sprite keeps its registration.
+     */
+    private static final @NotNull ColumnKey<BooleanColumn> REGISTERED_COLUMN = ColumnKey.ofBoolean("spriteRegistered", false, ColumnReset.KEEP);
+    /**
+     * The DWORD registered under a sprite's storage key.
+     */
+    private static final @NotNull ColumnKey<IntColumn> REGISTRATION_VALUE_COLUMN = ColumnKey.ofInt("spriteRegistrationValue", 0, ColumnReset.KEEP);
+    /**
+     * Whether a sprite's fog metadata key is present.
+     */
+    private static final @NotNull ColumnKey<BooleanColumn> FOG_METADATA_PRESENT_COLUMN = ColumnKey.ofBoolean("spriteFogMetadataPresent", false,
+                                                                                                             ColumnReset.KEEP);
+    /**
+     * A sprite's fog metadata: the unit type WORD and the creation-tag BYTE.
+     */
+    private static final @NotNull ColumnKey<IntColumn> FOG_METADATA_COLUMN = ColumnKey.ofInt("spriteFogMetadata", 0, ColumnReset.KEEP);
+    /**
+     * The sprite columns, in declaration order: the row links the slot policy clears, then the row, the registration and the fog metadata, then
+     * the machine columns of the view marks.
+     */
+    private static final @NotNull List<@NotNull ColumnKey<?>> COLUMNS = Stream.of(
+            List.of(SpriteSlotPolicy.PREVIOUS_ROW_COLUMN, SpriteSlotPolicy.NEXT_ROW_COLUMN,
+                    ROW_COLUMN, REGISTERED_COLUMN, REGISTRATION_VALUE_COLUMN,
+                    FOG_METADATA_PRESENT_COLUMN, FOG_METADATA_COLUMN),
+            SpriteViewMarks.COLUMNS
+    ).flatMap(List::stream).toList();
+
+    /**
+     * Returns the columns of the sprite pool, which a game declares for its sprite kind: the row links, the row, the registration and the fog
+     * metadata of every sprite, and the machine columns of its view marks ({@link SpriteViewMarks#COLUMNS}).
+     *
+     * @return the column keys, in declaration order
+     */
+    public static @NotNull List<@NotNull ColumnKey<?>> getColumns() {
+        return COLUMNS;
+    }
 
     /**
      * Decodes the map row of a sprite's y coordinate: the coordinate read as a signed WORD, divided by the tile size and clamped to the rows of the
@@ -44,109 +117,159 @@ public final class SpritePool {
     }
 
     /**
-     * Copies a link array into a larger one whose new entries hold no link ({@code -1}).
+     * Writes a reference to a sprite of a sprite pool as its pool index, {@code -1} for none.
      *
-     * @param values   the link array
-     * @param capacity the new length, at least the current one
-     * @return the grown link array
+     * @param writer the writer of the snapshot
+     * @param sprite the sprite, or {@code null} for none
      */
-    private static int @NotNull [] growLinkIndices(int @NotNull [] values, int capacity) {
-        int length = values.length;
-        int[] grown = Arrays.copyOf(values, capacity);
-
-        Arrays.fill(grown, length, capacity, -1);
-
-        return grown;
+    public static void writeSprite(@NotNull StateSnapshotWriter writer, @Nullable Sprite sprite) {
+        writer.writeInt(sprite == null ? NO_SPRITE : sprite.getPoolIndex());
     }
 
-    private @NotNull Sprite @NotNull [] sprites;
-    private int @NotNull [] nextFreeIndices;
     /**
-     * The previous links of the free entries, which the free list keeps doubly linked.
+     * Reads a reference written by {@link #writeSprite}: the sprite of the pool index in a sprite pool.
+     *
+     * @param reader  the reader of the snapshot
+     * @param sprites the sprite pool of the game, or {@code null} if the game has none
+     * @return the sprite, or {@code null} if the reference names none
+     * @throws IOException if the snapshot ends or the index names no sprite of the pool
      */
-    private int @NotNull [] previousFreeIndices;
-    private boolean @NotNull [] allocated;
-    private long @NotNull [] generations;
+    public static @Nullable Sprite readSprite(@NotNull StateSnapshotReader reader, @Nullable SpritePool sprites) throws IOException {
+        int poolIndex = reader.readInt();
+
+        if (poolIndex == NO_SPRITE) {
+            return null;
+        }
+
+        if (sprites == null || poolIndex < 0 || poolIndex >= sprites.getCapacity()) {
+            throw Exceptions.newIOException("The state snapshot names the sprite {0}, which the game does not have.", poolIndex);
+        }
+
+        return sprites.getSprite(poolIndex);
+    }
+
+    /**
+     * Checks the row heads or tails a state snapshot holds: every entry is a sprite of the pool or {@code -1} for none.
+     *
+     * @param rowIndices the row heads or tails
+     * @param capacity   the capacity of the pool
+     * @throws IOException if an entry names no sprite of the pool
+     */
+    private static void requireRowIndices(int @NotNull [] rowIndices, int capacity) throws IOException {
+        for (int rowIndex = 0; rowIndex < rowIndices.length; rowIndex++) {
+            int poolIndex = rowIndices[rowIndex];
+
+            if (poolIndex < -1 || poolIndex >= capacity) {
+                throw Exceptions.newIOException("The state snapshot links the sprite {0} into the row {1}, which the game does not have.",
+                                                poolIndex, rowIndex);
+            }
+        }
+    }
+
+    private final @NotNull EntityAllocator<Sprite> allocator;
+    private final @NotNull EntityPool<Sprite> pool;
+    /**
+     * The free list of the pool, by slot position (sprite index {@code + 1}).
+     */
+    private final @NotNull SlotList freeSlots;
 
     private final int @NotNull [] firstRowIndices;
     private final int @NotNull [] lastRowIndices;
-    private int @NotNull [] previousRowIndices;
-    private int @NotNull [] nextRowIndices;
-    private int @NotNull [] rowIndices;
+    private final @NotNull IntColumn previousRowIndices;
+    private final @NotNull IntColumn nextRowIndices;
+    private final @NotNull IntColumn rowIndices;
 
-    private boolean @NotNull [] registered;
-    private int @NotNull [] registrationValues;
-    private boolean @NotNull [] fogMetadataPresent;
-    private int @NotNull [] fogMetadata;
+    private final @NotNull BooleanColumn registered;
+    private final @NotNull IntColumn registrationValues;
 
-    private int firstFreeIndex;
-    private int lastFreeIndex;
-    private int allocatedCount;
-    private long generation;
+    private final @NotNull BooleanColumn fogMetadataPresent;
+    private final @NotNull IntColumn fogMetadata;
+
     /**
      * The capacity the pool was created with: the initial array, which EUD pointer conversions cover.
      */
     private final int nativeCapacity;
 
     /**
-     * Creates a {@link SpritePool} instance in the retained free-list order: entry {@code 0} becomes head and tail of the free list, then every
-     * further entry is inserted right after the head, so the traversal is {@code 0, capacity - 1, ..., 1}, each entry's previous link is the entry
-     * inserted after it (the head for the last one) and the tail stays entry {@code 1}.
+     * The pool index of the next listed image of every image of the image pool, which {@link #writeSnapshot} fills and writes; kept from one
+     * capture to the next.
+     */
+    private int @NotNull [] nextImageIndices;
+
+    /**
+     * Creates a {@link SpritePool} instance outside an engine game, over a pool of its own with the factory, policy, growth and columns of
+     * {@link SpritePoolLayout}, whose sprites name the view marks of the pool.
      *
-     * @param capacity the established positive runtime capacity
+     * @param capacity the capacity, positive
      * @throws IllegalArgumentException if the capacity is not positive
      */
     public SpritePool(int capacity) {
+        SpriteViewMarks viewMarks = new SpriteViewMarks();
+        EntityAllocator<Sprite> allocator = new EntityAllocator<>(0, INDEX_BASE, index -> new Sprite(index, viewMarks), new SpriteSlotPolicy(),
+                                                                  PoolGrowth.ON_REQUEST, COLUMNS);
+
+        viewMarks.bind(allocator.getPool());
+
+        this(allocator, capacity);
+    }
+
+    /**
+     * Creates a {@link SpritePool} instance over an empty sprite pool of {@link SpritePoolLayout}, which grows to the capacity in the native
+     * free-list order: entry {@code 0} becomes head and tail of the free list, then every further entry is inserted right after the head, so the
+     * traversal is {@code 0, capacity - 1, ..., 1}, each entry's previous link is the entry inserted after it (the head for the last one) and the
+     * tail stays entry {@code 1}. Each entry stores its own index in its reserved WORD.
+     *
+     * @param allocator the allocator of the empty pool, for example the game's ({@link SpritePoolLayout})
+     * @param capacity  the capacity, positive
+     * @throws IllegalArgumentException if the capacity is not positive or the pool lacks a sprite column ({@link #getColumns()})
+     * @throws IllegalStateException    if the pool is not empty or its policy is not the native sprite policy
+     */
+    SpritePool(@NotNull EntityAllocator<Sprite> allocator, int capacity) {
         if (capacity <= 0) {
             throw Exceptions.newIllegalArgumentException("Native sprite pool capacity must be positive.");
         }
 
-        this.sprites             = new Sprite[capacity];
-        this.nextFreeIndices     = new int[capacity];
-        this.previousFreeIndices = new int[capacity];
-        this.allocated           = new boolean[capacity];
-        this.generations         = new long[capacity];
+        EntityPool<Sprite> spritePool = allocator.getPool();
+
+        if (spritePool.getCapacity() != 0 || !(spritePool.getPolicy() instanceof SpriteSlotPolicy slotPolicy)) {
+            throw Exceptions.newIllegalStateException("The sprite storage needs an empty pool of the sprite layout.");
+        }
+
+        this.allocator = allocator;
+        this.pool      = spritePool;
+        this.freeSlots = slotPolicy.getLinks();
 
         this.firstRowIndices    = new int[GameMap.MAXIMUM_DIMENSION];
         this.lastRowIndices     = new int[GameMap.MAXIMUM_DIMENSION];
-        this.previousRowIndices = new int[capacity];
-        this.nextRowIndices     = new int[capacity];
-        this.rowIndices         = new int[capacity];
+        this.previousRowIndices = spritePool.getColumn(SpriteSlotPolicy.PREVIOUS_ROW_COLUMN);
+        this.nextRowIndices     = spritePool.getColumn(SpriteSlotPolicy.NEXT_ROW_COLUMN);
+        this.rowIndices         = spritePool.getColumn(ROW_COLUMN);
 
-        this.registered         = new boolean[capacity];
-        this.registrationValues = new int[capacity];
-        this.fogMetadataPresent = new boolean[capacity];
-        this.fogMetadata        = new int[capacity];
+        this.registered         = spritePool.getColumn(REGISTERED_COLUMN);
+        this.registrationValues = spritePool.getColumn(REGISTRATION_VALUE_COLUMN);
 
-        this.firstFreeIndex = 0;
-        this.lastFreeIndex  = capacity == 1 ? 0 : 1;
-        this.allocatedCount = 0;
-        this.generation     = 0;
+        this.fogMetadataPresent = spritePool.getColumn(FOG_METADATA_PRESENT_COLUMN);
+        this.fogMetadata        = spritePool.getColumn(FOG_METADATA_COLUMN);
+
         this.nativeCapacity = capacity;
+
+        this.nextImageIndices = new int[0];
 
         Arrays.fill(this.firstRowIndices, -1);
         Arrays.fill(this.lastRowIndices, -1);
-        Arrays.fill(this.previousRowIndices, -1);
-        Arrays.fill(this.nextRowIndices, -1);
-        Arrays.fill(this.rowIndices, -1);
 
-        // Each entry stores its own index in its reserved WORD (entry 0 keeps 0).
+        allocator.grow(capacity);
+
         for (int poolIndex = 0; poolIndex < capacity; poolIndex++) {
-            this.sprites[poolIndex] = new Sprite(poolIndex);
-            this.sprites[poolIndex].setRawDimensions(poolIndex, 0, 0);
-
-            this.nextFreeIndices[poolIndex]     = poolIndex == 0 ? capacity - 1 : poolIndex - 1;
-            this.previousFreeIndices[poolIndex] = poolIndex == 0 ? -1 : poolIndex == capacity - 1 ? 0 : poolIndex + 1;
+            spritePool.get(poolIndex).setRawDimensions(poolIndex, 0, 0);
         }
-
-        this.nextFreeIndices[capacity == 1 ? 0 : 1] = -1;
     }
 
     /**
      * @return the pool capacity, including the entries {@link #expandFreeList(int)} appended
      */
     public int getCapacity() {
-        return this.sprites.length;
+        return this.pool.getCapacity();
     }
 
     /**
@@ -160,29 +283,29 @@ public final class SpritePool {
      * @return the number of allocated slots
      */
     public int getAllocatedCount() {
-        return this.allocatedCount;
+        return this.pool.getAllocatedCount();
     }
 
     /**
      * @return the free head index, or {@code -1} when exhausted
      */
     public int getFirstFreeIndex() {
-        return this.firstFreeIndex;
+        return this.freeSlots.getFirst() - 1;
     }
 
     /**
      * @return the free tail index, or {@code -1} when exhausted
      */
     public int getLastFreeIndex() {
-        return this.lastFreeIndex;
+        return this.freeSlots.getLast() - 1;
     }
 
     /**
      * @param poolIndex the storage index
-     * @return the persistent storage object
+     * @return the sprite of the slot, free or allocated; a freed sprite keeps its fields
      */
     public @NotNull Sprite getSprite(int poolIndex) {
-        return this.sprites[poolIndex];
+        return this.pool.get(poolIndex);
     }
 
     /**
@@ -190,22 +313,25 @@ public final class SpritePool {
      * @return {@code true} if allocated, {@code false} otherwise
      */
     public boolean isAllocated(int poolIndex) {
-        return this.allocated[poolIndex];
+        return this.pool.isAllocated(poolIndex);
     }
 
     /**
      * @param poolIndex the storage index
-     * @return the generation of the slot's last allocation, {@code 0} if the slot was never allocated or holds a saved game's sprite
+     * @return the number of allocations of the slot, {@code 0} if the slot was never allocated or holds a saved game's sprite
      */
-    public long getGeneration(int poolIndex) {
-        return this.generations[poolIndex];
+    public int getGeneration(int poolIndex) {
+        return this.pool.getGeneration(poolIndex);
     }
 
     /**
-     * @return the generation of the latest allocation, {@code 0} before the first; every allocation takes the next one
+     * Sets the number of allocations of a slot, for a restore; the free list and the slot's sprite stay as they are.
+     *
+     * @param poolIndex  the storage index
+     * @param generation the number of allocations
      */
-    public long getGeneration() {
-        return this.generation;
+    public void setGeneration(int poolIndex, int generation) {
+        this.allocator.setGeneration(poolIndex, generation);
     }
 
     /**
@@ -213,7 +339,7 @@ public final class SpritePool {
      * @return the next free index, or {@code -1}
      */
     public int getNextFreeIndex(int poolIndex) {
-        return this.nextFreeIndices[poolIndex];
+        return this.freeSlots.getNext(poolIndex + 1) - 1;
     }
 
     /**
@@ -224,11 +350,11 @@ public final class SpritePool {
      * @return the linked index, or {@code -1} for none
      */
     public int getLink(int poolIndex, boolean next) {
-        if (this.allocated[poolIndex]) {
-            return next ? this.nextRowIndices[poolIndex] : this.previousRowIndices[poolIndex];
+        if (this.pool.isAllocated(poolIndex)) {
+            return next ? this.nextRowIndices.get(poolIndex) : this.previousRowIndices.get(poolIndex);
         }
 
-        return next ? this.nextFreeIndices[poolIndex] : this.previousFreeIndices[poolIndex];
+        return (next ? this.freeSlots.getNext(poolIndex + 1) : this.freeSlots.getPrevious(poolIndex + 1)) - 1;
     }
 
     /**
@@ -252,7 +378,7 @@ public final class SpritePool {
      * @return the preceding row member index, or {@code -1}
      */
     public int getPreviousRowIndex(int poolIndex) {
-        return this.previousRowIndices[poolIndex];
+        return this.previousRowIndices.get(poolIndex);
     }
 
     /**
@@ -260,7 +386,7 @@ public final class SpritePool {
      * @return the next row member index, or {@code -1}
      */
     public int getNextRowIndex(int poolIndex) {
-        return this.nextRowIndices[poolIndex];
+        return this.nextRowIndices.get(poolIndex);
     }
 
     /**
@@ -268,7 +394,7 @@ public final class SpritePool {
      * @return the attached row index, or {@code -1}
      */
     public int getRowIndex(int poolIndex) {
-        return this.rowIndices[poolIndex];
+        return this.rowIndices.get(poolIndex);
     }
 
     /**
@@ -276,7 +402,7 @@ public final class SpritePool {
      * @return {@code true} if the storage key is registered, {@code false} otherwise
      */
     public boolean isRegistered(int poolIndex) {
-        return this.registered[poolIndex];
+        return this.registered.get(poolIndex);
     }
 
     /**
@@ -284,7 +410,7 @@ public final class SpritePool {
      * @return the DWORD value registered under the key {@code poolIndex + 1}
      */
     public int getRegistrationValue(int poolIndex) {
-        return this.registrationValues[poolIndex];
+        return this.registrationValues.get(poolIndex);
     }
 
     /**
@@ -292,7 +418,7 @@ public final class SpritePool {
      * @return {@code true} if the separate fog metadata key is present, {@code false} otherwise
      */
     public boolean hasFogMetadata(int poolIndex) {
-        return this.fogMetadataPresent[poolIndex];
+        return this.fogMetadataPresent.get(poolIndex);
     }
 
     /**
@@ -300,9 +426,16 @@ public final class SpritePool {
      * @return the unit type WORD and creation-tag BYTE packed into the low three bytes
      */
     public int getFogMetadata(int poolIndex) {
-        return this.fogMetadata[poolIndex];
+        return this.fogMetadata.get(poolIndex);
     }
 
+    /**
+     * @param poolIndex the storage index
+     * @return the unit type WORD of the fog metadata
+     */
+    public int getFogUnitType(int poolIndex) {
+        return this.fogMetadata.get(poolIndex) & WORD_MASK;
+    }
 
     /**
      * Sets a list link of a sprite (previous or next) without relinking the neighbors: the row list of an allocated sprite, the free list of a free
@@ -313,62 +446,37 @@ public final class SpritePool {
      * @param value     the linked index, or {@code -1} for none
      */
     public void setLink(int poolIndex, boolean next, int value) {
-        if (this.allocated[poolIndex]) {
+        if (this.pool.isAllocated(poolIndex)) {
             if (next) {
-                this.nextRowIndices[poolIndex] = value;
+                this.nextRowIndices.set(poolIndex, value);
             } else {
-                this.previousRowIndices[poolIndex] = value;
+                this.previousRowIndices.set(poolIndex, value);
             }
 
             return;
         }
 
         if (next) {
-            this.nextFreeIndices[poolIndex] = value;
+            this.freeSlots.setNext(poolIndex + 1, value + 1);
         } else {
-            this.previousFreeIndices[poolIndex] = value;
+            this.freeSlots.setPrevious(poolIndex + 1, value + 1);
         }
     }
 
 
     /**
      * Replaces the free list with {@code count + 1} fresh zeroed entries appended to the pool, as the EUD emulation's free-list commit does when a
-     * map writes the classic free-list head: the entries of a newly sized array, the first one as the head, then each further entry inserted after
-     * the head, giving {@code new[0], new[count], ..., new[1]}, with the previous links and the tail {@code new[1]} that insertion leaves. The
-     * entries free before leave the free list; allocated entries return to the new list when freed.
+     * map writes the classic free-list head: the pool grows by these entries, the first one becomes the head, then each further entry is inserted
+     * after the head, giving {@code new[0], new[count], ..., new[1]}, with the previous links and the tail {@code new[1]} that insertion leaves
+     * ({@link SpriteSlotPolicy#append}). The entries free before leave the free list; allocated entries return to the new list when freed.
      *
      * @param count the length of the classic chain the map built
      * @return the pool index of {@code new[0]}
      */
     public int expandFreeList(int count) {
-        int first = this.sprites.length;
-        int capacity = first + count + 1;
+        int first = this.pool.getCapacity();
 
-        this.sprites             = Arrays.copyOf(this.sprites, capacity);
-        this.nextFreeIndices     = Arrays.copyOf(this.nextFreeIndices, capacity);
-        this.previousFreeIndices = Arrays.copyOf(this.previousFreeIndices, capacity);
-        this.allocated           = Arrays.copyOf(this.allocated, capacity);
-        this.generations         = Arrays.copyOf(this.generations, capacity);
-        this.previousRowIndices  = growLinkIndices(this.previousRowIndices, capacity);
-        this.nextRowIndices      = growLinkIndices(this.nextRowIndices, capacity);
-        this.rowIndices          = growLinkIndices(this.rowIndices, capacity);
-        this.registered          = Arrays.copyOf(this.registered, capacity);
-        this.registrationValues  = Arrays.copyOf(this.registrationValues, capacity);
-        this.fogMetadataPresent  = Arrays.copyOf(this.fogMetadataPresent, capacity);
-        this.fogMetadata         = Arrays.copyOf(this.fogMetadata, capacity);
-
-        for (int poolIndex = first; poolIndex < capacity; poolIndex++) {
-            this.sprites[poolIndex] = new Sprite(poolIndex);
-        }
-
-        this.firstFreeIndex             = first;
-        this.lastFreeIndex              = first;
-        this.nextFreeIndices[first]     = -1;
-        this.previousFreeIndices[first] = -1;
-
-        for (int entry = 1; entry <= count; entry++) {
-            this.insertFreeAfter(first, first + entry);
-        }
+        this.allocator.grow(first + count + 1);
 
         return first;
     }
@@ -384,8 +492,8 @@ public final class SpritePool {
     public void registerFogMetadata(@NotNull Sprite sprite, int unitType, int creationTag) {
         int poolIndex = this.requireAllocated(sprite);
 
-        this.fogMetadataPresent[poolIndex] = true;
-        this.fogMetadata[poolIndex]        = (unitType & WORD_MASK) | ((creationTag & BYTE_MASK) << FOG_CREATION_TAG_SHIFT);
+        this.fogMetadataPresent.set(poolIndex, true);
+        this.fogMetadata.set(poolIndex, (unitType & WORD_MASK) | ((creationTag & BYTE_MASK) << FOG_CREATION_TAG_SHIFT));
     }
 
     /**
@@ -397,46 +505,22 @@ public final class SpritePool {
     public void removeFogMetadata(@NotNull Sprite sprite) {
         int poolIndex = this.requireAllocated(sprite);
 
-        this.fogMetadataPresent[poolIndex] = false;
-        this.fogMetadata[poolIndex]        = 0;
+        this.fogMetadataPresent.set(poolIndex, false);
+        this.fogMetadata.set(poolIndex, 0);
     }
 
     /**
-     * Removes the free head before initialization, relinks the neighbors through both links and clears the entry's links.
+     * Allocates the free head: unlinks it from the free list and clears its links ({@link SpriteSlotPolicy#unlink}). The caller initializes the
+     * sprite.
+     * <p>
+     * A map's EUD write can link an allocated sprite into the free list ({@link #setLink}); when it becomes the head, the pool hands it out
+     * again, as its slot policy's rule says ({@link SpriteSlotPolicy#getAllocatedSlotRule()}): it leaves the free list as a free head does, stays
+     * allocated with the next generation and is returned, while the allocated count stays.
      *
-     * @return the retained sprite storage, or {@code null} when exhausted
+     * @return the sprite of the slot, with the fields of its last use, or {@code null} when no slot is free
      */
     public @Nullable Sprite allocate() {
-        if (this.firstFreeIndex < 0) {
-            return null;
-        }
-
-        int poolIndex = this.firstFreeIndex;
-        int previous = this.previousFreeIndices[poolIndex];
-        int next = this.nextFreeIndices[poolIndex];
-
-        this.firstFreeIndex = next;
-
-        if (this.lastFreeIndex == poolIndex) {
-            this.lastFreeIndex = previous;
-        }
-
-        if (previous >= 0) {
-            this.nextFreeIndices[previous] = next;
-        }
-
-        if (next >= 0) {
-            this.previousFreeIndices[next] = previous;
-        }
-
-        this.nextFreeIndices[poolIndex]     = -1;
-        this.previousFreeIndices[poolIndex] = -1;
-
-        this.allocated[poolIndex]   = true;
-        this.generations[poolIndex] = ++this.generation;
-        this.allocatedCount++;
-
-        return this.sprites[poolIndex];
+        return this.allocator.allocate();
     }
 
     /**
@@ -444,29 +528,25 @@ public final class SpritePool {
      * {@link #rebuildFreeList}.
      */
     public void clear() {
-        for (Sprite sprite : this.sprites) {
-            sprite.clearStorage();
+        int capacity = this.pool.getCapacity();
+
+        for (int poolIndex = 0; poolIndex < capacity; poolIndex++) {
+            this.pool.get(poolIndex).clearStorage();
+
+            this.previousRowIndices.reset(poolIndex);
+            this.nextRowIndices.reset(poolIndex);
+            this.rowIndices.reset(poolIndex);
+
+            this.registered.reset(poolIndex);
+            this.registrationValues.reset(poolIndex);
+            this.fogMetadataPresent.reset(poolIndex);
+            this.fogMetadata.reset(poolIndex);
         }
 
-        Arrays.fill(this.nextFreeIndices, -1);
-        Arrays.fill(this.previousFreeIndices, -1);
-        Arrays.fill(this.allocated, false);
-        Arrays.fill(this.generations, 0);
+        this.allocator.clear();
 
         Arrays.fill(this.firstRowIndices, -1);
         Arrays.fill(this.lastRowIndices, -1);
-        Arrays.fill(this.previousRowIndices, -1);
-        Arrays.fill(this.nextRowIndices, -1);
-        Arrays.fill(this.rowIndices, -1);
-
-        Arrays.fill(this.registered, false);
-        Arrays.fill(this.registrationValues, 0);
-        Arrays.fill(this.fogMetadataPresent, false);
-        Arrays.fill(this.fogMetadata, 0);
-
-        this.firstFreeIndex = -1;
-        this.lastFreeIndex  = -1;
-        this.allocatedCount = 0;
     }
 
     /**
@@ -478,14 +558,14 @@ public final class SpritePool {
      * @throws IllegalStateException if the slot is already allocated
      */
     public void markLoaded(int poolIndex, int previousRowIndex, int nextRowIndex) {
-        if (this.allocated[poolIndex]) {
+        if (this.pool.isAllocated(poolIndex)) {
             throw Exceptions.newIllegalStateException("The saved sprite slot {0} is loaded twice.", poolIndex);
         }
 
-        this.allocated[poolIndex]          = true;
-        this.previousRowIndices[poolIndex] = previousRowIndex;
-        this.nextRowIndices[poolIndex]     = nextRowIndex;
-        this.allocatedCount++;
+        this.allocator.restoreAllocated(poolIndex);
+
+        this.previousRowIndices.set(poolIndex, previousRowIndex);
+        this.nextRowIndices.set(poolIndex, nextRowIndex);
     }
 
     /**
@@ -499,8 +579,8 @@ public final class SpritePool {
         this.firstRowIndices[rowIndex] = firstIndex;
         this.lastRowIndices[rowIndex]  = lastIndex;
 
-        for (int poolIndex = firstIndex; poolIndex >= 0 && this.rowIndices[poolIndex] < 0; poolIndex = this.nextRowIndices[poolIndex]) {
-            this.rowIndices[poolIndex] = rowIndex;
+        for (int poolIndex = firstIndex; poolIndex >= 0 && this.rowIndices.get(poolIndex) < 0; poolIndex = this.nextRowIndices.get(poolIndex)) {
+            this.rowIndices.set(poolIndex, rowIndex);
         }
     }
 
@@ -509,21 +589,18 @@ public final class SpritePool {
      * appended after the tail (ascending slot order), and every slot's reserved WORD then holds its own index.
      */
     public void rebuildFreeList() {
-        for (int poolIndex = 0; poolIndex < this.sprites.length; poolIndex++) {
-            if (this.allocated[poolIndex]) {
-                continue;
-            }
+        int capacity = this.pool.getCapacity();
 
-            if (this.firstFreeIndex < 0) {
-                this.firstFreeIndex = poolIndex;
-                this.lastFreeIndex  = poolIndex;
-            } else {
-                this.insertFreeAfter(this.lastFreeIndex, poolIndex);
+        for (int poolIndex = 0; poolIndex < capacity; poolIndex++) {
+            if (!this.pool.isAllocated(poolIndex)) {
+                this.allocator.restoreFree(poolIndex);
             }
         }
 
-        for (Sprite sprite : this.sprites) {
-            sprite.setRawDimensions(sprite.getPoolIndex(), sprite.getWidth(), sprite.getHeight());
+        for (int poolIndex = 0; poolIndex < capacity; poolIndex++) {
+            Sprite sprite = this.pool.get(poolIndex);
+
+            sprite.setRawDimensions(poolIndex, sprite.getWidth(), sprite.getHeight());
         }
     }
 
@@ -537,8 +614,8 @@ public final class SpritePool {
     public void register(@NotNull Sprite sprite, int value) {
         int poolIndex = this.requireAllocated(sprite);
 
-        this.registered[poolIndex]         = true;
-        this.registrationValues[poolIndex] = value;
+        this.registered.set(poolIndex, true);
+        this.registrationValues.set(poolIndex, value);
     }
 
     /**
@@ -548,12 +625,12 @@ public final class SpritePool {
      * @param value     the registered DWORD value
      */
     public void restoreRegistration(int poolIndex, int value) {
-        this.registered[poolIndex]         = true;
-        this.registrationValues[poolIndex] = value;
+        this.registered.set(poolIndex, true);
+        this.registrationValues.set(poolIndex, value);
     }
 
     /**
-     * Inserts a successfully initialized sprite after the existing row head.
+     * Links an initialized sprite into a row list: right after the row head, or as head and tail of an empty row.
      *
      * @param sprite   the allocated sprite
      * @param rowIndex the established row from {@code 0} through {@code 255}
@@ -562,35 +639,39 @@ public final class SpritePool {
     public void attachToRow(@NotNull Sprite sprite, int rowIndex) {
         int poolIndex = this.requireAllocated(sprite);
 
-        if (this.rowIndices[poolIndex] >= 0) {
+        if (this.rowIndices.get(poolIndex) >= 0) {
             throw Exceptions.newIllegalStateException("The native sprite already belongs to a row.");
         }
 
         int firstIndex = this.firstRowIndices[rowIndex];
 
         if (firstIndex < 0) {
-            this.firstRowIndices[rowIndex]     = poolIndex;
-            this.lastRowIndices[rowIndex]      = poolIndex;
-            this.previousRowIndices[poolIndex] = -1;
-            this.nextRowIndices[poolIndex]     = -1;
-        } else {
-            this.nextRowIndices[poolIndex]     = this.nextRowIndices[firstIndex];
-            this.previousRowIndices[poolIndex] = firstIndex;
+            this.firstRowIndices[rowIndex] = poolIndex;
+            this.lastRowIndices[rowIndex]  = poolIndex;
 
-            if (this.nextRowIndices[poolIndex] < 0) {
+            this.previousRowIndices.set(poolIndex, -1);
+            this.nextRowIndices.set(poolIndex, -1);
+        } else {
+            int nextIndex = this.nextRowIndices.get(firstIndex);
+
+            this.nextRowIndices.set(poolIndex, nextIndex);
+            this.previousRowIndices.set(poolIndex, firstIndex);
+
+            if (nextIndex < 0) {
                 this.lastRowIndices[rowIndex] = poolIndex;
             } else {
-                this.previousRowIndices[this.nextRowIndices[poolIndex]] = poolIndex;
+                this.previousRowIndices.set(nextIndex, poolIndex);
             }
 
-            this.nextRowIndices[firstIndex] = poolIndex;
+            this.nextRowIndices.set(firstIndex, poolIndex);
         }
 
-        this.rowIndices[poolIndex] = rowIndex;
+        this.rowIndices.set(poolIndex, rowIndex);
     }
 
     /**
-     * Updates the decoded position, row links and image redraw flags.
+     * Moves a sprite: sets its position, moves it to the row list of the new row when the row changes and requests a redraw of its images. A
+     * position equal to the current one changes nothing.
      *
      * @param sprite    the allocated sprite
      * @param positionX the new x coordinate in pixels, truncated to an unsigned WORD
@@ -598,7 +679,7 @@ public final class SpritePool {
      * @param mapHeight the map height in tiles, from {@code 1} through {@link GameMap#MAXIMUM_DIMENSION}
      * @throws IllegalStateException         if the sprite is not allocated storage of this pool
      * @throws IllegalArgumentException      if the map height is not positive or exceeds the row lists
-     * @throws UnsupportedOperationException if retained links disagree with the decoded old row
+     * @throws UnsupportedOperationException if the row changes and the sprite is not in the row list of its old position
      */
     public void relocate(@NotNull Sprite sprite, int positionX, int positionY, int mapHeight) {
         int poolIndex = this.requireAllocated(sprite);
@@ -623,7 +704,7 @@ public final class SpritePool {
         int nextRow = decodeRow(positionY, mapHeight);
 
         if (previousRow != nextRow) {
-            if (this.rowIndices[poolIndex] != previousRow) {
+            if (this.rowIndices.get(poolIndex) != previousRow) {
                 throw Exceptions.newUnsupportedOperationException("Native sprite row links no longer match the decoded position.");
             }
 
@@ -635,40 +716,32 @@ public final class SpritePool {
     }
 
     /**
-     * Reinserts storage after the free head following an initializer failure: the entry becomes head and tail of an empty list (its links unchanged),
-     * otherwise puts it right after the head, the entry becoming the tail when the head was the tail.
+     * Frees a sprite that is in no row list, such as one whose initialization failed: its slot goes right after the free head, or becomes head and
+     * tail of an empty free list ({@link SpriteSlotPolicy#release}).
      * <p>
-     * Scalar fields, image pointers and existing registration values are retained. The later out-of-range row branch does not invoke this operation.
+     * The scalar fields, the image references and the registration values keep their values.
      *
-     * @param sprite the allocated sprite whose initializer returned failure
+     * @param sprite the allocated sprite, in no row list
      * @throws IllegalStateException if the sprite is not allocated storage of this pool or already belongs to a row
      */
     public void recycleFailedInitialization(@NotNull Sprite sprite) {
         int poolIndex = this.requireAllocated(sprite);
 
-        if (this.rowIndices[poolIndex] >= 0) {
+        if (this.rowIndices.get(poolIndex) >= 0) {
             throw Exceptions.newIllegalStateException("A linked native sprite cannot use initializer-failure recycling.");
         }
 
-        this.allocated[poolIndex] = false;
-        this.allocatedCount--;
-
-        if (this.firstFreeIndex < 0) {
-            this.firstFreeIndex = poolIndex;
-            this.lastFreeIndex  = poolIndex;
-        } else {
-            this.insertFreeAfter(this.firstFreeIndex, poolIndex);
-        }
+        this.allocator.free(sprite);
     }
 
     /**
-     * Returns an emptied sprite from its row to the free list after image execution.
+     * Frees a sprite whose last image ended: unlinks it from the row list of its position, clears its row links and frees its slot
+     * ({@link #recycleFailedInitialization}).
      *
-     * @param sprite    the sprite whose final image just ended
-     * @param mapHeight the established height in tiles
-     * @return {@code true} if the row was valid and storage was returned, {@code false} otherwise
-     * @throws IllegalStateException if the sprite is not allocated storage of this pool, still has images or is not linked in its decoded row, or the
-     *                               map height is not positive
+     * @param sprite    the sprite whose last image ended
+     * @param mapHeight the map height in tiles
+     * @return {@code true} if the sprite was freed, {@code false} if the row of its position is outside the row lists
+     * @throws IllegalStateException if the sprite is not allocated storage of this pool, still has images or is not linked in its decoded row, or the map height is not positive
      */
     public boolean recycleEmptySprite(@NotNull Sprite sprite, int mapHeight) {
         int poolIndex = this.requireAllocated(sprite);
@@ -683,14 +756,14 @@ public final class SpritePool {
             return false;
         }
 
-        if (this.rowIndices[poolIndex] != rowIndex) {
+        if (this.rowIndices.get(poolIndex) != rowIndex) {
             throw Exceptions.newIllegalStateException("The retiring sprite is not linked in its decoded native row.");
         }
 
         this.detachFromRow(poolIndex, rowIndex);
 
-        this.previousRowIndices[poolIndex] = -1;
-        this.nextRowIndices[poolIndex]     = -1;
+        this.previousRowIndices.set(poolIndex, -1);
+        this.nextRowIndices.set(poolIndex, -1);
 
         this.recycleFailedInitialization(sprite);
 
@@ -698,15 +771,127 @@ public final class SpritePool {
     }
 
     /**
+     * Writes the state of the pool that its slots and columns do not hold: the native capacity, the head and tail of every row list, the main
+     * image and the first listed image of every sprite, then the next listed image of every image of the image pool. The values have the same
+     * length whatever the image lists hold. The images of an image list are the images of the image pool; the selection images of the local pools
+     * are left out, as the game rebuilds them from the selections ({@link SelectionImages#rebuildNodes}).
+     *
+     * @param writer the writer of the snapshot
+     * @param images the image pool of the game, or {@code null} if the game has none
+     */
+    void writeSnapshot(@NotNull StateSnapshotWriter writer, @Nullable SpriteImagePool images) {
+        writer.writeInt(this.nativeCapacity);
+
+        writer.writeInts(this.firstRowIndices);
+        writer.writeInts(this.lastRowIndices);
+
+        int capacity = this.pool.getCapacity();
+        int[] nextIndices = this.clearNextImageIndices(images == null ? 0 : images.getCapacity());
+
+        writer.writeInt(capacity);
+
+        for (int poolIndex = 0; poolIndex < capacity; poolIndex++) {
+            Sprite sprite = this.pool.get(poolIndex);
+
+            SpriteImagePool.writeImage(writer, sprite.getMainImage());
+            SpriteImagePool.writeImage(writer, sprite.linkSavedImages(images, nextIndices));
+        }
+
+        writer.writeInts(nextIndices);
+    }
+
+    /**
+     * Reads the state written by {@link #writeSnapshot} into the pool, after its slots, its columns and the images were read. Every sprite's image
+     * list then holds the images of the image pool; the game rebuilds the selection images of the local pools after the read. The snapshot fits
+     * the pool when its native capacity and capacity are the pool's, the rows and the image lists name entries the game has and no image is
+     * listed twice.
+     *
+     * @param reader the reader of the snapshot
+     * @param images the image pool of the game, or {@code null} if the game has none
+     * @throws IOException if the snapshot ends early or does not fit the pool
+     */
+    void readSnapshot(@NotNull StateSnapshotReader reader, @Nullable SpriteImagePool images) throws IOException {
+        int savedNativeCapacity = reader.readInt();
+
+        if (savedNativeCapacity != this.nativeCapacity) {
+            throw Exceptions.newIOException("The state snapshot has a native sprite capacity of {0}, the game {1}.",
+                                            savedNativeCapacity, this.nativeCapacity);
+        }
+
+        int capacity = this.pool.getCapacity();
+
+        reader.readInts(this.firstRowIndices);
+        reader.readInts(this.lastRowIndices);
+
+        requireRowIndices(this.firstRowIndices, capacity);
+        requireRowIndices(this.lastRowIndices, capacity);
+
+        reader.readLength(capacity);
+
+        SpriteImage[] mainImages = new SpriteImage[capacity];
+        SpriteImage[] firstImages = new SpriteImage[capacity];
+
+        for (int poolIndex = 0; poolIndex < capacity; poolIndex++) {
+            mainImages[poolIndex]  = SpriteImagePool.readImage(reader, images);
+            firstImages[poolIndex] = SpriteImagePool.readImage(reader, images);
+        }
+
+        SpriteImage[] nextImages = new SpriteImage[images == null ? 0 : images.getCapacity()];
+
+        reader.readLength(nextImages.length);
+
+        for (int imageIndex = 0; imageIndex < nextImages.length; imageIndex++) {
+            nextImages[imageIndex] = SpriteImagePool.readImage(reader, images);
+        }
+
+        boolean[] listed = new boolean[nextImages.length];
+        List<SpriteImage> spriteImages = new ArrayList<>();
+
+        for (int poolIndex = 0; poolIndex < capacity; poolIndex++) {
+            spriteImages.clear();
+
+            for (SpriteImage image = firstImages[poolIndex]; image != null; image = nextImages[image.getIndex()]) {
+                if (listed[image.getIndex()]) {
+                    throw Exceptions.newIOException("The state snapshot lists the image {0} twice, in the image list of the sprite {1}.",
+                                                    image.getIndex(), poolIndex);
+                }
+
+                listed[image.getIndex()] = true;
+
+                spriteImages.add(image);
+            }
+
+            this.pool.get(poolIndex).restoreSavedImages(spriteImages, mainImages[poolIndex]);
+        }
+    }
+
+    /**
+     * Returns the next image indices that {@link #writeSnapshot} fills, one entry per image of the image pool, every entry
+     * {@link SpriteImagePool#NO_IMAGE}.
+     *
+     * @param imageCapacity the capacity of the image pool
+     * @return the next image indices
+     */
+    private int @NotNull [] clearNextImageIndices(int imageCapacity) {
+        if (this.nextImageIndices.length != imageCapacity) {
+            this.nextImageIndices = new int[imageCapacity];
+        }
+
+        Arrays.fill(this.nextImageIndices, SpriteImagePool.NO_IMAGE);
+
+        return this.nextImageIndices;
+    }
+
+    /**
      * Detaches an allocated sprite from the row list it is linked in: the row head and tail move past it, its neighbors are linked to each other and
-     * it no longer belongs to a row. Its own row links keep their values.
+     * its row becomes {@code -1}. Its own row links keep their values.
      *
      * @param poolIndex the storage index of the sprite
      * @param rowIndex  the row the sprite is linked in
      */
     private void detachFromRow(int poolIndex, int rowIndex) {
-        int previousIndex = this.previousRowIndices[poolIndex];
-        int nextIndex = this.nextRowIndices[poolIndex];
+        int previousIndex = this.previousRowIndices.get(poolIndex);
+        int nextIndex = this.nextRowIndices.get(poolIndex);
 
         if (this.firstRowIndices[rowIndex] == poolIndex) {
             this.firstRowIndices[rowIndex] = nextIndex;
@@ -717,37 +902,14 @@ public final class SpritePool {
         }
 
         if (previousIndex >= 0) {
-            this.nextRowIndices[previousIndex] = nextIndex;
+            this.nextRowIndices.set(previousIndex, nextIndex);
         }
 
         if (nextIndex >= 0) {
-            this.previousRowIndices[nextIndex] = previousIndex;
+            this.previousRowIndices.set(nextIndex, previousIndex);
         }
 
-        this.rowIndices[poolIndex] = -1;
-    }
-
-    /**
-     * Inserts a free entry right after another one; the entry becomes the tail when the other one was the tail.
-     *
-     * @param poolIndex the free entry to insert after
-     * @param inserted  the entry to insert
-     */
-    private void insertFreeAfter(int poolIndex, int inserted) {
-        if (this.lastFreeIndex == poolIndex) {
-            this.lastFreeIndex = inserted;
-        }
-
-        int following = this.nextFreeIndices[poolIndex];
-
-        this.previousFreeIndices[inserted] = poolIndex;
-        this.nextFreeIndices[inserted]     = following;
-
-        if (following >= 0) {
-            this.previousFreeIndices[following] = inserted;
-        }
-
-        this.nextFreeIndices[poolIndex] = inserted;
+        this.rowIndices.set(poolIndex, -1);
     }
 
     /**
@@ -760,7 +922,7 @@ public final class SpritePool {
     private int requireAllocated(@NotNull Sprite sprite) {
         int poolIndex = sprite.getPoolIndex();
 
-        if (poolIndex < 0 || poolIndex >= this.sprites.length || this.sprites[poolIndex] != sprite || !this.allocated[poolIndex]) {
+        if (!this.pool.contains(sprite) || !this.pool.isAllocated(poolIndex)) {
             throw Exceptions.newIllegalStateException("The sprite is not allocated in this native pool.");
         }
 

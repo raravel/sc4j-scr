@@ -17,8 +17,7 @@ import java.util.Locale;
  * Describes a recorded command with the payload fields {@link ReplayCommandExecutor} reads.
  * <p>
  * The description reads the decoded {@link ReplayCommand} with the codec of its type ({@link ReplayCommandCodecs}), the codec the executor
- * reads it with; it never reads the replay stream.
- * An opcode the executor does not handle is reported as unsupported, not guessed.
+ * reads it with; it never reads the replay stream. A command type the executor does not handle is reported as unsupported.
  */
 public final class ReplayCommandDescription {
     /**
@@ -58,7 +57,7 @@ public final class ReplayCommandDescription {
     };
 
     /**
-     * Names the cheat bits of a recorded {@code 0x12} bit field.
+     * Names the cheat bits of the bit field of a recorded Cheat command ({@code 0x12}).
      *
      * @param flags the recorded bit field
      * @return the cheat names, with unnamed bits as hexadecimal values
@@ -84,7 +83,7 @@ public final class ReplayCommandDescription {
     }
 
     /**
-     * Reads the recorded {@code 0x12} bit field.
+     * Reads the bit field of a recorded Cheat command ({@code 0x12}).
      *
      * @param command a cheat command
      * @return the little-endian bit field
@@ -141,13 +140,13 @@ public final class ReplayCommandDescription {
                 details.add(String.format(Locale.ROOT,
                                           target.getHandleWidthBytes() == Short.BYTES ? "Target 0x%04X" : "Target 0x%08X",
                                           target.getTargetHandle()));
-                details.add("Unit type " + target.getUnitTypeIdentifier() + (target.getQueueFlags() != 0 ? ", queued" : ""));
+                details.add("Unit type " + target.getUnitTypeId() + (target.getQueueFlags() != 0 ? ", queued" : ""));
 
                 if (target.getOperation() == ReplayTargetCommand.Operation.RIGHT_CLICK) {
                     return new ReplayCommandDescription("Right click", details);
                 }
 
-                details.add(0, "Order " + target.getOrderIdentifier());
+                details.add(0, "Order " + target.getOrderId());
 
                 return new ReplayCommandDescription("Targeted order", details);
             } catch (IOException exception) {
@@ -182,7 +181,7 @@ public final class ReplayCommandDescription {
     /**
      * Describes a fixed-layout command whose payload has the length of its type.
      *
-     * @param typeId  the opcode
+     * @param typeId  the command type byte
      * @param input   the payload
      * @param details the list the decoded fields are added to
      * @return the description
@@ -355,11 +354,11 @@ public final class ReplayCommandDescription {
     }
 
     /**
-     * Returns the payload length the executor requires for a fixed-layout opcode that this description names: the command
+     * Returns the payload length the executor requires for a fixed-layout command type that this description names: the command
      * length without the type byte ({@link ReplayCommandUtils#getFixedLength}).
      *
-     * @param typeId the opcode
-     * @return the byte count, or {@code -1} for selection, target and unhandled opcodes
+     * @param typeId the command type byte
+     * @return the byte count, or {@code -1} for selection, target and unhandled command types
      */
     static int getPayloadLength(int typeId) {
         return switch (typeId) {

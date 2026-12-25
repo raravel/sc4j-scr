@@ -16,6 +16,7 @@ public final class ImagesDat {
      * The number of images.dat entries.
      */
     public static final int IMAGE_COUNT = 999;
+
     /**
      * The {@code GRP File} column name.
      */
@@ -72,6 +73,7 @@ public final class ImagesDat {
      * The {@code Liftoff Dust Overlay} column name.
      */
     public static final @NotNull String LIFTOFF_DUST_OVERLAY = "Liftoff Dust Overlay";
+
     /**
      * The alignment of the images.dat column arrays in the game's memory, where they follow each other in file order.
      */

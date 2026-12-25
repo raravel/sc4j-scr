@@ -32,7 +32,7 @@ import java.util.List;
 import java.util.stream.Stream;
 
 /**
- * Checks that the {@code record} command launches the paired replay in the real game, captures its frames and closes the game.
+ * Checks that the {@code record} command launches the paired replay in StarCraft: Remastered, captures its frames and closes the game.
  */
 @EnabledOnOs(OS.WINDOWS)
 final class ReplayLaunchIntegrationTest {
@@ -157,12 +157,12 @@ final class ReplayLaunchIntegrationTest {
         Assertions.assertTrue(metadata.contains("\"replay_sha256\": \"" + hashFile(pairedReplay) + "\""));
         Assertions.assertTrue(metadata.contains("\"process_exit_code\":"));
 
-        String identifierPrefix = "\"process_id\": \"";
-        int identifierStart = metadata.indexOf(identifierPrefix) + identifierPrefix.length();
-        long processIdentifier = Long.parseLong(metadata.substring(identifierStart, metadata.indexOf('"', identifierStart)));
+        String idPrefix = "\"process_id\": \"";
+        int idStart = metadata.indexOf(idPrefix) + idPrefix.length();
+        long processId = Long.parseLong(metadata.substring(idStart, metadata.indexOf('"', idStart)));
 
         try (Stream<ProcessHandle> processes = ProcessHandle.allProcesses()) {
-            Assertions.assertFalse(processes.anyMatch(process -> process.pid() == processIdentifier));
+            Assertions.assertFalse(processes.anyMatch(process -> process.pid() == processId));
         }
     }
 }

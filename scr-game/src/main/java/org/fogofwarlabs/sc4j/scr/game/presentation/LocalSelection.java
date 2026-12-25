@@ -8,7 +8,7 @@ import java.util.Arrays;
 
 /**
  * Exposes the local interface's selection array and the hatching selection operation that the simulation calls. Replay viewers ignore hatching
- * selection calls because the resulting commands are already recorded; a headless game uses {@link HeadlessLocalSelection}.
+ * selection calls; a headless game uses {@link HeadlessLocalSelection}.
  */
 public interface LocalSelection {
     /**
@@ -54,8 +54,7 @@ public interface LocalSelection {
         int end = 0;
         int count = 0;
 
-        // The kept units move down in place; the slots from the last kept unit up to the first empty slot keep their old units until the
-        // replacement, so it finds the same first empty slot.
+        // Moves the kept units down in place; the slots up to the first empty slot keep their old units until the replacement.
         while (end < CAPACITY && slots[end] != EMPTY_SLOT) {
             if (slots[end] != poolIndex) {
                 slots[count++] = slots[end];

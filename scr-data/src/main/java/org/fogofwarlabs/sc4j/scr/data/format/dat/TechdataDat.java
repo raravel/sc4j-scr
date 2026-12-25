@@ -11,6 +11,7 @@ public final class TechdataDat {
      * The number of techdata.dat entries.
      */
     public static final int TECH_COUNT = 44;
+
     /**
      * The {@code Ore Cost} column name.
      */
@@ -55,6 +56,7 @@ public final class TechdataDat {
      * The {@code BroodWar} column name.
      */
     public static final @NotNull String BROOD_WAR_FLAG = "BroodWar";
+
     /**
      * The alignment of the techdata.dat column arrays in the game's memory, where they follow each other in file order.
      */

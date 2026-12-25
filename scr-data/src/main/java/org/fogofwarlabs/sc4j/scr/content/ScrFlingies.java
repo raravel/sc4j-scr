@@ -7,9 +7,8 @@ import org.jetbrains.annotations.NotNull;
 import java.util.List;
 
 /**
- * Holds the flingy type identities of the SC:R mod, one per flingy.dat entry, in flingy.dat order: the entries the game code names
- * are constants, every other entry is named {@code "flingy <entry>"}. The mod registers them in this order, so the index of
- * each registered type is its flingy.dat entry ({@link ScrNativeIds}).
+ * Holds the flingy type identities of the SC:R mod, one per flingy.dat entry in flingy.dat order, each named {@code "flingy <entry>"}. The mod
+ * registers them in this order, so the index of each registered type is its flingy.dat entry ({@link ScrNativeIds}).
  */
 public final class ScrFlingies {
     /**
@@ -18,12 +17,11 @@ public final class ScrFlingies {
     public static final int COUNT = 209;
 
     private static final @NotNull MotionProfile @NotNull [] TYPES = new MotionProfile[COUNT];
-
     private static final @NotNull List<@NotNull MotionProfile> TYPE_LIST;
 
     static {
         for (int nativeId = 0; nativeId < COUNT; nativeId++) {
-            TYPES[nativeId] = new MotionProfile("flingy " + nativeId);
+            TYPES[nativeId] = new MotionProfile(ScrContentIds.of("flingy " + nativeId));
         }
 
         TYPE_LIST = List.of(TYPES);

@@ -1,7 +1,7 @@
 package org.fogofwarlabs.sc4j.scr.client.glue.lobby;
 
-import org.fogofwarlabs.sc4j.engine.net.beaconlink.community.PlayerPresence;
-import org.fogofwarlabs.sc4j.engine.net.beaconlink.community.PlayerStatus;
+import org.fogofwarlabs.sc4j.beaconlink.api.community.PlayerPresence;
+import org.fogofwarlabs.sc4j.beaconlink.api.community.PlayerStatus;
 import org.fogofwarlabs.sc4j.scr.client.glue.GlueCanvas;
 import org.fogofwarlabs.sc4j.scr.client.ui.dialog.WebPanelStyleUtils;
 import org.fogofwarlabs.sc4j.scr.render.ui.TrueTypeText;
@@ -33,7 +33,7 @@ final class ParticipantRowsUtils {
      */
     static final float ROW_HEIGHT = 24;
     /**
-     * The color of a member's name and status.
+     * The colour of a member's name and status.
      */
     static final int TEXT_COLOR = 0xE5E5E5FF;
     /**
@@ -42,9 +42,10 @@ final class ParticipantRowsUtils {
     static final float ROW_INSET = 5;
 
     /**
-     * The color of an offline member's name and status: the page's text at opacity {@code .7}.
+     * The colour of an offline member's name and status: the page's text at opacity {@code .7}.
      */
     private static final int OFFLINE_COLOR = 0xA0A0A0FF;
+
     private static final float GROUP_TEXT_SIZE = 9;
     private static final int GROUP_TEXT = WebPanelStyleUtils.getFontSlot(TrueTypeText.WEB_REGULAR_FAMILY, GROUP_TEXT_SIZE,
                                                                          WebPanelStyleUtils.NORMAL_LINE_HEIGHT);
@@ -54,17 +55,20 @@ final class ParticipantRowsUtils {
     private static final float STATUS_TEXT_SIZE = 7;
     private static final float STATUS_LINE = 9;
     private static final int STATUS_TEXT = WebPanelStyleUtils.getFontSlot(TrueTypeText.WEB_REGULAR_FAMILY, STATUS_TEXT_SIZE, STATUS_LINE);
+
     private static final @NotNull String GROUP_COUNT_FORMAT = "(%d)";
     private static final @NotNull String EXPANDED_SYMBOL = "-";
     private static final @NotNull String FOLDED_SYMBOL = "+";
     private static final @NotNull String ALIAS_FORMAT = "[%s]";
     private static final @NotNull String MOD_SEPARATOR = " ";
+
     /**
      * A group label's symbol column ({@link #ROW_INSET} in), the space after it and before the count.
      */
     private static final float SYMBOL_WIDTH = 8;
     private static final float SYMBOL_GAP = 4;
     private static final float COUNT_GAP = 4;
+
     /**
      * A member row's insets: the group's indent, the border and the padding, the portrait and the space before the names.
      */
@@ -75,14 +79,18 @@ final class ParticipantRowsUtils {
     private static final float NAME_GAP = 4;
     private static final float STATUS_ICON_SIZE = 6;
     private static final float STATUS_ICON_GAP = 2;
+
     /**
      * The space between the right columns: the mod and the latency bars.
      */
     private static final float COLUMN_GAP = 4;
+
     private static final int ALIAS_COLOR = 0x808080FF;
     private static final int SELECTED_BORDER = 0x009900FF;
     private static final int SELECTED_FILL = 0x002A0099;
+
     private static final int CENTER_DIVISOR = 2;
+
     /**
      * The portraits of an online and an offline member, and the status icons ({@code .online}, {@code .away}, {@code .offline}).
      */
@@ -91,8 +99,9 @@ final class ParticipantRowsUtils {
     private static final @NotNull String ONLINE_ICON = "icon_presence_online.png";
     private static final @NotNull String AWAY_ICON = "icon_presence_away.png";
     private static final @NotNull String OFFLINE_ICON = "icon_presence_offline.png";
+
     /**
-     * The context menu: its width, the name's and a button's height (border, padding, line, padding) and colors.
+     * The context menu: its width, the name's and a button's height (border, padding, line, padding) and colours.
      */
     private static final float MENU_WIDTH = 100;
     private static final float MENU_PADDING = 4;
@@ -174,12 +183,14 @@ final class ParticipantRowsUtils {
      * @param canvas    the glue canvas
      * @param name      the name
      * @param alias     the second name, or an empty string for none
-     * @param nameColor the packed color of the name
+     * @param nameColor the packed colour of the name
      * @param left      the line's left edge in interface pixels
      * @param top       the line's top edge in interface pixels
      * @param right     the line's right edge in interface pixels
      */
-    static void drawNames(@NotNull GlueCanvas canvas, @NotNull String name, @NotNull String alias, int nameColor, float left, float top, float right) {
+    static void drawNames(@NotNull GlueCanvas canvas,
+                          @NotNull String name, @NotNull String alias, int nameColor,
+                          float left, float top, float right) {
         String fittedName = WebPanelStyleUtils.fitText(canvas, NAME_TEXT, name, right - left);
         float nameWidth = canvas.measure(NAME_TEXT, fittedName);
         float aliasLeft = left + nameWidth + NAME_GAP;
@@ -210,7 +221,7 @@ final class ParticipantRowsUtils {
      * @param online     whether the member is online (an offline row is dimmed)
      * @param name       the member's name
      * @param alias      the second name shown in brackets after the name, or an empty string for none
-     * @param nameColor  the packed color of the name while the row is not selected
+     * @param nameColor  the packed colour of the name while the row is not selected
      * @param statusIcon the status icon's image name ({@link #getStatusIcon}), or {@code null} for a row without a status line
      * @param status     the status text of the status line
      * @param mod        the member's mod, or an empty string for none

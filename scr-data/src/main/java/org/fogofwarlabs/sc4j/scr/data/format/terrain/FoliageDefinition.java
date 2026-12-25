@@ -7,7 +7,7 @@ import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 
 /**
- * One record of {@code tileset/foliage.bin}: the placement, scale and animation of a foliage definition.
+ * Represents one record of {@code tileset/foliage.bin}: the placement, scale and animation of a foliage definition.
  */
 public final class FoliageDefinition {
     /**
@@ -54,12 +54,14 @@ public final class FoliageDefinition {
 
     private final float minimumScale;
     private final float maximumScale;
+
     private final float flagProbability;
 
     private final float minimumHorizontalPosition;
     private final float maximumHorizontalFactor;
     private final float minimumVerticalPosition;
     private final float maximumVerticalFactor;
+
     private final float footprintWidth;
     private final float footprintHeight;
 
@@ -70,16 +72,18 @@ public final class FoliageDefinition {
     private final int frameIndex;
 
     private FoliageDefinition(@NotNull ByteBuffer buffer, int recordOffset) {
-        this.minimumScale    = buffer.getFloat(recordOffset + MINIMUM_SCALE_OFFSET);
-        this.maximumScale    = buffer.getFloat(recordOffset + MAXIMUM_SCALE_OFFSET);
+        this.minimumScale = buffer.getFloat(recordOffset + MINIMUM_SCALE_OFFSET);
+        this.maximumScale = buffer.getFloat(recordOffset + MAXIMUM_SCALE_OFFSET);
+
         this.flagProbability = buffer.getFloat(recordOffset + FLAG_PROBABILITY_OFFSET);
 
         this.minimumHorizontalPosition = buffer.getFloat(recordOffset + MINIMUM_HORIZONTAL_POSITION_OFFSET);
         this.maximumHorizontalFactor   = buffer.getFloat(recordOffset + MAXIMUM_HORIZONTAL_FACTOR_OFFSET);
         this.minimumVerticalPosition   = buffer.getFloat(recordOffset + MINIMUM_VERTICAL_POSITION_OFFSET);
         this.maximumVerticalFactor     = buffer.getFloat(recordOffset + MAXIMUM_VERTICAL_FACTOR_OFFSET);
-        this.footprintWidth            = buffer.getFloat(recordOffset + FOOTPRINT_WIDTH_OFFSET);
-        this.footprintHeight           = buffer.getFloat(recordOffset + FOOTPRINT_HEIGHT_OFFSET);
+
+        this.footprintWidth  = buffer.getFloat(recordOffset + FOOTPRINT_WIDTH_OFFSET);
+        this.footprintHeight = buffer.getFloat(recordOffset + FOOTPRINT_HEIGHT_OFFSET);
 
         this.randomSelectionRange = buffer.getInt(recordOffset + RANDOM_SELECTION_RANGE_OFFSET);
         this.exclusionRadius      = Byte.toUnsignedInt(buffer.get(recordOffset + EXCLUSION_RADIUS_OFFSET));

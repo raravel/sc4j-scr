@@ -1,7 +1,9 @@
 package org.fogofwarlabs.sc4j.scr.eud.runner;
 
 import org.fogofwarlabs.sc4j.engine.client.host.ClientHost;
-import org.fogofwarlabs.sc4j.engine.client.host.FrameTiming;
+import org.fogofwarlabs.sc4j.engine.client.lwjgl.glfw.GlfwClientHost;
+import org.fogofwarlabs.sc4j.engine.client.render.RenderTarget;
+import org.fogofwarlabs.sc4j.engine.client.ffmpeg.FfmpegVideoDecoder;
 import org.fogofwarlabs.sc4j.engine.client.host.HostWindow;
 import org.fogofwarlabs.sc4j.engine.client.host.WindowSettings;
 import org.fogofwarlabs.sc4j.engine.client.video.VideoClipDecoder;
@@ -192,7 +194,7 @@ final class ShotRenderer implements AutoCloseable {
      * Opens the hidden window and its OpenGL 3.3 context, the world renderer of the map and the console of its tileset (render thread).
      */
     private void initialize(@NotNull ClientInterface ui) throws IOException {
-        ClientHost clientHost = ClientHost.initialize();
+        ClientHost clientHost = GlfwClientHost.initialize(3, 3);
 
         this.host = clientHost;
 
@@ -201,27 +203,27 @@ final class ShotRenderer implements AutoCloseable {
                                                                       .build());
 
         this.window = hostWindow;
-        hostWindow.makeContextCurrent();
-        clientHost.createCapabilities();
 
         GameMap map = ui.getView().getMap();
         ScrResourceProvider borrowed = ScrResourceProvider.borrow(this.storage, ui.getView().requireGameData().getAddedGraphics());
-        WorldRenderer worldRenderer = new WorldRenderer();
+        WorldRenderer worldRenderer = new WorldRenderer(hostWindow.getGraphicsDevice());
 
         this.world = worldRenderer;
-        worldRenderer.loadMap(borrowed, map.getTileset(), map.getWidth(), map.getHeight(), map.copyTileIdentifiersForRendering());
+        int[] tiles = java.util.stream.IntStream.range(0, map.getWidth() * map.getHeight()).map(ui.getView().createTileReader()).toArray();
+        var content = ui.getView().requireGameData().getGameDefinition().getContentDefinition();
+        worldRenderer.loadMap(borrowed, content, map.getTileset(), map.getWidth(), map.getHeight(), tiles);
         this.scene = new ClassicSceneRenderer(worldRenderer, borrowed, map.getTileset());
 
-        InterfaceRenderer renderer = new InterfaceRenderer();
+        InterfaceRenderer renderer = new InterfaceRenderer(hostWindow.getGraphicsDevice());
 
         this.interfaceRenderer = renderer;
         this.fonts             = new InterfaceFonts(this.resources, renderer, this.locale);
-        this.cursor            = new GameCursor(this.storage, renderer);
+        this.cursor            = new GameCursor(this.resources, renderer);
 
-        TextTables text = TextTables.load(this.storage, this.locale);
+        TextTables text = TextTables.load(this.resources, this.locale);
         Map<Integer, InterfaceAssets> tilesets = new HashMap<>();
-        ConsoleView view = new ConsoleView(this.storage, renderer, this.fonts, this.cursor, text.getStatText(), new InterfaceTimers(),
-                                           new SheetFrameRecords(this.storage), tileset -> {
+        ConsoleView view = new ConsoleView(this.resources, renderer, this.fonts, this.cursor, text.getStatText(), new InterfaceTimers(),
+                                           System::currentTimeMillis, new SheetFrameRecords(this.resources), tileset -> {
             InterfaceAssets assets = tilesets.get(tileset);
 
             if (assets == null) {
@@ -230,7 +232,7 @@ final class ShotRenderer implements AutoCloseable {
             }
 
             return assets;
-        });
+        }, new org.fogofwarlabs.sc4j.scr.client.ui.PlayerColorMode());
 
         this.console = view;
         view.setGluText(text.getGluText());
@@ -239,7 +241,8 @@ final class ShotRenderer implements AutoCloseable {
         view.setNetworkText(text.getNetwork());
 
         try {
-            view.setPortraitPlayer(new PortraitPlayer(this.storage, PortraitTables.load(this.storage), VideoClipDecoder.getDefault()));
+            view.setPortraitPlayer(new PortraitPlayer(RunnerMain.WORK.getRoot(), this.resources, PortraitTables.load(this.resources),
+                                                       VideoClipDecoder.of(new FfmpegVideoDecoder())));
         } catch (IOException | RuntimeException | LinkageError exception) {
             this.warn("Portraits unavailable: " + exception.getMessage());
         }
@@ -273,13 +276,23 @@ final class ShotRenderer implements AutoCloseable {
             }
 
             @Override
+            public int getShownColor(int player) {
+                return this.getPlayerColor(player);
+            }
+
+            @Override
+            public void copyShownRows(byte @NotNull [] destination) {
+                var rows = this.getView().getPlayerTable().getPlayerColorRows();
+                if (rows != null) rows.copyUnitRows(destination);
+            }
+
+            @Override
             public void setAssetWarning(@NotNull String warning) {
                 ShotRenderer.this.warn(warning);
             }
 
             @Override
-            public @Nullable FrameTiming getFrameTiming() {
-                return null;
+            public void paintGround(@NotNull RenderTarget target, int width, int height, @NotNull WorldRenderer renderer) {
             }
         }, List.of());
     }
@@ -305,6 +318,10 @@ final class ShotRenderer implements AutoCloseable {
         ClientCamera camera = ui.getCamera();
 
         ui.prepareShot();
+        view.prepare(ui.getModel(), viewport);
+        ConsoleLayout layout = requireNonNull(view.findInstalledLayout());
+        layout.setViewport(viewport);
+        view.setLayout(layout);
         this.shown = ui;
 
         try {
@@ -314,15 +331,13 @@ final class ShotRenderer implements AutoCloseable {
             camera.applyViewport();
             worldRenderer.beginFrame(WIDTH, HEIGHT, viewport.getWindowWidth(), viewport.getWindowHeight(), camera.getX(), camera.getY(),
                                      camera.getZoom());
-            requireNonNull(this.pass).draw(requireNonNull(this.scene), worldRenderer,
-                                           Math.max(1, viewport.getWindowWidth()), Math.max(1, viewport.getWindowHeight()),
-                                           camera.getX(), camera.getY(), camera.getZoom());
+            requireNonNull(this.pass).draw(requireNonNull(this.scene), worldRenderer, camera.getCamera().getTransform());
             worldRenderer.finishWorld();
 
             if (worldRenderer.isSdPresentPending()) {
-                int framebuffer = worldRenderer.beginSdInterface();
+                RenderTarget framebuffer = worldRenderer.beginSdInterface();
 
-                renderer.begin(framebuffer, worldRenderer.getSdInterfaceWidth(), worldRenderer.getSdInterfaceHeight(), WIDTH, HEIGHT);
+                renderer.begin(framebuffer, WIDTH, HEIGHT);
                 renderer.setClip(Math.round(viewport.getGameLeft()), 0, Math.round(viewport.getGameWidth()), HEIGHT);
                 view.setWindowed(true);
                 view.setMultiplayerButtons(false);

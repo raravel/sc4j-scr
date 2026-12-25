@@ -17,7 +17,7 @@ import org.fogofwarlabs.sc4j.scr.game.unit.UnitQueries;
 import org.jetbrains.annotations.NotNull;
 
 /**
- * Applies placement-box, explored and position-tile visibility from tile DWORDs and the local comparison mask
+ * Applies the placement-box, explored and position-tile visibility of sprites from the tile flags and the local comparison mask
  * ({@link LocalVision#getComparisonMask}).
  */
 public final class SpriteVisibility {
@@ -45,10 +45,9 @@ public final class SpriteVisibility {
      * @param unit           the unit whose sprite supplies decoded WORD coordinates
      * @param boxWidth       the signed placement-box width in pixels
      * @param boxHeight      the signed placement-box height in pixels
-     * @param map            the established tile DWORDs
+     * @param map            the map with the tile flags
      * @param comparisonMask the visibility comparison mask
-     * @return {@code true} if no player of the comparison mask sees the sprite any more after one did, or if the box lies outside the map while a
-     * player sees the sprite, {@code false} otherwise
+     * @return {@code true} if no player of the comparison mask sees the sprite any more after one did, or if the box lies outside the map while a player sees the sprite, {@code false} otherwise
      * @throws UnsupportedOperationException if the placement or map dimensions or the tile storage are not established
      */
     public static boolean updatePlacementBox(@NotNull Unit unit, int boxWidth, int boxHeight, @NotNull GameMap map, int comparisonMask) {
@@ -65,10 +64,9 @@ public final class SpriteVisibility {
      * @param sprite         the referenced sprite
      * @param boxWidth       the signed width in pixels
      * @param boxHeight      the signed height in pixels
-     * @param map            the established tile DWORDs
+     * @param map            the map with the tile flags
      * @param comparisonMask the visibility comparison mask
-     * @return {@code true} if no player of the comparison mask sees the sprite any more after one did, or if the box lies outside the map while a
-     * player sees the sprite, {@code false} otherwise
+     * @return {@code true} if no player of the comparison mask sees the sprite any more after one did, or if the box lies outside the map while a player sees the sprite, {@code false} otherwise
      * @throws UnsupportedOperationException if the placement or map dimensions or the tile storage are not established
      */
     public static boolean updateSpritePlacementBox(@NotNull Sprite sprite, int boxWidth, int boxHeight, @NotNull GameMap map, int comparisonMask) {
@@ -150,9 +148,9 @@ public final class SpriteVisibility {
      * WORD coordinates, clipped at the map edges, or every player with full visibility. A hidden sprite keeps its visibility.
      *
      * @param sprite         the sprite of a sprite effect
-     * @param map            the original tile DWORDs
+     * @param map            the map with the tile flags
      * @param comparisonMask the visibility comparison mask
-     * @param fullVisibility whether both replay/full-visibility flags are nonzero
+     * @param fullVisibility whether a replay reveals the entire map, which shows the sprite to every player
      * @return {@code true} if no player of the comparison mask sees the sprite any more after one did, {@code false} otherwise
      * @throws UnsupportedOperationException if the map dimensions or the tile storage are not established
      */
@@ -225,7 +223,7 @@ public final class SpriteVisibility {
     }
 
     /**
-     * Stores sprite visibility and marks images when the masked visible value changes to nonzero.
+     * Stores the visibility of a sprite and marks its images for redraw when the visibility under the comparison mask changes to a nonzero value.
      *
      * @param sprite         the sprite
      * @param visibility     the new unsigned visibility BYTE
@@ -294,12 +292,15 @@ public final class SpriteVisibility {
     }
 
     /**
-     * Updates the visibility of a unit's sprite like {@link #update(Unit, GameMap, int, int)} without an instruction budget, so a fog sprite cannot
-     * be created.
+     * Updates the visibility of a unit's sprite like {@link #update(Unit, GameMap, int, int)} with an instruction limit of {@code 0}, for a unit
+     * that leaves no fog sprite.
      *
      * @param unit           the unit
-     * @param map            the established row-major tile DWORDs
-     * @param comparisonMask the established visibility comparison mask
+     * @param map            the map with the tile flags
+     * @param comparisonMask the visibility comparison mask
+     * @throws UnsupportedOperationException if a unit with a subunit or the subunit has no sprite, or the unit loses visibility and would leave a fog sprite
+     * @throws IllegalStateException         if a unit without a sprite loses visibility
+     * @throws NullPointerException          if the world was built without game data
      */
     public void update(@NotNull Unit unit, @NotNull GameMap map, int comparisonMask) {
         this.update(unit, map, comparisonMask, 0);
@@ -308,13 +309,13 @@ public final class SpriteVisibility {
     /**
      * Updates the placement-box visibility of a unit's sprite ({@link #updatePlacementBox}) and gives a subunit sprite that is not hidden the same
      * visibility. A unit the comparison mask loses leaves the local selection and hides its selection circle and team marks; a grounded building or a
-     * trap that is not destroyed while dying also leaves a fog sprite in a free secondary sprite effect.
+     * unit of a type with building visibility that is not destroyed also leaves a fog sprite in a free secondary sprite effect.
      *
      * @param unit             the unit
-     * @param map              the retained tile visibility DWORDs
+     * @param map              the map with the tile flags
      * @param comparisonMask   the local comparison mask
-     * @param instructionLimit the instruction budget of the initial image script of a created fog sprite
-     * @throws UnsupportedOperationException if visibility inheritance lacks a retained sprite or fog registration lacks its inputs
+     * @param instructionLimit the instruction limit of the initial iscript run of a created fog sprite
+     * @throws UnsupportedOperationException if a unit with a subunit or the subunit has no sprite, or fog registration lacks its inputs
      * @throws IllegalStateException         if a unit without a sprite loses visibility
      * @throws NullPointerException          if the world was built without game data
      */
@@ -347,7 +348,7 @@ public final class SpriteVisibility {
             throw Exceptions.newIllegalStateException("A missing sprite cannot lose native visibility.");
         }
 
-        // The local player stops selecting a unit it no longer sees and loses its circles.
+        // A selected unit the local player stops seeing leaves the local selection.
         if ((sprite.getFlags() & Sprite.FLAG_SELECTED) != 0) {
             this.game.getInterfaceLink().getLocalSelection().removeUnit(unit);
         }
@@ -392,7 +393,7 @@ public final class SpriteVisibility {
      * Updates every unit of the active unit list, in list order, with the local comparison mask ({@link #update(Unit, GameMap, int, int)}). A game
      * without a unit pool has no unit to update.
      *
-     * @param instructionLimit the instruction budget of the initial image script of a created fog sprite
+     * @param instructionLimit the instruction limit of the initial iscript run of a created fog sprite
      */
     public void updateUnits(int instructionLimit) {
         UnitPool pool = this.game.getUnitSystem().getUnitPool();

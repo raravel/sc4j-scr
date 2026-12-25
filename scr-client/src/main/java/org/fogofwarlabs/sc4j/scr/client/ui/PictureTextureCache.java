@@ -10,7 +10,8 @@ import java.util.IdentityHashMap;
 import java.util.Map;
 
 /**
- * The textures of the pictures that the game's plugins draw, one per picture instance, uploaded on first use and kept until the cache is closed.
+ * Keeps the textures of the pictures that the game plugins draw: one per picture instance, uploaded on first use and kept until the cache is
+ * closed.
  */
 public final class PictureTextureCache {
     private final @NotNull Map<Picture, Texture> textures;

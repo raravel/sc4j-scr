@@ -25,19 +25,19 @@ public final class ScrUnsupportedOpcode extends ScrInstruction {
 
 
     /**
-     * Runs this instruction for the animated object of the context.
+     * Runs this instruction for the animated entity of the context.
      * <p>
      * Fails with an {@link UnsupportedOperationException}.
      *
-     * @param context the running animation of one object
-     * @return how the program continues
-     * @throws UnsupportedOperationException if a bounded update meets the instruction and does not run it
+     * @param context the running animation of one entity
+     * @return never
+     * @throws UnsupportedOperationException if the instruction runs, which is always the case
      */
     @Override
     public @NotNull AnimationStep execute(@NotNull AnimationContext context) {
         ScrImageTarget target = getTarget(context);
 
-        this.checkPreviewSupport(context, target);
+        this.checkPreviewSupport(target);
 
         throw Exceptions.newUnsupportedOperationException("The uflunstable opcode at offset {0} requires a standalone movement-entity pool.",
                                                           this.getDecoded().getOffset());

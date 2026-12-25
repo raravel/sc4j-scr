@@ -7,33 +7,35 @@ import org.fogofwarlabs.sc4j.engine.player.Player;
 import org.fogofwarlabs.sc4j.scr.data.format.replay.*;
 import org.fogofwarlabs.sc4j.scr.game.order.UnitSelection;
 import org.fogofwarlabs.sc4j.scr.game.player.PlayerTable;
+import org.fogofwarlabs.sc4j.scr.game.presentation.InterfaceLink;
+import org.fogofwarlabs.sc4j.scr.game.presentation.LocalInterfaceMode;
 import org.fogofwarlabs.sc4j.scr.game.session.LiveGame;
 import org.fogofwarlabs.sc4j.scr.game.session.PauseNotice;
 import org.fogofwarlabs.sc4j.scr.game.state.Game;
 import org.fogofwarlabs.sc4j.scr.game.state.GameEnd;
-import org.fogofwarlabs.sc4j.scr.game.trigger.TriggerContext;
+import org.fogofwarlabs.sc4j.scr.game.trigger.ScrTriggerContext;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
 import java.io.IOException;
-import java.util.ArrayList;
-import java.util.List;
 
 /**
  * Executes recorded commands at their frame boundary: the native command dispatcher. A command runs as the engine command type of its type byte
- * ({@link ScrCommandType}, created by {@link NativeCommandTable} and found in an engine {@link CommandRegistry}), for the record its issuer
- * resolves to. Selection requires established pool and context state; malformed payloads remain command barriers. Live turn validation is
- * outside this executor.
+ * ({@link ScrCommandType}, created by {@link NativeCommandTable} and found in an engine {@link CommandRegistry}), for the player slot its issuer
+ * resolves to. A selection command requires an initialized world and unit selection. A command with a malformed payload is not executed:
+ * {@link #execute} throws, so the commands after it do not run. The executor does not validate live turns.
  */
 public final class ReplayCommandExecutor implements ReplayCommandHandler {
     /**
      * The offset of the Chat command's text in its payload, after the sender byte.
      */
     static final int CHAT_TEXT_OFFSET = 1;
+
     /**
      * The default instruction budget per script invocation.
      */
     private static final int DEFAULT_INSTRUCTION_LIMIT = 100000;
+
     /**
      * The size of the name length DWORD that starts a Save Game or Load Game payload.
      */
@@ -66,19 +68,36 @@ public final class ReplayCommandExecutor implements ReplayCommandHandler {
     }
 
     /**
+     * Runs Restart Game, recorded or received in a turn: outside a multiplayer game it ends the game ({@link GameEnd#RESTART}); in a multiplayer
+     * game it does nothing.
+     *
+     * @param game the simulation state
+     * @throws IllegalStateException if the game has no trigger context
+     */
+    public static void restartGame(@NotNull Game game) {
+        ScrTriggerContext triggers = game.getTriggerContext();
+
+        if (triggers == null) {
+            throw Exceptions.newIllegalStateException("Restart Game requires the trigger context.");
+        }
+
+        if (triggers.getMultiplayerSession() == 0) {
+            game.end(GameEnd.RESTART);
+        }
+    }
+
+
+    /**
      * The replay's frame count, the largest frame a Replay Seek command seeks to (an unsigned DWORD).
      */
     private final int replayFrames;
 
     private @Nullable PlaybackControl playbackControl;
+
     /**
      * The playback state retained by Pause and restored by Resume.
      */
     private boolean playbackPausedAtPause;
-    /**
-     * The pauses and resumes executed since the interface last took them ({@link #takePauseNotices}).
-     */
-    private final @NotNull List<PauseNotice> pauseNotices;
 
     /**
      * The native command types of this dispatcher by type byte ({@link NativeCommandTable}), and the input their payloads are read with.
@@ -117,17 +136,16 @@ public final class ReplayCommandExecutor implements ReplayCommandHandler {
 
         this.replayFrames = replayFrames;
 
-        this.playbackControl       = null;
+        this.playbackControl = null;
+
         this.playbackPausedAtPause = false;
-        this.pauseNotices          = new ArrayList<>();
 
         this.commandTypes = new NativeCommandTable(this, instructionLimit).createTypes();
         this.input        = new CommandInput();
     }
 
     /**
-     * @return the native command types of this dispatcher by type byte: their codecs encode and decode the command payloads, their cases run
-     * with this dispatcher's script budget and playback
+     * @return the native command types of this dispatcher by type byte, run with this dispatcher's script budget and playback
      */
     public @NotNull CommandRegistry<ScrCommandType<?>> getCommandTypes() {
         return this.commandTypes;
@@ -135,7 +153,7 @@ public final class ReplayCommandExecutor implements ReplayCommandHandler {
 
     /**
      * Sets the replay viewer's playback that Pause and Resume commands pause and continue and Replay Seek commands seek.
-     * Without one (a live game, a headless run) Pause and Resume only change the game-paused state and Replay Seek does
+     * Without one (a live game, a headless run) Pause and Resume only change the paused state of the game and Replay Seek does
      * nothing.
      *
      * @param playbackControl the viewer's playback, or {@code null} for none
@@ -146,12 +164,11 @@ public final class ReplayCommandExecutor implements ReplayCommandHandler {
 
 
     /**
-     * Checks whether the command and its current represented issuer are supported.
+     * Checks whether the command's type, payload and issuer are supported. Production requirements are checked when the command runs.
      *
      * @param game    the simulation state
      * @param command the replay command
-     * @return {@code true} if dispatch is supported with a resolved issuer, {@code false} otherwise; production
-     * requirements are checked during execution
+     * @return {@code true} if dispatch is supported with a resolved issuer, {@code false} otherwise
      */
     public boolean canExecute(@NotNull Game game, @NotNull ReplayCommand command) {
         if (command.getPlayerId() < 0 || command.getPlayerId() > ReplayCommandIssuer.LAST_ISSUER) {
@@ -320,20 +337,10 @@ public final class ReplayCommandExecutor implements ReplayCommandHandler {
     }
 
     /**
-     * Takes and clears the executed pause and resume notices for interface messages and palette changes.
-     *
-     * @return the notices in execution order
-     */
-    public @NotNull List<PauseNotice> takePauseNotices() {
-        List<PauseNotice> taken = List.copyOf(this.pauseNotices);
-
-        this.pauseNotices.clear();
-
-        return taken;
-    }
-
-    /**
      * Executes the command before the simulation advances the current frame.
+     * <p>
+     * A command whose issuer resolves to the extended player records ({@link ReplayCommandIssuer.Status#UNRESOLVED_EXTENDED_RECORDS}) is
+     * skipped.
      *
      * @param game    the simulation state
      * @param command the replay command
@@ -369,8 +376,40 @@ public final class ReplayCommandExecutor implements ReplayCommandHandler {
     }
 
     /**
-     * Creates the engine command sink of this dispatcher for one game: a submitted command runs at once, as a recorded command of the same type
-     * and payload whose issuer resolves to the submitting player runs.
+     * Executes a command of a received turn as its sender's player slot.
+     * <p>
+     * A received turn runs as the player slot its sender's network player ID names, with that player's command player. A sender without a
+     * player slot runs as the neutral player, with {@code senderSlot} as the command player.
+     *
+     * @param game       the simulation state
+     * @param senderSlot the sender's player slot, {@link PlayerTable#PLAYABLE_PLAYER_SLOTS} for a sender without one
+     * @param command    the received command
+     * @throws UnsupportedOperationException if the command payload is unsupported, or the unit pool is not initialized
+     */
+    @Override
+    public void executeReceived(@NotNull Game game, int senderSlot, @NotNull ReplayCommand command) {
+        ScrCommandType<?> type = this.commandTypes.find(command.getTypeId());
+
+        if (type == null) {
+            game.setCommandDispatchMarkerCount(0);
+
+            return;
+        }
+
+        org.fogofwarlabs.sc4j.scr.game.player.@Nullable Player record = senderSlot >= 0 && senderSlot < PlayerTable.PLAYABLE_PLAYER_SLOTS
+                                                                        ? game.getPlayerTable().getPlayer(senderSlot)
+                                                                        : null;
+        Player player = game.getEngineGame().getPlayer(record == null ? PlayerTable.NEUTRAL_PLAYER_ID : senderSlot);
+        int commandPlayer = record == null ? senderSlot : record.getCommandPlayerIndex();
+
+        CommandInput input = this.input.reset(command.getPayload(), 0, command.getPayload().length);
+
+        this.dispatchRecorded(game, player, commandPlayer, type, input);
+    }
+
+    /**
+     * Creates a {@link ScrCommandDispatchSink} instance, the engine command sink of this dispatcher for one game: a submitted command runs at
+     * once, as a recorded command of the same type and payload whose issuer resolves to the submitting player runs.
      *
      * @param game the SC:R game the commands run in
      * @return the created {@link ScrCommandDispatchSink} instance
@@ -386,8 +425,8 @@ public final class ReplayCommandExecutor implements ReplayCommandHandler {
      *
      * @param <C>           the command class
      * @param game          the SC:R game
-     * @param player        the engine player of the issuing record
-     * @param commandPlayer the command player of the issuing record
+     * @param player        the engine player of the issuing player slot
+     * @param commandPlayer the command player of the issuing player slot
      * @param type          the command type, one of this dispatcher's types
      * @param command       the command
      */
@@ -434,25 +473,6 @@ public final class ReplayCommandExecutor implements ReplayCommandHandler {
     }
 
     /**
-     * Runs Restart Game: outside a network session it ends the game ({@link GameEnd#RESTART}); in a network session it
-     * does nothing.
-     *
-     * @param game the simulation state
-     * @throws IllegalStateException if the game has no trigger context, which holds the network session BYTE
-     */
-    void restartGame(@NotNull Game game) {
-        TriggerContext triggers = game.getTriggerContext();
-
-        if (triggers == null) {
-            throw Exceptions.newIllegalStateException("Restart Game requires the trigger context.");
-        }
-
-        if (triggers.getMultiplayerSession() == 0) {
-            game.end(GameEnd.RESTART);
-        }
-    }
-
-    /**
      * Runs Replay Seek: during replay playback the viewer's playback seeks to the frame, the replay's frame count at most
      * (an unsigned comparison); otherwise, or without a viewer, it does nothing.
      *
@@ -468,17 +488,18 @@ public final class ReplayCommandExecutor implements ReplayCommandHandler {
     }
 
     /**
-     * Applies Pause or Resume outside multiplayer, retaining the playback state across the pair. Each command adds a notice
-     * without decrementing the initial pause count.
+     * Applies Pause or Resume outside a multiplayer game and keeps the playback state from Pause to Resume. Each command that pauses or
+     * resumes adds a notice without decrementing the initial pause count to the game's pause notices ({@link InterfaceLink#getPauseNotices()})
+     * and ends the local interface's cursor modes ({@link LocalInterfaceMode#leaveModes}).
      *
      * @param game  the simulation state
      * @param slot  the issuing player slot
      * @param pause whether the command pauses or resumes playback
      * @throws IllegalStateException         if the game has no trigger context
-     * @throws UnsupportedOperationException if the game is a multiplayer session
+     * @throws UnsupportedOperationException if the game is a multiplayer game
      */
     void pauseOrResume(@NotNull Game game, int slot, boolean pause) {
-        TriggerContext triggers = game.getTriggerContext();
+        ScrTriggerContext triggers = game.getTriggerContext();
 
         if (triggers == null) {
             throw Exceptions.newIllegalStateException("Pause commands require the trigger context.");
@@ -501,7 +522,8 @@ public final class ReplayCommandExecutor implements ReplayCommandHandler {
                 playback.setPlaybackPaused(true);
             }
 
-            this.pauseNotices.add(new PauseNotice(slot, true, LiveGame.INITIAL_PAUSES));
+            game.getInterfaceLink().getPauseNotices().add(new PauseNotice(slot, true, LiveGame.INITIAL_PAUSES));
+            game.getInterfaceLink().getLocalInterfaceMode().leaveModes();
 
             return;
         }
@@ -514,6 +536,7 @@ public final class ReplayCommandExecutor implements ReplayCommandHandler {
             playback.setPlaybackPaused(false);
         }
 
-        this.pauseNotices.add(new PauseNotice(slot, false, LiveGame.INITIAL_PAUSES));
+        game.getInterfaceLink().getPauseNotices().add(new PauseNotice(slot, false, LiveGame.INITIAL_PAUSES));
+        game.getInterfaceLink().getLocalInterfaceMode().leaveModes();
     }
 }

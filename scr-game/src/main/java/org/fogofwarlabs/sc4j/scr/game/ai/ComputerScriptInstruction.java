@@ -1,11 +1,10 @@
 package org.fogofwarlabs.sc4j.scr.game.ai;
 
-import org.fogofwarlabs.sc4j.engine.computer.ComputerInstruction;
 import org.jetbrains.annotations.NotNull;
 
 /**
- * Executes one opcode of a computer AI script record: the aiscript instruction of an opcode in the engine instruction registry of
- * {@link ComputerScripts}, which runs the instructions of a record until one stops it (a wait, a release or an error path).
+ * Executes one opcode of an AI script record: the instruction that the instruction table of {@link ComputerScripts} holds for the opcode.
+ * The interpreter runs the instructions of a record until one stops it (a wait, a release or an error path).
  */
 @FunctionalInterface
 interface ComputerScriptInstruction extends ComputerInstruction<ScrComputerScriptContext> {
@@ -15,8 +14,7 @@ interface ComputerScriptInstruction extends ComputerInstruction<ScrComputerScrip
      * Executes the opcode of the context ({@link #execute(ComputerPlayerPhase, int, int, int, int, boolean, int)}).
      *
      * @param context the context of the running script
-     * @return {@code true} if the script continues with its next instruction, {@code false} if it stops for this frame (a wait, an end
-     * or a retry later)
+     * @return {@code true} if the script continues with its next instruction, {@code false} if it stops for this frame (a wait, an end or a retry later)
      */
     @Override
     default boolean execute(@NotNull ScrComputerScriptContext context) {

@@ -1,10 +1,10 @@
 package org.fogofwarlabs.sc4j.scr.game.ability;
 
 import org.fogofwarlabs.sc4j.base.exception.Exceptions;
-import org.fogofwarlabs.sc4j.engine.entity.column.ColumnKey;
-import org.fogofwarlabs.sc4j.engine.entity.column.ColumnReset;
-import org.fogofwarlabs.sc4j.engine.entity.column.IntColumn;
-import org.fogofwarlabs.sc4j.engine.movement.MovementFlags;
+import org.fogofwarlabs.sc4j.engine.column.ColumnKey;
+import org.fogofwarlabs.sc4j.engine.column.ColumnReset;
+import org.fogofwarlabs.sc4j.engine.column.IntColumn;
+import org.fogofwarlabs.sc4j.engine.movement.MovementSystem;
 import org.fogofwarlabs.sc4j.scr.content.ScrOrderIds;
 import org.fogofwarlabs.sc4j.scr.content.ScrTechIds;
 import org.fogofwarlabs.sc4j.scr.content.ScrUnitIds;
@@ -15,6 +15,7 @@ import org.fogofwarlabs.sc4j.scr.data.type.constant.SoundIds;
 import org.fogofwarlabs.sc4j.scr.data.type.constant.SpriteIds;
 import org.fogofwarlabs.sc4j.scr.game.ai.ComputerPlayerPhase;
 import org.fogofwarlabs.sc4j.scr.game.movement.FlingyMotionUtils;
+import org.fogofwarlabs.sc4j.scr.game.movement.FlingyMovementFlags;
 import org.fogofwarlabs.sc4j.scr.game.production.UnitMorphing;
 import org.fogofwarlabs.sc4j.scr.game.sprite.Sprite;
 import org.fogofwarlabs.sc4j.scr.game.sprite.SpriteEffect;
@@ -107,7 +108,7 @@ public final class UnitNuclear {
      */
     private static final int LAUNCH_ALERT_TIMER = 45;
     /**
-     * The height above the target at which the Missile reappears.
+     * The height in map pixels above the target at which the Missile reappears.
      */
     private static final int DESCENT_HEIGHT = 320;
     /**
@@ -115,7 +116,7 @@ public final class UnitNuclear {
      */
     private static final int DESCENT_DIRECTION = FlingyMotionUtils.DIRECTION_HALF_TURN;
     /**
-     * The distance to the target at which the Missile detonates.
+     * The distance in map pixels to the target at which the Missile detonates.
      */
     private static final int DETONATION_DISTANCE = 10;
 
@@ -132,7 +133,7 @@ public final class UnitNuclear {
      * Cancels a Nuclear Missile: the Ghost loses its dot reference and the connected unit restarts its order.
      *
      * @param units   the unit type table
-     * @param missile the canceled Missile
+     * @param missile the cancelled Missile
      */
     public static void cancel(@NotNull ScrUnitTypeView units, @NotNull Unit missile) {
         Unit connected = missile.getParentUnit();
@@ -228,7 +229,7 @@ public final class UnitNuclear {
         Unit target = ghost.getOrderTargetUnit();
 
         if (target == null) {
-            this.game.getEngineGame().getMovement().stop(ghost);
+            this.game.getEngineGame().getSystem(MovementSystem.KEY).stop(ghost);
             this.game.getOrders().finishOrder(ghost, instructionLimit);
 
             return;
@@ -276,13 +277,13 @@ public final class UnitNuclear {
 
         if (distance > sight) {
             if (ghost.getMovementDestinationCountdown() == 0) {
-                this.game.getEngineGame().getMovement().setDestination(ghost, targetX, targetY);
+                this.game.getEngineGame().getSystem(MovementSystem.KEY).setDestination(ghost, targetX, targetY);
             }
 
             return;
         }
 
-        this.game.getEngineGame().getMovement().stop(ghost);
+        this.game.getEngineGame().getSystem(MovementSystem.KEY).stop(ghost);
 
         boolean facingTarget = ghost.getPositionX() == ghost.getDirectionTargetX() && ghost.getPositionY() == ghost.getDirectionTargetY();
 
@@ -319,7 +320,7 @@ public final class UnitNuclear {
 
         Sprite ghostSprite = ghost.requireSprite();
 
-        this.game.getInterfaceLink().getSoundEvents().add(SoundIds.GHOST_LASER, ghostSprite.getX(), ghostSprite.getY(), ghost.getUnitId());
+        this.game.getUnitSounds().play(SoundIds.GHOST_LASER, ghost);
 
         Unit missile = silo.getSiloNuke();
 
@@ -349,8 +350,8 @@ public final class UnitNuclear {
     }
 
     /**
-     * Rises off the map, waits, reappears above the target and detonates. The arrival frame already tests the detonation signal unless the game is a
-     * legacy replay ({@link GameRulesVersion#detonatesOnArrival}).
+     * Rises off the map, waits, reappears above the target and detonates. The arrival frame already tests the detonation signal unless the rules
+     * version of the game tests it on the next frame ({@link GameRulesVersion#detonatesOnArrival}).
      *
      * @param missile          the Nuclear Missile
      * @param instructionLimit the order and script budget
@@ -371,33 +372,32 @@ public final class UnitNuclear {
 
         switch (missile.getPrimaryOrderState()) {
             case LAUNCH_STATE_LAUNCHED -> {
-                this.game.getInterfaceLink().getSoundEvents().add(SoundIds.NUCLEAR_MISSILE_LAUNCH, sprite.getX(), sprite.getY(), type);
+                this.game.getUnitSounds().play(SoundIds.NUCLEAR_MISSILE_LAUNCH, missile);
 
                 int topY = units.getDimensionUp(type);
 
-                this.game.getEngineGame().getMovement().setDestination(missile, sprite.getX(), topY);
-                missile.setDirectionTargetX(sprite.getX());
-                missile.setDirectionTargetY(topY);
+                this.game.getUnitPointMovement().moveToPoint(missile, sprite.getX(), topY);
                 missile.setOrderTimer(LAUNCH_RISE_TIMER);
                 missile.setPrimaryOrderState(LAUNCH_STATE_RISING);
             }
             case LAUNCH_STATE_RISING -> {
-                if (missile.getOrderTimer() <= LAUNCH_ALERT_TIMER || this.game.getEngineGame().getMovement().isAtDestination(missile)) {
-                    this.game.getInterfaceLink().getSoundEvents().add(SoundIds.ZERG_ADVISOR_UPDATE_4, 0, 0, ScrUnitIds.NONE);
+                if (missile.getOrderTimer() <= LAUNCH_ALERT_TIMER ||
+                    this.game.getEngineGame().getSystem(MovementSystem.KEY).isAtDestination(missile)) {
+                    this.game.getUnitSounds().playWithoutPosition(SoundIds.ZERG_ADVISOR_UPDATE_4, sprite);
                     this.game.getInterfaceLink().getCommandErrorEvents().raiseNuclearLaunchDetected();
                     missile.setPrimaryOrderState(LAUNCH_STATE_ALERTED);
                 }
             }
             case LAUNCH_STATE_ALERTED -> {
-                if (missile.getOrderTimer() == 0 || this.game.getEngineGame().getMovement().isAtDestination(missile)) {
+                if (missile.getOrderTimer() == 0 || this.game.getEngineGame().getSystem(MovementSystem.KEY).isAtDestination(missile)) {
                     this.game.getUnitLifecycle().hide(missile, true);
                     missile.getParentUnit().setParentUnit(missile);
-                    this.game.getEngineGame().getMovement().stop(missile);
+                    this.game.getEngineGame().getSystem(MovementSystem.KEY).stop(missile);
                     missile.setPrimaryOrderState(LAUNCH_STATE_HIDDEN);
                 }
             }
             case LAUNCH_STATE_HIDDEN -> {
-                if ((missile.getMovementFlags() & MovementFlags.ACCELERATING) == 0) {
+                if ((missile.getMovementFlags() & FlingyMovementFlags.ACCELERATING) == 0) {
                     this.game.getIscriptExecutor().runSpriteAnimation(sprite, missile, IscriptExecutor.ANIMATION_WARP_IN, 0, instructionLimit);
                     missile.setPrimaryOrderState(LAUNCH_STATE_WARPING_IN);
                 }
@@ -413,9 +413,7 @@ public final class UnitNuclear {
 
                     this.game.getUnitPositioning().move(missile, appearX, appearY);
                     missile.resetDirection(this.game, DESCENT_DIRECTION);
-                    this.game.getEngineGame().getMovement().setDestination(missile, targetX, targetY);
-                    missile.setDirectionTargetX(targetX);
-                    missile.setDirectionTargetY(targetY);
+                    this.game.getUnitPointMovement().moveToPoint(missile, targetX, targetY);
                     this.game.getUnitVisibility().show(missile, this.game.getUnitSystem().requireUnitCreationContext().isFoliageEnabled());
                     missile.setPrimaryOrderState(LAUNCH_STATE_DESCENDING);
                 }

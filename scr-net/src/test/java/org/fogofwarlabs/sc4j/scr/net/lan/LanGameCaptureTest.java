@@ -3,6 +3,7 @@ package org.fogofwarlabs.sc4j.scr.net.lan;
 import org.fogofwarlabs.sc4j.scr.content.ScrRaceIds;
 import org.fogofwarlabs.sc4j.scr.core.test.ExternalInput;
 import org.fogofwarlabs.sc4j.scr.core.test.RequiresInstallation;
+import org.fogofwarlabs.sc4j.scr.core.test.TestWorkUtils;
 import org.fogofwarlabs.sc4j.scr.data.format.chk.ChkFile;
 import org.fogofwarlabs.sc4j.scr.data.format.mpq.MpqArchive;
 import org.fogofwarlabs.sc4j.scr.game.frame.GameSpeed;
@@ -15,6 +16,7 @@ import org.fogofwarlabs.sc4j.scr.net.provider.ProviderPacket;
 import org.fogofwarlabs.sc4j.scr.net.provider.ProviderSession;
 import org.fogofwarlabs.sc4j.scr.net.provider.ProviderTestResources;
 import org.fogofwarlabs.sc4j.scr.net.proxy.GameProxySocket;
+import org.fogofwarlabs.sc4j.scr.net.room.ScrGameRoom;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 import org.junit.jupiter.api.Assertions;
@@ -25,15 +27,14 @@ import java.nio.file.Path;
 import java.util.*;
 
 /**
- * Plays the recorded native LAN game start as its host: the recorded joiner's provider packets go into the host's {@link ProviderSession}, the
- * host's {@link LanLobby} runs the lobby and its countdown, and the host's {@link LiveGame} runs the first in-game turns over a
- * {@link LanTurnTransport} with the game running offscreen. The host's lobby messages, lobby turns and in-game turns (their Sync commands and
- * the host's command) equal the recorded native host's in order, and so do its control packets but one.
+ * Verifies that the host's {@link ProviderSession}, {@link LanLobby} and {@link LiveGame} over a {@link LanTurnTransport} send the packets of
+ * the recorded native LAN host when the recorded joiner's packets of the game start are fed into them.
  * <p>
- * Not compared: the fields and packets that follow the recording's timing, which the fixture's times (the joiner's clock) do not reproduce on
- * the host: the checksum, the acknowledgement number, the sequence numbers of the control packets, and the acknowledgement and overdue-turn
- * request packets. The one known difference: the native host announced the full game state ({@link ProviderSession#STATE_FULL} with
- * {@link ProviderSession#STATE_ADVERTISED}, control subtype {@code 14}) when the joiner filled the lobby; the host lobby does not send it.
+ * The lobby messages, lobby turns and in-game turns (their Sync commands and the host's command) are compared in order, and so are the control
+ * packets except the native full game state announcement ({@link ProviderSession#STATE_FULL} with {@link ProviderSession#STATE_ADVERTISED},
+ * control subtype {@code 14}), which the host lobby does not send. The fields and packets that follow the recording's timing are not compared:
+ * the checksum, the acknowledgement number, the sequence numbers of the control packets, and the acknowledgement and overdue-turn request
+ * packets.
  */
 @RequiresInstallation
 final class LanGameCaptureTest {
@@ -117,7 +118,7 @@ final class LanGameCaptureTest {
 
     /**
      * Describes a packet without its checksum and, for an unflagged data packet, without its acknowledgement. The BattleTag field of the
-     * player information message is not compared: sc4j has no BattleTag.
+     * player information message is cleared.
      *
      * @param packet the packet
      * @return the description
@@ -131,7 +132,7 @@ final class LanGameCaptureTest {
         }
 
         return "class=" + packet.getType() + " seq=" + packet.getSequence() + (acknowledged ? " ack=" + packet.getAcknowledgement() : "") +
-               " sub=" + packet.getSubtype() + " sender=" + packet.getSenderIdentifier() + " flags=" + packet.getFlags() +
+               " sub=" + packet.getSubtype() + " sender=" + packet.getSenderId() + " flags=" + packet.getFlags() +
                " payload=" + HexFormat.of().formatHex(payload);
     }
 
@@ -242,7 +243,7 @@ final class LanGameCaptureTest {
             lobby.update();
         }
 
-        try (GameData gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath())) {
+        try (GameData gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute())) {
             LiveGame live = null;
             ReplayRuntime runtime = null;
             boolean raceRequested = false;
@@ -262,7 +263,7 @@ final class LanGameCaptureTest {
 
                 session.update();
 
-                if (lobby.getState() != LanLobby.STATE_GAME) {
+                if (lobby.getState() != ScrGameRoom.State.GAME) {
                     int nextLobbyTurn = session.getSelf().getChannel(ProviderPacket.TURN).getNextOutgoingSequence();
 
                     if (!raceRequested && nextLobbyTurn == HOST_RACE_TURN) {
@@ -272,7 +273,7 @@ final class LanGameCaptureTest {
                     }
 
                     // Start once at the recorded outgoing-turn boundary.
-                    if (!started && lobby.getState() == LanLobby.STATE_LOBBY && nextLobbyTurn == HOST_START_TURN) {
+                    if (!started && lobby.getState() == ScrGameRoom.State.LOBBY && nextLobbyTurn == HOST_START_TURN) {
                         Assertions.assertTrue(lobby.startGame());
 
                         started = true;
@@ -286,13 +287,14 @@ final class LanGameCaptureTest {
                 if (live == null) {
                     live = new LiveGame(lobby.createGameSetup(mapData, GameSpeed.FASTEST, true), lobby.getSeed(), HOST_PLAYER);
                     live.attachNetwork(new LanTurnTransport(session, () -> {
-                    }), GAME_TURNS_IN_TRANSIT, false);
+                    }), GAME_TURNS_IN_TRANSIT);
+
                     runtime = ReplayRuntime.createLiveGame(live.getReplay(), ChkFile.parseTolerant(mapData),
                                                            gameData,
                                                            live.getLocalPlayer(),
                                                            VIEWPORT_WIDTH, VIEWPORT_HEIGHT,
                                                            INSTRUCTION_LIMIT);
-                    runtime.start(0, 0);
+                    runtime.start(0);
 
                     Game game = runtime.getGame();
                     ReplaySession replaySession = runtime.getSession();
@@ -323,7 +325,7 @@ final class LanGameCaptureTest {
                         break;
                     }
 
-                    runtime.step(FRAME_MILLISECONDS, 0);
+                    runtime.step(FRAME_MILLISECONDS);
 
                     nextTurn = session.getSelf().getChannel(ProviderPacket.TURN).getNextOutgoingSequence();
                     turnTime = turnTimes.get(nextTurn);

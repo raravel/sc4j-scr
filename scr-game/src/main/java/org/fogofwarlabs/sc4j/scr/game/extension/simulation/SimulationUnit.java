@@ -10,6 +10,7 @@ import org.jetbrains.annotations.NotNull;
 public final class SimulationUnit {
     private final @NotNull Unit unit;
     private final int handle;
+
     private final int unitType;
     private final int ownerIndex;
 
@@ -22,8 +23,9 @@ public final class SimulationUnit {
      * @param ownerIndex the native owner BYTE
      */
     public SimulationUnit(@NotNull Unit unit, int handle, int unitType, int ownerIndex) {
-        this.unit       = unit;
-        this.handle     = handle;
+        this.unit   = unit;
+        this.handle = handle;
+
         this.unitType   = unitType;
         this.ownerIndex = ownerIndex;
     }

@@ -11,6 +11,7 @@ public final class SfxdataDat {
      * The number of sfxdata.dat entries.
      */
     public static final int SOUND_COUNT = 1144;
+
     /**
      * The {@code Sound File} column name.
      */
@@ -48,8 +49,8 @@ public final class SfxdataDat {
 
     /**
      * Creates a {@link ScrSoundTypeView} instance over the columns of a parsed table; later writes to the table (EUD) are visible through it. An id
-     * outside a column reads {@link DatTable#readNativeElement(String, int)}; the game memory layout of the file is not verified, so it throws
-     * {@link ArrayIndexOutOfBoundsException}. A column the table lacks (a partial schema) reads as an empty column, whose accessors throw
+     * outside a column reads {@link DatTable#readNativeElement(String, int)}, which throws {@link ArrayIndexOutOfBoundsException} because the schema
+     * has no memory layout. A column the table lacks (a partial schema) reads as an empty column, whose accessors throw
      * {@link IllegalArgumentException} for every id.
      *
      * @param sfxdata the parsed {@code sfxdata.dat} table

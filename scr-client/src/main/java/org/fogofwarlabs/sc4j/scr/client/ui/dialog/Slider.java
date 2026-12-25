@@ -1,14 +1,14 @@
 package org.fogofwarlabs.sc4j.scr.client.ui.dialog;
 
-import org.fogofwarlabs.sc4j.engine.client.dialog.ScrollModel;
-import org.fogofwarlabs.sc4j.engine.client.dialog.ScrollPart;
-import org.fogofwarlabs.sc4j.engine.resource.dialog.DialogControl;
+import org.fogofwarlabs.sc4j.engine.client.ui.definition.ControlDefinition;
+import org.fogofwarlabs.sc4j.engine.client.ui.model.ScrollModel;
+import org.fogofwarlabs.sc4j.engine.client.ui.model.ScrollPart;
 import org.jetbrains.annotations.NotNull;
 
 import java.io.IOException;
 
 /**
- * Draws a horizontal dialog slider over the engine {@link ScrollModel} (range, value, page and thumb drag): the {@code 2} pixels at
+ * Draws a horizontal dialog slider over the engine {@link ScrollModel} (range, value, page and thumb drag): the {@code 2} interface units at
  * each end step the value by one, the track before and after the thumb moves it by a page, and dragging the thumb maps the pointer onto
  * its travel. It draws as the pages' slider: a thin track, round stops and the round thumb ({@link WebPanelStyleUtils#drawSliderThumb}),
  * centered on the control's height, gray while disabled. Keyboard input, focus outlines and held-part auto-repeat are not represented.
@@ -19,7 +19,7 @@ import java.io.IOException;
 public final class Slider extends ScrControl {
     private static final int MAXIMUM_TICKS = 7;
     /**
-     * The pixels at each end that step the value.
+     * The interface units at each end that step the value.
      */
     private static final int EDGE = 2;
 
@@ -32,7 +32,7 @@ public final class Slider extends ScrControl {
      *
      * @param control the dialog control
      */
-    public Slider(@NotNull DialogControl control) {
+    public Slider(@NotNull ControlDefinition control) {
         super(control);
 
         this.model = new ScrollModel();
@@ -148,8 +148,8 @@ public final class Slider extends ScrControl {
      * The slider takes input and draws enabled while the control is active, then draws its track, ticks and thumb.
      *
      * @param canvas the SC:R dialog painter
-     * @param left   the control's left edge in interface pixels, the shift included
-     * @param top    the control's top edge in interface pixels, the vertical shift included
+     * @param left   the control's left edge in interface units, the shift included
+     * @param top    the control's top edge in interface units, the vertical shift included
      * @throws IOException if an image cannot be read
      */
     @Override

@@ -14,14 +14,17 @@ import java.util.*;
  */
 final class EudMemory {
     static final int MAXIMUM_REGIONS = 65536;
+
     static final int NODE_BYTES = 48;
     static final int LEFT_NODE_OFFSET = 8;
     static final int RIGHT_NODE_OFFSET = 16;
+
     static final int REGION_BASE_OFFSET = 8;
     static final int REGION_TYPE_OFFSET = 12;
     static final int REGION_HOST_OFFSET = 16;
     static final int REGION_SIZE_OFFSET = 32;
     static final int REGION_BOUND_OFFSET = 40;
+
     static final long IMAGE_POINTER_TAG = 1L << 62;
     static final long OTHER_POINTER_TAG = 1L << 61;
 
@@ -32,8 +35,10 @@ final class EudMemory {
     private static final int GLOBALS_BYTES = 12;
     private static final int EMULATOR_POINTER_OFFSET = 4;
     private static final int TREE_OFFSET = 8;
+
     private static final int TREE_BYTES = 40;
     private static final int TREE_COUNT_OFFSET = 32;
+
     private static final int NODE_KEY_OFFSET = 32;
     private static final int NODE_REGION_OFFSET = 40;
     private static final int REGION_BYTES = 48;
@@ -59,8 +64,7 @@ final class EudMemory {
 
     /**
      * Normalizes a process pointer for recording: {@code 0} stays {@code 0}, a pointer into the executable image becomes
-     * {@link #IMAGE_POINTER_TAG} plus its image offset, and any other pointer becomes {@link #OTHER_POINTER_TAG}
-     * (presence only), because heap and arena bases move with every process.
+     * {@link #IMAGE_POINTER_TAG} plus its image offset, and any other pointer becomes {@link #OTHER_POINTER_TAG} (presence only).
      *
      * @param value      the raw pointer
      * @param moduleBase the executable image base
@@ -109,6 +113,7 @@ final class EudMemory {
     }
 
     private final @NotNull CaptureContext context;
+
     private final byte @NotNull [] globals;
     private final byte @NotNull [] tree;
     private final byte @NotNull [] node;
@@ -116,6 +121,7 @@ final class EudMemory {
 
     EudMemory(@NotNull CaptureContext context) {
         this.context = context;
+
         this.globals = new byte[GLOBALS_BYTES];
         this.tree    = new byte[TREE_BYTES];
         this.node    = new byte[NODE_BYTES];

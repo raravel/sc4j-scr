@@ -29,10 +29,11 @@ import java.util.concurrent.atomic.AtomicBoolean;
  * Captures observed game frames from a caller-owned read-only target.
  * <p>
  * The capture loop reads the frame counter until it changes ({@link CaptureOptions#getPollingIntervalNanoseconds()},
- * a busy wait by default) and samples a selected frame at once, without a settling delay. Each pass is bracketed by
- * two counter reads and two reads of the random block: the frame is consistent when both counter reads are equal, the
- * random block did not change and its gate is clear. A frame whose counter changed during the pass is lost; a frame
- * whose random bracket stays unstable is torn (strict mode) or dropped (gap-tolerant mode).
+ * a busy wait by default). For a selected frame it waits, bounded, until the trigger cycle marks the end of the frame's
+ * trigger pass, then samples. Each pass is bracketed by two counter reads and two reads of the random block: the frame is
+ * consistent when both counter reads are equal, the random block did not change and its gate is clear. An inconsistent
+ * pass is repeated up to a bounded number of attempts. A frame whose counter changes before its pass ends is lost; a
+ * frame whose random bracket stays unstable is torn (strict mode) or dropped (gap-tolerant mode).
  */
 public final class Recorder implements RecordingProducer {
     /**
@@ -84,10 +85,12 @@ public final class Recorder implements RecordingProducer {
 
     private final @NotNull RecordingTarget target;
     private final long moduleBase;
+
     private final boolean replayMode;
     private final @NotNull List<SampleDefinition<?>> definitions;
     private final @NotNull CaptureOptions options;
     private final long timeoutNanoseconds;
+
     private final @NotNull AtomicBoolean canceled;
 
     private long lostFrameCount;
@@ -112,20 +115,22 @@ public final class Recorder implements RecordingProducer {
             throw Exceptions.newIllegalArgumentException("Invalid sample selection or capture timing");
         }
 
-        this.target             = target;
-        this.moduleBase         = moduleBase;
+        this.target     = target;
+        this.moduleBase = moduleBase;
+
         this.replayMode         = replayMode;
         this.definitions        = List.copyOf(definitions);
         this.options            = options;
         this.timeoutNanoseconds = timeoutSeconds * NANOSECONDS_PER_SECOND;
-        this.canceled           = canceled;
+
+        this.canceled = canceled;
 
         this.lostFrameCount    = 0;
         this.droppedFrameCount = 0;
     }
 
     /**
-     * @return the number of selected frames whose counter changed while they were sampled, in the last capture
+     * @return the number of selected frames whose counter changed before their pass ended, in the last capture
      */
     public long getLostFrameCount() {
         return this.lostFrameCount;
@@ -137,6 +142,7 @@ public final class Recorder implements RecordingProducer {
     public long getDroppedFrameCount() {
         return this.droppedFrameCount;
     }
+
 
     /**
      * Records a session using an owned Windows observation timer.
@@ -405,10 +411,9 @@ public final class Recorder implements RecordingProducer {
     }
 
     /**
-     * Waits until the frame's processing has reached its trigger pass. The game increments the frame counter before it
-     * runs the frame, and its trigger pass decrements the trigger cycle WORD every frame, so the state is complete only
-     * once the cycle WORD changed after the counter did. Without a known previous cycle (the previous frame was not
-     * observed) the wait is bounded.
+     * Waits until the trigger cycle WORD differs from the cycle of the previous frame, which marks the end of the trigger
+     * pass of {@code frameNumber}. Returns at once if the previous cycle is unknown or the cycle already changed; otherwise
+     * the wait is bounded.
      *
      * @param session         the capture session
      * @param frameNumber     the observed frame number

@@ -1,6 +1,7 @@
 package org.fogofwarlabs.sc4j.scr.game.ability;
 
 import org.fogofwarlabs.sc4j.base.exception.Exceptions;
+import org.fogofwarlabs.sc4j.engine.movement.MovementSystem;
 import org.fogofwarlabs.sc4j.scr.content.ScrOrderIds;
 import org.fogofwarlabs.sc4j.scr.content.ScrUnitIds;
 import org.fogofwarlabs.sc4j.scr.data.type.ScrUnitTypeView;
@@ -25,7 +26,7 @@ import org.jetbrains.annotations.NotNull;
  */
 public final class UnitInfestation {
     /**
-     * The {@code stat_txt} id of the text of a target that cannot be infested.
+     * The {@code stat_txt} ID of the text of a target that cannot be infested.
      */
     static final int TEXT_CANNOT_INFEST = 0x366;
 
@@ -94,7 +95,7 @@ public final class UnitInfestation {
      */
     public boolean canBeInfested(@NotNull Unit unit) {
         return unit.getUnitId() == ScrUnitIds.TERRAN_COMMAND_CENTER && (unit.getStatus() & UnitStatusFlags.COMPLETED) != 0 &&
-               UnitQueries.getHitPointPercent(this.game.requireGameData().getUnitTypes(), unit) < INFESTABLE_HIT_POINT_PERCENT;
+               this.game.getUnitQueries().getHitPointPercent(unit) < INFESTABLE_HIT_POINT_PERCENT;
     }
 
 
@@ -124,14 +125,14 @@ public final class UnitInfestation {
 
             queen.setPrimaryOrderState(CAST_STATE_APPROACHING);
         } else if (queen.getPrimaryOrderState() == CAST_STATE_APPROACHING) {
-            if (this.game.getEngineGame().getMovement().isAtDestination(queen)) {
+            if (this.game.getEngineGame().getSystem(MovementSystem.KEY).isAtDestination(queen)) {
                 if (target != null && this.canBeInfested(target) && (queen.getStatus() & UnitStatusFlags.IMMOVABLE) == 0) {
                     this.game.getOrders().issue(queen, ScrOrderIds.INFESTING_COMMAND_CENTER, target, 0, 0, ScrUnitIds.NONE, false, instructionLimit);
                 } else {
                     this.game.getOrders().finishOrder(queen, instructionLimit);
                 }
             } else if (target != null) {
-                this.game.getEngineGame().getCombat().pursueTarget(queen, target, instructionLimit);
+                this.game.getUnitAttack().tryFollowTarget(queen, target, instructionLimit);
             }
         }
     }
@@ -270,7 +271,7 @@ public final class UnitInfestation {
             this.game.getIscriptExecutor().createImage(sprite, sprite.getMainImage(), overlay, 0, 0, 0, center, instructionLimit);
         }
 
-        this.game.getUnitHealth().setHitPoints(center, units.getHitPoints(infestedType), instructionLimit);
+        this.game.getUnitHealth().setHitPoints(center, this.game.getUnitHealth().getMaximumHitPoints(center), instructionLimit);
         UnitMorphing.writeButtonSet(units, center, infestedType);
         this.game.getOrders().completeOrder(center, instructionLimit);
     }

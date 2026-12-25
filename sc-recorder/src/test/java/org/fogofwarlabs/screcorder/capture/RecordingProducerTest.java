@@ -80,30 +80,34 @@ final class RecordingProducerTest {
     private static final class GameScenario implements RecordingTarget, CaptureTimer {
         private final byte @NotNull [] memory;
         private final byte @NotNull [] scalar;
-        private final boolean skipFrame;
 
+        private final boolean skipFrame;
         private boolean failPlayers;
-        private long bytesRead;
-        private int frame;
         private int lostFrame;
         private int tornFrame;
         private int spinsPerFrame;
+
+        private long bytesRead;
+
+        private int frame;
         private int counterReads;
         private int spins;
 
         private GameScenario(boolean skipFrame) {
-            this.memory    = new byte[MEMORY_SIZE];
-            this.scalar    = new byte[Long.BYTES];
-            this.skipFrame = skipFrame;
+            this.memory = new byte[MEMORY_SIZE];
+            this.scalar = new byte[Long.BYTES];
 
+            this.skipFrame     = skipFrame;
             this.failPlayers   = false;
-            this.bytesRead     = 0;
-            this.frame         = 0;
             this.lostFrame     = -1;
             this.tornFrame     = -1;
             this.spinsPerFrame = 0;
-            this.counterReads  = 0;
-            this.spins         = 0;
+
+            this.bytesRead = 0;
+
+            this.frame        = 0;
+            this.counterReads = 0;
+            this.spins        = 0;
 
             this.put(StarCraftLayout.CONTEXT_POINTER, (MODULE_BASE + CONTEXT_OFFSET) ^ StarCraftLayout.CONTEXT_KEY, Long.BYTES);
             this.put(StarCraftLayout.REPLAY_FLAG, 1, Integer.BYTES);

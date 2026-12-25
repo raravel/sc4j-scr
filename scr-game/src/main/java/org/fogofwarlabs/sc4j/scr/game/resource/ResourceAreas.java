@@ -1,6 +1,9 @@
 package org.fogofwarlabs.sc4j.scr.game.resource;
 
 import org.fogofwarlabs.sc4j.base.exception.Exceptions;
+import org.fogofwarlabs.sc4j.engine.state.StateHash;
+import org.fogofwarlabs.sc4j.engine.state.snapshot.StateSnapshotReader;
+import org.fogofwarlabs.sc4j.engine.state.snapshot.StateSnapshotWriter;
 import org.fogofwarlabs.sc4j.scr.data.format.terrain.TerrainTileset;
 import org.fogofwarlabs.sc4j.scr.data.type.constant.UnitTypeFlags;
 import org.fogofwarlabs.sc4j.scr.game.ai.ComputerUnits;
@@ -17,11 +20,13 @@ import org.fogofwarlabs.sc4j.scr.game.unit.UnitQueries;
 import org.fogofwarlabs.sc4j.scr.game.unit.finder.UnitSpatialIndex;
 import org.jetbrains.annotations.NotNull;
 
+import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.util.Arrays;
 
 /**
- * Owns resource-cluster positions, counts, totals and occupancy flags for bounded area identities.
+ * Holds the resource areas of a game: the position, the resource counts and totals, the start location marker and the occupancy flags of each
+ * area, for area identities {@code 1} through {@link #LAST_AREA}.
  */
 public final class ResourceAreas {
     /**
@@ -138,26 +143,14 @@ public final class ResourceAreas {
     private static final int SAVED_MINERAL_TOTAL = 0x8;
     private static final int SAVED_GAS_TOTAL = 0xC;
     /**
-     * The masks that read the stored BYTE, WORD and DWORD fields unsigned.
+     * The masks that read the stored BYTE and WORD fields unsigned.
      */
     private static final int BYTE_MASK = 0xFF;
     private static final int WORD_MASK = 0xFFFF;
-    private static final long DWORD_MASK = 0xFFFFFFFFL;
-    private static final long LONG_WORD_MASK = 0xFFFFL;
-    private static final long LONG_BYTE_MASK = 0xFFL;
     /**
      * The divisor that centers an area between its outermost resources.
      */
     private static final int AREA_CENTER_DIVISOR = 2;
-
-    private static long mixHash(long hash, long value) {
-        hash ^= value;
-        hash *= Game.STATE_HASH_PRIME;
-        hash ^= hash >>> Game.STATE_HASH_FOLD_SHIFT;
-
-        return hash;
-    }
-
 
     private final @NotNull Game game;
     private final @NotNull TerrainTileset terrain;
@@ -182,7 +175,7 @@ public final class ResourceAreas {
     private int updateCountdown;
 
     /**
-     * Creates a {@link ResourceAreas} instance for an established terrain and unit context.
+     * Creates a {@link ResourceAreas} instance for a game and its terrain.
      *
      * @param game    the game holding the unit lists, map and data
      * @param terrain the installed terrain height data
@@ -285,10 +278,11 @@ public final class ResourceAreas {
 
 
     /**
-     * Applies start-location registration, resource assignment and clustering using area identities {@code 1} through {@code 249}.
+     * Registers the start locations as areas, then assigns the resources to areas and clusters the rest, with area identities {@code 1} through
+     * {@code 249}.
      *
      * @param startPositions the start-location coordinate WORDs, two per playable slot
-     * @param playerTypes    the explicitly decoded player-record type BYTEs of the playable slots
+     * @param playerTypes    the player type BYTEs of the playable slots
      * @throws IllegalArgumentException      if an array does not cover the playable slots
      * @throws UnsupportedOperationException if the unit pool or the unit spatial index is not initialized, or a resource has no sprite
      * @throws NullPointerException          if the world was built without game data
@@ -373,7 +367,7 @@ public final class ResourceAreas {
      * terrain component of the building and lies within the occupying pixel distance and route tiles. A building that marks an area ends its area
      * loop, so later buildings take the next unoccupied areas.
      * <p>
-     * Imported area identities outside the area capacity fail at their first array access; they cannot alias the diagnostic count or timer footer.
+     * A unit area identity outside the area capacity fails at its first array access.
      *
      * @throws NullPointerException          if the world was built without game data
      * @throws UnsupportedOperationException if the unit pool is not initialized
@@ -495,27 +489,70 @@ public final class ResourceAreas {
     }
 
     /**
-     * Mixes the resource-area fields and the update countdown into the world hash.
+     * Mixes the resource-area fields and the update countdown into the hash, each as its unsigned value.
      *
-     * @param hash the preceding world hash
-     * @return the hash including resource-area fields and the update countdown
+     * @param hash the hash being computed
      */
-    public long computeStateHash(long hash) {
-        hash = mixHash(hash, this.areaCount & DWORD_MASK);
-        hash = mixHash(hash, this.updateCountdown & DWORD_MASK);
+    public void contributeStateHash(@NotNull StateHash hash) {
+        hash.mix(this.areaCount);
+        hash.mix(this.updateCountdown);
 
         for (int area = 0; area < AREA_CAPACITY; area++) {
-            hash = mixHash(hash, this.horizontalPositions[area] & LONG_WORD_MASK);
-            hash = mixHash(hash, this.verticalPositions[area] & LONG_WORD_MASK);
-            hash = mixHash(hash, this.mineralCounts[area] & LONG_BYTE_MASK);
-            hash = mixHash(hash, this.gasCounts[area] & LONG_BYTE_MASK);
-            hash = mixHash(hash, this.startLocationMarkers[area] & LONG_BYTE_MASK);
-            hash = mixHash(hash, this.occupancyFlags[area] & LONG_BYTE_MASK);
-            hash = mixHash(hash, this.mineralTotals[area] & DWORD_MASK);
-            hash = mixHash(hash, this.gasTotals[area] & DWORD_MASK);
+            hash.mix(Short.toUnsignedInt(this.horizontalPositions[area]));
+            hash.mix(Short.toUnsignedInt(this.verticalPositions[area]));
+            hash.mix(Byte.toUnsignedInt(this.mineralCounts[area]));
+            hash.mix(Byte.toUnsignedInt(this.gasCounts[area]));
+            hash.mix(Byte.toUnsignedInt(this.startLocationMarkers[area]));
+            hash.mix(Byte.toUnsignedInt(this.occupancyFlags[area]));
+            hash.mix(this.mineralTotals[area]);
+            hash.mix(this.gasTotals[area]);
+        }
+    }
+
+    /**
+     * Writes the resource-area state: the area count, the update countdown and every area's positions, resource counts, start location marker,
+     * occupancy flags and resource totals.
+     *
+     * @param writer the writer of the snapshot
+     */
+    public void writeSnapshot(@NotNull StateSnapshotWriter writer) {
+        writer.writeInt(this.areaCount);
+        writer.writeInt(this.updateCountdown);
+
+        for (int area = 0; area < AREA_CAPACITY; area++) {
+            writer.writeInt(this.horizontalPositions[area]);
+            writer.writeInt(this.verticalPositions[area]);
         }
 
-        return hash;
+        writer.writeBytes(this.mineralCounts);
+        writer.writeBytes(this.gasCounts);
+        writer.writeBytes(this.startLocationMarkers);
+        writer.writeBytes(this.occupancyFlags);
+        writer.writeInts(this.mineralTotals);
+        writer.writeInts(this.gasTotals);
+    }
+
+    /**
+     * Reads the resource-area state written by {@link #writeSnapshot} back, replacing the current values.
+     *
+     * @param reader the reader of the snapshot
+     * @throws IOException if the snapshot ends early or holds another area capacity
+     */
+    public void readSnapshot(@NotNull StateSnapshotReader reader) throws IOException {
+        this.areaCount       = reader.readInt();
+        this.updateCountdown = reader.readInt();
+
+        for (int area = 0; area < AREA_CAPACITY; area++) {
+            this.horizontalPositions[area] = (short) reader.readInt();
+            this.verticalPositions[area]   = (short) reader.readInt();
+        }
+
+        reader.readBytes(this.mineralCounts);
+        reader.readBytes(this.gasCounts);
+        reader.readBytes(this.startLocationMarkers);
+        reader.readBytes(this.occupancyFlags);
+        reader.readInts(this.mineralTotals);
+        reader.readInts(this.gasTotals);
     }
 
     /**
@@ -577,7 +614,7 @@ public final class ResourceAreas {
     }
 
     /**
-     * Scores and assigns one resource class to bounded area identities.
+     * Scores the resources of one class and assigns them to areas.
      *
      * @param units           the collected unit pool indices
      * @param unitCount       the collected unit count
@@ -601,7 +638,7 @@ public final class ResourceAreas {
             Unit center = this.game.getUnitSystem().requireUnitPool().getUnit(units[unitIndex]);
             int horizontal = (short) center.requireSprite().getX();
             int vertical = (short) center.requireSprite().getY();
-            // The unexpanded finder query around the candidate.
+            // Queries the unit finder around the candidate without expanding the box.
             UnitSpatialIndex finder = this.game.getUnitSystem().requireUnitSpatialIndex();
             int score = 1;
             int found = finder.collectPlacementCandidates(horizontal - CLUSTER_RADIUS, vertical - CLUSTER_RADIUS,
@@ -697,10 +734,11 @@ public final class ResourceAreas {
 
                 this.addResource(area, unit, classifications[unitIndex] == MINERAL_CLASS);
                 classifications[unitIndex] += ASSIGNED_CLASS_OFFSET;
-                                              minimumHorizontal = Math.min(minimumHorizontal, (short) unit.requireSprite().getX());
-                                              maximumHorizontal = Math.max(maximumHorizontal, (short) unit.requireSprite().getX());
-                                              minimumVertical   = Math.min(minimumVertical, (short) unit.requireSprite().getY());
-                                              maximumVertical   = Math.max(maximumVertical, (short) unit.requireSprite().getY());
+
+                minimumHorizontal = Math.min(minimumHorizontal, (short) unit.requireSprite().getX());
+                maximumHorizontal = Math.max(maximumHorizontal, (short) unit.requireSprite().getX());
+                minimumVertical   = Math.min(minimumVertical, (short) unit.requireSprite().getY());
+                maximumVertical   = Math.max(maximumVertical, (short) unit.requireSprite().getY());
             }
 
             this.horizontalPositions[area] = (short) ((minimumHorizontal + maximumHorizontal) / AREA_CENTER_DIVISOR);
@@ -755,7 +793,7 @@ public final class ResourceAreas {
     }
 
     /**
-     * Calculates a component route distance in tiles using retained search storage.
+     * Calculates the route distance in tiles between two positions with the route search storage this instance keeps.
      *
      * @param firstHorizontal  the source horizontal coordinate
      * @param firstVertical    the source vertical coordinate

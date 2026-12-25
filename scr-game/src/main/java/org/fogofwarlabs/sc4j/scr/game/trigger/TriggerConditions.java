@@ -1,7 +1,7 @@
 package org.fogofwarlabs.sc4j.scr.game.trigger;
 
+import org.fogofwarlabs.sc4j.base.collection.FrozenSlotTable;
 import org.fogofwarlabs.sc4j.base.exception.Exceptions;
-import org.fogofwarlabs.sc4j.engine.trigger.TriggerRegistry;
 import org.fogofwarlabs.sc4j.scr.content.ScrUnitIds;
 import org.fogofwarlabs.sc4j.scr.data.format.terrain.TerrainTileset;
 import org.fogofwarlabs.sc4j.scr.data.type.ScrUnitTypeView;
@@ -19,7 +19,7 @@ import org.jetbrains.annotations.Nullable;
 import java.io.IOException;
 
 /**
- * Tests trigger conditions through the condition registry of the context ({@link TriggerContext#getConditionRegistry()}).
+ * Tests trigger conditions through the condition registry of the context ({@link ScrTriggerContext#getConditionRegistry()}).
  * <p>
  * One dispatch, {@link #testCondition}, serves the three forms a condition list is read in, under one contract: the
  * conditions are tested in order up to the first enabled No Condition, disabled ones are skipped, and the list fails at
@@ -123,7 +123,7 @@ public final class TriggerConditions {
          * @param context the trigger context
          * @return {@code true} if every tested condition holds, {@code false} otherwise
          */
-        boolean test(@NotNull TriggerContext context) {
+        boolean test(@NotNull ScrTriggerContext context) {
             int[] rows = this.rows;
 
             for (int base = 0; base < rows.length; base += ROW_SIZE) {
@@ -162,7 +162,7 @@ public final class TriggerConditions {
      * @param offset  the offset of the record in the region
      * @return {@code true} if every tested condition holds, {@code false} otherwise
      */
-    static boolean testConditionsInPlace(@NotNull TriggerContext context, @NotNull ClassicRegion region, int offset) {
+    static boolean testConditionsInPlace(@NotNull ScrTriggerContext context, @NotNull ClassicRegion region, int offset) {
         for (int index = 0; index < TriggerRecordCodec.CONDITION_COUNT; index++) {
             int condition = offset + index * TriggerRecordCodec.CONDITION_SIZE;
 
@@ -203,7 +203,7 @@ public final class TriggerConditions {
      * @param definition the definition
      * @return {@code true} if every tested condition holds, {@code false} otherwise
      */
-    static boolean testConditions(@NotNull TriggerContext context, @NotNull TriggerDefinition definition) {
+    static boolean testConditions(@NotNull ScrTriggerContext context, @NotNull TriggerDefinition definition) {
         for (int conditionIndex = 0; conditionIndex < TriggerRecordCodec.CONDITION_COUNT; conditionIndex++) {
             TriggerDefinition.Condition condition = definition.getCondition(conditionIndex);
 
@@ -217,15 +217,7 @@ public final class TriggerConditions {
                 break;
             }
 
-            if (!testCondition(context,
-                               conditionType,
-                               condition.getLocation(),
-                               condition.getPlayerSelector(),
-                               condition.getAmount(),
-                               condition.getUnitType(),
-                               condition.getComparison(),
-                               condition.getResourceType(),
-                               condition.isMasked() ? condition.getLocation() : -1)) {
+            if (!condition.test(context)) {
                 return false;
             }
         }
@@ -237,37 +229,38 @@ public final class TriggerConditions {
      * Creates the frozen condition registry with the built-in condition handlers, one slot per condition type. Types {@code 24} and above
      * do not hold.
      *
-     * @return the created {@link TriggerRegistry} instance
+     * @return the created {@link FrozenSlotTable} instance
      */
-    static @NotNull TriggerRegistry<ScrTriggerCondition> createRegistry() {
-        TriggerRegistry<ScrTriggerCondition> registry = new TriggerRegistry<>(TriggerConditionIds.COUNT);
-        // Mission Briefing and Never share the return-zero handler.
+    static @NotNull FrozenSlotTable<ScrTriggerCondition> createRegistry() {
+        FrozenSlotTable<ScrTriggerCondition> registry = new FrozenSlotTable<>(TriggerConditionIds.COUNT);
+        // Mission Briefing and Never share the handler that never holds.
         ScrTriggerCondition never = (context, condition) -> false;
         ScrTriggerCondition superlative = TriggerConditions::compareWithActivePlayers;
 
-        registry.register(TriggerConditionIds.COUNTDOWN_TIMER, TriggerConditions::testCountdownTimer);
-        registry.register(TriggerConditionIds.COMMAND, TriggerConditions::testCommand);
-        registry.register(TriggerConditionIds.BRING, TriggerConditions::testBring);
-        registry.register(TriggerConditionIds.ACCUMULATE, TriggerConditions::testAccumulate);
-        registry.register(TriggerConditionIds.KILL, TriggerConditions::testKill);
+        registry.set(TriggerConditionIds.COUNTDOWN_TIMER, TriggerConditions::testCountdownTimer);
+        registry.set(TriggerConditionIds.COMMAND, TriggerConditions::testCommand);
+        registry.set(TriggerConditionIds.BRING, TriggerConditions::testBring);
+        registry.set(TriggerConditionIds.ACCUMULATE, TriggerConditions::testAccumulate);
+        registry.set(TriggerConditionIds.KILL, TriggerConditions::testKill);
 
         for (int type = TriggerConditionIds.COMMAND_THE_MOST; type <= TriggerConditionIds.MOST_RESOURCES; type++) {
-            registry.register(type, superlative);
+            registry.set(type, superlative);
         }
 
-        registry.register(TriggerConditionIds.SWITCH, TriggerConditions::testSwitch);
-        registry.register(TriggerConditionIds.ELAPSED_TIME, TriggerConditions::testElapsedTime);
-        registry.register(TriggerConditionIds.MISSION_BRIEFING, never);
-        registry.register(TriggerConditionIds.OPPONENTS, TriggerConditions::testOpponents);
-        registry.register(TriggerConditionIds.DEATHS, TriggerConditions::testDeaths);
+        registry.set(TriggerConditionIds.SWITCH, TriggerConditions::testSwitch);
+        registry.set(TriggerConditionIds.ELAPSED_TIME, TriggerConditions::testElapsedTime);
+        registry.set(TriggerConditionIds.MISSION_BRIEFING, never);
+        registry.set(TriggerConditionIds.OPPONENTS, TriggerConditions::testOpponents);
+        registry.set(TriggerConditionIds.DEATHS, TriggerConditions::testDeaths);
 
         for (int type = TriggerConditionIds.COMMAND_THE_LEAST; type <= TriggerConditionIds.LEAST_RESOURCES; type++) {
-            registry.register(type, superlative);
+            registry.set(type, superlative);
         }
 
-        registry.register(TriggerConditionIds.SCORE, TriggerConditions::testScore);
-        registry.register(TriggerConditionIds.ALWAYS, (context, condition) -> true);
-        registry.register(TriggerConditionIds.NEVER, never);
+        registry.set(TriggerConditionIds.SCORE, TriggerConditions::testScore);
+        registry.set(TriggerConditionIds.ALWAYS, (context, condition) -> true);
+        registry.set(TriggerConditionIds.NEVER, never);
+
         registry.freeze();
 
         return registry;
@@ -290,25 +283,25 @@ public final class TriggerConditions {
      * @return {@code true} if the condition holds, {@code false} otherwise
      * @throws IllegalStateException if the registry has no handler for a type below its size
      */
-    private static boolean testCondition(@NotNull TriggerContext context,
-                                         int conditionType,
-                                         int location,
-                                         int selector,
-                                         int amount,
-                                         int unitType,
-                                         int comparison,
-                                         int resourceType,
-                                         int mask) {
-        TriggerRegistry<ScrTriggerCondition> registry = context.getConditionRegistry();
+    static boolean testCondition(@NotNull ScrTriggerContext context,
+                                 int conditionType,
+                                 int location,
+                                 int selector,
+                                 int amount,
+                                 int unitType,
+                                 int comparison,
+                                 int resourceType,
+                                 int mask) {
+        FrozenSlotTable<ScrTriggerCondition> registry = context.getConditionRegistry();
 
-        if (conditionType >= registry.getCount()) {
+        if (conditionType >= registry.getSlotCount()) {
             return false;
         }
 
         ScrTriggerCondition condition = registry.find(conditionType);
 
         if (condition == null) {
-            throw Exceptions.newIllegalStateException("Every condition below {0} is dispatched above: {1}", registry.getCount(), conditionType);
+            throw Exceptions.newIllegalStateException("Every condition below {0} is dispatched above: {1}", registry.getSlotCount(), conditionType);
         }
 
         TriggerConditionOperands operands = context.conditionOperands;
@@ -322,7 +315,7 @@ public final class TriggerConditions {
      * Tests Switch: the is-set comparison tests a set bit, the is-cleared comparison a cleared bit, any other comparison
      * fails.
      */
-    private static boolean testSwitch(@NotNull TriggerContext context, @NotNull TriggerConditionOperands condition) {
+    private static boolean testSwitch(@NotNull ScrTriggerContext context, @NotNull TriggerConditionOperands condition) {
         boolean set = context.isSwitchSet(condition.getResourceType());
         int comparison = condition.getComparison();
 
@@ -333,7 +326,7 @@ public final class TriggerConditions {
      * Tests Command: the pass snapshot is refreshed once, then completed units are counted unless the comparison is At
      * Most.
      */
-    private static boolean testCommand(@NotNull TriggerContext context, @NotNull TriggerConditionOperands condition) {
+    private static boolean testCommand(@NotNull ScrTriggerContext context, @NotNull TriggerConditionOperands condition) {
         prepareCommandCounts(context);
 
         boolean completed = condition.getComparison() != TriggerModifiers.AT_MOST;
@@ -346,7 +339,7 @@ public final class TriggerConditions {
      * Tests Bring: location {@code 0} fails; the shared count cache is refilled from the location unless it already holds
      * it, then the units are counted as for Command.
      */
-    private static boolean testBring(@NotNull TriggerContext context, @NotNull TriggerConditionOperands condition) {
+    private static boolean testBring(@NotNull ScrTriggerContext context, @NotNull TriggerConditionOperands condition) {
         int locationIndex = condition.getLocation() & BYTE_MASK;
 
         if (locationIndex == 0) {
@@ -369,11 +362,11 @@ public final class TriggerConditions {
      *
      * @throws UnsupportedOperationException if a player {@code 8..11} is selected and the evaluation runs without a world
      */
-    private static boolean testAccumulate(@NotNull TriggerContext context, @NotNull TriggerConditionOperands condition) {
+    private static boolean testAccumulate(@NotNull ScrTriggerContext context, @NotNull TriggerConditionOperands condition) {
         int selector = condition.getSelector();
         int count = 0;
 
-        for (int selected = TriggerPlayersUtils.getNextSelectedPlayer(context, selector, TriggerContext.WALK_START);
+        for (int selected = TriggerPlayersUtils.getNextSelectedPlayer(context, selector, ScrTriggerContext.WALK_START);
              selected < PlayerTable.PLAYER_SLOTS;
              selected = TriggerPlayersUtils.getNextSelectedPlayer(context, selector, selected)) {
             Player target = selected < PlayerTable.PLAYABLE_PLAYER_SLOTS
@@ -389,14 +382,14 @@ public final class TriggerConditions {
     /**
      * Tests Countdown Timer against the countdown.
      */
-    private static boolean testCountdownTimer(@NotNull TriggerContext context, @NotNull TriggerConditionOperands condition) {
+    private static boolean testCountdownTimer(@NotNull ScrTriggerContext context, @NotNull TriggerConditionOperands condition) {
         return compareCount(condition.getComparison(), context.getCountdownTimer(), condition.getAmount());
     }
 
     /**
      * Tests Elapsed Time against the elapsed game seconds.
      */
-    private static boolean testElapsedTime(@NotNull TriggerContext context, @NotNull TriggerConditionOperands condition) {
+    private static boolean testElapsedTime(@NotNull ScrTriggerContext context, @NotNull TriggerConditionOperands condition) {
         return compareCount(condition.getComparison(), context.getElapsedClockTicks(), condition.getAmount());
     }
 
@@ -404,7 +397,7 @@ public final class TriggerConditions {
      * Tests Opponents: a single player {@code 0..7} (or the current player) counts its own opponents, any other player
      * ({@link #countOpponents}) and the selectors {@code 22..25} count none, and the group selectors sum the count of every selected player.
      */
-    private static boolean testOpponents(@NotNull TriggerContext context, @NotNull TriggerConditionOperands condition) {
+    private static boolean testOpponents(@NotNull ScrTriggerContext context, @NotNull TriggerConditionOperands condition) {
         int selector = condition.getSelector();
         int single = TriggerPlayersUtils.resolveSinglePlayer(context, selector);
         int count = 0;
@@ -412,7 +405,7 @@ public final class TriggerConditions {
         if (single >= 0) {
             count = countOpponents(context, single);
         } else {
-            for (int selected = TriggerPlayersUtils.getNextSelectedPlayer(context, selector, TriggerContext.WALK_START);
+            for (int selected = TriggerPlayersUtils.getNextSelectedPlayer(context, selector, ScrTriggerContext.WALK_START);
                  selected < PlayerTable.PLAYER_SLOTS;
                  selected = TriggerPlayersUtils.getNextSelectedPlayer(context, selector, selected)) {
                 count += countOpponents(context, selected);
@@ -425,7 +418,7 @@ public final class TriggerConditions {
     /**
      * Tests Kill against the kills of the unit type through the player selector.
      */
-    private static boolean testKill(@NotNull TriggerContext context, @NotNull TriggerConditionOperands condition) {
+    private static boolean testKill(@NotNull ScrTriggerContext context, @NotNull TriggerConditionOperands condition) {
         int kills = sumPlayers(context, condition.getSelector(), condition.getUnitType() & WORD_MASK, COUNTER_KILLS);
 
         return compareCount(condition.getComparison(), kills, condition.getAmount());
@@ -434,7 +427,7 @@ public final class TriggerConditions {
     /**
      * Tests Score against the score of the score type in the resource byte.
      */
-    private static boolean testScore(@NotNull TriggerContext context, @NotNull TriggerConditionOperands condition) {
+    private static boolean testScore(@NotNull ScrTriggerContext context, @NotNull TriggerConditionOperands condition) {
         int score = sumPlayers(context, condition.getSelector(), condition.getResourceType() & BYTE_MASK, COUNTER_SCORE);
 
         return compareCount(condition.getComparison(), score, condition.getAmount());
@@ -443,7 +436,7 @@ public final class TriggerConditions {
     /**
      * Tests Deaths against the deaths of the unit type, through the extended deaths of an EUD map.
      */
-    private static boolean testDeaths(@NotNull TriggerContext context, @NotNull TriggerConditionOperands condition) {
+    private static boolean testDeaths(@NotNull ScrTriggerContext context, @NotNull TriggerConditionOperands condition) {
         int deaths = ExtendedDeathsUtils.countDeaths(context, condition.getSelector(), condition.getUnitType() & WORD_MASK, condition.getMask());
 
         return compareCount(condition.getComparison(), deaths, condition.getAmount());
@@ -471,10 +464,11 @@ public final class TriggerConditions {
      * @param kind     the counter: {@link #COUNTER_KILLS}, {@link #COUNTER_SCORE} or {@link #COUNTER_DEATHS}
      * @return the sum over the selected players
      */
-    static int sumPlayers(@NotNull TriggerContext context, int selector, int value, int kind) {
+    static int sumPlayers(@NotNull ScrTriggerContext context, int selector, int value, int kind) {
         int total = 0;
 
-        for (int player = TriggerPlayersUtils.getNextSelectedPlayer(context, selector, TriggerContext.WALK_START); player < PlayerTable.PLAYER_SLOTS;
+        for (int player = TriggerPlayersUtils.getNextSelectedPlayer(context, selector, ScrTriggerContext.WALK_START);
+             player < PlayerTable.PLAYER_SLOTS;
              player = TriggerPlayersUtils.getNextSelectedPlayer(context, selector, player)) {
             total += readPlayerCounter(context, player, value, kind);
         }
@@ -492,7 +486,7 @@ public final class TriggerConditions {
      * @param kind    the counter: {@link #COUNTER_KILLS}, {@link #COUNTER_SCORE} or {@link #COUNTER_DEATHS}
      * @return the counter value
      */
-    static int readPlayerCounter(@NotNull TriggerContext context, int player, int value, int kind) {
+    static int readPlayerCounter(@NotNull ScrTriggerContext context, int player, int value, int kind) {
         PlayerScores scores = context.requireAccounting().getScores();
 
         if (kind == COUNTER_SCORE) {
@@ -521,22 +515,25 @@ public final class TriggerConditions {
             return 0;
         }
 
-        return kind == COUNTER_KILLS ? scores.getKills(player, value) : scores.getDeaths(player, value);
+        if (kind == COUNTER_KILLS) {
+            return scores.getKills(player, value);
+        }
+
+        return scores.getDeaths(player, value);
     }
 
     /**
-     * Fills the count cache from a location: when the cache does not already hold this location, it is cleared and
-     * filled from the units of the rectangle query over the location's low WORD bounds that pass the elevation filter
-     * and are neither hallucinations nor subunits; completed units also count their contents.
+     * Fills the count cache from a location: when the cache does not already hold this location, it is cleared and filled from the units of the
+     * rectangle query over the location's low WORD bounds that pass the elevation filter and are neither hallucinations nor subunits; completed units
+     * also count their contents. The leaderboard calculation and the location counts of the context also call it outside any execution.
      *
      * @param context  the trigger context
      * @param location the location index
-     * @throws UnsupportedOperationException if the evaluation runs without a world, or the world has no unit spatial index for the rectangle query,
-     *                                       or the unit pool is not initialized
+     * @throws UnsupportedOperationException if the evaluation runs without a world, or the world has no unit spatial index for the rectangle query, or the unit pool is not initialized
      * @throws NullPointerException          if the world was built without game data
      * @throws IllegalStateException         if the terrain miniature flags cannot be loaded
      */
-    static void prepareLocationCounts(@NotNull TriggerContext context, int location) {
+    static void prepareLocationCounts(@NotNull ScrTriggerContext context, int location) {
         if (context.preparationFlag == LOCATION_COUNTS_PREPARED && context.preparedLocation == location) {
             return;
         }
@@ -594,8 +591,8 @@ public final class TriggerConditions {
     }
 
     /**
-     * Counts units for a Command or Bring condition through the player selector, each player as {@link TriggerContext#countCommandedUnits} or
-     * {@link TriggerContext#countUnitsAt} counts it.
+     * Counts units for a Command or Bring condition through the player selector, each player as {@link ScrTriggerContext#countCommandedUnits} or
+     * {@link ScrTriggerContext#countUnitsAt} counts it.
      *
      * @param context   the trigger context
      * @param selector  the player selector
@@ -604,7 +601,7 @@ public final class TriggerConditions {
      * @param completed whether only completed units count
      * @return the unit count
      */
-    private static int countCommandUnits(@NotNull TriggerContext context, int selector, int unitType, int location, boolean completed) {
+    private static int countCommandUnits(@NotNull ScrTriggerContext context, int selector, int unitType, int location, boolean completed) {
         int player = TriggerPlayersUtils.resolveSinglePlayer(context, selector);
 
         if (player >= 0) {
@@ -613,7 +610,8 @@ public final class TriggerConditions {
 
         int count = 0;
 
-        for (player = TriggerPlayersUtils.getNextSelectedPlayer(context, selector, TriggerContext.WALK_START); player < PlayerTable.PLAYER_SLOTS;
+        for (player = TriggerPlayersUtils.getNextSelectedPlayer(context, selector, ScrTriggerContext.WALK_START);
+             player < PlayerTable.PLAYER_SLOTS;
              player = TriggerPlayersUtils.getNextSelectedPlayer(context, selector, player)) {
             count += countSelectedPlayerUnits(context, player, unitType, location, completed);
         }
@@ -631,7 +629,7 @@ public final class TriggerConditions {
      * @param completed whether only completed units count
      * @return the unit count
      */
-    private static int countSelectedPlayerUnits(@NotNull TriggerContext context, int player, int unitType, int location, boolean completed) {
+    private static int countSelectedPlayerUnits(@NotNull ScrTriggerContext context, int player, int unitType, int location, boolean completed) {
         return location < 0 ? context.countCommandedUnits(player, unitType, completed) : context.countUnitsAt(player, unitType, location, completed);
     }
 
@@ -647,7 +645,7 @@ public final class TriggerConditions {
      * @return the count; {@code 0} for a player of {@code 12} or above or a unit type above the unit groups
      * @throws IllegalStateException if the count cache was never prepared
      */
-    static int countPlayerUnits(@NotNull TriggerContext context, int player, int unitType, boolean completed) {
+    static int countPlayerUnits(@NotNull ScrTriggerContext context, int player, int unitType, boolean completed) {
         unitType &= WORD_MASK;
 
         if (player >= PlayerTable.PLAYER_SLOTS || unitType > TriggerUnitGroups.FACTORIES) {
@@ -672,7 +670,7 @@ public final class TriggerConditions {
      * least forms keep the unsigned minimum from {@code 0xFFFFFFFF} and pass when the current player's value,
      * {@code 0xFFFFFFFF} if it is not active, is at most that minimum. Ties pass.
      */
-    private static boolean compareWithActivePlayers(@NotNull TriggerContext context, @NotNull TriggerConditionOperands condition) {
+    private static boolean compareWithActivePlayers(@NotNull ScrTriggerContext context, @NotNull TriggerConditionOperands condition) {
         int conditionType = condition.getType();
         int unitType = condition.getUnitType();
         int resourceType = condition.getResourceType();
@@ -694,7 +692,7 @@ public final class TriggerConditions {
         int extreme = least ? -1 : 0;
         int own = least ? -1 : 0;
 
-        for (int player = context.getNextActivePlayer(TriggerContext.WALK_START); player < PlayerTable.PLAYABLE_PLAYER_SLOTS;
+        for (int player = context.getNextActivePlayer(ScrTriggerContext.WALK_START); player < PlayerTable.PLAYABLE_PLAYER_SLOTS;
              player = context.getNextActivePlayer(player)) {
             int value = switch (kind) {
                 case TriggerConditionIds.COMMAND_THE_MOST,
@@ -733,11 +731,12 @@ public final class TriggerConditions {
     }
 
     /**
-     * Copies the command counts of the pass into the count cache once, until the cache mode changes.
+     * Copies the command counts of the pass into the count cache once, until the cache mode changes. The leaderboard calculation and the command
+     * counts of the context also call it outside any execution.
      *
      * @param context the trigger context
      */
-    static void prepareCommandCounts(@NotNull TriggerContext context) {
+    static void prepareCommandCounts(@NotNull ScrTriggerContext context) {
         if (context.preparationFlag == COMMAND_COUNTS_PREPARED) {
             return;
         }
@@ -761,14 +760,14 @@ public final class TriggerConditions {
      * @param player  the player, any value
      * @return the number of opponents
      */
-    static int countOpponents(@NotNull TriggerContext context, int player) {
+    static int countOpponents(@NotNull ScrTriggerContext context, int player) {
         if (Integer.compareUnsigned(player, PlayerTable.PLAYABLE_PLAYER_SLOTS) >= 0 || !canOppose(context.requirePlayer(player))) {
             return 0;
         }
 
         int opponentMask = 0;
 
-        for (int ally = context.getNextActivePlayer(TriggerContext.WALK_START); ally < PlayerTable.PLAYABLE_PLAYER_SLOTS;
+        for (int ally = context.getNextActivePlayer(ScrTriggerContext.WALK_START); ally < PlayerTable.PLAYABLE_PLAYER_SLOTS;
              ally = context.getNextActivePlayer(ally)) {
             if (!canOppose(context.requirePlayer(ally))) {
                 continue;
@@ -779,7 +778,7 @@ public final class TriggerConditions {
                 continue;
             }
 
-            for (int opponent = context.getNextActivePlayer(TriggerContext.WALK_START); opponent < PlayerTable.PLAYABLE_PLAYER_SLOTS;
+            for (int opponent = context.getNextActivePlayer(ScrTriggerContext.WALK_START); opponent < PlayerTable.PLAYABLE_PLAYER_SLOTS;
                  opponent = context.getNextActivePlayer(opponent)) {
                 if (opponent == ally || !canOppose(context.requirePlayer(opponent))) {
                     continue;
@@ -814,7 +813,7 @@ public final class TriggerConditions {
     /**
      * Creates a {@link TriggerConditions} instance for one game.
      *
-     * @param game the game this system belongs to
+     * @param game the game whose location units it counts
      */
     public TriggerConditions(@NotNull Game game) {
         this.game = game;

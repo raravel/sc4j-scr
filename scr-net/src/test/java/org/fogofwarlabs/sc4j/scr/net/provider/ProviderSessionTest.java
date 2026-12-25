@@ -21,8 +21,8 @@ final class ProviderSessionTest {
     private static final @NotNull String GAME_STATISTICS = ",44,12,6,1,f,,1,18,1,,B\rBottleneck\r\rfeedda7a,0,,18,";
     private static final byte @NotNull [] GAME_DATA = HexFormat.of().parseHex("0f00010001000000010101020200010100010000000000320000000000000000");
 
-    private static final int HOST_IDENTIFIER = 0;
-    private static final int JOINER_IDENTIFIER = 1;
+    private static final int HOST_ID = 0;
+    private static final int JOINER_ID = 1;
     private static final int PLAYER_COUNT = 2;
 
     private static final int WORD_MASK = 0xFFFF;
@@ -58,7 +58,7 @@ final class ProviderSessionTest {
     private static final int FLAG_RESEND_REQUEST = 2;
     private static final int FLAG_DEPARTED = 8;
     private static final int EVENT_PLAYER_LEFT = 3;
-    private static final int UNKNOWN_IDENTIFIER = 0xFF;
+    private static final int UNKNOWN_ID = 0xFF;
 
     private static final class Clock {
         private int now;
@@ -142,7 +142,7 @@ final class ProviderSessionTest {
 
     private static @NotNull String describePacket(@NotNull ProviderPacket packet) {
         return "seq=" + packet.getSequence() + " ack=" + packet.getAcknowledgement() + " sub=" + packet.getSubtype() +
-               " sender=" + packet.getSenderIdentifier() +
+               " sender=" + packet.getSenderId() +
                " flags=" + packet.getFlags() + " payload=" + HexFormat.of().formatHex(packet.getPayloadBytes());
     }
 
@@ -163,7 +163,7 @@ final class ProviderSessionTest {
      *
      * @param session     the session that sends the packets
      * @param produced    the recorded packets the session produces
-     * @param otherPlayer the identifier of the player the messages go to
+     * @param otherPlayer the ID of the player the messages go to
      */
     private static void replayPackets(@NotNull ProviderSession session, @NotNull List<ProviderPacket> produced, int otherPlayer) {
         for (ProviderPacket packet : produced) {
@@ -187,8 +187,7 @@ final class ProviderSessionTest {
     }
 
     /**
-     * Lists data packets in order, retaining the first unflagged transmission of each class and sequence.
-     * Optionally removes acknowledgements from unflagged packet descriptions.
+     * Describes the data packets in order: the first unflagged transmission of each class and sequence, and every flagged packet.
      *
      * @param packets              the packets to describe
      * @param dataAcknowledgements {@code true} to keep the acknowledgements of unflagged packets, {@code false} to remove them
@@ -254,7 +253,7 @@ final class ProviderSessionTest {
             Assertions.assertTrue(host.receiveTurns(0, PLAYER_COUNT, 0).isComplete());
         }
 
-        // Turns 19 and 20 were queued before the join; the host only resends them.
+        // Turns 19 and 20 stay queued from before the join; the host only resends them.
         Set<Integer> produce = new HashSet<>(List.of(createPacketKey(ProviderPacket.TURN, LAST_CONSUMED_TURN + 1),
                                                      createPacketKey(ProviderPacket.TURN, LAST_SEEDED_TURN)));
         int next = 0;
@@ -285,7 +284,7 @@ final class ProviderSessionTest {
             }
 
             host.update();
-            replayPackets(host, produced, JOINER_IDENTIFIER);
+            replayPackets(host, produced, JOINER_ID);
         }
 
         List<ProviderPacket> nativePackets = new ArrayList<>();
@@ -300,12 +299,12 @@ final class ProviderSessionTest {
         List<String> actual = describeControlPackets(sent);
 
         Assertions.assertEquals(expected.subList(0, HOST_HANDSHAKE_PACKETS), actual.subList(0, HOST_HANDSHAKE_PACKETS), "join handshake");
-        Assertions.assertEquals(JOINER_IDENTIFIER, host.getPeers().getFirst().getIdentifier());
+        Assertions.assertEquals(JOINER_ID, host.getPeers().getFirst().getId());
         Assertions.assertEquals("A", host.getPeers().getFirst().getName());
         Assertions.assertEquals(expected, actual);
 
-        // The fixture's times are the joiner's: the host's fourth request for turn 21 (344 milliseconds) left the host before the
-        // joiner's turn 21 (sent at 336 milliseconds) reached it, while the replay delivers that turn at 336 milliseconds.
+        // Skips the host's fourth request for turn 21: the fixture times are the joiner's, and the replay delivers the joiner's turn 21
+        // at 336 milliseconds, before that request at 344 milliseconds.
         List<ProviderPacket> expectedHost = new ArrayList<>();
 
         for (ProviderTestResources.CapturedPacket captured : capture) {
@@ -353,11 +352,11 @@ final class ProviderSessionTest {
 
             joiner.update();
             joiner.pollJoin();
-            replayPackets(joiner, produced, HOST_IDENTIFIER);
+            replayPackets(joiner, produced, HOST_ID);
         }
 
         Assertions.assertEquals(ProviderSession.JoinState.JOINED, joiner.getJoinState());
-        Assertions.assertEquals(JOINER_IDENTIFIER, joiner.getLocalIdentifier());
+        Assertions.assertEquals(JOINER_ID, joiner.getLocalId());
         Assertions.assertArrayEquals(GAME_DATA, joiner.getGameData());
         Assertions.assertEquals(GAME_STATISTICS, joiner.getGameStatistics());
 
@@ -465,7 +464,7 @@ final class ProviderSessionTest {
 
         Assertions.assertNotNull(event);
         Assertions.assertEquals(EVENT_PLAYER_LEFT, event.getType());
-        Assertions.assertEquals(1, event.getPlayerIdentifier());
-        Assertions.assertEquals(UNKNOWN_IDENTIFIER, departed.getIdentifier());
+        Assertions.assertEquals(1, event.getPlayerId());
+        Assertions.assertEquals(UNKNOWN_ID, departed.getId());
     }
 }

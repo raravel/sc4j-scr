@@ -4,6 +4,7 @@ import org.fogofwarlabs.sc4j.scr.client.ui.console.ConsoleLayout;
 import org.fogofwarlabs.sc4j.scr.client.ui.console.DialogLayout;
 import org.fogofwarlabs.sc4j.scr.core.test.ExternalInput;
 import org.fogofwarlabs.sc4j.scr.core.test.RequiresInstallation;
+import org.fogofwarlabs.sc4j.scr.core.test.TestWorkUtils;
 import org.fogofwarlabs.sc4j.scr.data.format.casc.AssetResolver;
 import org.fogofwarlabs.sc4j.scr.data.format.casc.CascStorage;
 import org.fogofwarlabs.sc4j.scr.data.resource.ScrResourceProvider;
@@ -24,6 +25,14 @@ final class ObserverConsoleUtilsTest {
     private static final int INTERFACE_WIDTH = 853;
     private static final int MINIMAP_AREA_CONTROL = 1;
 
+    private static int getWidth(InterfaceAssets.@NotNull ScaledImage image) {
+        return image.getImage().getWidth() / image.getScale();
+    }
+
+    private static int getHeight(InterfaceAssets.@NotNull ScaledImage image) {
+        return image.getImage().getHeight() / image.getScale();
+    }
+
     @Test
     void minimap_frame_follows_the_timer() {
         Assertions.assertEquals(ObserverConsoleUtils.SQUARE_RIGHT, ObserverConsoleUtils.getMinimapFrame(true));
@@ -31,15 +40,16 @@ final class ObserverConsoleUtilsTest {
     }
 
     /**
-     * The minimap dialog is placed by the frame with the timer band, so the minimap keeps its place and lies inside the drawn frame with and without
-     * the game time.
+     * The minimap dialog is placed by the frame with the timer band; the minimap keeps its place and lies inside the drawn frame with and
+     * without the game time.
      */
     @RequiresInstallation
     @Test
     void minimap_lies_inside_its_drawn_frame_with_and_without_the_timer() throws IOException {
-        try (CascStorage storage = CascStorage.open(ExternalInput.INSTALLATION.getPath())) {
-            InterfaceAssets assets = InterfaceAssets.load(ScrResourceProvider.borrow(storage), 0);
-            ConsoleLayout replay = ConsoleLayout.load(storage, 0, true);
+        try (CascStorage storage = CascStorage.open(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute())) {
+            ScrResourceProvider resources = ScrResourceProvider.borrow(storage);
+            InterfaceAssets assets = InterfaceAssets.load(resources, 0);
+            ConsoleLayout replay = ConsoleLayout.load(resources, 0, true);
 
             for (AssetResolver.AssetSet assetSet : AssetResolver.AssetSet.values()) {
                 assets.setAssetSet(assetSet);
@@ -57,17 +67,10 @@ final class ObserverConsoleUtilsTest {
                     String message = assetSet + (timer ? " with" : " without") + " the timer";
 
                     Assertions.assertTrue(area.getY() >= frameTop, message + ": the minimap starts above its frame");
-                    Assertions.assertTrue(area.getY() + area.getHeight() <= ConsoleLayout.INTERFACE_HEIGHT, message + ": the minimap ends below the screen");
+                    Assertions.assertTrue(area.getY() + area.getHeight() <= ConsoleLayout.INTERFACE_HEIGHT,
+                                          message + ": the minimap ends below the screen");
                 }
             }
         }
-    }
-
-    private static int getWidth(InterfaceAssets.@NotNull ScaledImage image) {
-        return image.getImage().getWidth() / image.getScale();
-    }
-
-    private static int getHeight(InterfaceAssets.@NotNull ScaledImage image) {
-        return image.getImage().getHeight() / image.getScale();
     }
 }

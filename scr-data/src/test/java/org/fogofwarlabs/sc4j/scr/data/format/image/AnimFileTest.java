@@ -2,6 +2,7 @@ package org.fogofwarlabs.sc4j.scr.data.format.image;
 
 import org.fogofwarlabs.sc4j.scr.core.test.ExternalInput;
 import org.fogofwarlabs.sc4j.scr.core.test.RequiresInstallation;
+import org.fogofwarlabs.sc4j.scr.core.test.TestWorkUtils;
 import org.fogofwarlabs.sc4j.scr.data.format.casc.CascStorage;
 import org.fogofwarlabs.sc4j.scr.data.format.dat.DatTable;
 import org.fogofwarlabs.sc4j.scr.data.format.dat.ImagesDat;
@@ -25,14 +26,13 @@ final class AnimFileTest {
     private static final int LAYER_NAMES_OFFSET = 12;
     private static final int LAYER_NAME_SIZE = 32;
     private static final int TEXTURE_SIZE = 136;
+
     private static final int HD_SCALE = 4;
     private static final int HD2_SCALE = 2;
+
     private static final int IMAGE_COUNT = 999;
 
-    private static @NotNull ByteBuffer createHeader(int contentSize,
-                                                    int imageScale, int entryType,
-                                                    int entryCount,
-                                                    @NotNull String @NotNull ... layerNames) {
+    private static @NotNull ByteBuffer createHeader(int contentSize, int imageScale, int entryType, int entryCount, @NotNull String @NotNull ... layerNames) {
         ByteBuffer contents = ByteBuffer.allocate(contentSize).order(ByteOrder.LITTLE_ENDIAN);
 
         contents.put("ANIM".getBytes(StandardCharsets.US_ASCII)).put((byte) imageScale).put((byte) entryType).putShort((short) 0);
@@ -145,7 +145,7 @@ final class AnimFileTest {
     @RequiresInstallation
     @Test
     void installed_hd2_anims_match_classic_grp_frames_and_image_relations() throws IOException {
-        try (CascStorage storage = CascStorage.open(ExternalInput.INSTALLATION.getPath())) {
+        try (CascStorage storage = CascStorage.open(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute())) {
             DatTable images = ImagesDat.createSchema().parse(storage.readFile("arr/images.dat"));
             TblFile names = TblFile.parse(storage.readFile("arr/images.tbl"));
             ImageRelations relations = ImageRelations.parse(storage.readFile("images.rel"));

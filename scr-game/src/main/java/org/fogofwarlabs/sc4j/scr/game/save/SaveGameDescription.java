@@ -26,7 +26,7 @@ public final class SaveGameDescription {
      */
     public static final @NotNull String CUSTOM_GAME_TYPE = "Custom";
     /**
-     * The client version the banner names, the modeled executable's.
+     * The client version the banner names: the native build the SC:R mod models.
      */
     public static final @NotNull String CLIENT_VERSION = "1.23.10." + GameRulesVersion.CURRENT_BUILD;
 
@@ -123,10 +123,14 @@ public final class SaveGameDescription {
         return banner.length;
     }
 
+
     private final @NotNull String clientVersion;
     private final boolean multiplayer;
+
     private final byte @NotNull [] filename;
+
     private final @NotNull List<String> players;
+
     private final @NotNull String gameType;
     private final @NotNull String scenarioTitle;
     private final @NotNull String mapPath;
@@ -136,7 +140,7 @@ public final class SaveGameDescription {
      * Creates a {@link SaveGameDescription} instance.
      *
      * @param clientVersion the client version string
-     * @param multiplayer   whether the game is a network game
+     * @param multiplayer   whether the game is a multiplayer game
      * @param filename      the save name bytes the Save Game command carried, without terminator
      * @param players       the human players' names
      * @param gameType      the game type name
@@ -154,8 +158,11 @@ public final class SaveGameDescription {
                                int eudFlags) {
         this.clientVersion = clientVersion;
         this.multiplayer   = multiplayer;
-        this.filename      = filename.clone();
-        this.players       = List.copyOf(players);
+
+        this.filename = filename.clone();
+
+        this.players = List.copyOf(players);
+
         this.gameType      = gameType;
         this.scenarioTitle = scenarioTitle;
         this.mapPath       = mapPath;
@@ -170,7 +177,7 @@ public final class SaveGameDescription {
     }
 
     /**
-     * @return {@code true} if the game was a network game, {@code false} otherwise
+     * @return {@code true} if the game was a multiplayer game, {@code false} otherwise
      */
     public boolean isMultiplayer() {
         return this.multiplayer;
@@ -219,7 +226,7 @@ public final class SaveGameDescription {
     }
 
     /**
-     * Writes the banner in its established line layout, without its end byte.
+     * Writes the banner in the native line layout, without its end byte.
      *
      * @return the banner bytes
      */

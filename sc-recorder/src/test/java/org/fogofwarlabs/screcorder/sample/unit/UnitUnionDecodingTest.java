@@ -13,6 +13,7 @@ final class UnitUnionDecodingTest {
     private static final long POOL_ADDRESS = 0x7FF461300010L;
     private static final int POOL_SLOTS = 10;
     private static final long FIFTH_UNIT_ADDRESS = POOL_ADDRESS + 4L * StarCraftLayout.UNIT_STRIDE;
+
     private static final int TYPE_SCV = 7;
     private static final int TYPE_GHOST = 1;
     private static final int TYPE_PYLON = 156;

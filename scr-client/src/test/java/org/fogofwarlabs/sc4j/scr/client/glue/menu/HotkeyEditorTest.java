@@ -41,8 +41,8 @@ final class HotkeyEditorTest {
     private static @NotNull Map<Integer, Integer> createDistinctBindings() {
         Map<Integer, Integer> keys = new HashMap<>();
 
-        for (int identifier : HotkeyPanelModel.getActions().keySet()) {
-            keys.put(identifier, DISTINCT_KEY_BASE + identifier);
+        for (int id : HotkeyPanelModel.getActions().keySet()) {
+            keys.put(id, DISTINCT_KEY_BASE + id);
         }
 
         return keys;
@@ -79,7 +79,8 @@ final class HotkeyEditorTest {
         Assertions.assertEquals('s', editor.getKey(MOVE));
         Assertions.assertEquals(CLEARED_KEY, editor.getKey(STOP));
         Assertions.assertTrue(editor.isUnbound(STOP));
-        // Every unit whose cards hold Stop now has an unbound command: the races are in error and Save is refused.
+
+        // Every unit whose cards hold Stop has an unbound command: the races are in error and Save is refused.
         Assertions.assertTrue(editor.hasErrors());
         Assertions.assertTrue(editor.hasError(HotkeyPanelModelCheck.requireUnitByType(MARINE)));
         Assertions.assertTrue(editor.hasError(HotkeyPanelModelCheck.requireUnitByType(SCV)));

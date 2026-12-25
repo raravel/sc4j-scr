@@ -1,27 +1,30 @@
 package org.fogofwarlabs.sc4j.scr.game.production;
 
-import org.fogofwarlabs.sc4j.base.exception.Exceptions;
-import org.fogofwarlabs.sc4j.engine.entity.column.ColumnKey;
-import org.fogofwarlabs.sc4j.engine.entity.column.ColumnReset;
-import org.fogofwarlabs.sc4j.engine.entity.column.IntColumn;
+import org.fogofwarlabs.sc4j.engine.action.ActionRequest;
+import org.fogofwarlabs.sc4j.engine.action.PlayerActions;
+import org.fogofwarlabs.sc4j.engine.column.ColumnKey;
+import org.fogofwarlabs.sc4j.engine.column.ColumnReset;
+import org.fogofwarlabs.sc4j.engine.column.IntColumn;
+import org.fogofwarlabs.sc4j.engine.content.type.TechType;
+import org.fogofwarlabs.sc4j.engine.content.type.UpgradeType;
+import org.fogofwarlabs.sc4j.scr.content.ScrNativeIds;
 import org.fogofwarlabs.sc4j.scr.content.ScrOrderIds;
 import org.fogofwarlabs.sc4j.scr.data.format.dat.TechdataDat;
 import org.fogofwarlabs.sc4j.scr.data.format.dat.UpgradesDat;
 import org.fogofwarlabs.sc4j.scr.data.type.ScrTechTypeView;
 import org.fogofwarlabs.sc4j.scr.data.type.ScrUpgradeTypeView;
-import org.fogofwarlabs.sc4j.scr.data.type.constant.UnitTypeFlags;
 import org.fogofwarlabs.sc4j.scr.game.extension.ScrSimulationPlugins;
 import org.fogofwarlabs.sc4j.scr.game.order.UnitSelection;
 import org.fogofwarlabs.sc4j.scr.game.player.Player;
 import org.fogofwarlabs.sc4j.scr.game.player.PlayerTechnology;
 import org.fogofwarlabs.sc4j.scr.game.player.PlayerUpgrades;
 import org.fogofwarlabs.sc4j.scr.game.presentation.NotificationEvents;
+import org.fogofwarlabs.sc4j.scr.game.replay.ScrCommandType;
 import org.fogofwarlabs.sc4j.scr.game.sprite.script.IscriptExecutor;
 import org.fogofwarlabs.sc4j.scr.game.state.Game;
 import org.fogofwarlabs.sc4j.scr.game.unit.Unit;
 import org.fogofwarlabs.sc4j.scr.game.unit.UnitPool;
 import org.fogofwarlabs.sc4j.scr.game.unit.UnitQueries;
-import org.fogofwarlabs.sc4j.scr.game.unit.UnitStatusFlags;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
@@ -30,8 +33,13 @@ import java.util.List;
 /**
  * Starts, advances, completes and cancels building technology research and upgrades.
  * <p>
- * Requirement tests use {@link ScrRequirementSystem}. A building stores its technology in {@link Unit#getResearchType()}, its upgrade in
- * {@link Unit#getUpgradeType()}, the shared remaining time and the target upgrade level.
+ * A building stores its technology in {@link Unit#getResearchType()}, its upgrade in {@link Unit#getUpgradeType()}, the shared remaining time and
+ * the target upgrade level.
+ * <p>
+ * The native Tech, Upgrade, Cancel Tech and Cancel Upgrade commands act on the single selected unit of the request's player through the player
+ * actions ({@link PlayerActions#research}, {@link PlayerActions#upgrade}, {@link PlayerActions#cancelResearch}) with the command's request: the
+ * player actions test the owner, and the research system's form of the command tests the requirements ({@link ScrRequirementSystem}) and starts
+ * or cancels the research ({@link ScrResearchSystem}).
  * <p>
  * The research and upgrade state of the native unit union is registered as unit pool columns ({@link #RESEARCH_COLUMNS}):
  * the research type, the upgrade type, the research or upgrade time and the upgrade level. The columns keep their values
@@ -100,47 +108,6 @@ public final class UnitResearch {
     }
 
     /**
-     * Applies the research requirement script ({@link ScrRequirementSystem#checkResearch}) for the unit's owner.
-     *
-     * @param unit       the researching building
-     * @param technology the {@code techdata.dat} identifier
-     * @return {@code true} if the research can start, {@code false} otherwise
-     */
-    public boolean canResearch(@NotNull Unit unit, int technology) {
-        return this.game.getRequirements().checkResearch(unit, technology, unit.getOwnerIndex()) == 0;
-    }
-
-    /**
-     * Applies the upgrade requirement script ({@link ScrRequirementSystem#checkUpgrade}) for the unit's owner.
-     *
-     * @param unit    the upgrading building
-     * @param upgrade the {@code upgrades.dat} identifier
-     * @return {@code true} if the upgrade can start, {@code false} otherwise
-     */
-    public boolean canUpgrade(@NotNull Unit unit, int upgrade) {
-        return this.game.getRequirements().checkUpgrade(unit, upgrade, unit.getOwnerIndex()) == 0;
-    }
-
-    /**
-     * Cancels research on the player's single selected completed building with a full refund.
-     *
-     * @param owner            the command player
-     * @param instructionLimit the animation budget
-     * @return {@code true} if research was canceled, {@code false} otherwise
-     */
-    public boolean cancelResearch(int owner, int instructionLimit) {
-        Unit unit = this.getSingleSelectedUnit(owner);
-
-        if (unit == null || unit.getOwnerIndex() != owner || !this.isCompletedBuilding(unit) || unit.getResearchType() == NO_TECHNOLOGY) {
-            return false;
-        }
-
-        this.cancelResearch(unit, false, instructionLimit);
-
-        return true;
-    }
-
-    /**
      * Stops a building's research, refunding all of its cost or {@code 3/4} when the building was destroyed.
      *
      * @param unit             the researching building
@@ -163,25 +130,6 @@ public final class UnitResearch {
         ScrTechTypeView technologies = this.game.requireGameData().getTechTypes();
 
         this.refund(unit, technologies.getMineralCost(technology), technologies.getGasCost(technology), destroyed, instructionLimit);
-    }
-
-    /**
-     * Cancels the upgrade on the player's single selected completed building with a full refund.
-     *
-     * @param owner            the command player
-     * @param instructionLimit the animation budget
-     * @return {@code true} if the upgrade was canceled, {@code false} otherwise
-     */
-    public boolean cancelUpgrade(int owner, int instructionLimit) {
-        Unit unit = this.getSingleSelectedUnit(owner);
-
-        if (unit == null || unit.getOwnerIndex() != owner || !this.isCompletedBuilding(unit) || unit.getUpgradeType() == NO_UPGRADE) {
-            return false;
-        }
-
-        this.cancelUpgrade(unit, false, instructionLimit);
-
-        return true;
     }
 
     /**
@@ -220,55 +168,63 @@ public final class UnitResearch {
 
 
     /**
-     * Starts research on the player's single selected building.
+     * Applies the Tech command: starts the research of a tech at the single selected unit of the request's player. An id outside
+     * {@code techdata.dat}, which the requirement script refuses first, starts nothing.
      *
-     * @param owner            the command player
-     * @param technology       the {@code techdata.dat} identifier
-     * @param instructionLimit the animation and order activation budget
+     * @param request    the request of the command
+     * @param technology the {@code techdata.dat} id
      * @return {@code true} if research started, {@code false} otherwise
+     * @throws IllegalArgumentException      if the request is a preview
+     * @throws UnsupportedOperationException if selection storage is absent or no frame runs
      */
-    public boolean research(int owner, int technology, int instructionLimit) {
-        Unit unit = this.getSingleSelectedUnit(owner);
+    public boolean research(@NotNull ActionRequest request, int technology) {
+        ScrCommandType.requireExecution(request);
 
-        if (unit == null || unit.getOwnerIndex() != owner || !this.canResearch(unit, technology)) {
-            return false;
-        }
+        Unit unit = this.findSingleSelectedUnit(request);
+        TechType tech = ScrNativeIds.techOf(technology);
 
-        if (!this.startResearch(unit, technology, instructionLimit)) {
-            return false;
-        }
-
-        this.game.getOrders().issueUntargeted(unit, ScrOrderIds.RESEARCH_TECH, instructionLimit);
-
-        return true;
+        return unit != null && tech != null && this.game.getEngineGame().getPlayerActions().research(request, unit, tech).isAllowed();
     }
 
     /**
-     * Starts the next upgrade level on the player's single selected building.
+     * Applies the Upgrade command: starts the next level of an upgrade at the single selected unit of the request's player. An id outside
+     * {@code upgrades.dat}, which the requirement script refuses first, starts nothing.
      *
-     * @param owner            the command player
-     * @param upgrade          the {@code upgrades.dat} identifier
-     * @param instructionLimit the animation and order activation budget
+     * @param request the request of the command
+     * @param upgrade the {@code upgrades.dat} id
      * @return {@code true} if the upgrade started, {@code false} otherwise
+     * @throws IllegalArgumentException      if the request is a preview
+     * @throws UnsupportedOperationException if selection storage is absent or no frame runs
      */
-    public boolean upgrade(int owner, int upgrade, int instructionLimit) {
-        Unit unit = this.getSingleSelectedUnit(owner);
+    public boolean upgrade(@NotNull ActionRequest request, int upgrade) {
+        ScrCommandType.requireExecution(request);
 
-        if (unit == null || unit.getOwnerIndex() != owner || !this.canUpgrade(unit, upgrade)) {
-            return false;
-        }
+        Unit unit = this.findSingleSelectedUnit(request);
+        UpgradeType type = ScrNativeIds.upgradeOf(upgrade);
 
-        if (!this.startUpgrade(unit, upgrade, instructionLimit)) {
-            return false;
-        }
-
-        this.game.getOrders().issueUntargeted(unit, ScrOrderIds.UPGRADE, instructionLimit);
-
-        return true;
+        return unit != null && type != null && this.game.getEngineGame().getPlayerActions().upgrade(request, unit, type).isAllowed();
     }
 
     /**
-     * Advances a building's research each frame and records the technology when the time elapses. Operation Cwal completes research immediately.
+     * Applies the Cancel Tech and Cancel Upgrade commands: cancels the tech or the upgrade, as the request's command says, of the single selected
+     * unit of the request's player with a full refund.
+     *
+     * @param request the request of the command
+     * @return {@code true} if the research or upgrade was cancelled, {@code false} otherwise
+     * @throws IllegalArgumentException      if the request is a preview
+     * @throws UnsupportedOperationException if selection storage is absent or no frame runs
+     */
+    public boolean cancelSelected(@NotNull ActionRequest request) {
+        ScrCommandType.requireExecution(request);
+
+        Unit unit = this.findSingleSelectedUnit(request);
+
+        return unit != null && this.game.getEngineGame().getPlayerActions().cancelResearch(request, unit).isAllowed();
+    }
+
+    /**
+     * Advances a building's research each frame and records the technology when the time elapses. A technology the owner has already researched
+     * and Operation Cwal complete the research at once.
      *
      * @param unit             the researching building
      * @param instructionLimit the animation and order activation budget
@@ -310,8 +266,8 @@ public final class UnitResearch {
     }
 
     /**
-     * Advances a building's upgrade each frame and raises the player's level when the time elapses. A level reached elsewhere or Operation Cwal
-     * completes the order immediately.
+     * Advances a building's upgrade each frame and raises the player's level when the time elapses. A level the owner already has and Operation Cwal
+     * complete the upgrade at once.
      *
      * @param unit             the upgrading building
      * @param instructionLimit the animation, speed refresh and order activation budget
@@ -378,7 +334,7 @@ public final class UnitResearch {
      * type, the time, the spend, the researching bit and the working animation.
      *
      * @param unit             the researching building
-     * @param technology       the {@code techdata.dat} identifier
+     * @param technology       the {@code techdata.dat} ID
      * @param instructionLimit the animation budget
      * @return {@code true} if the research started, {@code false} otherwise
      * @throws UnsupportedOperationException if player technology storage is absent
@@ -410,7 +366,7 @@ public final class UnitResearch {
      * upgrade type, the time and target level (WORD arithmetic), the spend, the upgrading bit and the working animation.
      *
      * @param unit             the upgrading building
-     * @param upgrade          the {@code upgrades.dat} identifier
+     * @param upgrade          the {@code upgrades.dat} ID
      * @param instructionLimit the animation budget
      * @return {@code true} if the upgrade started, {@code false} otherwise
      * @throws UnsupportedOperationException if player upgrade storage is absent
@@ -464,25 +420,18 @@ public final class UnitResearch {
         }
     }
 
-    private boolean isCompletedBuilding(@NotNull Unit unit) {
-        return (this.game.requireGameData().getUnitTypes().getFlags(unit.getUnitId()) & UnitTypeFlags.BUILDING) != 0 &&
-               (unit.getStatus() & UnitStatusFlags.COMPLETED) != 0;
-    }
-
-    private @Nullable Unit getSingleSelectedUnit(int owner) {
-        UnitSelection selection = this.game.getSelection();
-
-        if (selection == null) {
-            throw Exceptions.newUnsupportedOperationException("Research commands require initialized selection storage.");
-        }
-
+    /**
+     * Finds the single selected unit of the request's player: the unit of a selection of one unit.
+     *
+     * @param request the request of the command
+     * @return the selected unit, or {@code null} if the selection is empty or holds more than one unit
+     */
+    private @Nullable Unit findSingleSelectedUnit(@NotNull ActionRequest request) {
+        int owner = request.getPlayer().getIndex();
+        UnitSelection selection = this.game.requireSelection();
         Unit unit = selection.getSelectedUnit(owner, 0);
 
-        if (unit == null || selection.getSelectedUnit(owner, 1) != null) {
-            return null;
-        }
-
-        return unit;
+        return unit != null && selection.getSelectedUnit(owner, 1) == null ? unit : null;
     }
 
     private void refund(@NotNull Unit unit, int mineralCost, int gasCost, boolean destroyed, int instructionLimit) {

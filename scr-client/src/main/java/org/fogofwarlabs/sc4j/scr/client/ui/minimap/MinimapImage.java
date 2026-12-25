@@ -1,6 +1,7 @@
 package org.fogofwarlabs.sc4j.scr.client.ui.minimap;
 
 import org.fogofwarlabs.sc4j.base.exception.Exceptions;
+import org.fogofwarlabs.sc4j.scr.client.ui.PlayerColorMode;
 import org.fogofwarlabs.sc4j.scr.client.ui.PlayerColorUtils;
 import org.fogofwarlabs.sc4j.scr.client.world.ScrGameView;
 import org.fogofwarlabs.sc4j.scr.content.ScrUnitIds;
@@ -22,17 +23,17 @@ import org.fogofwarlabs.sc4j.scr.render.ui.InterfaceAssets;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
-import java.io.IOException;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.IntUnaryOperator;
 
 /**
  * Builds minimap and map-preview pixels with renderer layers.
- * Renderer terrain samples may be transferred from the previous image; fog and dots are refreshed in their existing order.
- * Terrain indices optionally use the tileset color remap, and remembered buildings are drawn after live units.
- * The on-demand RGBA composition bilinearly samples fog; it does not implement a separate blur pass.
+ * Renderer terrain samples may be transferred from the previous image; fog and dots are filled again for every image.
+ * Terrain indices optionally use the tileset colour remap, and remembered buildings are drawn after live units.
+ * The on-demand RGBA composition samples the fog bilinearly.
  */
 public final class MinimapImage {
     /**
@@ -94,11 +95,6 @@ public final class MinimapImage {
     private static final int MINIMUM_DOT_SIZE = 2;
     private static final int MAXIMUM_BUILDING_DOT_SIZE = 4;
     /**
-     * The Shift+Tab color modes: player colors and team colors.
-     */
-    private static final int PLAYER_COLOR_MODE = 0;
-    private static final int TEAM_COLOR_MODE = 2;
-    /**
      * The sides of a dot that its border extends: left and right, or top and bottom.
      */
     private static final int BORDER_SIDES = 2;
@@ -108,13 +104,13 @@ public final class MinimapImage {
      */
     private static final int @NotNull [] RESOLUTION_SCALES = {1, 2, 4};
     /**
-     * Fog alpha of the renderer (index {@code visible * 2 | explored}; observers {@code 0xda}).
+     * The fog alphas of an unexplored tile (in a replay or observer view {@code 0xDA}) and of an explored tile that is not visible.
      */
     private static final int FOG_UNEXPLORED = 0xFF;
     private static final int FOG_UNEXPLORED_OBSERVER = 0xDA;
     private static final int FOG_EXPLORED = 0xAA;
     /**
-     * The renderer's dot border color.
+     * The renderer's dot border colour.
      */
     private static final int DOT_BORDER = 0x000000FF;
     /**
@@ -132,17 +128,12 @@ public final class MinimapImage {
     private static final int @NotNull [][] SAMPLER_RIGHT = {{40, 1}, {48, 2}, {56, 1}};
 
     /**
-     * The nearest-color targets of the minimap dots (computed per tileset palette).
+     * The nearest-colour targets of the minimap dots (computed per tileset palette).
      */
     private static final int OWN_UNIT_TARGET = 0x00E32B;
     private static final int RESOURCE_TARGET = 0x00FFFF;
     private static final int ALLY_TARGET = 0xFFFF4F;
     private static final int ENEMY_TARGET = 0xCF0000;
-    /**
-     * Team colors indexed by team minus one, with the last entry used for team zero.
-     */
-    private static final int @NotNull [] TEAM_COLORS = {0xF40404FF, 0x0C48CCFF, 0x2CB494FF, 0x88409CFF,
-                                                        0xF88C14FF, 0x703014FF, 0xCCE0D0FF, 0xFCFC38FF};
 
     /**
      * Creates a {@link MinimapImage} instance whose bitmap dimensions, divisor and zoom follow the longer map side.
@@ -202,12 +193,11 @@ public final class MinimapImage {
      * @param view        the game view, whose local vision ({@link LocalVision}) chooses the players shown
      * @param assets      the tileset interface assets
      * @param localPlayer the local player, whose own units a game draws last
-     * @param showTerrain whether terrain is drawn; Tab toggles it off, leaving a transparent bitmap with the dots
+     * @param showTerrain whether terrain and fog are drawn; Tab turns them off and leaves only the dots
      * @return the created {@link MinimapImage} instance
-     * @throws IOException if {@code dark.pcx} cannot be read
      */
-    public static @NotNull MinimapImage build(@NotNull ScrGameView view, @NotNull InterfaceAssets assets, int localPlayer, boolean showTerrain) throws IOException {
-        return build(view, assets, localPlayer, showTerrain, List.of(), 0, new HashMap<>(), false, null);
+    public static @NotNull MinimapImage build(@NotNull ScrGameView view, @NotNull InterfaceAssets assets, int localPlayer, boolean showTerrain) {
+        return build(view, assets, localPlayer, showTerrain, List.of(), PlayerColorMode.PLAYER_COLORS, new HashMap<>(), false, null);
     }
 
     /**
@@ -217,15 +207,13 @@ public final class MinimapImage {
      * @param view        the game view, whose local vision ({@link LocalVision}) chooses the players shown
      * @param assets      the tileset interface assets
      * @param localPlayer the local player, whose own units a game draws last
-     * @param showTerrain whether terrain is drawn
+     * @param showTerrain whether terrain and fog are drawn
      * @param ghosts      the remembered buildings that are not currently seen
-     * @param colorMode   the Shift+Tab color mode: {@code 0} player colors, {@code 1} ally colors (allies yellow, enemies red), {@code 2} team colors
-     * @param blinks      the blinking units by pool index: a count and a palette index; each dot pass decrements the count and
-     *                    removes finished entries
-     * @param blinkPhase  the {@code 200} ms blink phase
+     * @param colorMode   the player colour mode ({@link PlayerColorMode#getMode})
+     * @param blinks      the blinking units by pool slot: a count and a palette index; each dot pass decrements the count and removes finished entries
+     * @param blinkPhase  whether the {@code 200} ms blink phase is on
      * @param previous    the previous image of the same view, whose terrain samples are kept for unchanged tiles, or {@code null}
      * @return the created {@link MinimapImage} instance
-     * @throws IOException if {@code dark.pcx} cannot be read
      */
     public static @NotNull MinimapImage build(@NotNull ScrGameView view,
                                               @NotNull InterfaceAssets assets,
@@ -234,7 +222,7 @@ public final class MinimapImage {
                                               @NotNull List<RememberedBuildings.Ghost> ghosts,
                                               int colorMode,
                                               @NotNull Map<Integer, int[]> blinks, boolean blinkPhase,
-                                              @Nullable MinimapImage previous) throws IOException {
+                                              @Nullable MinimapImage previous) {
         GameMap map = view.getMap();
         LocalVision vision = view.getLocalVision();
         boolean replayOrObserver = vision.isReplayOrObserver();
@@ -248,8 +236,7 @@ public final class MinimapImage {
         boolean sameCanvas = previous != null && previous.scale == image.scale && previous.mapWidth == image.mapWidth &&
                              previous.mapHeight == image.mapHeight;
 
-        // The renderer clears its dot layer and refills it on every refresh; the canvas passes to the new image instead of being allocated again (the
-        // previous image is replaced by this one).
+        // The renderer clears its dot layer and refills it on every refresh; the canvas of the previous image passes to the new image.
         if (sameCanvas && previous.dotLayer != null) {
             image.dotLayer    = previous.dotLayer;
             previous.dotLayer = null;
@@ -270,7 +257,7 @@ public final class MinimapImage {
         // The terrain and creep layers keep their texels while the terrain is not dirty; the fog layer (one texel per tile) is filled again
         // on every refresh.
         if (showTerrain) {
-            image.updateTerrain(map, assets, previous);
+            image.updateTerrain(map, view.createTileReader(), assets, previous);
 
             int[] fog = sameCanvas && previous.fogLayer != null ? previous.fogLayer : new int[map.getWidth() * map.getHeight()];
             int viewMask = vision.getViewMask();
@@ -307,21 +294,21 @@ public final class MinimapImage {
     }
 
     /**
-     * Creates a {@link MinimapImage} instance of an opaque map preview for the supported map sizes, using terrain sampler {@code 0}
-     * without color remapping.
-     * Invalid tile groups use the fallback tile; resource dots and owner dots use their existing palette selection.
+     * Creates a {@link MinimapImage} instance of an opaque map preview, {@link #getTextureWidth} by {@link #getTextureHeight}, using terrain
+     * sampler {@code 0} without colour remapping. Invalid tile groups use the fallback tile.
+     * <p>
+     * A preview needs a longer map side of {@code 64}, {@code 96}, {@code 128}, {@code 192} or {@code 256} tiles.
      *
-     * @param mapWidth        the map width in tiles
-     * @param mapHeight       the map height in tiles
-     * @param tileIdentifiers the raw MTXM words, row-major, {@code mapWidth * mapHeight} of them
-     * @param units           the preview units of the map-list reader
-     * @param unitTypes       {@code units.dat}, for the placement boxes
-     * @param assets          the interface assets of the map's tileset
-     * @return the created {@link MinimapImage} instance ({@link #getTextureWidth} by {@link #getTextureHeight}, opaque), or {@code null} when the
-     * longer side is not {@code 64}, {@code 96}, {@code 128}, {@code 192} or {@code 256} tiles (no image)
+     * @param mapWidth  the map width in tiles
+     * @param mapHeight the map height in tiles
+     * @param tileIds   the raw {@code MTXM} tile words, row-major, {@code mapWidth * mapHeight} of them
+     * @param units     the preview units of the map-list reader
+     * @param unitTypes {@code units.dat}, for the placement boxes
+     * @param assets    the interface assets of the map's tileset
+     * @return the created {@link MinimapImage} instance, or {@code null} for an unsupported map size
      */
     public static @Nullable MinimapImage buildPreview(int mapWidth, int mapHeight,
-                                                      short @NotNull [] tileIdentifiers,
+                                                      short @NotNull [] tileIds,
                                                       @NotNull List<MinimapPreviewUnit> units,
                                                       @NotNull ScrUnitTypeView unitTypes,
                                                       @NotNull InterfaceAssets assets) {
@@ -339,8 +326,8 @@ public final class MinimapImage {
         int groups = assets.getTileGroupCount();
         int[] tiles = new int[mapWidth * mapHeight];
 
-        for (int tile = 0; tile < tiles.length && tile < tileIdentifiers.length; tile++) {
-            int word = Short.toUnsignedInt(tileIdentifiers[tile]);
+        for (int tile = 0; tile < tiles.length && tile < tileIds.length; tile++) {
+            int word = Short.toUnsignedInt(tileIds[tile]);
 
             tiles[tile] = TerrainTileset.getGroupIndex(word) >= groups ? FALLBACK_TILE : word;
         }
@@ -397,8 +384,9 @@ public final class MinimapImage {
     }
 
     /**
-     * Samples one terrain color using a single pixel, an unweighted minitile mean or the weighted pixel tables.
-     * The weighted route retains its minitile-index test when choosing the neighboring samples and truncates channel averages.
+     * Samples one terrain colour using a single pixel, an unweighted minitile mean or the weighted pixel tables.
+     * The weighted sampler takes its neighboring samples from the next minitile for minitiles below {@code 3}, otherwise from the megatile to the
+     * right, and truncates channel averages.
      *
      * @param assets   the tileset interface assets
      * @param sampler  the terrain sampling mode
@@ -406,7 +394,7 @@ public final class MinimapImage {
      * @param megatile the megatile of the sampled tile
      * @param right    the megatile of the tile to the right, or {@code 0}
      * @param minitile the sampled minitile of the megatile
-     * @return the packed opaque {@code 0xRRGGBBAA} color
+     * @return the packed opaque {@code 0xRRGGBBAA} colour
      */
     private static int sampleTerrainColor(@NotNull InterfaceAssets assets, int sampler, boolean remap, int megatile, int right, int minitile) {
         if (sampler == SINGLE_PIXEL_SAMPLER) {
@@ -458,52 +446,41 @@ public final class MinimapImage {
     }
 
     /**
-     * Gets a palette color after an optional minimap remap.
+     * Gets a palette colour after an optional minimap remap.
      *
      * @param assets the tileset interface assets
      * @param remap  whether palette indices are remapped
      * @param index  the palette or storage index
-     * @return the palette color
+     * @return the palette colour
      */
     private static int getPaletteColor(@NotNull InterfaceAssets assets, boolean remap, int index) {
         return assets.getPaletteColor(remap ? assets.getMinimapRemapIndex(index) : index);
     }
 
     /**
-     * Returns the team color in team mode, otherwise the color the player is shown in ({@link PlayerColorUtils#getPlayerColor}).
+     * Returns the team colour in {@link PlayerColorMode#ALLY_COLORS}, otherwise the colour the player is shown in
+     * ({@link PlayerColorUtils#getPlayerColor}).
      *
      * @param view      the game view
      * @param assets    the tileset interface assets
      * @param player    the player slot
-     * @param colorMode the Shift+Tab color mode
-     * @return the packed {@code 0xRRGGBBAA} color
+     * @param colorMode the player colour mode ({@link PlayerColorMode#getMode})
+     * @return the packed {@code 0xRRGGBBAA} colour
      */
     public static int getPlayerColor(@NotNull ScrGameView view, @NotNull InterfaceAssets assets, int player, int colorMode) {
-        if (colorMode == TEAM_COLOR_MODE) {
-            return getTeamColor(player < PlayerTable.PLAYER_SLOTS ? view.getPlayerTable().getPlayer(player) : null);
+        if (colorMode == PlayerColorMode.ALLY_COLORS) {
+            return PlayerColorUtils.getTeamColor(player < PlayerTable.PLAYER_SLOTS ? view.getPlayerTable().getPlayer(player) : null);
         }
 
         return PlayerColorUtils.getPlayerColor(view.getPlayerTable(), assets, player);
     }
 
     /**
-     * Returns the team color of a player: the color of its team, or the last color for team {@code 0} and a missing player.
-     *
-     * @param player the player, or {@code null}
-     * @return the packed opaque {@code 0xRRGGBBAA} color
-     */
-    private static int getTeamColor(@Nullable Player player) {
-        int team = player != null ? player.getTeam() : 0;
-
-        return TEAM_COLORS[team == 0 ? TEAM_COLORS.length - 1 : Math.clamp(team - 1, 0, TEAM_COLORS.length - 1)];
-    }
-
-    /**
-     * Writes a packed {@code 0xRRGGBBAA} color as four RGBA bytes.
+     * Writes a packed {@code 0xRRGGBBAA} colour as four RGBA bytes.
      *
      * @param rgba   the RGBA bytes
      * @param offset the offset of the pixel's first byte
-     * @param color  the packed color
+     * @param color  the packed colour
      */
     private static void writeRgba(byte @NotNull [] rgba, int offset, int color) {
         rgba[offset]                          = (byte) (color >>> RED_SHIFT);
@@ -514,15 +491,18 @@ public final class MinimapImage {
 
     private final int mapWidth;
     private final int mapHeight;
+
     private final int width;
     private final int height;
     private final int divisor;
     private final int zoom;
+
     private final int scale;
     private final int textureWidth;
     private final int textureHeight;
 
     private byte @Nullable [] rgba;
+
     private int @Nullable [] dotLayer;
     /**
      * The canvas rows this pass drew dots in ({@code dotTop > dotBottom}: none).
@@ -541,13 +521,14 @@ public final class MinimapImage {
      */
     private boolean terrainChanged;
     /**
-     * The fog layer: one texel per tile, black with the fog alpha ({@code 0x000000AA}), or {@code null} without terrain.
+     * The fog layer: one texel per tile, black with the tile's fog alpha, or {@code null} without terrain.
      */
     private int @Nullable [] fogLayer;
     /**
-     * Whether the terrain is drawn (Tab off clears it).
+     * Whether the terrain and fog are drawn (Tab turns them off).
      */
     private boolean terrainShown;
+
     private int @Nullable [] baseTiles;
     private int @Nullable [] liveTiles;
     private @Nullable InterfaceAssets terrainAssets;
@@ -556,8 +537,9 @@ public final class MinimapImage {
     private @NotNull Map<Integer, int[]> blinks;
     private boolean blinkPhase;
     private int localPlayer;
+
     /**
-     * The nearest palette colors of the own-unit and resource dots of the current pass.
+     * The nearest palette colours of the own-unit and resource dots of the current pass.
      */
     private int ownUnitColor;
     private int resourceColor;
@@ -574,17 +556,20 @@ public final class MinimapImage {
      * @param scale     the renderer pixels per tile
      */
     private MinimapImage(int mapWidth, int mapHeight, int width, int height, int divisor, int zoom, int scale) {
-        this.mapWidth      = mapWidth;
-        this.mapHeight     = mapHeight;
-        this.width         = width;
-        this.height        = height;
-        this.divisor       = divisor;
-        this.zoom          = zoom;
+        this.mapWidth  = mapWidth;
+        this.mapHeight = mapHeight;
+
+        this.width   = width;
+        this.height  = height;
+        this.divisor = divisor;
+        this.zoom    = zoom;
+
         this.scale         = scale;
         this.textureWidth  = mapWidth * scale;
         this.textureHeight = mapHeight * scale;
 
-        this.rgba          = null;
+        this.rgba = null;
+
         this.dotLayer      = null;
         this.dotTop        = Integer.MAX_VALUE;
         this.dotBottom     = -1;
@@ -595,14 +580,16 @@ public final class MinimapImage {
         this.terrainChanged = false;
         this.fogLayer       = null;
         this.terrainShown   = false;
-        this.baseTiles      = null;
-        this.liveTiles      = null;
-        this.terrainAssets  = null;
 
-        this.colorMode     = PLAYER_COLOR_MODE;
-        this.blinks        = new HashMap<>();
-        this.blinkPhase    = false;
-        this.localPlayer   = 0;
+        this.baseTiles     = null;
+        this.liveTiles     = null;
+        this.terrainAssets = null;
+
+        this.colorMode   = PlayerColorMode.PLAYER_COLORS;
+        this.blinks      = new HashMap<>();
+        this.blinkPhase  = false;
+        this.localPlayer = 0;
+
         this.ownUnitColor  = 0;
         this.resourceColor = 0;
     }
@@ -657,8 +644,7 @@ public final class MinimapImage {
     }
 
     /**
-     * @return the terrain layer of the renderer path (with creep): the canvas texels as {@code 0xRRGGBBAA}, or {@code null} while the terrain is
-     * hidden or without a terrain layer
+     * @return the terrain layer of the renderer path (with creep): the canvas texels as {@code 0xRRGGBBAA}, or {@code null} while the terrain is hidden or without a terrain layer
      */
     public int @Nullable [] getTerrainLayer() {
         return this.terrainShown ? this.terrainLayer : null;
@@ -672,24 +658,24 @@ public final class MinimapImage {
     }
 
     /**
-     * @return the fog layer of the renderer path: {@link #getMapWidth} by {@link #getMapHeight} texels of black with the fog alpha, as
-     * {@code 0xRRGGBBAA}, filtered linearly when drawn; {@code null} while the terrain is hidden
+     * Returns the fog layer of the renderer path: {@link #getMapWidth} by {@link #getMapHeight} texels of black with the fog alpha, as
+     * {@code 0xRRGGBBAA}, filtered linearly when drawn.
+     *
+     * @return the fog layer, or {@code null} while the terrain is hidden
      */
     public int @Nullable [] getFogLayer() {
         return this.terrainShown ? this.fogLayer : null;
     }
 
     /**
-     * @return the dot layer of the renderer path: the canvas texels as {@code 0xRRGGBBAA}, {@code 0} where no dot is, or {@code null} once a
-     * later image took the layer over
+     * @return the dot layer of the renderer path: the canvas texels as {@code 0xRRGGBBAA}, {@code 0} where no dot is, or {@code null} once a later image took the layer over
      */
     public int @Nullable [] getDotLayer() {
         return this.dotLayer;
     }
 
     /**
-     * @return the first canvas row of the dot layer that changed since the previous image (rows drawn now or cleared from it), or {@code -1}
-     * when none changed
+     * @return the first canvas row of the dot layer that changed since the previous image (rows drawn now or cleared from it), or {@code -1} when none changed
      */
     public int getChangedDotTop() {
         int top = Math.min(this.dotTop, this.clearedTop);
@@ -753,18 +739,20 @@ public final class MinimapImage {
     /**
      * Updates changed terrain samples and transfers compatible previous terrain storage.
      *
-     * @param map      the tile identifiers
+     * @param map      the map, whose overlay tiles the samples show first
+     * @param tileIds  the tile ids of the game's terrain by row-major tile index ({@link ScrGameView#createTileReader})
      * @param assets   the tileset assets
-     * @param previous the previous view, or {@code null}
+     * @param previous the previous image, or {@code null}
      */
-    private void updateTerrain(@NotNull GameMap map, @NotNull InterfaceAssets assets, @Nullable MinimapImage previous) {
+    private void updateTerrain(@NotNull GameMap map, @NotNull IntUnaryOperator tileIds,
+                               @NotNull InterfaceAssets assets, @Nullable MinimapImage previous) {
         int[] base = new int[map.getWidth() * map.getHeight()];
         int[] live = new int[base.length];
 
         for (int tile = 0; tile < base.length; tile++) {
-            live[tile] = map.getTileIdentifier(tile);
+            live[tile] = tileIds.applyAsInt(tile);
 
-            int retained = map.hasOverlayTiles() ? map.getOverlayTileIdentifier(tile) : 0;
+            int retained = map.hasOverlayTiles() ? map.getOverlayTileId(tile) : 0;
 
             base[tile] = retained != 0 ? retained : live[tile];
         }
@@ -773,8 +761,7 @@ public final class MinimapImage {
 
         if (previous != null && previous.terrainLayer != null && previous.terrainAssets == assets && previous.scale == this.scale &&
             previous.mapWidth == this.mapWidth && previous.mapHeight == this.mapHeight) {
-            // Only tiles whose own or right neighbor's identifiers changed are sampled again. The layer passes to the new image (the previous one is
-            // replaced by it).
+            // Only tiles whose own or right neighbor's IDs changed are sampled again. The layer of the previous image passes to the new image.
             terrain               = previous.terrainLayer;
             previous.terrainLayer = null;
 
@@ -800,12 +787,12 @@ public final class MinimapImage {
     }
 
     /**
-     * Samples the renderer terrain at the current pixels-per-tile scale.
-     * Live tiles replace base megatiles for creep; compatible previous layers are updated only where relevant tile identifiers changed.
+     * Samples the renderer terrain of every tile at the current pixels-per-tile scale.
+     * A live tile whose megatile differs from the base tile (creep) replaces it.
      *
      * @param assets  the tileset interface assets
-     * @param base    the base tile identifiers
-     * @param live    the live tile identifiers, or {@code null}
+     * @param base    the base tile IDs
+     * @param live    the live tile IDs, or {@code null}
      * @param sampler the terrain sampling mode
      * @param remap   whether palette indices are remapped
      * @return the canvas texels as {@code 0xRRGGBBAA}
@@ -828,8 +815,8 @@ public final class MinimapImage {
      * Samples one source tile into its scaled destination rectangle.
      *
      * @param assets  the tileset interface assets
-     * @param base    the base tile identifiers
-     * @param live    the live tile identifiers, or {@code null}
+     * @param base    the base tile IDs
+     * @param live    the live tile IDs, or {@code null}
      * @param canvas  the destination pixels
      * @param sampler the terrain sampling mode
      * @param remap   whether palette indices are remapped
@@ -919,7 +906,7 @@ public final class MinimapImage {
     }
 
     /**
-     * Groups drawable units by owner and draws the local player last.
+     * Groups drawable units by owner and draws their dots; a game draws the local player last.
      *
      * @param view        the game view
      * @param assets      the tileset interface assets
@@ -983,7 +970,7 @@ public final class MinimapImage {
             sorted[fill[owners[entry]]++] = indices[entry];
         }
 
-        // The nearest palette entries of the fixed dot colors, searched once per pass.
+        // The nearest palette entries of the fixed dot colours, searched once per pass.
         this.ownUnitColor  = assets.getNearestPaletteColor(OWN_UNIT_TARGET);
         this.resourceColor = assets.getNearestPaletteColor(RESOURCE_TARGET);
 
@@ -1017,7 +1004,7 @@ public final class MinimapImage {
      * @param assets     the tileset interface assets
      * @param units      the unit type definitions
      * @param pool       the unit pool
-     * @param sorted     the owner-sorted pool indices
+     * @param sorted     the owner-sorted pool slots
      * @param from       the first index in the owner range
      * @param to         the index after the owner range
      * @param owner      the owning player
@@ -1059,7 +1046,7 @@ public final class MinimapImage {
             int dotColor;
 
             if (localBlock) {
-                // The local player's own units: nearest RGB(0,227,43), palette index 117; a blinking unit takes its blink color in the on phase.
+                // The local player's own units: nearest RGB(0,227,43); a blinking unit takes its blink colour in the on phase.
                 dotColor = this.ownUnitColor;
 
                 int[] blink = this.blinks.get(index);
@@ -1073,9 +1060,8 @@ public final class MinimapImage {
                         this.blinks.remove(index);
                     }
                 }
-            } else if (owner >= PlayerTable.PLAYABLE_PLAYER_SLOTS &&
-                       (units.isMineralField(type) || type == ScrUnitIds.RESOURCE_VESPENE_GEYSER)) {
-                // Neutral mineral fields and geysers: nearest RGB(0,255,255), palette index 128.
+            } else if (owner >= PlayerTable.PLAYABLE_PLAYER_SLOTS && (units.isMineralField(type) || type == ScrUnitIds.RESOURCE_VESPENE_GEYSER)) {
+                // Neutral mineral fields and geysers: nearest RGB(0,255,255).
                 dotColor = this.resourceColor;
             } else {
                 if (!ownerColorKnown) {
@@ -1131,19 +1117,19 @@ public final class MinimapImage {
 
 
     /**
-     * Chooses the live player minimap color in player mode ({@link PlayerColorRows#getMinimapPlayerColor}), a team color in replay modes, or the
-     * alliance color during play.
+     * Chooses the player minimap colour in player mode ({@link PlayerColorRows#getMinimapPlayerColor}), otherwise a team colour in a replay or
+     * observer view, or the ally or enemy colour during play.
      *
      * @param view   the game view
      * @param assets the tileset interface assets
      * @param owner  the owning player
      * @param replay whether replay vision rules apply
-     * @return the packed {@code 0xRRGGBBAA} color
+     * @return the packed {@code 0xRRGGBBAA} colour
      */
     private int getOwnerColor(@NotNull ScrGameView view, @NotNull InterfaceAssets assets, int owner, boolean replay) {
         Player player = owner < PlayerTable.PLAYER_SLOTS ? view.getPlayerTable().getPlayer(owner) : null;
 
-        if (this.colorMode == PLAYER_COLOR_MODE) {
+        if (this.colorMode == PlayerColorMode.PLAYER_COLORS) {
             PlayerColorRows rows = owner < PlayerTable.PLAYER_SLOTS ? view.getPlayerTable().getPlayerColorRows() : null;
 
             if (rows != null) {
@@ -1154,7 +1140,7 @@ public final class MinimapImage {
         }
 
         if (replay) {
-            return getTeamColor(player);
+            return PlayerColorUtils.getTeamColor(player);
         }
 
         PlayerRelations relations = view.getPlayerTable().getPlayerRelations();
@@ -1167,12 +1153,12 @@ public final class MinimapImage {
     /**
      * Clips the unit placement rectangle before drawing its minimap dot.
      *
-     * @param spriteX  the map horizontal position
-     * @param spriteY  the map vertical position
+     * @param spriteX  the horizontal position in map pixels
+     * @param spriteY  the vertical position in map pixels
      * @param units    the unit type definitions
-     * @param type     the unit type identifier
+     * @param type     the unit type ID
      * @param building whether the type is a building
-     * @param color    the packed color
+     * @param color    the packed colour
      */
     private void drawRectangle(int spriteX, int spriteY, @NotNull ScrUnitTypeView units, int type, boolean building, int color) {
         int placementWidth = units.getPlacementWidth(type) & PLACEMENT_SIZE_MASK;
@@ -1202,13 +1188,13 @@ public final class MinimapImage {
 
     /**
      * Scales a clipped bitmap rectangle into the dot canvas.
-     * The border is drawn first without replacing matching dot-color pixels, then the dot fills its rectangle.
+     * The border is drawn first without replacing matching dot-colour pixels, then the dot fills its rectangle.
      *
      * @param x      the left bitmap column
      * @param y      the top bitmap row
      * @param width  the width in bitmap pixels
      * @param height the height in bitmap pixels
-     * @param color  the packed color
+     * @param color  the packed colour
      * @throws IllegalStateException if a later image took the dot layer over
      */
     private void drawRendererDot(int x, int y, int width, int height, int color) {

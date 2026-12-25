@@ -19,15 +19,10 @@ final class ObserverStatisticsTest {
     private static final @NotNull String @NotNull [] NAMES = {"Player"};
     private static final @NotNull String COMPUTER_NAME = "Computer";
     private static final int @NotNull [] NO_APM = {};
-    /**
-     * The clock of the first update, and the period of one counting tick.
-     */
-    private static final long FIRST_UPDATE_NANOSECONDS = 1_000_000_000L;
-    private static final long TICK_NANOSECONDS = 20_000_000L;
 
     private static final int MINERALS = 50;
     /**
-     * The shown minerals one tick after {@link #MINERALS} became the target of a count of {@code 0}: {@code 50 / 16 + 1}.
+     * The shown minerals one interface tick after {@link #MINERALS} became the target of a count of {@code 0}: {@code 50 / 16 + 1}.
      */
     private static final int MINERALS_AFTER_ONE_TICK = 4;
     /**
@@ -53,19 +48,19 @@ final class ObserverStatisticsTest {
     private static final int TOTAL_AVAILABLE_SUPPLY = 208;
 
     @Test
-    void update_should_count_resources_from_zero_without_showing_a_negative_count() {
+    void tick_should_count_resources_from_zero_without_showing_a_negative_count() {
         Game game = ResourceGameScenario.createGame(PlayerProgressTestUtils.createUnitAccounting(), TERRAN, MINERALS, GAS_WITH_SIGN_BIT);
         ObserverStatistics statistics = new ObserverStatistics();
 
         statistics.reset(new ScrGameView(game), NAMES, COMPUTER_NAME);
-        statistics.update(FIRST_UPDATE_NANOSECONDS, NO_APM);
+        statistics.update(NO_APM);
 
         ObserverStatistics.Row row = statistics.getRows().getFirst();
 
-        Assertions.assertEquals(0, row.getMinerals());
+        Assertions.assertEquals(0, row.getMinerals(), "an update leaves the counting to the ticks");
         Assertions.assertEquals(0, row.getGas());
 
-        statistics.update(FIRST_UPDATE_NANOSECONDS + TICK_NANOSECONDS, NO_APM);
+        statistics.tick();
 
         Assertions.assertEquals(MINERALS_AFTER_ONE_TICK, row.getMinerals());
         Assertions.assertEquals(0, row.getGas());
@@ -81,7 +76,7 @@ final class ObserverStatisticsTest {
         ResourceGameScenario.setSupply(accounting, TERRAN, USED_SUPPLY, PROVIDED_SUPPLY, SUPPLY_CAP);
 
         statistics.reset(new ScrGameView(game), NAMES, COMPUTER_NAME);
-        statistics.update(FIRST_UPDATE_NANOSECONDS, NO_APM);
+        statistics.update(NO_APM);
 
         ObserverStatistics.Row row = statistics.getRows().getFirst();
 

@@ -1,7 +1,7 @@
 package org.fogofwarlabs.sc4j.scr.data.type.constant;
 
 /**
- * Names units.dat group flags; the three race bits form the race field.
+ * Names {@code units.dat} group flags; the three race bits form the race field.
  */
 public final class UnitGroupFlags {
     /**
@@ -16,6 +16,7 @@ public final class UnitGroupFlags {
      * The Protoss race bit.
      */
     public static final int PROTOSS = 4;
+
     /**
      * The men group bit.
      */

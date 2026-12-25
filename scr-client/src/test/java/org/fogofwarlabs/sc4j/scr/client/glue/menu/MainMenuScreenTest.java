@@ -1,10 +1,10 @@
 package org.fogofwarlabs.sc4j.scr.client.glue.menu;
 
-import org.fogofwarlabs.sc4j.engine.net.beaconlink.LatencyEstimate;
-import org.fogofwarlabs.sc4j.engine.net.beaconlink.LinkAccount;
-import org.fogofwarlabs.sc4j.engine.net.beaconlink.community.PlayerStatus;
-import org.fogofwarlabs.sc4j.engine.net.beaconlink.community.RecordingCommunitySession;
-import org.fogofwarlabs.sc4j.scr.client.configuration.InstallLayout;
+import org.fogofwarlabs.sc4j.beaconlink.api.LinkAccount;
+import org.fogofwarlabs.sc4j.beaconlink.api.community.PlayerStatus;
+import org.fogofwarlabs.sc4j.beaconlink.api.community.RecordingCommunitySession;
+import org.fogofwarlabs.sc4j.net.LatencyEstimate;
+import org.fogofwarlabs.sc4j.scr.client.configuration.ClientLaunchScenario;
 import org.fogofwarlabs.sc4j.scr.client.glue.CharacterFile;
 import org.fogofwarlabs.sc4j.scr.client.glue.GlueCanvas;
 import org.fogofwarlabs.sc4j.scr.client.glue.GlueNavigator;
@@ -73,7 +73,7 @@ final class MainMenuScreenTest {
 
             Assertions.assertFalse(scenario.isPopupOpen(), "no ID is asked for");
 
-            Path character = InstallLayout.of(install).getCharacterDirectory().resolve(account.getId() + CharacterFile.EXTENSION);
+            Path character = ClientLaunchScenario.createLayout(install).getCharacterDirectory().resolve(account.getId() + CharacterFile.EXTENSION);
             CharacterFile read = CharacterFile.read(character);
 
             Assertions.assertTrue(Files.isRegularFile(character), "the campaigns play with the account's character file");

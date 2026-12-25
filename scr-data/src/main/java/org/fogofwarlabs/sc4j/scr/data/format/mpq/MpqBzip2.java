@@ -12,6 +12,7 @@ import java.util.Arrays;
  */
 final class MpqBzip2 {
     private static final int BYTE_MASK = 0xFF;
+
     private static final int BLOCK_MAGIC_HIGH = 0x314159;
     private static final int BLOCK_MAGIC_LOW = 0x265359;
     private static final int END_MAGIC_HIGH = 0x177245;
@@ -20,6 +21,7 @@ final class MpqBzip2 {
      * The bits of each half of a block or end magic.
      */
     private static final int MAGIC_HALF_BITS = 24;
+
     private static final int MAXIMUM_BLOCK_SIZE_DIGIT = 9;
     private static final int BLOCK_UNIT = 100000;
     private static final int ORIGIN_POINTER_BITS = 24;
@@ -39,13 +41,15 @@ final class MpqBzip2 {
      * The alphabet adds two symbols to the used bytes: the second run symbol and the end of block.
      */
     private static final int ALPHABET_EXTRA_SYMBOLS = 2;
+    private static final int MAXIMUM_ALPHABET_SIZE = 258;
+
     private static final int GROUP_COUNT_BITS = 3;
     private static final int MAXIMUM_GROUPS = 6;
     private static final int MINIMUM_GROUPS = 2;
     private static final int SELECTOR_COUNT_BITS = 15;
     private static final int MAXIMUM_SELECTORS = 18002;
     private static final int GROUP_SIZE = 50;
-    private static final int MAXIMUM_ALPHABET_SIZE = 258;
+
     private static final int CODE_LENGTH_BITS = 5;
     private static final int MAXIMUM_CODE_LENGTH = 20;
     /**
@@ -53,6 +57,7 @@ final class MpqBzip2 {
      */
     private static final int INITIAL_MINIMUM_CODE_LENGTH = 32;
     private static final int CODE_LENGTH_TABLE_SIZE = 23;
+
     private static final int RUN_A = 0;
     private static final int RUN_B = 1;
     private static final int RUN_B_WEIGHT = 2;
@@ -102,6 +107,21 @@ final class MpqBzip2 {
 
     private static final int @NotNull [] CRC_TABLE = createCrcTable();
 
+    /**
+     * Decompresses the first bzip2 stream of the input.
+     *
+     * @param input    the compressed data after the method mask byte
+     * @param capacity the output capacity
+     * @return the decompressed bytes, or {@code null} if the stream is malformed, truncated or exceeds the capacity
+     */
+    static byte @Nullable [] decompress(byte @NotNull [] input, int capacity) {
+        try {
+            return new MpqBzip2(input, capacity).decodeStream();
+        } catch (IllegalStateException exception) {
+            return null;
+        }
+    }
+
     private static int @NotNull [] createCrcTable() {
         int[] table = new int[BYTE_VALUES];
 
@@ -116,21 +136,6 @@ final class MpqBzip2 {
         }
 
         return table;
-    }
-
-    /**
-     * Decompresses the first bzip2 stream of the input.
-     *
-     * @param input    the compressed data after the method mask byte
-     * @param capacity the output capacity
-     * @return the decompressed bytes, or {@code null} if the stream is malformed, truncated or exceeds the capacity
-     */
-    static byte @Nullable [] decompress(byte @NotNull [] input, int capacity) {
-        try {
-            return new MpqBzip2(input, capacity).decodeStream();
-        } catch (IllegalStateException exception) {
-            return null;
-        }
     }
 
     private static int initializeDecodeTables(int @NotNull [] lengths,

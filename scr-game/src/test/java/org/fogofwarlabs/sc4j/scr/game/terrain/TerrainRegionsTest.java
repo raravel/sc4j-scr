@@ -2,19 +2,23 @@ package org.fogofwarlabs.sc4j.scr.game.terrain;
 
 import org.fogofwarlabs.sc4j.scr.core.test.ExternalInput;
 import org.fogofwarlabs.sc4j.scr.core.test.RequiresInstallation;
+import org.fogofwarlabs.sc4j.scr.core.test.TestWorkUtils;
 import org.fogofwarlabs.sc4j.scr.data.format.casc.CascStorage;
 import org.fogofwarlabs.sc4j.scr.data.format.terrain.TerrainTileset;
 import org.fogofwarlabs.sc4j.scr.game.test.GameTestResources;
+import org.jetbrains.annotations.NotNull;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
 import java.security.MessageDigest;
 import java.util.Arrays;
 import java.util.HexFormat;
 
 /**
- * Checks fresh-map region construction against complete diagnostic storage, the index checks before mutation, the component test of positions
- * outside the tile grid, and the signed centers and unsigned identifiers that captured region fields read back as.
+ * Checks fresh-map region construction against complete diagnostic storage, the index checks before mutation, the state hash of changed regions,
+ * the component test of positions outside the tile grid, and the signed centers and unsigned IDs that captured region fields read back as.
  */
 final class TerrainRegionsTest {
     private static final int MINIATURES_PER_TILE = 16;
@@ -43,6 +47,14 @@ final class TerrainRegionsTest {
     private static final int OFF_MAP_PIXEL = -TerrainTileset.TILE_SIZE;
     private static final int FAR_PIXEL = 50000;
 
+    private static @NotNull ByteBuffer saveRegions(@NotNull TerrainRegions regions) {
+        ByteBuffer saved = ByteBuffer.allocate(TerrainRegions.SAVED_SIZE).order(ByteOrder.LITTLE_ENDIAN);
+
+        regions.writeSaveData(saved);
+
+        return saved;
+    }
+
     @RequiresInstallation
     @Test
     void matches_native_region_construction_cases() throws Exception {
@@ -52,11 +64,11 @@ final class TerrainRegionsTest {
         int[] expectedCounts = {447, 362};
         int[] expectedPartialCounts = {1702, 1337};
 
-        try (CascStorage storage = CascStorage.open(ExternalInput.INSTALLATION.getPath())) {
+        try (CascStorage storage = CascStorage.open(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute())) {
             for (int caseIndex = 0; caseIndex < replayFiles.length; caseIndex++) {
                 ReplayMapScenario replayMap = ReplayMapScenario.load(storage, replayFiles[caseIndex]);
                 TerrainTileset terrain = replayMap.getTerrain();
-                int[] identifiers = replayMap.getTileIdentifiers();
+                int[] ids = replayMap.getTileIds();
                 GameMap map = replayMap.getMap();
                 int width = map.getWidth();
                 int height = map.getHeight();
@@ -65,7 +77,7 @@ final class TerrainRegionsTest {
                 for (int vertical = 0; vertical < height; vertical++) {
                     for (int horizontal = 0; horizontal < width; horizontal++) {
                         for (int miniature = 0; miniature < MINIATURES_PER_TILE; miniature++) {
-                            int flags = terrain.getMiniatureFlags(identifiers[vertical * width + horizontal], miniature);
+                            int flags = terrain.getMiniatureFlags(ids[vertical * width + horizontal], miniature);
                             int gridIndex = (vertical * TerrainRegions.MINI_TILES_PER_ROW + miniature / TerrainRegions.MINI_TILES_PER_ROW) *
                                             TerrainRegions.MINI_GRID_WIDTH +
                                             horizontal * TerrainRegions.MINI_TILES_PER_ROW + miniature % TerrainRegions.MINI_TILES_PER_ROW;
@@ -112,6 +124,7 @@ final class TerrainRegionsTest {
     void terrain_regions_reject_invalid_indices_before_mutation() {
         TerrainRegions regions = TerrainRegionCheck.create().getRegions();
         long original = regions.computeStateHash(STATE_HASH_SEED);
+        ByteBuffer saved = saveRegions(regions);
 
         Assertions.assertThrows(IndexOutOfBoundsException.class, () -> regions.getTerrainType(REGION_CAPACITY));
         Assertions.assertThrows(IndexOutOfBoundsException.class, () -> regions.getComponent(-1));
@@ -120,6 +133,25 @@ final class TerrainRegionsTest {
         Assertions.assertThrows(IndexOutOfBoundsException.class, () -> regions.setPartialTile(TerrainRegionCheck.PARTIAL_COUNT, 1, 2, 3));
         Assertions.assertThrows(IndexOutOfBoundsException.class, () -> regions.getPartialFirstRegion(TerrainRegionCheck.PARTIAL_REGION_BASE - 1));
         Assertions.assertEquals(original, regions.computeStateHash(STATE_HASH_SEED));
+        Assertions.assertEquals(saved, saveRegions(regions));
+    }
+
+    @Test
+    void terrain_regions_hash_a_changed_tile_region_again() {
+        TerrainRegions regions = TerrainRegionCheck.create().getRegions();
+        long original = regions.computeStateHash(STATE_HASH_SEED);
+        int region = regions.getTileRegion(0);
+
+        regions.setTileRegion(0, region + 1);
+
+        long changed = regions.computeStateHash(STATE_HASH_SEED);
+
+        regions.setTileRegion(0, region);
+
+        Assertions.assertNotEquals(original, changed);
+        Assertions.assertEquals(original, regions.computeStateHash(STATE_HASH_SEED));
+        Assertions.assertEquals(TerrainRegionCheck.create().getRegions().computeStateHash(STATE_HASH_SEED + 1),
+                                regions.computeStateHash(STATE_HASH_SEED + 1));
     }
 
     @Test
@@ -138,7 +170,7 @@ final class TerrainRegionsTest {
     }
 
     @Test
-    void captured_region_fields_decode_signed_centers_and_unsigned_identifiers() {
+    void captured_region_fields_decode_signed_centers_and_unsigned_ids() {
         TerrainRegionCheck check = TerrainRegionCheck.create();
         int record = TerrainRegionCheck.NATIVE_REGIONS + CASE_REGION * TerrainRegionCheck.NATIVE_REGION_SIZE;
 

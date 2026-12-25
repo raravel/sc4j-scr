@@ -3,6 +3,7 @@ package org.fogofwarlabs.sc4j.scr.game.movement;
 import org.fogofwarlabs.sc4j.scr.core.LcgRandom;
 import org.fogofwarlabs.sc4j.scr.core.test.ExternalInput;
 import org.fogofwarlabs.sc4j.scr.core.test.RequiresInstallation;
+import org.fogofwarlabs.sc4j.scr.core.test.TestWorkUtils;
 import org.fogofwarlabs.sc4j.scr.game.path.PathPool;
 import org.fogofwarlabs.sc4j.scr.game.path.PathPoolAssert;
 import org.fogofwarlabs.sc4j.scr.game.state.Game;
@@ -28,6 +29,7 @@ import java.io.IOException;
 final class UnitUnstackingTest {
     private static final int CREATION_FRAME = 77;
     private static final int INSTRUCTION_LIMIT = 512;
+
     private static final int ESCAPE_RANDOM_CALL = 50;
     private static final int WAIT_ROLL_MAXIMUM = 31;
     private static final int WAIT_ROLL_LIMIT = 24;
@@ -36,7 +38,7 @@ final class UnitUnstackingTest {
 
     @BeforeAll
     static void loadGameData() throws IOException {
-        gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath());
+        gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute());
     }
 
     @AfterAll
@@ -98,7 +100,6 @@ final class UnitUnstackingTest {
 
         Assertions.assertNotNull(spatialIndex);
         Assertions.assertNotNull(gameData);
-
         Assertions.assertNull(spatialIndex.findMovementBlocker(game.getHooks().getCollisionRules(), unit, gameData.getUnitTypes(),
                                                                unit.getMovementDestinationX(), unit.getMovementDestinationY()));
         Assertions.assertEquals(512, unit.getPositionX());

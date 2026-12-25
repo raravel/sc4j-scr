@@ -25,10 +25,9 @@ final class ClassicTriggerWalkUtils {
      * Returns the classic trigger lists of the context's EUD address space.
      *
      * @param context the trigger context
-     * @return the classic trigger lists, or {@code null} when the extended Deaths operations are not that address space (a
-     * supplied memory model walks the running-trigger lists instead)
+     * @return the classic trigger lists, or {@code null} when the extended Deaths operations are not that address space (a supplied memory model walks the running-trigger lists instead)
      */
-    static @Nullable ClassicTriggerMirror getMirror(@NotNull TriggerContext context) {
+    static @Nullable ClassicTriggerMirror getMirror(@NotNull ScrTriggerContext context) {
         return ExtendedDeathsUtils.getExtendedDeathsOperations(context) instanceof ClassicAddressSpace ? context.triggerMirror : null;
     }
 
@@ -41,7 +40,7 @@ final class ClassicTriggerWalkUtils {
      * @param mirror  the classic trigger lists of the context ({@link #getMirror})
      * @param player  the list owner
      */
-    static void evaluateMirroredPlayer(@NotNull TriggerContext context, @NotNull ClassicTriggerMirror mirror, int player) {
+    static void evaluateMirroredPlayer(@NotNull ScrTriggerContext context, @NotNull ClassicTriggerMirror mirror, int player) {
         ClassicAddressSpace space = (ClassicAddressSpace) ExtendedDeathsUtils.getExtendedDeathsOperations(context);
         int link = mirror.getFirstLink(player);
         int recordIndex = 0;
@@ -56,11 +55,10 @@ final class ClassicTriggerWalkUtils {
             }
 
             if (cache.holds(recordIndex, link)) {
-                // The record that ran at this position from the same link, found without the lookup; the link DWORD after
-                // it lies in its region.
+                // The record that ran at this position from the same link, found without the lookup; the link DWORD after it lies in its region.
                 ClassicRegion region = cache.getRegion(recordIndex);
                 int linkOffset = cache.getLinkOffset(recordIndex);
-                RunningTrigger node = cache.getNode(recordIndex);
+                ScrRunningTrigger node = cache.getNode(recordIndex);
 
                 if (node == null) {
                     RegionRecordRunnerUtils.runRegionRecord(context, region, linkOffset + ClassicTriggerMirror.RECORD_OFFSET, player, recordIndex);
@@ -75,7 +73,7 @@ final class ClassicTriggerWalkUtils {
             }
 
             ClassicRegion region = space.findRegion(link);
-            RunningTrigger node = region == null ? null : ClassicTriggerMirror.getNodeTrigger(region);
+            ScrRunningTrigger node = region == null ? null : ClassicTriggerMirror.getNodeTrigger(region);
             boolean cacheable = region != null && (link & ClassicRegion.DWORD_OFFSET_MASK) == 0 &&
                                 (link & DWORD_MASK) + LINK_PAIR_SIZE <= (region.getBase() & DWORD_MASK) + region.getSize();
 
@@ -89,7 +87,9 @@ final class ClassicTriggerWalkUtils {
                 long recordOffset = region == null ? -1 : (link & DWORD_MASK) - (region.getBase() & DWORD_MASK) + ClassicTriggerMirror.RECORD_OFFSET;
 
                 if (region == null || recordOffset + TriggerRecordCodec.RECORD_SIZE > region.getSize()) {
-                    ScrTriggerSystem.runRecord(context, context.requireFallbackTrigger(), player, recordIndex, null);
+                    ScrRunningTrigger fallback = context.requireFallbackTrigger();
+
+                    ScrTriggerSystem.runRecord(context, fallback, player, recordIndex, null);
                 } else {
                     if (cacheable) {
                         cache.storeRecord(recordIndex, link, region);

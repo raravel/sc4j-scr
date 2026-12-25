@@ -7,10 +7,13 @@ import org.jetbrains.annotations.NotNull;
 import java.io.IOException;
 
 /**
- * Reads per-image frame light positions, colors, radii and intensities while borrowing the source array.
+ * Represents a parsed {@code main.lit}: the light of each image frame with its position, colour, radius and intensity.
+ * <p>
+ * The lights read from the source array without copying it.
  */
 public final class AnimLights {
     private static final int BYTE_MASK = 0xFF;
+
     private static final int TABLE_OFFSET = 12;
     private static final int COUNT_SIZE = 4;
     private static final int OFFSET_SIZE = 4;
@@ -73,11 +76,13 @@ public final class AnimLights {
 
 
     private final byte @NotNull [] data;
+
     private final int @NotNull [] offsets;
     private final int @NotNull [] frameCounts;
 
     private AnimLights(byte @NotNull [] data, int @NotNull [] offsets, int @NotNull [] frameCounts) {
-        this.data        = data;
+        this.data = data;
+
         this.offsets     = offsets;
         this.frameCounts = frameCounts;
     }
@@ -90,7 +95,7 @@ public final class AnimLights {
     }
 
     /**
-     * @param image the image identifier
+     * @param image the image ID
      * @return the number of frame records of the image, {@code 0} without an entry
      */
     public int getFrameCount(int image) {
@@ -98,7 +103,7 @@ public final class AnimLights {
     }
 
     /**
-     * @param image the image identifier
+     * @param image the image ID
      * @param frame the frame index
      * @return {@code true} if the frame has a light, {@code false} otherwise
      */
@@ -107,7 +112,7 @@ public final class AnimLights {
     }
 
     /**
-     * @param image the image identifier
+     * @param image the image ID
      * @param frame the frame index
      * @return the light's horizontal canvas position
      */
@@ -116,7 +121,7 @@ public final class AnimLights {
     }
 
     /**
-     * @param image the image identifier
+     * @param image the image ID
      * @param frame the frame index
      * @return the light's vertical canvas position
      */
@@ -125,9 +130,9 @@ public final class AnimLights {
     }
 
     /**
-     * @param image the image identifier
+     * @param image the image ID
      * @param frame the frame index
-     * @return the packed {@code 0xRRGGBB} light color
+     * @return the packed {@code 0xRRGGBB} light colour
      */
     public int getColor(int image, int frame) {
         int offset = this.offsets[image] + frame * RECORD_SIZE + COLOR_OFFSET;
@@ -138,7 +143,7 @@ public final class AnimLights {
     }
 
     /**
-     * @param image the image identifier
+     * @param image the image ID
      * @param frame the frame index
      * @return the light radius
      */
@@ -147,7 +152,7 @@ public final class AnimLights {
     }
 
     /**
-     * @param image the image identifier
+     * @param image the image ID
      * @param frame the frame index
      * @return the light intensity out of {@code 255}
      */

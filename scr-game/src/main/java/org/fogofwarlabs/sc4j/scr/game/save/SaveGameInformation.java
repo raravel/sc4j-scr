@@ -8,13 +8,13 @@ import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 
 /**
- * Holds the save identity, random state and local lobby and record slots used to match a saved game.
+ * Holds the save ID, the random state and the saving machine's room slot and record slot, used to match a saved game.
  */
 public final class SaveGameInformation {
     /**
-     * The offset of the lobby slot DWORD in the game structure.
+     * The offset of the room slot DWORD in the game structure.
      */
-    private static final int LOBBY_SLOT_OFFSET = 0xC0;
+    private static final int ROOM_SLOT_OFFSET = 0xC0;
 
     /**
      * Creates a {@link SaveGameInformation} instance from saved-game file contents.
@@ -34,51 +34,53 @@ public final class SaveGameInformation {
      * @return the created {@link SaveGameInformation} instance
      */
     public static @NotNull SaveGameInformation read(@NotNull SaveGameFile file) {
-        int lobbySlot = ByteBuffer.wrap(file.getGameStructure()).order(ByteOrder.LITTLE_ENDIAN).getInt(LOBBY_SLOT_OFFSET);
+        int roomSlot = ByteBuffer.wrap(file.getGameStructure()).order(ByteOrder.LITTLE_ENDIAN).getInt(ROOM_SLOT_OFFSET);
 
-        return new SaveGameInformation(file.getSaveGameId(), file.getRandomState(), lobbySlot, file.getRecordSlot());
+        return new SaveGameInformation(file.getSaveGameId(), file.getRandomState(), roomSlot, file.getRecordSlot());
     }
 
 
     private final int saveGameId;
     private final int randomState;
-    private final int lobbySlot;
+
+    private final int roomSlot;
     private final int recordSlot;
 
     /**
      * Creates a {@link SaveGameInformation} instance.
      *
-     * @param saveGameId  the save id, the Save command's time DWORD
-     * @param randomState the generator state at the save
-     * @param lobbySlot   the saving machine's lobby slot, or {@link PlayerSlots#NO_SLOT}
+     * @param saveGameId  the save ID, the Save Game command's time DWORD
+     * @param randomState the random generator state when the game was saved
+     * @param roomSlot    the saving machine's room slot, or {@link PlayerSlots#NO_SLOT}
      * @param recordSlot  the saving machine's own record slot, or {@link PlayerSlots#NO_SLOT}
      */
-    public SaveGameInformation(int saveGameId, int randomState, int lobbySlot, int recordSlot) {
+    public SaveGameInformation(int saveGameId, int randomState, int roomSlot, int recordSlot) {
         this.saveGameId  = saveGameId;
         this.randomState = randomState;
-        this.lobbySlot   = lobbySlot;
-        this.recordSlot  = recordSlot;
+
+        this.roomSlot   = roomSlot;
+        this.recordSlot = recordSlot;
     }
 
     /**
-     * @return the save id, the Save command's time DWORD
+     * @return the save ID, the Save Game command's time DWORD
      */
     public int getSaveGameId() {
         return this.saveGameId;
     }
 
     /**
-     * @return the generator state at the save
+     * @return the random generator state when the game was saved
      */
     public int getRandomState() {
         return this.randomState;
     }
 
     /**
-     * @return the saving machine's lobby slot, or {@link PlayerSlots#NO_SLOT}
+     * @return the saving machine's room slot, or {@link PlayerSlots#NO_SLOT}
      */
-    public int getLobbySlot() {
-        return this.lobbySlot;
+    public int getRoomSlot() {
+        return this.roomSlot;
     }
 
     /**

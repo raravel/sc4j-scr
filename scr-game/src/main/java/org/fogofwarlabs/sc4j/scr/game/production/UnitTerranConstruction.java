@@ -1,9 +1,10 @@
 package org.fogofwarlabs.sc4j.scr.game.production;
 
 import org.fogofwarlabs.sc4j.base.exception.Exceptions;
-import org.fogofwarlabs.sc4j.engine.entity.column.ColumnKey;
-import org.fogofwarlabs.sc4j.engine.entity.column.ColumnReset;
-import org.fogofwarlabs.sc4j.engine.entity.column.IntColumn;
+import org.fogofwarlabs.sc4j.engine.column.ColumnKey;
+import org.fogofwarlabs.sc4j.engine.column.ColumnReset;
+import org.fogofwarlabs.sc4j.engine.column.IntColumn;
+import org.fogofwarlabs.sc4j.engine.movement.MovementSystem;
 import org.fogofwarlabs.sc4j.scr.content.ScrOrderIds;
 import org.fogofwarlabs.sc4j.scr.content.ScrUnitIds;
 import org.fogofwarlabs.sc4j.scr.data.format.terrain.TerrainTileset;
@@ -14,6 +15,7 @@ import org.fogofwarlabs.sc4j.scr.game.movement.FlingyMotionUtils;
 import org.fogofwarlabs.sc4j.scr.game.movement.MovementCollision;
 import org.fogofwarlabs.sc4j.scr.game.player.Player;
 import org.fogofwarlabs.sc4j.scr.game.player.PlayerRelations;
+import org.fogofwarlabs.sc4j.scr.game.presentation.LocalInterfaceMode;
 import org.fogofwarlabs.sc4j.scr.game.presentation.NotificationEvents;
 import org.fogofwarlabs.sc4j.scr.game.sprite.Sprite;
 import org.fogofwarlabs.sc4j.scr.game.sprite.script.IscriptExecutor;
@@ -175,13 +177,13 @@ public final class UnitTerranConstruction {
     }
 
     /**
-     * Selects construction resumption, repair or transport entry for an SCV right-click target.
+     * Selects construction resumption, repair or transport entry for an SCV right-click target: {@link ScrOrderIds#CONSTRUCTING_BUILDING} for an
+     * own incomplete Terran building without an active builder, {@link ScrOrderIds#REPAIR} for a damaged completed allied Terran mechanical unit,
+     * {@code 0} for a transport the SCV may enter, or {@code -1} for the ordinary movement action.
      *
      * @param worker the selected SCV
      * @param target the clicked unit
-     * @return {@link ScrOrderIds#CONSTRUCTING_BUILDING} to resume an own incomplete Terran building without an active builder,
-     * {@link ScrOrderIds#REPAIR} to repair a damaged completed allied Terran mechanical unit, {@code 0} for a transport the SCV may enter,
-     * or {@code -1} to fall back to the ordinary movement action
+     * @return the order, {@code 0} to enter a transport or {@code -1} for the ordinary movement action
      * @throws UnsupportedOperationException if player alliances are missing
      * @throws NullPointerException          if the world was built without game data
      */
@@ -217,7 +219,7 @@ public final class UnitTerranConstruction {
 
         if (((units.getFlags(targetType) & UnitTypeFlags.BUILDING) != 0 || !canEnter) && terran &&
             (units.getFlags(targetType) & UnitTypeFlags.MECHANICAL) != 0 && (targetStatus & UnitStatusFlags.COMPLETED) != 0 &&
-            target.getHitPoints() < units.getHitPoints(targetType)) {
+            target.getHitPoints() < this.game.getUnitHealth().getMaximumHitPoints(target)) {
             return ScrOrderIds.REPAIR;
         }
 
@@ -228,7 +230,8 @@ public final class UnitTerranConstruction {
      * Moves the SCV to the site, charges construction costs and creates the incomplete building.
      * <p>
      * The cost is charged only when the SCV can move, is within {@code 128} pixels of the site, and supply, resources and placement permit the
-     * building. The SCV clears its ground-unit flag, raises sprite elevation and continues with {@link ScrOrderIds#CONSTRUCTING_BUILDING}.
+     * building. The SCV clears its ground-unit flag, raises sprite elevation and continues with {@link ScrOrderIds#CONSTRUCTING_BUILDING}; then the
+     * local building placement is checked again ({@link LocalInterfaceMode#recheckPlacement}).
      *
      * @param builder          the SCV executing {@link ScrOrderIds#PLACE_BUILDING}
      * @param instructionLimit the order, creation, ownership, morph and image budget
@@ -257,15 +260,15 @@ public final class UnitTerranConstruction {
             int positionX = (short) builder.getOrderTargetX();
             int positionY = (short) builder.getOrderTargetY();
 
-            this.game.getEngineGame().getMovement().setDestination(builder, positionX, positionY);
-            builder.setDirectionTargetX(positionX);
-            builder.setDirectionTargetY(positionY);
-            builder.setPrimaryOrderState(PLACE_STATE_MOVING);
+            // A move that starts a computer transport pickup keeps the start state.
+            if (this.game.getUnitPointMovement().moveToPoint(builder, positionX, positionY)) {
+                builder.setPrimaryOrderState(PLACE_STATE_MOVING);
+            }
 
             return;
         }
 
-        if (phase != PLACE_STATE_MOVING || !this.game.getEngineGame().getMovement().isAtDestination(builder)) {
+        if (phase != PLACE_STATE_MOVING || !this.game.getEngineGame().getSystem(MovementSystem.KEY).isAtDestination(builder)) {
             return;
         }
 
@@ -280,7 +283,7 @@ public final class UnitTerranConstruction {
             return;
         }
 
-        // Canceling training while the SCV walks can leave an empty queue slot (228); it is not checked, and the site builds a unit of that type.
+        // An empty queue slot (228) is not checked: the site builds a unit of that type.
         int buildType = UnitQueries.getQueuedType(builder);
 
         // The cost and supply test shows its error; a blocked site shows "You can't build there.".
@@ -347,6 +350,9 @@ public final class UnitTerranConstruction {
         builder.setPrimaryOrder(ScrOrderIds.CONSTRUCTING_BUILDING);
         builder.setPrimaryOrderState(CONSTRUCT_STATE_ENTERING);
         builder.setOrderTargetUnit(building);
+
+        // A constructing builder may no longer take the local player's building placement.
+        this.game.getInterfaceLink().getLocalInterfaceMode().recheckPlacement();
         this.game.getOrders().issueUntargeted(building, ScrOrderIds.INCOMPLETE_BUILDING, instructionLimit);
         this.game.getComputerUnits().notifyCreated(builder, building, instructionLimit);
     }
@@ -359,7 +365,7 @@ public final class UnitTerranConstruction {
      * frames. From state {@code 4} on, every frame resumes the building. A completed or lost target ends the order; a completed Refinery sends the
      * SCV to harvest gas.
      * <p>
-     * Pickup changes are kept before an early return.
+     * A move that starts a computer transport pickup keeps the order state and skips the building work of the frame.
      *
      * @param builder          the SCV executing {@link ScrOrderIds#CONSTRUCTING_BUILDING}
      * @param instructionLimit the order, animation and construction budget
@@ -390,7 +396,7 @@ public final class UnitTerranConstruction {
                 builder.setPrimaryOrderState(CONSTRUCT_STATE_APPROACHING);
             }
 
-            if (this.game.getEngineGame().getMovement().isAtDestination(builder)) {
+            if (this.game.getEngineGame().getSystem(MovementSystem.KEY).isAtDestination(builder)) {
                 Unit connected = target.getParentUnit();
 
                 if ((builder.getStatus() & UnitStatusFlags.IMMOVABLE) != 0 ||
@@ -401,15 +407,19 @@ public final class UnitTerranConstruction {
                     builder.setStatus(builder.getStatus() & ~UnitStatusFlags.GROUND_UNIT);
                     builder.requireSprite().setElevationLevel(units.getElevationLevel(builder.getUnitId()) + 1);
                     this.game.getOrders().queueReplacingSameOrders(builder, ScrOrderIds.RESET_COLLISION, null, 0, 0, ScrUnitIds.NONE);
-                    this.game.getOrders().queueReplacingSameOrders(builder, units.getReturnToIdleOrder(builder.getUnitId()), null, 0, 0, ScrUnitIds.NONE);
-                    this.game.getEngineGame().getMovement().setDestination(builder, targetSprite.getX(), targetSprite.getY());
-                    builder.setDirectionTargetX(targetSprite.getX());
-                    builder.setDirectionTargetY(targetSprite.getY());
-                    builder.setPrimaryOrderState(CONSTRUCT_STATE_ENTERING);
+                    this.game.getOrders().queueReplacingSameOrders(builder,
+                                                                   units.getReturnToIdleOrder(builder.getUnitId()),
+                                                                   null,
+                                                                   0, 0,
+                                                                   ScrUnitIds.NONE);
+
+                    if (this.game.getUnitPointMovement().moveToPoint(builder, targetSprite.getX(), targetSprite.getY())) {
+                        builder.setPrimaryOrderState(CONSTRUCT_STATE_ENTERING);
+                    }
                 }
             }
         } else if (phase == CONSTRUCT_STATE_ENTERING) {
-            if (this.game.getEngineGame().getMovement().isAtDestination(builder)) {
+            if (this.game.getEngineGame().getSystem(MovementSystem.KEY).isAtDestination(builder)) {
                 builder.setPrimaryOrderState(CONSTRUCT_STATE_PICKING);
             }
         } else if (phase == CONSTRUCT_STATE_PICKING) {
@@ -444,11 +454,13 @@ public final class UnitTerranConstruction {
                 positionY = position >> SECOND_WORD_SHIFT;
             }
 
-            this.game.getEngineGame().getMovement().setDestination(builder, positionX, positionY);
-            builder.setDirectionTargetX(positionX);
-            builder.setDirectionTargetY(positionY);
             builder.setOrderTargetX(positionX);
             builder.setOrderTargetY(positionY);
+
+            if (!this.game.getUnitPointMovement().moveToPoint(builder, positionX, positionY)) {
+                return;
+            }
+
             builder.setPrimaryOrderState(CONSTRUCT_STATE_MOVING);
         } else if (phase == CONSTRUCT_STATE_MOVING) {
             builder.setPrimaryOrderState(CONSTRUCT_STATE_ARRIVING);
@@ -459,7 +471,7 @@ public final class UnitTerranConstruction {
                                                               0, (targetY << FIXED_POINT_SHIFT) - builder.getFixedPositionY()) >> FIXED_POINT_SHIFT;
 
             if (distance <= CONSTRUCTION_POINT_REACH) {
-                this.game.getEngineGame().getMovement().stop(builder);
+                this.game.getEngineGame().getSystem(MovementSystem.KEY).stop(builder);
                 builder.setDirectionTargetX(targetSprite.getX());
                 builder.setDirectionTargetY(targetSprite.getY());
 
@@ -495,7 +507,6 @@ public final class UnitTerranConstruction {
             this.resumeBuilding(target, instructionLimit);
 
             if ((target.getStatus() & UnitStatusFlags.COMPLETED) != 0) {
-                // The SCV's work-done notification.
                 this.game.getInterfaceLink().getNotificationEvents().raise(NotificationEvents.Kind.WORK_DONE, builder);
                 this.finishConstructing(builder, target, instructionLimit);
             }
@@ -526,8 +537,8 @@ public final class UnitTerranConstruction {
      * Applies the facing test of the {@link ScrOrderIds#CONSTRUCTING_BUILDING} and {@link ScrOrderIds#REPAIR} facing states: the unit stands on its
      * direction target, or its heading is within the ground weapon's attack angle of it.
      * <p>
-     * A unit without a ground weapon ({@code 130}) reads the {@code weapons.dat} memory past the attack angle column, a {@code 0} alignment gap, and
-     * must face the target exactly unless it already stands at its direction target.
+     * A unit without a ground weapon ({@code 130}) has the attack angle {@code 0} and must face the target exactly unless it already stands at its
+     * direction target.
      *
      * @param unit the facing unit
      * @return {@code true} if the unit faces its direction target, {@code false} otherwise
@@ -559,7 +570,7 @@ public final class UnitTerranConstruction {
      * @throws NullPointerException  if the world was built without game data
      */
     public void updateIncompleteBuilding(@NotNull Unit building, int instructionLimit) {
-        int maximumHitPoints = this.game.requireGameData().getUnitTypes().getHitPoints(building.getUnitId());
+        int maximumHitPoints = this.game.getUnitHealth().getMaximumHitPoints(building);
         int hitPoints = building.getHitPoints();
         Sprite sprite = building.requireSprite();
         int phase = building.getPrimaryOrderState();
@@ -646,14 +657,16 @@ public final class UnitTerranConstruction {
     }
 
     /**
-     * Repairs a damaged completed Terran mechanical unit. Incomplete targets end the repair order.
+     * Repairs a damaged completed Terran mechanical unit. Incomplete targets end the repair order; at the start the SCV resumes the construction of
+     * an incomplete target instead ({@link ScrOrderIds#CONSTRUCTING_BUILDING}), and the local building placement is checked again
+     * ({@link LocalInterfaceMode#recheckPlacement}).
      * <p>
-     * Startup checks resources without charging and ignores the availability result before storing its deciding state and a timer of {@code 0}.
-     * Repair decrements the unsigned WORD timer before testing its old value. An old value of {@code 0} that cannot afford the charge remains
-     * {@code 65535} before the order ends. The selected nonzero price determines the cost rate. The SCV follows the target, faces it and plays its
-     * construction animation within {@code 5} pixels.
+     * At the start the SCV checks the repair cost without charging it, ignores the result, and sets the deciding state and a repair timer of
+     * {@code 0}. Each repair step decrements the unsigned WORD timer and tests its old value: at {@code 0} it charges the next repair price, and a
+     * price the owner cannot pay ends the order with the timer left at {@code 65535}. The lower nonzero cost of the target type sets the price and
+     * the repair time. The SCV follows the target, faces it and plays its construction animation within {@code 5} pixels.
      * <p>
-     * Pickup requests keep their order/queue changes and prevent the ordinary following-state stores.
+     * When a computer transport pickup starts instead of the move to the target, the SCV keeps the order state the pickup set.
      *
      * @param worker           the repairing SCV
      * @param instructionLimit the order, animation and hit point image budget
@@ -670,7 +683,7 @@ public final class UnitTerranConstruction {
         Unit target = worker.getOrderTargetUnit();
         Sprite sprite = worker.requireSprite();
 
-        if (target == null || target.getHitPoints() >= units.getHitPoints(target.getUnitId()) || target.getStasisTimer() != 0 ||
+        if (target == null || target.getHitPoints() >= this.game.getUnitHealth().getMaximumHitPoints(target) || target.getStasisTimer() != 0 ||
             (target.getStatus() & UnitStatusFlags.LOADED) != 0 ||
             (units.getFlags(target.getUnitId()) & UnitTypeFlags.MECHANICAL) == 0 ||
             (target.getStatus() & UnitStatusFlags.COMPLETED) == 0 ||
@@ -713,10 +726,11 @@ public final class UnitTerranConstruction {
                 worker.setPrimaryOrderState(REPAIR_STATE_FOLLOWING);
             } else {
                 this.game.getOrders().issue(worker, ScrOrderIds.CONSTRUCTING_BUILDING, target, 0, 0, ScrUnitIds.NONE, false, instructionLimit);
+                this.game.getInterfaceLink().getLocalInterfaceMode().recheckPlacement();
             }
         } else if (phase == REPAIR_STATE_FOLLOWING) {
-            if (!this.game.getEngineGame().getMovement().isAtDestination(worker)) {
-                this.game.getEngineGame().getCombat().pursueTarget(worker, target, instructionLimit);
+            if (!this.game.getEngineGame().getSystem(MovementSystem.KEY).isAtDestination(worker)) {
+                this.game.getUnitAttack().tryFollowTarget(worker, target, instructionLimit);
             } else if (this.game.getUnitTargetMovement().isTargetInRange(worker, target, REPAIR_RANGE)) {
                 worker.setDirectionTargetX(targetSprite.getX());
                 worker.setDirectionTargetY(targetSprite.getY());
@@ -767,8 +781,6 @@ public final class UnitTerranConstruction {
 
     private void repair(@NotNull Unit worker, @NotNull Unit target, int instructionLimit) {
         ScrUnitTypeView units = this.game.requireGameData().getUnitTypes();
-        int targetType = target.getUnitId();
-
         int timer = worker.getRepairTimer();
 
         worker.setRepairTimer(timer - 1);
@@ -788,7 +800,7 @@ public final class UnitTerranConstruction {
 
         this.game.getUnitHealth().setHitPoints(target, target.getHitPoints() + rate, instructionLimit);
 
-        if (target.getHitPoints() >= units.getHitPoints(targetType)) {
+        if (target.getHitPoints() >= this.game.getUnitHealth().getMaximumHitPoints(target)) {
             this.game.getIscriptExecutor().runSpriteAnimation(worker.requireSprite(),
                                                               worker,
                                                               IscriptExecutor.ANIMATION_WALKING_TO_IDLE,
@@ -820,7 +832,7 @@ public final class UnitTerranConstruction {
         } else {
             int rate = this.game.getUnitBuildTime().getHitPointIncrement(target);
             int denominator = rate * lowestCost;
-            int maximumHitPoints = units.getHitPoints(target.getUnitId());
+            int maximumHitPoints = this.game.getUnitHealth().getMaximumHitPoints(target);
 
             repairTime = maximumHitPoints * REPAIR_HIT_POINT_FACTOR / denominator;
 

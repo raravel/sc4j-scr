@@ -1,7 +1,6 @@
 package org.fogofwarlabs.sc4j.scr.game.replay;
 
 import org.fogofwarlabs.sc4j.scr.content.ScrRaceIds;
-import org.fogofwarlabs.sc4j.scr.core.LcgRandom;
 import org.fogofwarlabs.sc4j.scr.data.format.replay.ReplayFile;
 import org.fogofwarlabs.sc4j.scr.data.format.replay.ReplayHeader;
 import org.fogofwarlabs.sc4j.scr.data.format.replay.ReplaySettings;
@@ -22,8 +21,8 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Checks replay mode initialization, retained random-state inputs, the start of an observer and the local player of replay
- * playback.
+ * Verifies the random draws, music rotation, cheat flags and local player that {@link ReplayInitialization} sets up for replay, live and
+ * observer starts.
  */
 final class ReplayInitializationTest {
     private static final int NO_STORM_ID = -1;
@@ -51,12 +50,6 @@ final class ReplayInitializationTest {
     private static final int ONE_ON_ONE_STARTING_UNITS = 2;
 
     /**
-     * The seed of the established random source and the source it draws from.
-     */
-    private static final int ESTABLISHED_SEED = 0x24681357;
-    private static final int ESTABLISHED_SOURCE = 7;
-
-    /**
      * The runtime random draws of the replay initialization and the random state they leave.
      */
     private static final int RUNTIME_RANDOM_COUNT = 3;
@@ -67,6 +60,7 @@ final class ReplayInitializationTest {
      */
     private static final int NO_CAMPAIGN_MISSION = 0;
     private static final int CAMPAIGN_MISSION = 1;
+
     /**
      * The start-up draws of the two-human fixture header (seed {@code 0}: values 38, 7719, 21238): the first human picked for
      * the music, and the rotation the third value starts.
@@ -79,10 +73,12 @@ final class ReplayInitializationTest {
     private static final int FIRST_ROTATION = 3;
     private static final int SECOND_ROTATION = 0;
     private static final int NO_ROTATION = -1;
+
     /**
-     * The local comparison mask of the first observer slot until its vision starts: the shift keeps the slot's low five bits.
+     * The local comparison mask of the first observer slot before its vision starts.
      */
     private static final int OBSERVER_COMPARISON_MASK = 1;
+
     /**
      * The slot of the live player in the music race fixture.
      */
@@ -96,10 +92,17 @@ final class ReplayInitializationTest {
      * The game type of a Use Map Settings game.
      */
     private static final int USE_MAP_SETTINGS_GAME_TYPE = 10;
+
     /**
      * The frame duration of the fast game speed, in milliseconds.
      */
     private static final int FAST_FRAME_DURATION = 56;
+
+    /**
+     * Every cheat bit of a previous game, and the bits a new game keeps of them: Ophelia, Noglues and bit 27.
+     */
+    private static final int EVERY_CHEAT_FLAG = 0xFFFFFFFF;
+    private static final int KEPT_CHEAT_FLAGS = 0x28000200;
 
     /**
      * Creates a {@link ReplayHeader} instance with the given player types and issuer identities.
@@ -129,6 +132,7 @@ final class ReplayInitializationTest {
                                 campaignMission);
     }
 
+
     @Test
     void fresh_replay_accepts_one_on_one_settings_and_does_not_treat_use_map_settings_as_melee() throws IOException {
         ReplayFile oneOnOne = ReplayFile.parse(Files.readAllBytes(GameTestResources.getPath(GameTestResources.REPLAY_ZVZ_HEARTBREAK_RIDGE)));
@@ -140,8 +144,7 @@ final class ReplayInitializationTest {
 
         ReplayInitialization initialization = ReplayInitialization.createFreshReplay(oneOnOne.getHeader());
 
-        Assertions.assertEquals((int) oneOnOne.getHeader().getRandomSeed(), initialization.getRandom().getState());
-        Assertions.assertEquals(0, initialization.getRandom().getTotalRandomCounts());
+        Assertions.assertEquals((int) oneOnOne.getHeader().getRandomSeed(), initialization.getRandomSeed());
 
         ReplayFile useMapSettings = ReplayFile.parse(Files.readAllBytes(GameTestResources.getPath(GameTestResources.REPLAY_UMS_DESTINATION)));
 
@@ -152,14 +155,9 @@ final class ReplayInitializationTest {
     }
 
     @Test
-    void replay_initialization_applies_fresh_reset_and_runtime_draws_and_rejects_disabled_random() throws IOException {
+    void replay_initialization_applies_fresh_reset_and_runtime_draws() throws IOException {
         ReplayFile replay = ReplayFile.parse(Files.readAllBytes(GameTestResources.getPath(GameTestResources.REPLAY_ZVP_FIGHTING_SPIRIT)));
-        LcgRandom random = new LcgRandom(ESTABLISHED_SEED);
-
-        random.next(ESTABLISHED_SOURCE);
-
-        int establishedState = random.getState();
-        ReplayInitialization initialization = new ReplayInitialization(replay.getHeader(), random);
+        ReplayInitialization initialization = new ReplayInitialization(replay.getHeader());
 
         Assertions.assertEquals(NO_LOCAL_PLAYER, initialization.getLocalPlayer());
         Assertions.assertEquals(0, initialization.getComparisonMask(), "A replay starts its vision after the world is created.");
@@ -168,23 +166,8 @@ final class ReplayInitializationTest {
         Assertions.assertEquals(FAST_FRAME_DURATION, initialization.getFrameTiming().getFrameDuration());
         Assertions.assertEquals(NO_LOCAL_PLAYER, initialization.getCreationContext().getLocalPlayer());
         Assertions.assertTrue(initialization.getCreationContext().isCompletionRefreshSuppressed());
-        Assertions.assertFalse(initialization.getCreationContext().isBuildingRefreshEnabled());
-        Assertions.assertSame(random, initialization.getRandom());
-        Assertions.assertEquals(establishedState, random.getState());
-        Assertions.assertEquals(1, random.getCallCount(ESTABLISHED_SOURCE));
-
-        ReplayInitialization fresh = ReplayInitialization.createFreshReplay(replay.getHeader());
-
-        Assertions.assertEquals((int) replay.getHeader().getRandomSeed(), fresh.getRandom().getState());
-        Assertions.assertEquals(1, fresh.getRandom().getEnabled());
-
-        for (int source = 0; source < LcgRandom.SOURCE_COUNT; source++) {
-            Assertions.assertEquals(0, fresh.getRandom().getCallCount(source));
-        }
-
-        random.setEnabled(0);
-
-        Assertions.assertThrows(IllegalArgumentException.class, () -> new ReplayInitialization(replay.getHeader(), random));
+        Assertions.assertEquals((int) replay.getHeader().getRandomSeed(), initialization.getRandomSeed());
+        Assertions.assertEquals((int) replay.getHeader().getRandomSeed(), ReplayInitialization.createFreshReplay(replay.getHeader()).getRandomSeed());
     }
 
     @Test
@@ -212,6 +195,20 @@ final class ReplayInitializationTest {
         Assertions.assertEquals(LIVE_START_DRAWS, live.getRuntimeRandom().getDrawCount(), "a live player picks no human");
         Assertions.assertEquals(NO_MUSIC_PLAYER, live.getMusicPlayer());
         Assertions.assertEquals(FIRST_ROTATION, rotation.getRotation(), "the first draw 38 starts the rotation at 3");
+    }
+
+    @Test
+    void start_cheat_flags_should_keep_kept_cheat_flags_of_previous_game() {
+        ReplayHeader header = createHeader(new int[]{PlayerTypes.HUMAN, PlayerTypes.HUMAN}, new int[]{0, 1}, NO_CAMPAIGN_MISSION);
+        ReplayInitialization first = ReplayInitialization.createLiveGame(header, 0, false, 0, new MusicRotation());
+
+        Assertions.assertEquals(0, first.getStartCheatFlags(), "the first game of a process has no cheats");
+
+        ReplayInitialization next = ReplayInitialization.createLiveGame(header, 0, false, 0, new MusicRotation());
+
+        next.setPreviousCheatFlags(EVERY_CHEAT_FLAG);
+
+        Assertions.assertEquals(KEPT_CHEAT_FLAGS, next.getStartCheatFlags());
     }
 
     @Test

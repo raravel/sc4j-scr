@@ -37,6 +37,7 @@ public final class RememberedBuildings {
         private final @NotNull Unit unit;
         private final int type;
         private final int owner;
+
         private final int positionX;
         private final int positionY;
 
@@ -46,15 +47,16 @@ public final class RememberedBuildings {
          * Creates a {@link Ghost} instance with the remembered identity, owner and position.
          *
          * @param unit      the displayed unit
-         * @param type      the unit type identifier
-         * @param owner     the owning player
-         * @param positionX the horizontal position
-         * @param positionY the vertical position
+         * @param type      the unit type id
+         * @param owner     the owning player slot
+         * @param positionX the horizontal position in map pixels
+         * @param positionY the vertical position in map pixels
          */
         Ghost(@NotNull Unit unit, int type, int owner, int positionX, int positionY) {
-            this.unit      = unit;
-            this.type      = type;
-            this.owner     = owner;
+            this.unit  = unit;
+            this.type  = type;
+            this.owner = owner;
+
             this.positionX = positionX;
             this.positionY = positionY;
 
@@ -62,28 +64,28 @@ public final class RememberedBuildings {
         }
 
         /**
-         * @return the unit type
+         * @return the unit type id
          */
         public int getType() {
             return this.type;
         }
 
         /**
-         * @return the owner
+         * @return the owning player slot
          */
         public int getOwner() {
             return this.owner;
         }
 
         /**
-         * @return the last seen horizontal coordinate
+         * @return the last seen horizontal position in map pixels
          */
         public int getX() {
             return this.positionX;
         }
 
         /**
-         * @return the last seen vertical coordinate
+         * @return the last seen vertical position in map pixels
          */
         public int getY() {
             return this.positionY;
@@ -91,7 +93,7 @@ public final class RememberedBuildings {
     }
 
     /**
-     * Tests whether some tile of a ghost's placement box is unexplored by the mask; such ghosts are not drawn on the replay minimap.
+     * Tests whether some tile of a ghost's placement box is unexplored by every player of the mask; a replay or observer minimap skips such ghosts.
      *
      * @param map   the map with tile flags
      * @param units the unit type table
@@ -197,7 +199,7 @@ public final class RememberedBuildings {
      * ({@link LocalVision#getViewMask}), and a replay that reveals the entire map removes every ghost.
      *
      * @param view  the game view
-     * @param frame the last completed frame; an earlier frame than before (a seek restart) clears the list
+     * @param frame the last completed frame; an earlier frame than before (a seek back) clears the list
      * @throws NullPointerException if the world was built without game data
      */
     public void update(@NotNull ScrGameView view, long frame) {

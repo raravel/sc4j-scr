@@ -1,23 +1,25 @@
 package org.fogofwarlabs.sc4j.scr.game.order;
 
+import org.fogofwarlabs.sc4j.engine.state.StateScope;
 import org.fogofwarlabs.sc4j.scr.content.ScrOrderIds;
 import org.fogofwarlabs.sc4j.scr.content.ScrUnitIds;
 import org.fogofwarlabs.sc4j.scr.content.ScrUnitTraits;
-import org.fogofwarlabs.sc4j.scr.core.LcgRandom;
 import org.fogofwarlabs.sc4j.scr.core.test.RequiresInstallation;
+import org.fogofwarlabs.sc4j.scr.core.test.TestWorkUtils;
 import org.fogofwarlabs.sc4j.scr.data.format.dat.DatTable;
 import org.fogofwarlabs.sc4j.scr.data.format.dat.UnitsDat;
 import org.fogofwarlabs.sc4j.scr.data.format.replay.SelectionRequest;
 import org.fogofwarlabs.sc4j.scr.data.type.ArrayDatColumn;
 import org.fogofwarlabs.sc4j.scr.data.type.ScrUnitTypeView;
 import org.fogofwarlabs.sc4j.scr.data.type.constant.UnitTypeFlags;
+import org.fogofwarlabs.sc4j.scr.game.player.PlayerTable;
+import org.fogofwarlabs.sc4j.scr.game.player.ProductionStatistics;
+import org.fogofwarlabs.sc4j.scr.game.replay.ReplayRuntime;
 import org.fogofwarlabs.sc4j.scr.game.sprite.SpriteScenario;
 import org.fogofwarlabs.sc4j.scr.game.state.Game;
 import org.fogofwarlabs.sc4j.scr.game.state.GameData;
 import org.fogofwarlabs.sc4j.scr.game.terrain.GameMap;
-import org.fogofwarlabs.sc4j.scr.game.test.GameResourcesExtension;
-import org.fogofwarlabs.sc4j.scr.game.test.InstallationTestResources;
-import org.fogofwarlabs.sc4j.scr.game.test.UnitTestUtils;
+import org.fogofwarlabs.sc4j.scr.game.test.*;
 import org.fogofwarlabs.sc4j.scr.game.unit.Unit;
 import org.fogofwarlabs.sc4j.scr.game.unit.UnitHandle;
 import org.fogofwarlabs.sc4j.scr.game.unit.UnitPool;
@@ -31,7 +33,7 @@ import java.io.IOException;
 import java.util.Arrays;
 
 /**
- * Checks how a selection command and the hotkey command resolve the unit handles they carry and which units join a multiple selection.
+ * Checks the handle resolution of the selection and hotkey commands, the multiple-selection rules and the selection snapshot.
  * <p>
  * The hotkey test of type {@code 228} depends on the {@code units.dat} memory layout, which is the contract: the game reads the flags of the empty
  * type {@code 228} from the bytes that follow the flags array, the Target Acquisition Range bytes of the first types.
@@ -39,17 +41,22 @@ import java.util.Arrays;
 @ExtendWith(GameResourcesExtension.class)
 final class UnitSelectionTest {
     private static final int UNIT_CAPACITY = 16;
+    private static final int SMALL_UNIT_CAPACITY = 8;
     private static final int MAP_DIMENSION = 8;
     private static final int MAP_TILE_COUNT = MAP_DIMENSION * MAP_DIMENSION;
     private static final int MAP_TILESET = 0;
     private static final int RANDOM_SEED = 1;
     private static final int UNIT_POSITION = 100;
+
     private static final int PLAYER = 0;
+    private static final int OTHER_PLAYER = 1;
+
     private static final int EMPTY_TYPE = ScrUnitIds.NONE;
     /**
      * The unit type whose Target Acquisition Range byte is the first flags byte of the empty type {@code 228}.
      */
     private static final int ALIASED_FLAGS_TYPE = ScrUnitIds.TERRAN_MARINE;
+
     /**
      * The hotkey operation that stores the selection in a record.
      */
@@ -62,18 +69,35 @@ final class UnitSelectionTest {
      * The control group record of the hotkey test.
      */
     private static final int CONTROL_GROUP = 1;
+
     /**
-     * The pool indices of the first and the second created unit.
+     * The pool slots of the created units.
      */
     private static final int FIRST_POOL_INDEX = 1;
     private static final int SECOND_POOL_INDEX = 2;
     private static final int THIRD_POOL_INDEX = 3;
     private static final int FOURTH_POOL_INDEX = 4;
-    private static final int OTHER_PLAYER = 1;
+
     /**
      * The selection-history records of a player.
      */
     private static final int HISTORY_RECORDS = 8;
+    /**
+     * The players of a team in the snapshot tests.
+     */
+    private static final int TEAM_SIZE = 2;
+    /**
+     * The command identity outside a command dispatch.
+     */
+    private static final int NO_COMMAND = -1;
+    /**
+     * The game-context offset of the first byte of the hotkey records.
+     */
+    private static final int HOTKEY_RECORDS_OFFSET = 0xD70;
+    /**
+     * The history timestamp that the snapshot test stores.
+     */
+    private static final int HISTORY_TIMESTAMP = 0x1234;
 
     /**
      * Creates a {@link ScrUnitTypeView} instance whose flags mark the Supply Depot as the only building of the {@code units.dat} types and read the
@@ -111,12 +135,11 @@ final class UnitSelectionTest {
      * Creates a {@link Game} instance with a unit pool whose first units are owned by {@link #PLAYER} and have the given types.
      *
      * @param gameData  the game data
-     * @param unitTypes the types of the units from pool index {@code 1}
+     * @param unitTypes the types of the units from pool slot {@code 1}
      * @return the created {@link Game} instance
      */
     private static @NotNull Game createGame(@NotNull GameData gameData, int @NotNull ... unitTypes) {
-        Game game = Game.create(gameData, new GameMap(MAP_DIMENSION, MAP_DIMENSION, MAP_TILESET, new int[MAP_TILE_COUNT]),
-                                new LcgRandom(RANDOM_SEED));
+        Game game = Game.create(gameData, new GameMap(MAP_DIMENSION, MAP_DIMENSION, MAP_TILESET, new int[MAP_TILE_COUNT]), RANDOM_SEED);
 
         game.getUnitSystem().initializeUnitPool(UNIT_CAPACITY);
 
@@ -130,10 +153,43 @@ final class UnitSelectionTest {
             unit.setUnitId(unitTypes[poolIndex - FIRST_POOL_INDEX]);
             unit.setOwnerIndex(PLAYER);
             unit.setPrimaryOrder(ScrOrderIds.PLAYER_GUARD);
-            unit.setSprite(SpriteScenario.createSprite(0, UNIT_POSITION, UNIT_POSITION, 0));
+            unit.setSprite(SpriteScenario.createUnitSprite(game, 0, UNIT_POSITION, UNIT_POSITION, 0));
         }
 
         return game;
+    }
+
+    /**
+     * Creates a {@link UnitPool} instance of a game without game data.
+     *
+     * @param capacity the number of unit slots
+     * @return the created {@link UnitPool} instance
+     */
+    private static @NotNull UnitPool createPool(int capacity) {
+        Game game = Game.create(null, new GameMap(MAP_DIMENSION, MAP_DIMENSION, MAP_TILESET, new int[MAP_TILE_COUNT]), RANDOM_SEED);
+
+        game.getUnitSystem().initializeUnitPool(capacity);
+
+        return game.getUnitSystem().requireUnitPool();
+    }
+
+    /**
+     * Starts the running game of {@link RunningGameScenario}, selects the units of its human player and stores them in a control group.
+     *
+     * @param gameData the installed game data, which must stay open while the runtime is used
+     * @return the started runtime
+     * @throws IOException if the replay cannot be read
+     */
+    private static @NotNull ReplayRuntime startWithHumanSelection(@NotNull GameData gameData) throws IOException {
+        ReplayRuntime runtime = RunningGameScenario.start(gameData);
+        Game game = runtime.getGame();
+        UnitSelection selection = game.requireSelection();
+
+        selection.select(game, RunningGameScenario.HUMAN, RunningGameScenario.findSelectableUnits(game, RunningGameScenario.HUMAN));
+
+        Assertions.assertTrue(selection.executeControlGroup(game, RunningGameScenario.HUMAN, CONTROL_GROUP, HOTKEY_SET));
+
+        return runtime;
     }
 
 
@@ -270,7 +326,7 @@ final class UnitSelectionTest {
     @RequiresInstallation
     @Test
     void execute_control_group_should_append_a_type_228_unit_whose_flags_hold_the_building_bit(@NotNull InstallationTestResources resources) throws IOException {
-        try (GameData gameData = GameData.loadFrom(resources.getGamePath())) {
+        try (GameData gameData = GameData.loadFrom(resources.getGamePath(), TestWorkUtils.getCompute())) {
             DatTable units = gameData.getUnits();
 
             // The building bit is in the first flags byte of type 228: the Target Acquisition Range byte of type 0.
@@ -296,5 +352,97 @@ final class UnitSelectionTest {
             Assertions.assertEquals(pool.getHandle(FIRST_POOL_INDEX), selection.getControlGroupHandle(PLAYER, CONTROL_GROUP, 0));
             Assertions.assertEquals(pool.getHandle(SECOND_POOL_INDEX), selection.getControlGroupHandle(PLAYER, CONTROL_GROUP, 1));
         }
+    }
+
+    @Test
+    void compute_state_hash_should_leave_out_the_local_player_index() {
+        UnitPool pool = createPool(UNIT_CAPACITY);
+
+        Assertions.assertEquals(new UnitSelection(pool, false, 0, PLAYER).computeStateHash(StateScope.MACHINE),
+                                new UnitSelection(pool, false, 0, OTHER_PLAYER).computeStateHash(StateScope.MACHINE));
+    }
+
+    @Test
+    void compute_state_hash_should_mix_the_production_statistics_in_the_full_pass_only() {
+        UnitSelection selection = new UnitSelection(createPool(UNIT_CAPACITY), true, TEAM_SIZE, PLAYER);
+        ProductionStatistics statistics = new ProductionStatistics(true, new int[ProductionStatistics.VALUE_COUNT],
+                                                                   new float[ProductionStatistics.VALUE_COUNT]);
+
+        selection.bindStatistics(statistics);
+
+        long sharedHash = selection.computeStateHash(StateScope.SHARED);
+        long hash = selection.computeStateHash(StateScope.MACHINE);
+
+        statistics.record(PLAYER, 0, 1);
+
+        Assertions.assertEquals(sharedHash, selection.computeStateHash(StateScope.SHARED));
+        Assertions.assertNotEquals(hash, selection.computeStateHash(StateScope.MACHINE));
+    }
+
+    @Test
+    void read_snapshot_should_restore_the_selections_hotkey_records_timestamps_and_command_identities() throws IOException {
+        UnitPool pool = createPool(UNIT_CAPACITY);
+        UnitSelection source = new UnitSelection(pool, true, TEAM_SIZE, PLAYER);
+        UnitSelection target = new UnitSelection(pool, true, TEAM_SIZE, PLAYER);
+
+        source.setSelectedPoolIndexRaw(PLAYER, 0, SECOND_POOL_INDEX);
+        source.setSelectedPoolIndexRaw(OTHER_PLAYER, 1, THIRD_POOL_INDEX);
+        source.writeContextByte(HOTKEY_RECORDS_OFFSET, FOURTH_POOL_INDEX);
+        source.setHistoryTimestamp(PLAYER, 1, HISTORY_TIMESTAMP);
+        source.beginCommand(OTHER_PLAYER, PLAYER);
+
+        SystemSnapshotScenario.copySnapshot(source, target);
+
+        Assertions.assertEquals(source.computeStateHash(StateScope.MACHINE), target.computeStateHash(StateScope.MACHINE));
+        Assertions.assertEquals(SECOND_POOL_INDEX, target.getSelectedPoolIndex(OTHER_PLAYER, 0), "the command owner uses the command slot");
+        Assertions.assertEquals(THIRD_POOL_INDEX, target.getSelectedPoolIndexRaw(OTHER_PLAYER, 1));
+        Assertions.assertEquals(FOURTH_POOL_INDEX, target.readContextByte(HOTKEY_RECORDS_OFFSET));
+        Assertions.assertEquals(HISTORY_TIMESTAMP, target.getHistoryTimestamp(PLAYER, 1));
+    }
+
+    @Test
+    void read_snapshot_should_reject_a_selected_slot_the_unit_pool_lacks() {
+        UnitSelection source = new UnitSelection(createPool(UNIT_CAPACITY), false, 0, PLAYER);
+        UnitSelection target = new UnitSelection(createPool(SMALL_UNIT_CAPACITY), false, 0, PLAYER);
+
+        source.setSelectedPoolIndexRaw(PLAYER, 0, UNIT_CAPACITY);
+
+        Assertions.assertThrows(IOException.class, () -> SystemSnapshotScenario.copySnapshot(source, target));
+    }
+
+    @Test
+    void read_snapshot_should_reject_command_identities_the_game_cannot_hold() {
+        UnitPool pool = createPool(UNIT_CAPACITY);
+        UnitSelection teamCommand = new UnitSelection(pool, false, TEAM_SIZE, PLAYER);
+        UnitSelection unpairedCommand = new UnitSelection(pool, false, TEAM_SIZE, PLAYER);
+        UnitSelection unplayableCommand = new UnitSelection(pool, false, TEAM_SIZE, PLAYER);
+
+        teamCommand.beginCommand(OTHER_PLAYER, PLAYER);
+        unpairedCommand.beginCommand(OTHER_PLAYER, NO_COMMAND);
+        unplayableCommand.beginCommand(OTHER_PLAYER, PlayerTable.PLAYABLE_PLAYER_SLOTS);
+
+        Assertions.assertThrows(IOException.class,
+                                () -> SystemSnapshotScenario.copySnapshot(teamCommand, new UnitSelection(pool, false, 0, PLAYER)),
+                                "a slot apart from the owner outside a team game");
+        Assertions.assertThrows(IOException.class,
+                                () -> SystemSnapshotScenario.copySnapshot(unpairedCommand, new UnitSelection(pool, false, TEAM_SIZE, PLAYER)),
+                                "an owner without a slot");
+        Assertions.assertThrows(IOException.class,
+                                () -> SystemSnapshotScenario.copySnapshot(unplayableCommand, new UnitSelection(pool, false, TEAM_SIZE, PLAYER)),
+                                "a slot past the playable player slots");
+    }
+
+    @RequiresInstallation
+    @Test
+    void read_snapshot_should_restore_equal_state_and_ticks(@NotNull InstallationTestResources resources) throws IOException {
+        GameData gameData = resources.getGameData();
+
+        SnapshotRoundTripScenario.checkRoundTrip(() -> startWithHumanSelection(gameData), Game::requireSelection, runtime -> {
+            UnitSelection selection = runtime.getGame().requireSelection();
+            int human = RunningGameScenario.HUMAN;
+
+            selection.setSelectedPoolIndexRaw(RunningGameScenario.COMPUTER, 0, selection.getSelectedPoolIndexRaw(human, 0));
+            selection.setHistoryTimestamp(human, 0, selection.getHistoryTimestamp(human, 0) + 1);
+        });
     }
 }

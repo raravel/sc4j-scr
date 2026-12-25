@@ -1,12 +1,12 @@
 package org.fogofwarlabs.sc4j.scr.render;
 
+import org.fogofwarlabs.sc4j.engine.client.render.Texture;
 import org.jetbrains.annotations.NotNull;
-
-import static org.lwjgl.opengl.GL33C.glDeleteTextures;
+import org.jetbrains.annotations.Nullable;
 
 /**
- * Caches frame textures by a {@code long} frame key without boxing the key: an open-addressing table with linear probing. OpenGL texture names are
- * never {@code 0}, so {@code 0} marks an empty slot and a key without a cached texture.
+ * Caches frame textures by a {@code long} frame key without boxing the key: an open-addressing table with linear probing. An empty slot holds no
+ * texture.
  */
 final class FrameTextureCache {
     /**
@@ -18,6 +18,7 @@ final class FrameTextureCache {
      */
     private static final int CAPACITY_GROWTH = 2;
     private static final int LOAD_DIVISOR = 2;
+
     /**
      * The shift that folds the upper half of a key hash into its lower half, as {@link java.util.HashMap} spreads its hashes.
      */
@@ -29,8 +30,9 @@ final class FrameTextureCache {
         return hash ^ (hash >>> HASH_SPREAD_SHIFT);
     }
 
+
     private long @NotNull [] keys;
-    private int @NotNull [] textures;
+    private @Nullable Texture @NotNull [] textures;
     private int size;
 
     /**
@@ -38,33 +40,33 @@ final class FrameTextureCache {
      */
     FrameTextureCache() {
         this.keys     = new long[INITIAL_CAPACITY];
-        this.textures = new int[INITIAL_CAPACITY];
+        this.textures = new Texture[INITIAL_CAPACITY];
         this.size     = 0;
     }
 
     /**
      * @param key the frame key
-     * @return the cached texture of the key, or {@code 0} if none is cached
+     * @return the cached texture of the key, or {@code null} if none is cached
      */
-    int getTexture(long key) {
+    @Nullable Texture getTexture(long key) {
         int mask = this.keys.length - 1;
 
-        for (int slot = getHash(key) & mask; this.textures[slot] != 0; slot = (slot + 1) & mask) {
+        for (int slot = getHash(key) & mask; this.textures[slot] != null; slot = (slot + 1) & mask) {
             if (this.keys[slot] == key) {
                 return this.textures[slot];
             }
         }
 
-        return 0;
+        return null;
     }
 
     /**
      * Caches the texture of a key that has no cached texture yet.
      *
      * @param key     the frame key
-     * @param texture the texture name, never {@code 0}
+     * @param texture the texture, owned by the cache
      */
-    void putTexture(long key, int texture) {
+    void putTexture(long key, @NotNull Texture texture) {
         if ((this.size + 1) * LOAD_DIVISOR > this.keys.length) {
             this.grow();
         }
@@ -75,23 +77,25 @@ final class FrameTextureCache {
 
     private void grow() {
         long[] oldKeys = this.keys;
-        int[] oldTextures = this.textures;
+        Texture[] oldTextures = this.textures;
 
         this.keys     = new long[oldKeys.length * CAPACITY_GROWTH];
-        this.textures = new int[oldTextures.length * CAPACITY_GROWTH];
+        this.textures = new Texture[oldTextures.length * CAPACITY_GROWTH];
 
         for (int slot = 0; slot < oldTextures.length; slot++) {
-            if (oldTextures[slot] != 0) {
-                this.insert(oldKeys[slot], oldTextures[slot]);
+            Texture texture = oldTextures[slot];
+
+            if (texture != null) {
+                this.insert(oldKeys[slot], texture);
             }
         }
     }
 
-    private void insert(long key, int texture) {
+    private void insert(long key, @NotNull Texture texture) {
         int mask = this.keys.length - 1;
         int slot = getHash(key) & mask;
 
-        while (this.textures[slot] != 0) {
+        while (this.textures[slot] != null) {
             slot = (slot + 1) & mask;
         }
 
@@ -100,12 +104,12 @@ final class FrameTextureCache {
     }
 
     /**
-     * Deletes every cached texture on the current OpenGL context. The cache is not used afterwards.
+     * Closes every cached texture. The cache is not used afterwards.
      */
-    void deleteTextures() {
-        for (int texture : this.textures) {
-            if (texture != 0) {
-                glDeleteTextures(texture);
+    void closeTextures() {
+        for (Texture texture : this.textures) {
+            if (texture != null) {
+                texture.close();
             }
         }
     }

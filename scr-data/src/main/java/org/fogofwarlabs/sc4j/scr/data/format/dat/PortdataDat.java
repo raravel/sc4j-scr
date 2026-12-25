@@ -11,6 +11,7 @@ public final class PortdataDat {
      * The number of portdata.dat entries.
      */
     public static final int PORTRAIT_COUNT = 110;
+
     /**
      * The {@code Idle Dir} column name.
      */
@@ -35,6 +36,7 @@ public final class PortdataDat {
      * The {@code Idle Change 3} column name.
      */
     public static final @NotNull String FOURTH_IDLE_CHANGE = "Idle Change 3";
+
     /**
      * The alignment of the portdata.dat column arrays in the game's memory, where they follow each other in file order.
      */

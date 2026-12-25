@@ -101,12 +101,15 @@ public final class ScrImageTypeView {
     }
 
     private final @NotNull DatColumn graphicsFile;
+
     private final @NotNull DatColumn graphicTurns;
     private final @NotNull DatColumn clickable;
     private final @NotNull DatColumn fullIscript;
     private final @NotNull DatColumn drawIfCloaked;
+
     private final @NotNull DatColumn drawFunction;
     private final @NotNull DatColumn colorShift;
+
     private final @NotNull DatColumn iscript;
 
     private final @NotNull DatColumn shieldOverlay;
@@ -125,14 +128,17 @@ public final class ScrImageTypeView {
      * @param overrunReader the reader of an element outside a column
      */
     public ScrImageTypeView(@NotNull Function<Column, @NotNull DatColumn> columns, @NotNull ColumnOverrunReader<Column> overrunReader) {
-        this.graphicsFile  = columns.apply(Column.GRAPHICS_FILE);
+        this.graphicsFile = columns.apply(Column.GRAPHICS_FILE);
+
         this.graphicTurns  = columns.apply(Column.GRAPHIC_TURNS);
         this.clickable     = columns.apply(Column.CLICKABLE);
         this.fullIscript   = columns.apply(Column.FULL_ISCRIPT);
         this.drawIfCloaked = columns.apply(Column.DRAW_IF_CLOAKED);
-        this.drawFunction  = columns.apply(Column.DRAW_FUNCTION);
-        this.colorShift    = columns.apply(Column.COLOR_SHIFT);
-        this.iscript       = columns.apply(Column.ISCRIPT);
+
+        this.drawFunction = columns.apply(Column.DRAW_FUNCTION);
+        this.colorShift   = columns.apply(Column.COLOR_SHIFT);
+
+        this.iscript = columns.apply(Column.ISCRIPT);
 
         this.shieldOverlay      = columns.apply(Column.SHIELD_OVERLAY);
         this.attackOverlay      = columns.apply(Column.ATTACK_OVERLAY);
@@ -152,189 +158,189 @@ public final class ScrImageTypeView {
     }
 
     /**
-     * @param imageTypeIdentifier the images.dat entry
+     * @param imageTypeId the images.dat entry
      * @return the images.tbl string of the GRP file
      */
-    public int getGraphicsFile(int imageTypeIdentifier) {
+    public int getGraphicsFile(int imageTypeId) {
         DatColumn values = this.graphicsFile;
 
-        return imageTypeIdentifier >= 0 && imageTypeIdentifier < values.getLength()
-               ? values.get(imageTypeIdentifier)
-               : this.overrunReader.read(Column.GRAPHICS_FILE, imageTypeIdentifier);
+        return imageTypeId >= 0 && imageTypeId < values.getLength()
+               ? values.get(imageTypeId)
+               : this.overrunReader.read(Column.GRAPHICS_FILE, imageTypeId);
     }
 
     /**
-     * @param imageTypeIdentifier the images.dat entry
+     * @param imageTypeId the images.dat entry
      * @return non-zero if the frames have directions
      */
-    public int getGraphicTurns(int imageTypeIdentifier) {
+    public int getGraphicTurns(int imageTypeId) {
         DatColumn values = this.graphicTurns;
 
-        return imageTypeIdentifier >= 0 && imageTypeIdentifier < values.getLength()
-               ? values.get(imageTypeIdentifier)
-               : this.overrunReader.read(Column.GRAPHIC_TURNS, imageTypeIdentifier);
+        return imageTypeId >= 0 && imageTypeId < values.getLength()
+               ? values.get(imageTypeId)
+               : this.overrunReader.read(Column.GRAPHIC_TURNS, imageTypeId);
     }
 
     /**
-     * @param imageTypeIdentifier the images.dat entry
+     * @param imageTypeId the images.dat entry
      * @return non-zero if the image can be clicked
      */
-    public int getClickable(int imageTypeIdentifier) {
+    public int getClickable(int imageTypeId) {
         DatColumn values = this.clickable;
 
-        return imageTypeIdentifier >= 0 && imageTypeIdentifier < values.getLength()
-               ? values.get(imageTypeIdentifier)
-               : this.overrunReader.read(Column.CLICKABLE, imageTypeIdentifier);
+        return imageTypeId >= 0 && imageTypeId < values.getLength()
+               ? values.get(imageTypeId)
+               : this.overrunReader.read(Column.CLICKABLE, imageTypeId);
     }
 
     /**
-     * @param imageTypeIdentifier the images.dat entry
+     * @param imageTypeId the images.dat entry
      * @return non-zero if the image runs the full iscript animation set
      */
-    public int getFullIscript(int imageTypeIdentifier) {
+    public int getFullIscript(int imageTypeId) {
         DatColumn values = this.fullIscript;
 
-        return imageTypeIdentifier >= 0 && imageTypeIdentifier < values.getLength()
-               ? values.get(imageTypeIdentifier)
-               : this.overrunReader.read(Column.FULL_ISCRIPT, imageTypeIdentifier);
+        return imageTypeId >= 0 && imageTypeId < values.getLength()
+               ? values.get(imageTypeId)
+               : this.overrunReader.read(Column.FULL_ISCRIPT, imageTypeId);
     }
 
     /**
-     * @param imageTypeIdentifier the images.dat entry
+     * @param imageTypeId the images.dat entry
      * @return non-zero if the image is drawn while cloaked
      */
-    public int getDrawIfCloaked(int imageTypeIdentifier) {
+    public int getDrawIfCloaked(int imageTypeId) {
         DatColumn values = this.drawIfCloaked;
 
-        return imageTypeIdentifier >= 0 && imageTypeIdentifier < values.getLength()
-               ? values.get(imageTypeIdentifier)
-               : this.overrunReader.read(Column.DRAW_IF_CLOAKED, imageTypeIdentifier);
+        return imageTypeId >= 0 && imageTypeId < values.getLength()
+               ? values.get(imageTypeId)
+               : this.overrunReader.read(Column.DRAW_IF_CLOAKED, imageTypeId);
     }
 
     /**
-     * @param imageTypeIdentifier the images.dat entry
+     * @param imageTypeId the images.dat entry
      * @return the draw function
      */
-    public int getDrawFunction(int imageTypeIdentifier) {
+    public int getDrawFunction(int imageTypeId) {
         DatColumn values = this.drawFunction;
 
-        return imageTypeIdentifier >= 0 && imageTypeIdentifier < values.getLength()
-               ? values.get(imageTypeIdentifier)
-               : this.overrunReader.read(Column.DRAW_FUNCTION, imageTypeIdentifier);
+        return imageTypeId >= 0 && imageTypeId < values.getLength()
+               ? values.get(imageTypeId)
+               : this.overrunReader.read(Column.DRAW_FUNCTION, imageTypeId);
     }
 
     /**
-     * @param imageTypeIdentifier the images.dat entry
-     * @return the color remapping
+     * @param imageTypeId the images.dat entry
+     * @return the colour remapping
      */
-    public int getColorShift(int imageTypeIdentifier) {
+    public int getColorShift(int imageTypeId) {
         DatColumn values = this.colorShift;
 
-        return imageTypeIdentifier >= 0 && imageTypeIdentifier < values.getLength()
-               ? values.get(imageTypeIdentifier)
-               : this.overrunReader.read(Column.COLOR_SHIFT, imageTypeIdentifier);
+        return imageTypeId >= 0 && imageTypeId < values.getLength()
+               ? values.get(imageTypeId)
+               : this.overrunReader.read(Column.COLOR_SHIFT, imageTypeId);
     }
 
     /**
-     * @param imageTypeIdentifier the images.dat entry
+     * @param imageTypeId the images.dat entry
      * @return the iscript.bin entry
      */
-    public int getIscript(int imageTypeIdentifier) {
+    public int getIscript(int imageTypeId) {
         DatColumn values = this.iscript;
 
-        return imageTypeIdentifier >= 0 && imageTypeIdentifier < values.getLength()
-               ? values.get(imageTypeIdentifier)
-               : this.overrunReader.read(Column.ISCRIPT, imageTypeIdentifier);
+        return imageTypeId >= 0 && imageTypeId < values.getLength()
+               ? values.get(imageTypeId)
+               : this.overrunReader.read(Column.ISCRIPT, imageTypeId);
     }
 
     /**
-     * @param imageTypeIdentifier the images.dat entry
+     * @param imageTypeId the images.dat entry
      * @return the images.tbl string of the shield overlay offsets
      */
-    public int getShieldOverlay(int imageTypeIdentifier) {
+    public int getShieldOverlay(int imageTypeId) {
         DatColumn values = this.shieldOverlay;
 
-        return imageTypeIdentifier >= 0 && imageTypeIdentifier < values.getLength()
-               ? values.get(imageTypeIdentifier)
-               : this.overrunReader.read(Column.SHIELD_OVERLAY, imageTypeIdentifier);
+        return imageTypeId >= 0 && imageTypeId < values.getLength()
+               ? values.get(imageTypeId)
+               : this.overrunReader.read(Column.SHIELD_OVERLAY, imageTypeId);
     }
 
     /**
-     * @param imageTypeIdentifier the images.dat entry
+     * @param imageTypeId the images.dat entry
      * @return the images.tbl string of the attack overlay offsets
      */
-    public int getAttackOverlay(int imageTypeIdentifier) {
+    public int getAttackOverlay(int imageTypeId) {
         DatColumn values = this.attackOverlay;
 
-        return imageTypeIdentifier >= 0 && imageTypeIdentifier < values.getLength()
-               ? values.get(imageTypeIdentifier)
-               : this.overrunReader.read(Column.ATTACK_OVERLAY, imageTypeIdentifier);
+        return imageTypeId >= 0 && imageTypeId < values.getLength()
+               ? values.get(imageTypeId)
+               : this.overrunReader.read(Column.ATTACK_OVERLAY, imageTypeId);
     }
 
     /**
-     * @param imageTypeIdentifier the images.dat entry
+     * @param imageTypeId the images.dat entry
      * @return the images.tbl string of the damage overlay offsets
      */
-    public int getDamageOverlay(int imageTypeIdentifier) {
+    public int getDamageOverlay(int imageTypeId) {
         DatColumn values = this.damageOverlay;
 
-        return imageTypeIdentifier >= 0 && imageTypeIdentifier < values.getLength()
-               ? values.get(imageTypeIdentifier)
-               : this.overrunReader.read(Column.DAMAGE_OVERLAY, imageTypeIdentifier);
+        return imageTypeId >= 0 && imageTypeId < values.getLength()
+               ? values.get(imageTypeId)
+               : this.overrunReader.read(Column.DAMAGE_OVERLAY, imageTypeId);
     }
 
     /**
-     * @param imageTypeIdentifier the images.dat entry
+     * @param imageTypeId the images.dat entry
      * @return the images.tbl string of the special overlay offsets
      */
-    public int getSpecialOverlay(int imageTypeIdentifier) {
+    public int getSpecialOverlay(int imageTypeId) {
         DatColumn values = this.specialOverlay;
 
-        return imageTypeIdentifier >= 0 && imageTypeIdentifier < values.getLength()
-               ? values.get(imageTypeIdentifier)
-               : this.overrunReader.read(Column.SPECIAL_OVERLAY, imageTypeIdentifier);
+        return imageTypeId >= 0 && imageTypeId < values.getLength()
+               ? values.get(imageTypeId)
+               : this.overrunReader.read(Column.SPECIAL_OVERLAY, imageTypeId);
     }
 
     /**
-     * @param imageTypeIdentifier the images.dat entry
+     * @param imageTypeId the images.dat entry
      * @return the images.tbl string of the landing dust overlay offsets
      */
-    public int getLandingDustOverlay(int imageTypeIdentifier) {
+    public int getLandingDustOverlay(int imageTypeId) {
         DatColumn values = this.landingDustOverlay;
 
-        return imageTypeIdentifier >= 0 && imageTypeIdentifier < values.getLength()
-               ? values.get(imageTypeIdentifier)
-               : this.overrunReader.read(Column.LANDING_DUST_OVERLAY, imageTypeIdentifier);
+        return imageTypeId >= 0 && imageTypeId < values.getLength()
+               ? values.get(imageTypeId)
+               : this.overrunReader.read(Column.LANDING_DUST_OVERLAY, imageTypeId);
     }
 
     /**
-     * @param imageTypeIdentifier the images.dat entry
+     * @param imageTypeId the images.dat entry
      * @return the images.tbl string of the liftoff dust overlay offsets
      */
-    public int getLiftoffDustOverlay(int imageTypeIdentifier) {
+    public int getLiftoffDustOverlay(int imageTypeId) {
         DatColumn values = this.liftoffDustOverlay;
 
-        return imageTypeIdentifier >= 0 && imageTypeIdentifier < values.getLength()
-               ? values.get(imageTypeIdentifier)
-               : this.overrunReader.read(Column.LIFTOFF_DUST_OVERLAY, imageTypeIdentifier);
+        return imageTypeId >= 0 && imageTypeId < values.getLength()
+               ? values.get(imageTypeId)
+               : this.overrunReader.read(Column.LIFTOFF_DUST_OVERLAY, imageTypeId);
     }
 
     /**
      * Returns the images.tbl string of an overlay offset table selected by its LO table index.
      *
-     * @param imageTypeIdentifier the images.dat entry
-     * @param overlayType         the overlay table, {@link #OVERLAY_ATTACK} through {@link #OVERLAY_SHIELD}
+     * @param imageTypeId the images.dat entry
+     * @param overlayType the overlay table, {@link #OVERLAY_ATTACK} through {@link #OVERLAY_SHIELD}
      * @return the images.tbl string of the overlay offsets
      * @throws IllegalArgumentException if the overlay table is unknown
      */
-    public int getOverlay(int imageTypeIdentifier, int overlayType) {
+    public int getOverlay(int imageTypeId, int overlayType) {
         return switch (overlayType) {
-            case OVERLAY_ATTACK -> this.getAttackOverlay(imageTypeIdentifier);
-            case OVERLAY_DAMAGE -> this.getDamageOverlay(imageTypeIdentifier);
-            case OVERLAY_SPECIAL -> this.getSpecialOverlay(imageTypeIdentifier);
-            case OVERLAY_LANDING_DUST -> this.getLandingDustOverlay(imageTypeIdentifier);
-            case OVERLAY_LIFTOFF_DUST -> this.getLiftoffDustOverlay(imageTypeIdentifier);
-            case OVERLAY_SHIELD -> this.getShieldOverlay(imageTypeIdentifier);
+            case OVERLAY_ATTACK -> this.getAttackOverlay(imageTypeId);
+            case OVERLAY_DAMAGE -> this.getDamageOverlay(imageTypeId);
+            case OVERLAY_SPECIAL -> this.getSpecialOverlay(imageTypeId);
+            case OVERLAY_LANDING_DUST -> this.getLandingDustOverlay(imageTypeId);
+            case OVERLAY_LIFTOFF_DUST -> this.getLiftoffDustOverlay(imageTypeId);
+            case OVERLAY_SHIELD -> this.getShieldOverlay(imageTypeId);
             default -> throw Exceptions.newIllegalArgumentException("Unsupported overlay table: {0}", overlayType);
         };
     }

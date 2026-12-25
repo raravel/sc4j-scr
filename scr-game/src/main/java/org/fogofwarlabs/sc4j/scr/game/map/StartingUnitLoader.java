@@ -25,10 +25,9 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Executes the normal starting-unit dispatcher.
+ * Creates the starting units of a game: the start depots, the Zerg Overlords and the start workers.
  * <p>
- * The caller supplies the established player records, game RNG at this phase, and the sixteen start position WORDs of the game context. This does not
- * infer a seed from the replay header or complete the surrounding world loader.
+ * The caller supplies the player records, the game random generator in its initialization scope and the sixteen start position WORDs of the game.
  */
 public final class StartingUnitLoader {
     /**
@@ -65,7 +64,7 @@ public final class StartingUnitLoader {
     private static final int WORD_MASK = 0xFFFF;
 
     /**
-     * Retains one actual starting constructor request and its completed placement and random-state record.
+     * Holds one starting unit request, its placement and the game random state around it.
      */
     public static final class Creation {
         private final int unitType;
@@ -87,16 +86,16 @@ public final class StartingUnitLoader {
         private final int randomCallsAfter;
 
         /**
-         * Creates a {@link Creation} instance from a constructor request and its outcome; the random state after it is read from the game.
+         * Creates a {@link Creation} instance from a unit creation request and its outcome; the random state after it is read from the game.
          *
-         * @param game              the game state after the constructor
-         * @param unitType          the constructor unit type
-         * @param owner             the constructor owner
+         * @param game              the game state after the creation
+         * @param unitType          the requested unit type
+         * @param owner             the owner player slot
          * @param requestedX        the requested horizontal coordinate
          * @param requestedY        the requested vertical coordinate
          * @param unit              the completed unit, or {@code null} for a failed allocation
-         * @param randomStateBefore the game random state before the constructor
-         * @param randomCallsBefore the game random call count before the constructor
+         * @param randomStateBefore the game random state before the creation
+         * @param randomCallsBefore the game random call count before the creation
          * @throws UnsupportedOperationException if the unit pool is not initialized
          */
         public Creation(@NotNull Game game,
@@ -127,14 +126,14 @@ public final class StartingUnitLoader {
         }
 
         /**
-         * @return the constructor unit type
+         * @return the requested unit type
          */
         public int getUnitType() {
             return this.unitType;
         }
 
         /**
-         * @return the constructor owner
+         * @return the owner player slot
          */
         public int getOwner() {
             return this.owner;
@@ -155,70 +154,70 @@ public final class StartingUnitLoader {
         }
 
         /**
-         * @return the allocated index, or {@code 0} for failed allocation
+         * @return the pool slot of the created unit, or {@code 0} if the allocation failed
          */
         public int getPoolIndex() {
             return this.poolIndex;
         }
 
         /**
-         * @return the generation at allocation, or {@code 0} for failed allocation
+         * @return the generation of the pool slot at allocation, or {@code 0} if the allocation failed
          */
         public int getGeneration() {
             return this.generation;
         }
 
         /**
-         * @return the completed unit horizontal WORD, valid for a nonzero pool index
+         * @return the horizontal WORD of the completed unit, valid for a nonzero pool slot
          */
         public int getFinalX() {
             return this.finalX;
         }
 
         /**
-         * @return the completed unit vertical WORD, valid for a nonzero pool index
+         * @return the vertical WORD of the completed unit, valid for a nonzero pool slot
          */
         public int getFinalY() {
             return this.finalY;
         }
 
         /**
-         * @return the completed sprite horizontal WORD, valid for a nonzero pool index
+         * @return the horizontal WORD of the completed unit's sprite, valid for a nonzero pool slot
          */
         public int getSpriteX() {
             return this.spriteX;
         }
 
         /**
-         * @return the completed sprite vertical WORD, valid for a nonzero pool index
+         * @return the vertical WORD of the completed unit's sprite, valid for a nonzero pool slot
          */
         public int getSpriteY() {
             return this.spriteY;
         }
 
         /**
-         * @return the game random state before this constructor
+         * @return the game random state before the creation
          */
         public int getRandomStateBefore() {
             return this.randomStateBefore;
         }
 
         /**
-         * @return the game random state after completion
+         * @return the game random state after the creation
          */
         public int getRandomStateAfter() {
             return this.randomStateAfter;
         }
 
         /**
-         * @return the game random call count before this constructor
+         * @return the game random call count before the creation
          */
         public int getRandomCallsBefore() {
             return this.randomCallsBefore;
         }
 
         /**
-         * @return the game random call count after completion
+         * @return the game random call count after the creation
          */
         public int getRandomCallsAfter() {
             return this.randomCallsAfter;
@@ -227,7 +226,7 @@ public final class StartingUnitLoader {
 
     /**
      * Holds the team game's input of the team bases and of the team supply caps: the team count, each slot's race as the game start copied it to the
-     * game's slot races before the team placement, and the player each force's base belongs to (the force's leader slot).
+     * game's slot races before the team placement, and the player slot each force's base belongs to (the force's leader slot).
      */
     public static final class TeamStart {
         /**
@@ -320,7 +319,7 @@ public final class StartingUnitLoader {
 
         /**
          * Counts the slots of a force with a race: the team's slots {@code (force - 1) * size} to {@code (force - 1) * size + size - 1} of the slot
-         * races; a slot past the eighth reads the force's first slot instead, as the native bounds branch does.
+         * races; a slot past the eighth reads the force's first slot instead.
          *
          * @param force the force {@code 1} to {@code 4}
          * @param race  the race BYTE compared with the slot races
@@ -345,19 +344,18 @@ public final class StartingUnitLoader {
     }
 
     /**
-     * Creates depots and workers in the original descending player order.
+     * Creates depots and workers in descending player order.
      *
      * @param creation         the unit creation inputs
-     * @param game             the initialized native creation and completion contexts
+     * @param game             the initialized game
      * @param settings         the established starting-unit mode and per-player overrides
      * @param startPositions   the eight horizontal/vertical WORD coordinate pairs
      * @param teamStart        the team game's input (a team game), or {@code null}
      * @param instructionLimit the checked iscript instruction bound
-     * @return the constructor ledger in actual creation order, including failed allocations
+     * @return the created units in creation order, failed allocations included
      * @throws IllegalArgumentException      if the start positions are not eight WORD pairs
-     * @throws IllegalStateException         if the initialization RNG scope, the accounting or the foliage grid is missing
-     * @throws UnsupportedOperationException if a player race lies above Protoss, the team count of the team start is outside two to four, or a depot
-     *                                       finds no spatial index or creep state
+     * @throws IllegalStateException         if the world state is initialized, the game random generator is off, the accounting is missing or the foliage grid is not populated
+     * @throws UnsupportedOperationException if a player race lies above Protoss, the team count of the team start is outside two to four, or a depot finds no spatial index or creep state
      */
     public static @NotNull List<Creation> create(@NotNull UnitCreationContext creation, @NotNull Game game,
                                                  @NotNull GameSettings settings,
@@ -374,8 +372,6 @@ public final class StartingUnitLoader {
 
         UnitAccounting accounting = game.getPlayerTable().getUnitAccounting();
 
-        // The world creation (ReplayLoaderUtils, GameLoader.initializeMapObjects) sets the accounting and populates the foliage
-        // grid before the starting units.
         if (accounting == null) {
             throw Exceptions.newIllegalStateException("The unit accounting is initialized with the game, before the starting units.");
         }
@@ -431,10 +427,11 @@ public final class StartingUnitLoader {
     }
 
     /**
-     * Creates the team game's bases. Forces {@code 1} to {@code teams} that hold a human or a computer get one base at their owner's start location:
-     * with the depot mode the depot of the race of the force's first slot ({@code (force - 1) * size}, size {@code 4}, {@code 3} or {@code 2} for
-     * {@code 2}, {@code 3} or {@code 4} teams) and a Zerg Overlord; with either mode four workers, worker {@code i} of the race of slot
-     * {@code i % size + first} (beyond slot {@code 7} the race of slot {@code first + 1}); a race above Protoss names no worker (type {@code 228}).
+     * Creates the team game's bases. Forces {@code 1} to {@code teams} that hold a human, a computer or a computer-preferring slot and have an owner
+     * get one base at their owner's start location: with the depot mode the depot of the race of the force's first slot ({@code (force - 1) * size},
+     * size {@code 4}, {@code 3} or {@code 2} for {@code 2}, {@code 3} or {@code 4} teams) and, for Zerg, an Overlord; with either mode four workers,
+     * worker {@code i} of the race of slot {@code i % size + first} (beyond slot {@code 7} the race of slot {@code first + 1}). A worker whose race
+     * lies above Protoss is skipped.
      *
      * @param creation         the unit creation inputs
      * @param game             the game state
@@ -443,7 +440,7 @@ public final class StartingUnitLoader {
      * @param startPositions   the eight horizontal/vertical WORD coordinate pairs
      * @param teamStart        the team game's input
      * @param instructionLimit the iscript instruction bound
-     * @param creations        the constructor ledger, appended to
+     * @param creations        the created units, appended to
      */
     private static void createTeams(@NotNull UnitCreationContext creation, @NotNull Game game,
                                     @NotNull UnitAccounting accounting,
@@ -515,7 +512,8 @@ public final class StartingUnitLoader {
     }
 
     /**
-     * Creates the start depot of a race and a Zerg's Overlord; the units overlapping the depot's tile-aligned placement are killed first.
+     * Creates the start depot of a race and, for Zerg, an Overlord; the units overlapping the depot's tile-aligned placement are killed hidden first.
+     * A created Hatchery, Lair, Hive or colony, or a depot type that requires creep, fills its creep and spawns two larvae.
      *
      * @param creation         the unit creation inputs
      * @param game             the game state
@@ -525,7 +523,7 @@ public final class StartingUnitLoader {
      * @param startX           the start location horizontal WORD
      * @param startY           the start location vertical WORD
      * @param instructionLimit the iscript instruction bound
-     * @param creations        the constructor ledger, appended to
+     * @param creations        the created units, appended to
      * @throws UnsupportedOperationException if the spatial index or the creep state is missing, or the unit pool is not initialized
      * @throws NullPointerException          if the world was built without game data
      */
@@ -639,7 +637,7 @@ public final class StartingUnitLoader {
      * @param startX           the start location horizontal WORD
      * @param startY           the start location vertical WORD
      * @param instructionLimit the iscript instruction bound
-     * @param creations        the constructor ledger, appended to
+     * @param creations        the created units, appended to
      */
     private static void createWorker(@NotNull UnitCreationContext creation, @NotNull Game game,
                                      @NotNull UnitAccounting accounting,

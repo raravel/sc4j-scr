@@ -7,12 +7,13 @@ import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 
 /**
- * Checks accelerator table sizes, typing keys, popup mappings, exact modifiers, repeat flags and which accelerators act on the game.
+ * Verifies accelerator table sizes, typing keys, popup mappings, exact modifiers, repeat flags and which accelerators act on the game.
  */
 final class GameAcceleratorsTest {
     private static final int PLAY_TABLE_SIZE = 72;
     private static final int CHAT_TABLE_SIZE = 47;
     private static final int POPUP_TABLE_SIZE = 12;
+
     /**
      * The offset of digit {@code 0}, the last id of a control group range.
      */
@@ -20,8 +21,9 @@ final class GameAcceleratorsTest {
     private static final int COPY_OPERATION = 2;
     private static final int NO_MODIFIERS = 0;
     private static final int CONTROL_ALT = GameAccelerators.CONTROL | GameAccelerators.ALT;
+
     /**
-     * The accelerator identifiers of the table entries, and the identifier of no entry.
+     * The accelerator IDs of the table entries, and the ID of no entry.
      */
     private static final int NO_ACCELERATOR = -1;
     private static final int GROUP_ADD = 0x3e8;
@@ -44,7 +46,7 @@ final class GameAcceleratorsTest {
     private static int find(@NotNull GameAccelerators.Mode mode, @NotNull Key key, int modifiers) {
         GameAccelerators.Entry entry = GameAccelerators.find(mode, key, modifiers, false);
 
-        return entry == null ? NO_ACCELERATOR : entry.getIdentifier();
+        return entry == null ? NO_ACCELERATOR : entry.getId();
     }
 
     @Test
@@ -120,7 +122,8 @@ final class GameAcceleratorsTest {
         Assertions.assertNotNull(GameAccelerators.find(GameAccelerators.Mode.PLAY, Key.DIGIT_1, 0, true), "plain digits repeat");
         Assertions.assertNotNull(GameAccelerators.find(GameAccelerators.Mode.PLAY, Key.DIGIT_1, GameAccelerators.ALT, true), "Alt digits repeat");
         Assertions.assertNotNull(GameAccelerators.find(GameAccelerators.Mode.PLAY, Key.F2, 0, true), "F2 repeats");
-        Assertions.assertNull(GameAccelerators.find(GameAccelerators.Mode.PLAY, Key.DIGIT_1, GameAccelerators.CONTROL, true), "Ctrl digits do not repeat");
+        Assertions.assertNull(GameAccelerators.find(GameAccelerators.Mode.PLAY, Key.DIGIT_1, GameAccelerators.CONTROL, true),
+                              "Ctrl digits do not repeat");
         Assertions.assertNull(GameAccelerators.find(GameAccelerators.Mode.PLAY, Key.EQUAL, 0, true), "speed keys do not repeat");
     }
 

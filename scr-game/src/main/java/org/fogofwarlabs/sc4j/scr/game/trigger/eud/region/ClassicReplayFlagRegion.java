@@ -6,8 +6,9 @@ import org.fogofwarlabs.sc4j.scr.game.trigger.eud.ClassicRegion;
 import org.jetbrains.annotations.NotNull;
 
 /**
- * The classic replay flag, a four-byte generic host region over the host's replay DWORD: nonzero while a replay plays.
- * Playback mode controls local presentation, so a write of another value is not represented.
+ * The classic replay flag, a four-byte host region over the game's replay DWORD: {@code 1} while a replay plays,
+ * {@code 0} otherwise. Playback mode controls local presentation, so a write that changes a byte throws
+ * {@link UnsupportedOperationException}.
  */
 public final class ClassicReplayFlagRegion implements ClassicRegion {
     /**
@@ -26,7 +27,7 @@ public final class ClassicReplayFlagRegion implements ClassicRegion {
     /**
      * Creates a {@link ClassicReplayFlagRegion} instance.
      *
-     * @param world the world whose playback mode the flag shows
+     * @param world the game whose playback mode the flag shows
      */
     public ClassicReplayFlagRegion(@NotNull Game world) {
         this.world = world;

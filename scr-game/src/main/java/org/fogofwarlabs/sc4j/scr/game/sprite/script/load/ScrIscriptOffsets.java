@@ -16,11 +16,10 @@ import java.util.BitSet;
  * bijection over every WORD offset, so an image may hold any offset (a saved stale one, one inside an instruction) and
  * keep it.
  * <p>
- * The code that the animations reach comes first, in ascending offset order, so that the instructions images run lie next
- * to each other: every entry the native header table gives for the 28 animation kinds (also past the declared count),
- * followed through every instruction and branch target up to an {@code end}, {@code goto} or {@code return}. The other
- * offsets follow in ascending order. The end of the program, after the last position, maps to the offset after the last
- * WORD offset.
+ * The code that the animations reach comes first, in ascending offset order: every entry the native header table gives for
+ * the 28 animation kinds (also past the declared count), followed through every instruction and branch target up to an
+ * {@code end}, {@code goto} or {@code return}. The other offsets follow in ascending order. The end of the program, after
+ * the last position, maps to the offset after the last WORD offset.
  */
 public final class ScrIscriptOffsets {
     /**

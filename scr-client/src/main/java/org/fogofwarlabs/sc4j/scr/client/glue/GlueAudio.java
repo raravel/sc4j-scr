@@ -5,7 +5,7 @@ import org.fogofwarlabs.sc4j.base.log.Logger;
 import org.fogofwarlabs.sc4j.engine.client.audio.*;
 import org.fogofwarlabs.sc4j.scr.client.audio.ClientAudio;
 import org.fogofwarlabs.sc4j.scr.client.audio.Music;
-import org.fogofwarlabs.sc4j.scr.data.format.casc.CascStorage;
+import org.fogofwarlabs.sc4j.scr.data.resource.ScrResourceProvider;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
@@ -20,6 +20,7 @@ import java.util.List;
  */
 public final class GlueAudio implements AutoCloseable {
     private static final @NotNull Logger LOGGER = Logger.of(GlueAudio.class);
+
     /**
      * The number of glue sound channels.
      */
@@ -29,14 +30,15 @@ public final class GlueAudio implements AutoCloseable {
      */
     private static final int FULL_VOLUME = ClientAudio.MAXIMUM_VOLUME;
     /**
-     * Glue sounds take the oldest channel and have no channel rules; they keep the centre.
+     * The cue of every glue sound, without channel rules.
      */
     private static final @NotNull SoundCue GLUE_CUE = SoundCue.of(0);
-    private static final float CENTRE = 0.0f;
+    private static final float CENTER = 0.0f;
     /**
      * The gain of a silent sound effect group.
      */
     private static final float SILENT = 0.0f;
+
     /**
      * The folder of the glue sounds.
      */
@@ -101,7 +103,7 @@ public final class GlueAudio implements AutoCloseable {
         }
     }
 
-    private final @NotNull CascStorage storage;
+    private final @NotNull ScrResourceProvider resources;
     private final @NotNull Music music;
 
     private final @Nullable ClientAudio audio;
@@ -109,6 +111,7 @@ public final class GlueAudio implements AutoCloseable {
      * The glue sound channels, created by the first glue sound.
      */
     private @Nullable SoundChannels channels;
+
     private final @NotNull List<PlayingSound> sounds;
     /**
      * The open streams, closed with the glue audio.
@@ -118,18 +121,19 @@ public final class GlueAudio implements AutoCloseable {
     /**
      * Creates a {@link GlueAudio} instance on the client audio.
      *
-     * @param storage the installed game storage
-     * @param music   the client's music
-     * @param audio   the client audio, or {@code null} to play no glue sound
+     * @param resources the resource provider of the installation
+     * @param music     the client's music
+     * @param audio     the client audio, or {@code null} to play no glue sound
      */
-    public GlueAudio(@NotNull CascStorage storage, @NotNull Music music, @Nullable ClientAudio audio) {
-        this.storage = storage;
-        this.music   = music;
+    public GlueAudio(@NotNull ScrResourceProvider resources, @NotNull Music music, @Nullable ClientAudio audio) {
+        this.resources = resources;
+        this.music     = music;
 
         this.audio    = audio;
         this.channels = null;
-        this.sounds   = new ArrayList<>();
-        this.streams  = new ArrayList<>();
+
+        this.sounds  = new ArrayList<>();
+        this.streams = new ArrayList<>();
     }
 
     /**
@@ -153,12 +157,12 @@ public final class GlueAudio implements AutoCloseable {
         }
 
         for (String candidate : new String[]{path, fallback}) {
-            if (!this.storage.hasFile(candidate)) {
+            if (!this.resources.containsFile(candidate)) {
                 continue;
             }
 
             try {
-                return this.playContents(output, this.storage.readFile(candidate));
+                return this.playContents(output, this.resources.readFile(candidate));
             } catch (IOException | RuntimeException exception) {
                 LOGGER.warning("GLUE SOUND SKIPPED: " + candidate + ": " + exception.getMessage());
 
@@ -202,7 +206,7 @@ public final class GlueAudio implements AutoCloseable {
      * @throws IllegalStateException if a device operation fails
      */
     private @Nullable PlayingSound playContents(@NotNull ClientAudio output, byte @NotNull [] contents) throws IOException {
-        WaveData wave = WaveData.decode(contents);
+        WaveData wave = output.getSoundDecoder().decode(contents);
         SoundChannels current = this.channels;
 
         if (current == null) {
@@ -210,7 +214,7 @@ public final class GlueAudio implements AutoCloseable {
             this.channels = current;
         }
 
-        return current.play(GLUE_CUE, output.getMixer().createBuffer(wave.toSoundClip()), true, ClientAudio.getGain(FULL_VOLUME), CENTRE);
+        return current.play(GLUE_CUE, output.getMixer().createBuffer(wave.toSoundClip()), true, ClientAudio.getGain(FULL_VOLUME), CENTER);
     }
 
     /**
@@ -242,13 +246,13 @@ public final class GlueAudio implements AutoCloseable {
      * @param track the track name, for example {@code title}
      */
     public void playMusic(@NotNull String track) {
-        int trackIdentifier = Music.findTrack(track);
+        int trackId = Music.findTrack(track);
 
-        if (trackIdentifier == this.music.getTrack() && this.music.isActive()) {
+        if (trackId == this.music.getTrack() && this.music.isActive()) {
             return;
         }
 
-        this.music.switchTo(trackIdentifier);
+        this.music.switchTo(trackId);
     }
 
     /**
@@ -327,50 +331,50 @@ public final class GlueAudio implements AutoCloseable {
      * {@code try}-with-resources statement.
      *
      * @apiNote While this interface method is declared to throw {@code
-     * Exception}, implementers are <em>strongly</em> encouraged to
-     * declare concrete implementations of the {@code close} method to
-     * throw more specific exceptions, or to throw no exception at all
-     * if the close operation cannot fail.
+     *         Exception}, implementers are <em>strongly</em> encouraged to
+     *         declare concrete implementations of the {@code close} method to
+     *         throw more specific exceptions, or to throw no exception at all
+     *         if the close operation cannot fail.
      *
-     * <p>
-     * Cases where the close operation may fail require careful
-     * attention by implementers. It is strongly advised to relinquish
-     * the underlying resources and to internally <em>mark</em> the
-     * resource as closed, prior to throwing the exception. The {@code
-     * close} method is unlikely to be invoked more than once and so
-     * this ensures that the resources are released in a timely manner.
-     * Furthermore it reduces problems that could arise when the resource
-     * wraps, or is wrapped, by another resource.
+     *         <p>
+     *         Cases where the close operation may fail require careful
+     *         attention by implementers. It is strongly advised to relinquish
+     *         the underlying resources and to internally <em>mark</em> the
+     *         resource as closed, prior to throwing the exception. The {@code
+     *         close} method is unlikely to be invoked more than once and so
+     *         this ensures that the resources are released in a timely manner.
+     *         Furthermore it reduces problems that could arise when the resource
+     *         wraps, or is wrapped, by another resource.
      *
-     * <p>
-     * <em>Implementers of this interface are also strongly advised
-     * to not have the {@code close} method throw {@link
-     * InterruptedException}.</em>
+     *         <p>
+     *         <em>Implementers of this interface are also strongly advised
+     *         to not have the {@code close} method throw {@link
+     *         InterruptedException}.</em>
      *
-     * <p>
-     * This exception interacts with a thread's interrupted status,
-     * and runtime misbehavior is likely to occur if an {@code
-     * InterruptedException} is {@linkplain Throwable#addSuppressed
-     * suppressed}.
+     *         <p>
+     *         This exception interacts with a thread's interrupted status,
+     *         and runtime misbehavior is likely to occur if an {@code
+     *         InterruptedException} is {@linkplain Throwable#addSuppressed
+     *         suppressed}.
      *
-     * <p>
-     * More generally, if it would cause problems for an
-     * exception to be suppressed, the {@code AutoCloseable.close}
-     * method should not throw it.
+     *         <p>
+     *         More generally, if it would cause problems for an
+     *         exception to be suppressed, the {@code AutoCloseable.close}
+     *         method should not throw it.
      *
-     * <p>
-     * Note that unlike the {@link Closeable#close close}
-     * method of {@link Closeable}, this {@code close} method
-     * is <em>not</em> required to be idempotent.  In other words,
-     * calling this {@code close} method more than once may have some
-     * visible side effect, unlike {@code Closeable.close} which is
-     * required to have no effect if called more than once.
+     *         <p>
+     *         Note that unlike the {@link Closeable#close close}
+     *         method of {@link Closeable}, this {@code close} method
+     *         is <em>not</em> required to be idempotent.  In other words,
+     *         calling this {@code close} method more than once may have some
+     *         visible side effect, unlike {@code Closeable.close} which is
+     *         required to have no effect if called more than once.
      *
-     * <p>
-     * However, implementers of this interface are strongly encouraged
-     * to make their {@code close} methods idempotent.
+     *         <p>
+     *         However, implementers of this interface are strongly encouraged
+     *         to make their {@code close} methods idempotent.
      * @implSpec Fades the music, stops glue sounds and closes the glue sound channels and open streams; the client retains ownership of the music and
-     * the client audio.
+     *         the client audio.
      */
     @Override
     public void close() {

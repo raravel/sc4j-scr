@@ -12,11 +12,14 @@ dependencies {
     testFixturesImplementation "org.junit.jupiter:junit-jupiter-api"
 
     testImplementation testFixtures(project(':scr-data'))
+    // Shared game test fixtures (GameTestResources) and the maps of the scr-game test resources, read as files from their source directory.
+    testImplementation testFixtures(project(':scr-game'))
+    testRuntimeOnly files('../scr-game/src/test/resources')
     // The SC:R Storm games over Beacon.Link run with real nodes and clients on 127.0.0.1 behind emulated NATs.
     testImplementation testFixtures("org.fogofwarlabs.sc4j:sc4j-beaconlink:$sc4jVersion")
 }
 
-// The EUD maps of LanEudSessionMapsTest hold more than the default 512 MB (뱀서류 also in single player).
+// The EUD maps of LanEudSessionMapsTest need more than the default 512 MB heap.
 tasks.withType(Test).configureEach {
     maxHeapSize = '2g'
 }

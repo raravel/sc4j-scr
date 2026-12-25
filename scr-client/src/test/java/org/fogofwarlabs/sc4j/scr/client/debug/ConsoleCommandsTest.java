@@ -12,7 +12,8 @@ final class ConsoleCommandsTest {
     private static final @NotNull String LIVE_GAME_REFUSAL = "Not available in a live game; it works in the replay viewer.";
 
     /**
-     * {@code /console} replaces G, V and L.
+     * {@code /console} selects and cycles the console player, shows and hides the replay controls, follows the recorded selection and is
+     * refused in a live game.
      */
     @Test
     void console_command_switches_replay_console() {

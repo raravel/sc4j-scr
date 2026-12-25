@@ -28,9 +28,9 @@ public final class ScrOrderDone extends ScrInstruction {
 
 
     /**
-     * Runs this instruction for the animated object of the context.
+     * Runs this instruction for the animated entity of the context.
      *
-     * @param context the running animation of one object
+     * @param context the running animation of one entity
      * @return how the program continues
      * @throws UnsupportedOperationException if a bounded update meets the instruction and does not run it
      */
@@ -38,7 +38,7 @@ public final class ScrOrderDone extends ScrInstruction {
     public @NotNull AnimationStep execute(@NotNull AnimationContext context) {
         ScrImageTarget target = getTarget(context);
 
-        this.checkPreviewSupport(context, target);
+        this.checkPreviewSupport(target);
 
         Unit unit = target.getUnit();
 

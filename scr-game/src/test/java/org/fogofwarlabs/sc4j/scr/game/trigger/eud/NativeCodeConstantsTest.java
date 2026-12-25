@@ -47,6 +47,7 @@ final class NativeCodeConstantsTest {
     private static final int PE_CHARACTERISTICS = 0x22;
     private static final int PE_OPTIONAL_MAGIC = 0x20B;
     private static final long PE_IMAGE_BASE = 0x140000000L;
+
     private static final int STORM_SECTION_VIRTUAL_ADDRESS = 0xDB1000;
     private static final int STORM_SIZE_OFFSET = 0x6E4;
     private static final int STORM_STREAM_SIZE = 0x1CFFF;
@@ -62,7 +63,6 @@ final class NativeCodeConstantsTest {
     @Test
     void load_executable_should_read_every_constant_from_installed_executable() {
         Path executable = ExternalInput.INSTALLATION.resolveFile(GameData.EXECUTABLE_DIRECTORY, GameData.EXECUTABLE_FILE_NAME);
-
         NativeCodeConstants constants = new NativeCodeConstants();
 
         Assertions.assertTrue(constants.loadExecutable(executable));

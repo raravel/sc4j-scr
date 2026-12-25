@@ -17,6 +17,7 @@ public final class Frame {
     private final long frameNumber;
     private final long elapsedNanoseconds;
     private final @NotNull CaptureConsistency consistency;
+
     private final @NotNull Map<Class<? extends Sample>, Sample> samples;
     private final @NotNull Map<Class<? extends Sample>, SampleObservation> observations;
 
@@ -26,8 +27,9 @@ public final class Frame {
         this.frameNumber        = frameNumber;
         this.elapsedNanoseconds = elapsedNanoseconds;
         this.consistency        = consistency;
-        this.samples            = Map.copyOf(samples);
-        this.observations       = Map.copyOf(observations);
+
+        this.samples      = Map.copyOf(samples);
+        this.observations = Map.copyOf(observations);
     }
 
     /**

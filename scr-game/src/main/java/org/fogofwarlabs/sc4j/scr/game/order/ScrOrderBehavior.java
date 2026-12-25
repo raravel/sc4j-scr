@@ -12,7 +12,7 @@ import org.jetbrains.annotations.Nullable;
  * <p>
  * A behavior is immutable once built; several order types share the steps of one handler.
  */
-public final class ScrOrderBehavior implements OrderBehavior<ScrOrderContext, Unit> {
+public final class ScrOrderBehavior implements OrderBehavior<ScrOrderContext> {
     /**
      * Builds {@link ScrOrderBehavior} instances.
      */
@@ -105,17 +105,18 @@ public final class ScrOrderBehavior implements OrderBehavior<ScrOrderContext, Un
     }
 
     /**
-     * Runs the every-frame step of the main order, if the type has one.
+     * Runs the order of one unit for one tick.
      *
      * @param context the context of the dispatch
      * @param unit    the unit whose order runs
+     * @throws IllegalArgumentException if the unit is not an SC:R unit
      */
     @Override
-    public void update(@NotNull ScrOrderContext context, @NotNull Unit unit) {
+    public void update(@NotNull ScrOrderContext context, org.fogofwarlabs.sc4j.engine.entity.@NotNull Unit unit) {
         Order step = this.steps[OrderStage.MAIN_EVERY_FRAME.ordinal()];
 
         if (step != null) {
-            step.update(context, unit);
+            step.update(context, Unit.of(unit));
         }
     }
 }

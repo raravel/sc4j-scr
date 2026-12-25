@@ -51,12 +51,12 @@ public final class UnitPowerups {
      */
     private static final int CARRIED_IMAGE_OFFSET = 0xB1;
     /**
-     * The half size of the box around a powerup searched for a worker, in pixels.
+     * The half size of the box around a powerup searched for a worker, in map pixels.
      */
     private static final int PICKUP_RADIUS = 0x18;
 
     /**
-     * The tile flags of which the tile under a dropping worker needs at least {@code 1}: every flag.
+     * The tile flags of which the tile under a dropping worker needs at least one: every flag.
      */
     private static final int ANY_TILE_FLAG = 0xFFFFFFFF;
 
@@ -152,8 +152,7 @@ public final class UnitPowerups {
      * tile flag, is not occupied and is walkable for the powerup, otherwise at the powerup's origin; the placement search over the map rectangle and
      * the move follow. A flag put back at its origin gets {@link ScrOrderIds#UNUSED_POWERUP}, every other powerup {@link ScrOrderIds#POWERUP_IDLE}.
      * <p>
-     * Carrying flags of {@code 0} or with a resource flag return without placement. The powerup/carrier links and the worker's carrying byte are
-     * cleared only after placement and order issuance finish.
+     * A worker that carries nothing or carries resources stays unchanged.
      *
      * @param worker           the worker
      * @param instructionLimit the order activation budget
@@ -208,9 +207,6 @@ public final class UnitPowerups {
     /**
      * Releases the powerup of a carrier: unless its carrying byte is {@code 0}, the carried images go, its powerup is destroyed (hidden on death) and
      * the carrying byte and powerup link are cleared.
-     * <p>
-     * A carrying byte of {@code 0} returns before image removal, and a {@code null} powerup skips killing. The carrier's carrying byte and powerup
-     * link are cleared only after killing finishes.
      *
      * @param carrier          the carrying worker
      * @param instructionLimit the order budget
@@ -234,13 +230,12 @@ public final class UnitPowerups {
     }
 
     /**
-     * Finds the worker that picks up a powerup: in the box of {@link #PICKUP_RADIUS} pixels around the powerup, the first completed worker that is
-     * neither burrowed nor a hallucination and carries no powerup; a flag is not taken by its own owner.
+     * Finds the worker that picks up a powerup: in the box of {@link #PICKUP_RADIUS} map pixels around the powerup, the first completed worker that
+     * is neither burrowed nor a hallucination and carries no powerup; a flag is not taken by its own owner.
      *
      * @param powerup the powerup
      * @return the picking worker, or {@code null} if none is in reach
-     * @throws UnsupportedOperationException if the computer player phase (the unit rectangle query) is unavailable or the unit pool is not
-     *                                       initialized
+     * @throws UnsupportedOperationException if the computer player phase (the unit rectangle query) is unavailable or the unit pool is not initialized
      * @throws IllegalStateException         if the powerup has no sprite
      * @throws NullPointerException          if the world was built without game data
      */

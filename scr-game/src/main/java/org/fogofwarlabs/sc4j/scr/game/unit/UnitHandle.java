@@ -1,10 +1,9 @@
 package org.fogofwarlabs.sc4j.scr.game.unit;
 
 /**
- * Interprets the native unit handle's index and generation fields.
+ * Reads and writes the pool index and generation fields of a unit handle.
  * <p>
- * The native decoder and encoder use a caller-dependent capacity and a one-based pool index. These operations do not
- * resolve a unit, validate native memory, or establish any relationship to a CHK placement serial.
+ * The index width depends on the unit capacity, and the pool index is one-based. The operations do not resolve a unit.
  */
 public final class UnitHandle {
     /**
@@ -16,8 +15,7 @@ public final class UnitHandle {
      */
     private static final int EXTENDED_INDEX_BITS = 13;
     /**
-     * The mask of the generation advance: the stored generation is a full byte (a save or an EUD write can hold any value),
-     * but every successful storage initialization keeps the advanced value below {@code 32}.
+     * The mask of an advanced generation; the stored generation is a full byte.
      */
     private static final int GENERATION_MASK = 0x1F;
     /**
@@ -26,7 +24,7 @@ public final class UnitHandle {
     private static final int BYTE_MASK = 0xFF;
 
     /**
-     * Returns the index width using the original signed capacity comparison.
+     * Returns the index width of a unit capacity, compared signed.
      *
      * @param capacity the runtime capacity DWORD
      * @return {@code 11} for signed capacity at most {@code 1700}, otherwise {@code 13}
@@ -47,7 +45,7 @@ public final class UnitHandle {
     }
 
     /**
-     * Extracts the generation comparison value with the original arithmetic shift.
+     * Extracts the generation comparison value with an arithmetic shift.
      *
      * @param handle   the complete raw handle DWORD
      * @param capacity the runtime capacity DWORD
@@ -58,10 +56,9 @@ public final class UnitHandle {
     }
 
     /**
-     * Encodes the index and generation byte after the original unsigned capacity check.
+     * Encodes a pool index and a generation byte into a handle.
      * <p>
-     * The caller supplies the index already derived from a native pointer. Null pointers are handled separately by the
-     * original encoder. This method does not invent additional index or generation validation absent from that encoder.
+     * The index is compared unsigned with the capacity; no other validation applies.
      *
      * @param poolIndex  the one-based pool index DWORD
      * @param generation the generation field, of which only the low byte is read
@@ -77,7 +74,7 @@ public final class UnitHandle {
     }
 
     /**
-     * Advances the generation field after successful native storage initialization.
+     * Advances a generation, as unit storage initialization does.
      *
      * @param generation the previous generation byte
      * @return the incremented value reduced modulo {@code 32}

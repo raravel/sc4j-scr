@@ -11,6 +11,8 @@ dependencies {
     implementation project(':scr-client')
     implementation project(':scr-render')
     implementation "org.fogofwarlabs.sc4j:sc4j-engine:$sc4jVersion"
+    implementation "org.fogofwarlabs.sc4j:sc4j-engine-client-lwjgl:$sc4jVersion"
+    implementation "org.fogofwarlabs.sc4j:sc4j-engine-client-ffmpeg:$sc4jVersion"
     implementation platform("org.lwjgl:lwjgl-bom:$LWJGL_VERSION")
     implementation 'org.lwjgl:lwjgl'
     implementation 'org.lwjgl:lwjgl-opengl'
@@ -22,6 +24,7 @@ jar {
     archiveFileName = 'eud-runner.jar'
     manifest {
         attributes('Main-Class': 'org.fogofwarlabs.sc4j.scr.eud.runner.RunnerMain',
-                   'Implementation-Version': project.version + '-eud.4')
+                   'Implementation-Version': System.getenv('GITHUB_REF_TYPE') == 'tag'
+                       ? System.getenv('GITHUB_REF_NAME').substring(1) : project.version + '-eud.1')
     }
 }

@@ -126,147 +126,147 @@ public final class ScrUpgradeTypeView {
     }
 
     /**
-     * @param upgradeIdentifier the upgrades.dat entry
+     * @param upgradeId the upgrades.dat entry
      * @return the mineral cost of the first level
      */
-    public int getMineralCost(int upgradeIdentifier) {
+    public int getMineralCost(int upgradeId) {
         DatColumn values = this.mineralCost;
 
-        return upgradeIdentifier >= 0 && upgradeIdentifier < values.getLength()
-               ? values.get(upgradeIdentifier)
-               : this.overrunReader.read(Column.MINERAL_COST, upgradeIdentifier);
+        return upgradeId >= 0 && upgradeId < values.getLength()
+               ? values.get(upgradeId)
+               : this.overrunReader.read(Column.MINERAL_COST, upgradeId);
     }
 
     /**
-     * @param upgradeIdentifier the upgrades.dat entry
+     * @param upgradeId the upgrades.dat entry
      * @return the mineral cost added per level
      */
-    public int getMineralCostFactor(int upgradeIdentifier) {
+    public int getMineralCostFactor(int upgradeId) {
         DatColumn values = this.mineralCostFactor;
 
-        return upgradeIdentifier >= 0 && upgradeIdentifier < values.getLength()
-               ? values.get(upgradeIdentifier)
-               : this.overrunReader.read(Column.MINERAL_COST_FACTOR, upgradeIdentifier);
+        return upgradeId >= 0 && upgradeId < values.getLength()
+               ? values.get(upgradeId)
+               : this.overrunReader.read(Column.MINERAL_COST_FACTOR, upgradeId);
     }
 
     /**
-     * @param upgradeIdentifier the upgrades.dat entry
+     * @param upgradeId the upgrades.dat entry
      * @return the vespene gas cost of the first level
      */
-    public int getGasCost(int upgradeIdentifier) {
+    public int getGasCost(int upgradeId) {
         DatColumn values = this.gasCost;
 
-        return upgradeIdentifier >= 0 && upgradeIdentifier < values.getLength()
-               ? values.get(upgradeIdentifier)
-               : this.overrunReader.read(Column.GAS_COST, upgradeIdentifier);
+        return upgradeId >= 0 && upgradeId < values.getLength()
+               ? values.get(upgradeId)
+               : this.overrunReader.read(Column.GAS_COST, upgradeId);
     }
 
     /**
-     * @param upgradeIdentifier the upgrades.dat entry
+     * @param upgradeId the upgrades.dat entry
      * @return the vespene gas cost added per level
      */
-    public int getGasCostFactor(int upgradeIdentifier) {
+    public int getGasCostFactor(int upgradeId) {
         DatColumn values = this.gasCostFactor;
 
-        return upgradeIdentifier >= 0 && upgradeIdentifier < values.getLength()
-               ? values.get(upgradeIdentifier)
-               : this.overrunReader.read(Column.GAS_COST_FACTOR, upgradeIdentifier);
+        return upgradeId >= 0 && upgradeId < values.getLength()
+               ? values.get(upgradeId)
+               : this.overrunReader.read(Column.GAS_COST_FACTOR, upgradeId);
     }
 
     /**
-     * @param upgradeIdentifier the upgrades.dat entry
+     * @param upgradeId the upgrades.dat entry
      * @return the research time of the first level in frames
      */
-    public int getResearchTime(int upgradeIdentifier) {
+    public int getResearchTime(int upgradeId) {
         DatColumn values = this.researchTime;
 
-        return upgradeIdentifier >= 0 && upgradeIdentifier < values.getLength()
-               ? values.get(upgradeIdentifier)
-               : this.overrunReader.read(Column.RESEARCH_TIME, upgradeIdentifier);
+        return upgradeId >= 0 && upgradeId < values.getLength()
+               ? values.get(upgradeId)
+               : this.overrunReader.read(Column.RESEARCH_TIME, upgradeId);
     }
 
     /**
-     * @param upgradeIdentifier the upgrades.dat entry
+     * @param upgradeId the upgrades.dat entry
      * @return the research time added per level in frames
      */
-    public int getResearchTimeFactor(int upgradeIdentifier) {
+    public int getResearchTimeFactor(int upgradeId) {
         DatColumn values = this.researchTimeFactor;
 
-        return upgradeIdentifier >= 0 && upgradeIdentifier < values.getLength()
-               ? values.get(upgradeIdentifier)
-               : this.overrunReader.read(Column.RESEARCH_TIME_FACTOR, upgradeIdentifier);
+        return upgradeId >= 0 && upgradeId < values.getLength()
+               ? values.get(upgradeId)
+               : this.overrunReader.read(Column.RESEARCH_TIME_FACTOR, upgradeId);
     }
 
     /**
-     * @param upgradeIdentifier the upgrades.dat entry
+     * @param upgradeId the upgrades.dat entry
      * @return the position of the upgrade in the upgrade requirement script, {@code 0xFFFF} until built
      */
-    public int getRequirementIndex(int upgradeIdentifier) {
+    public int getRequirementIndex(int upgradeId) {
         DatColumn values = this.requirementIndex;
 
-        return upgradeIdentifier >= 0 && upgradeIdentifier < values.getLength()
-               ? values.get(upgradeIdentifier)
-               : this.overrunReader.read(Column.REQUIREMENT_INDEX, upgradeIdentifier);
+        return upgradeId >= 0 && upgradeId < values.getLength()
+               ? values.get(upgradeId)
+               : this.overrunReader.read(Column.REQUIREMENT_INDEX, upgradeId);
     }
 
     /**
-     * @param upgradeIdentifier the upgrades.dat entry
+     * @param upgradeId the upgrades.dat entry
      * @return the icon frame
      */
-    public int getIcon(int upgradeIdentifier) {
+    public int getIcon(int upgradeId) {
         DatColumn values = this.icon;
 
-        return upgradeIdentifier >= 0 && upgradeIdentifier < values.getLength()
-               ? values.get(upgradeIdentifier)
-               : this.overrunReader.read(Column.ICON, upgradeIdentifier);
+        return upgradeId >= 0 && upgradeId < values.getLength()
+               ? values.get(upgradeId)
+               : this.overrunReader.read(Column.ICON, upgradeId);
     }
 
     /**
-     * @param upgradeIdentifier the upgrades.dat entry
+     * @param upgradeId the upgrades.dat entry
      * @return the stat_txt.tbl string of the upgrade name
      */
-    public int getLabel(int upgradeIdentifier) {
+    public int getLabel(int upgradeId) {
         DatColumn values = this.label;
 
-        return upgradeIdentifier >= 0 && upgradeIdentifier < values.getLength()
-               ? values.get(upgradeIdentifier)
-               : this.overrunReader.read(Column.LABEL, upgradeIdentifier);
+        return upgradeId >= 0 && upgradeId < values.getLength()
+               ? values.get(upgradeId)
+               : this.overrunReader.read(Column.LABEL, upgradeId);
     }
 
     /**
-     * @param upgradeIdentifier the upgrades.dat entry
+     * @param upgradeId the upgrades.dat entry
      * @return the race
      */
-    public int getRace(int upgradeIdentifier) {
+    public int getRace(int upgradeId) {
         DatColumn values = this.race;
 
-        return upgradeIdentifier >= 0 && upgradeIdentifier < values.getLength()
-               ? values.get(upgradeIdentifier)
-               : this.overrunReader.read(Column.RACE, upgradeIdentifier);
+        return upgradeId >= 0 && upgradeId < values.getLength()
+               ? values.get(upgradeId)
+               : this.overrunReader.read(Column.RACE, upgradeId);
     }
 
     /**
-     * @param upgradeIdentifier the upgrades.dat entry
+     * @param upgradeId the upgrades.dat entry
      * @return the maximum level
      */
-    public int getMaximumLevel(int upgradeIdentifier) {
+    public int getMaximumLevel(int upgradeId) {
         DatColumn values = this.maximumLevel;
 
-        return upgradeIdentifier >= 0 && upgradeIdentifier < values.getLength()
-               ? values.get(upgradeIdentifier)
-               : this.overrunReader.read(Column.MAXIMUM_LEVEL, upgradeIdentifier);
+        return upgradeId >= 0 && upgradeId < values.getLength()
+               ? values.get(upgradeId)
+               : this.overrunReader.read(Column.MAXIMUM_LEVEL, upgradeId);
     }
 
     /**
-     * @param upgradeIdentifier the upgrades.dat entry
+     * @param upgradeId the upgrades.dat entry
      * @return non-zero if the upgrade belongs to Brood War
      */
-    public int getBroodWarFlag(int upgradeIdentifier) {
+    public int getBroodWarFlag(int upgradeId) {
         DatColumn values = this.broodWarFlag;
 
-        return upgradeIdentifier >= 0 && upgradeIdentifier < values.getLength()
-               ? values.get(upgradeIdentifier)
-               : this.overrunReader.read(Column.BROOD_WAR_FLAG, upgradeIdentifier);
+        return upgradeId >= 0 && upgradeId < values.getLength()
+               ? values.get(upgradeId)
+               : this.overrunReader.read(Column.BROOD_WAR_FLAG, upgradeId);
     }
 
     /**

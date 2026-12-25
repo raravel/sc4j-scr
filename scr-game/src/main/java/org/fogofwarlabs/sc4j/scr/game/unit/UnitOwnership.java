@@ -19,16 +19,17 @@ import org.fogofwarlabs.sc4j.scr.game.state.Game;
 import org.jetbrains.annotations.NotNull;
 
 /**
- * Transfers a unit between players while keeping accounting, enemy targeting and upgrade state consistent.
+ * Transfers units between players: changes the owner with its accounting, selection and enemy targeting, gives units with their attached units
+ * and the technologies and upgrades of their type, and makes the units of a departing player neutral.
  */
 public final class UnitOwnership {
-    private static final int @NotNull [] NO_IDENTIFIERS = {};
+    private static final int @NotNull [] NO_IDS = {};
 
     /**
      * Returns the technologies a receiving player gains with a unit type.
      *
      * @param unitType the unit type, the base type of an added type ({@link Game#getBaseType(int)})
-     * @return the technology identifiers, in grant order
+     * @return the technology IDs, in grant order
      */
     private static int @NotNull [] getGrantedTechnologies(int unitType) {
         return switch (ScrUnitIds.requireValidOrAdded(unitType)) {
@@ -52,7 +53,7 @@ public final class UnitOwnership {
             case ScrUnitIds.PROTOSS_HIGH_TEMPLAR -> new int[]{ScrTechIds.ARCHON_WARP, ScrTechIds.PSIONIC_STORM, ScrTechIds.HALLUCINATION};
             case ScrUnitIds.PROTOSS_ARBITER -> new int[]{ScrTechIds.RECALL, ScrTechIds.STASIS_FIELD};
             case ScrUnitIds.ZERG_LURKER -> new int[]{ScrTechIds.LURKER_ASPECT};
-            default -> NO_IDENTIFIERS;
+            default -> NO_IDS;
         };
     }
 
@@ -60,7 +61,7 @@ public final class UnitOwnership {
      * Returns the upgrades whose level a receiving player gains with a unit type.
      *
      * @param unitType the unit type, the base type of an added type ({@link Game#getBaseType(int)})
-     * @return the upgrade identifiers, in grant order
+     * @return the upgrade IDs, in grant order
      */
     private static int @NotNull [] getGrantedUpgrades(int unitType) {
         return switch (ScrUnitIds.requireValidOrAdded(unitType)) {
@@ -89,7 +90,7 @@ public final class UnitOwnership {
             case ScrUnitIds.PROTOSS_CARRIER -> new int[]{ScrUpgradeIds.CARRIER_CAPACITY};
             case ScrUnitIds.PROTOSS_REAVER -> new int[]{ScrUpgradeIds.SCARAB_DAMAGE, ScrUpgradeIds.REAVER_CAPACITY};
             case ScrUnitIds.PROTOSS_OBSERVER -> new int[]{ScrUpgradeIds.SENSOR_ARRAY, ScrUpgradeIds.GRAVITIC_BOOSTERS};
-            default -> NO_IDENTIFIERS;
+            default -> NO_IDS;
         };
     }
 
@@ -108,15 +109,15 @@ public final class UnitOwnership {
     /**
      * Sets the owner of a unit without changing its sprite owner. Nothing changes when the unit already has the owner.
      * <p>
-     * The unit moves to the front of the new owner's unit list. An incomplete building that is morphing into another
-     * building is counted as completed during the transfer. Orders that target enemies lose targets that became allied.
-     * Protoss grounded buildings request the shared building power refresh. A turret follows its main unit. A carried Flag
-     * is dropped when its worker passes to the Flag's owner or a non-playable player.
+     * The simulation plugins hear the change first. The unit moves to the front of the new owner's unit list. An incomplete building that is
+     * morphing into another building is counted as completed during the transfer. Orders that target enemies lose targets that became allied.
+     * Protoss grounded buildings request the shared building power refresh. The new owner's computer player takes the unit before its turret
+     * follows. A carried Flag is dropped when its worker passes to the Flag's owner or a non-playable player.
      *
      * @param unit             the transferred unit
-     * @param owner            the new owner player
+     * @param owner            the new owner player slot
      * @param incrementScore   whether completed-unit production statistics are incremented for the new owner
-     * @param instructionLimit the speed recalculation script budget
+     * @param instructionLimit the instruction limit of the speed recalculation and the hooks
      * @throws UnsupportedOperationException if a required transfer context is unavailable or the unit pool is not initialized
      * @throws NullPointerException          if the world was built without game data
      */
@@ -131,7 +132,7 @@ public final class UnitOwnership {
             simulation.reportOwnerChanged(unit, owner);
         }
 
-        this.game.getEngineGame().getUnitLifecycle().notifyRemoved(unit, false);
+        this.game.getHooks().notifyRemoved(unit, false);
 
         ScrUnitTypeView units = this.game.requireGameData().getUnitTypes();
         UnitAccounting accounting = this.game.getPlayerTable().getUnitAccounting();
@@ -209,8 +210,8 @@ public final class UnitOwnership {
             this.game.requestBuildingPowerRefresh();
         }
 
-        // The new owner's computer AI takes the unit before the turret follows.
-        this.game.getEngineGame().getUnitLifecycle().notifyAdopted(unit, instructionLimit);
+        // The new owner's computer player takes the unit before the turret follows.
+        this.game.getHooks().notifyAdopted(unit, instructionLimit);
 
         // The turret changes owner with its main unit.
         Unit turret = unit.getSubunit();
@@ -222,7 +223,7 @@ public final class UnitOwnership {
 
         this.game.getUnitSpeed().updateUpgradeFlags(unit, instructionLimit);
 
-        this.game.getEngineGame().getUnitLifecycle().notifyOwnerChanged(unit, instructionLimit);
+        this.game.getHooks().notifyOwnerChanged(unit, instructionLimit);
     }
 
     /**
@@ -232,9 +233,9 @@ public final class UnitOwnership {
      * neutral unit whose sprite still has a former owner takes the neutral sprite owner.
      *
      * @param unit             the transferred unit
-     * @param owner            the new owner player
+     * @param owner            the new owner player slot
      * @param incrementScore   whether completed-unit production statistics are incremented for the new owner
-     * @param instructionLimit the speed recalculation script budget
+     * @param instructionLimit the instruction limit of the speed recalculation and the hooks
      */
     public void changeOwner(@NotNull Unit unit, int owner, boolean incrementScore, int instructionLimit) {
         this.setOwner(unit, owner, incrementScore, instructionLimit);
@@ -273,8 +274,8 @@ public final class UnitOwnership {
      * already owned by the receiver.
      *
      * @param unit             the transferred unit
-     * @param owner            the receiving player
-     * @param instructionLimit the order and animation script budget
+     * @param owner            the receiving player slot
+     * @param instructionLimit the instruction limit of the orders and animations
      * @return {@code true} if the unit was given, {@code false} otherwise
      * @throws NullPointerException          if the world was built without game data
      * @throws UnsupportedOperationException if the unit pool is not initialized
@@ -359,16 +360,17 @@ public final class UnitOwnership {
     /**
      * Gives a unit to another player.
      * <p>
-     * The receiving player gains the technologies and upgrade levels associated with the unit type. The unit is
-     * deselected, its research and upgrade are canceled, ownership changes with score increment, the sprite owner
-     * changes only for players below {@code 8}, granted upgrades refresh the receiver's units and an idle-capable unit
-     * receives the receiver's idle order.
+     * The receiving player gains the technologies and upgrade levels associated with the unit type. The unit is deselected. A grounded
+     * building resets a build queue with a unit in its current slot and cancels its research and upgrade. The owner changes with the
+     * completed-unit statistics incremented, the sprite owner changes only for players below {@code 8}, granted upgrades refresh the receiver's
+     * units, and a completed unit receives the idle order of the receiver's player type unless it is loaded, builds an add-on, or is a power-up, an
+     * Interceptor, a Scarab or a Nuclear Missile.
      * <p>
      * A Carrier or Reaver resets its build queue, which cancels the fighter it is building; its fighter training state and build unit stay unchanged.
      *
      * @param unit             the transferred unit
-     * @param owner            the receiving player
-     * @param instructionLimit the order and animation script budget
+     * @param owner            the receiving player slot
+     * @param instructionLimit the instruction limit of the orders and animations
      * @throws UnsupportedOperationException if the player technology or upgrade state is missing, or the unit pool is not initialized
      * @throws IllegalStateException         if the unit or its turret has no sprite when the receiving player is below {@code 8}
      * @throws NullPointerException          if the world was built without game data
@@ -381,27 +383,27 @@ public final class UnitOwnership {
         PlayerTechnology technology = this.game.getPlayerTable().getPlayerTechnology();
         PlayerUpgrades upgrades = this.game.getPlayerTable().getPlayerUpgrades();
 
-        for (int technologyIdentifier : getGrantedTechnologies(baseType)) {
+        for (int technologyId : getGrantedTechnologies(baseType)) {
             if (technology == null) {
                 throw Exceptions.newUnsupportedOperationException("Unit transfer requires player technology state.");
             }
 
-            if (!technology.isResearched(owner, technologyIdentifier)) {
-                technology.setResearched(owner, technologyIdentifier, true);
+            if (!technology.isResearched(owner, technologyId)) {
+                technology.setResearched(owner, technologyId, true);
             }
         }
 
-        for (int upgradeIdentifier : getGrantedUpgrades(baseType)) {
+        for (int upgradeId : getGrantedUpgrades(baseType)) {
             if (upgrades == null) {
                 throw Exceptions.newUnsupportedOperationException("Unit transfer requires player upgrade state.");
             }
 
-            int level = upgrades.getLevel(unit.getOwnerIndex(), upgradeIdentifier);
+            int level = upgrades.getLevel(unit.getOwnerIndex(), upgradeId);
 
-            if (upgrades.getLevel(owner, upgradeIdentifier) < level) {
+            if (upgrades.getLevel(owner, upgradeId) < level) {
                 upgradesGranted = true;
 
-                upgrades.setLevel(owner, upgradeIdentifier, level);
+                upgrades.setLevel(owner, upgradeId, level);
             }
         }
 
@@ -411,7 +413,7 @@ public final class UnitOwnership {
             selection.removeUnit(this.game, unit);
         }
 
-        this.game.getInterfaceLink().getLocalSelection().removeUnit(unit);
+        this.game.getInterfaceLink().deselectUnit(unit);
 
         if (UnitQueries.isGroundedBuilding(unit)) {
             if (UnitQueries.hasQueuedUnit(this.game.requireGameData().getUnitTypes(), unit, 0)) {
@@ -478,7 +480,7 @@ public final class UnitOwnership {
      * Cancels an unfinished add-on, gives the unit to neutral player {@code 11} and clears the secondary order of non-hallucinations.
      *
      * @param unit             the unit of a departing player
-     * @param instructionLimit the order and animation script budget
+     * @param instructionLimit the instruction limit of the orders and animations
      */
     public void makeNeutral(@NotNull Unit unit, int instructionLimit) {
         Unit building = unit.getCurrentBuildUnit();

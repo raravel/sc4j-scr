@@ -22,6 +22,7 @@ public final class WeaponsDat {
      * The id of the first weapon a mod adds, the first id after the none id {@link #WEAPON_COUNT}.
      */
     public static final int FIRST_ADDED_WEAPON = WEAPON_COUNT + 1;
+
     /**
      * The {@code Label} column name.
      */
@@ -118,6 +119,7 @@ public final class WeaponsDat {
      * The {@code Icon} column name.
      */
     public static final @NotNull String ICON = "Icon";
+
     /**
      * The alignment of the weapons.dat column arrays in the game's memory, where they follow each other in file order.
      */

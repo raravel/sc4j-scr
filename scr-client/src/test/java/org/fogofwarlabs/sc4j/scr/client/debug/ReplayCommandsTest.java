@@ -14,7 +14,7 @@ final class ReplayCommandsTest {
     private static final @NotNull String LIVE_GAME_REFUSAL = "Not available in a live game; it works in the replay viewer.";
 
     /**
-     * {@code /replay} replaces O, R and F, and is refused in a live game.
+     * {@code /replay} opens, restarts and fits a replay, shows no file dialog in a hidden run and is refused in a live game.
      */
     @Test
     void replay_command_opens_restarts_and_fits_replay_except_in_live_game() {

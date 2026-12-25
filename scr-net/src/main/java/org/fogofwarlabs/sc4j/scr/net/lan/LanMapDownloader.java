@@ -10,7 +10,7 @@ import org.jetbrains.annotations.NotNull;
  */
 public interface LanMapDownloader extends AutoCloseable {
     /**
-     * Shares a map the local player shares through message {@code 0x4f}, so that the downloaders of the other players can take it.
+     * Shares a map the local player shares through message {@code 0x4f} with the downloaders of the other players.
      *
      * @param map the shared map
      */
@@ -26,7 +26,7 @@ public interface LanMapDownloader extends AutoCloseable {
     boolean download(LanMapTransfer.@NotNull Transfer transfer);
 
     /**
-     * Carries out the due work of the downloads and shares; called with every lobby update.
+     * Runs the due work of the downloads and shares; the lobby calls it with every update.
      */
     void update();
 

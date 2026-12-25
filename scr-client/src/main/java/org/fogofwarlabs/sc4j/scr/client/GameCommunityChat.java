@@ -1,9 +1,9 @@
 package org.fogofwarlabs.sc4j.scr.client;
 
-import org.fogofwarlabs.sc4j.engine.net.beaconlink.community.chat.ChannelChat;
-import org.fogofwarlabs.sc4j.engine.net.beaconlink.community.chat.ChatCommand;
-import org.fogofwarlabs.sc4j.engine.net.beaconlink.community.chat.ChatEntry;
-import org.fogofwarlabs.sc4j.engine.net.beaconlink.community.chat.ChatEntryKind;
+import org.fogofwarlabs.sc4j.beaconlink.chat.ChannelChat;
+import org.fogofwarlabs.sc4j.beaconlink.chat.ChatCommand;
+import org.fogofwarlabs.sc4j.beaconlink.chat.ChatEntry;
+import org.fogofwarlabs.sc4j.beaconlink.chat.ChatEntryKind;
 import org.fogofwarlabs.sc4j.scr.game.presentation.MessageLines;
 import org.jetbrains.annotations.NotNull;
 
@@ -16,16 +16,16 @@ import java.util.function.Consumer;
 import java.util.function.Function;
 
 /**
- * Brings the Beacon.Link community into a network game's message area from the shared channel chat's log: a received whisper shows as the
- * install's {@code bnet_chat_whisperFromPrefix} with the sender's tagged name, a space and the text, a delivered whisper as
- * {@code bnet_chat_whisperToPrefix} with the target's tagged name, both in the whisper style through
- * {@link MessageLines#writeWhisper(String, String, byte[])}; a whisper to a player who is not online is answered with
- * {@code bnet_chat_whisper_invalidUser}. The community commands typed in the chat box ({@link #isCommand}) run in the channel chat
- * ({@link ChannelChat#submit}); its answers and errors, such as the away notice after a whisper, go to the message area in the chat's order,
- * while channel lines and member notices stay in the channel screens. The chat hides blocked players' whispers.
+ * Shows the Beacon.Link community of the shared channel chat's log in a network game's message area.
  * <p>
- * The community calls the chat while the network polls; every method is used under the network's lock, and {@link #takeWrites} hands the
- * collected writes to the thread that owns the message lines.
+ * A received whisper shows as the installed text {@code bnet_chat_whisperFromPrefix} with the sender's tagged name, a space and the text, a
+ * delivered whisper as {@code bnet_chat_whisperToPrefix} with the target's tagged name, both in the whisper style
+ * ({@link MessageLines#writeWhisper(String, String, byte[], boolean)}); a whisper to a player who is not online shows
+ * {@code bnet_chat_whisper_invalidUser}. The community commands typed in the chat box ({@link #isCommand}) run in the channel chat
+ * ({@link ChannelChat#submit}); their answers and errors show in the message area in the chat's order. Channel lines and member notices stay in
+ * the channel screens, and the chat hides blocked players' whispers.
+ * <p>
+ * Every method runs under the network's lock; {@link #takeWrites} hands the collected writes to the thread that owns the message lines.
  */
 public final class GameCommunityChat {
     /**
@@ -61,7 +61,7 @@ public final class GameCommunityChat {
      * Creates a {@link GameCommunityChat} instance.
      *
      * @param chat        the channel chat, which runs the typed commands
-     * @param installText the install's texts by key, an empty text for an unknown key
+     * @param installText the installed texts by key, an empty text for an unknown key
      */
     public GameCommunityChat(@NotNull ChannelChat chat, @NotNull Function<@NotNull String, @NotNull String> installText) {
         this.chat = chat;
@@ -104,8 +104,8 @@ public final class GameCommunityChat {
     }
 
     /**
-     * Shows a channel chat entry: a whisper with the install's whisper prefix, the error of a whisper to a player who is not online with the
-     * install's invalid user text, and an entry that names no player (the answer or error of a typed command) as it is. Lines and member
+     * Shows a channel chat entry: a whisper with the installed whisper prefix, the error of a whisper to a player who is not online with the
+     * installed invalid user text, and an entry that names no player (the answer or error of a typed command) as it is. Lines and member
      * notices are left to the channel screens.
      *
      * @param entry the entry
@@ -130,7 +130,7 @@ public final class GameCommunityChat {
                 String format = entry.isSent() ? this.whisperTo : this.whisperFrom;
                 byte[] text = entry.getText().getBytes(StandardCharsets.UTF_8);
 
-                this.writes.add(lines -> lines.writeWhisper(format, name, text));
+                this.writes.add(lines -> lines.writeWhisper(format, name, text, !entry.isSent()));
             }
             case ERROR -> this.writes.add(lines -> lines.writeErrorMessage(this.invalidUser));
             default -> {

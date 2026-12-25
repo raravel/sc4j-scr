@@ -3,15 +3,25 @@ package org.fogofwarlabs.sc4j.scr.game.ai;
 import org.fogofwarlabs.sc4j.base.exception.Exceptions;
 import org.fogofwarlabs.sc4j.engine.computer.ComputerController;
 import org.fogofwarlabs.sc4j.engine.computer.ComputerPlayerSystem;
+import org.fogofwarlabs.sc4j.engine.state.StateHash;
+import org.fogofwarlabs.sc4j.engine.state.StateHashContributor;
+import org.fogofwarlabs.sc4j.engine.state.StateScope;
+import org.fogofwarlabs.sc4j.engine.state.snapshot.SnapshotContributor;
+import org.fogofwarlabs.sc4j.engine.state.snapshot.StateSnapshotBuffer;
+import org.fogofwarlabs.sc4j.engine.state.snapshot.StateSnapshotReader;
+import org.fogofwarlabs.sc4j.engine.state.snapshot.StateSnapshotWriter;
 import org.fogofwarlabs.sc4j.scr.game.frame.GameFrame;
 import org.fogofwarlabs.sc4j.scr.game.frame.ScrFramePhase;
 import org.fogofwarlabs.sc4j.scr.game.player.Player;
 import org.fogofwarlabs.sc4j.scr.game.player.PlayerTable;
 import org.fogofwarlabs.sc4j.scr.game.player.PlayerTypes;
+import org.fogofwarlabs.sc4j.scr.game.save.SaveReferences;
 import org.fogofwarlabs.sc4j.scr.game.state.Game;
-import org.fogofwarlabs.sc4j.scr.game.trigger.TriggerContext;
+import org.fogofwarlabs.sc4j.scr.game.trigger.ScrTriggerContext;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
+
+import java.io.IOException;
 
 /**
  * Runs the SC:R computer players: the native computer step of the frame, the scheduler of the game's {@link ComputerPlayerPhase} with the
@@ -20,10 +30,13 @@ import org.jetbrains.annotations.Nullable;
  * This is the game's engine {@link ComputerPlayerSystem}: its frame phase is the computer step of the world phases
  * ({@link ScrFramePhase#COMPUTER_PLAYERS}), which runs {@link #update} with the frame of the world step, at the native position of the step
  * in the frame. The controllers are the {@link ScrComputerController}s of the computer-player phase, one per playable slot; the scheduler
- * runs the per-player update of a slot through its controller. The computer players hear the generic places of the simulation through
- * their hooks ({@link ComputerHooks}), which do not run this step.
+ * runs the per-player update of a slot through its controller. The computer players hear the simulation through their hooks
+ * ({@link ComputerHooks}), outside this step.
+ * <p>
+ * The engine state hash mixes the state of the computer-player phase through this system ({@link #contributeStateHash}), and the state snapshot
+ * holds it through this system ({@link #writeSnapshot}).
  */
-public final class ScrComputerPlayerSystem implements ComputerPlayerSystem {
+public final class ScrComputerPlayerSystem implements ComputerPlayerSystem, StateHashContributor, SnapshotContributor {
     /**
      * Returns the SC:R computer player system of a game.
      *
@@ -32,7 +45,7 @@ public final class ScrComputerPlayerSystem implements ComputerPlayerSystem {
      * @throws IllegalStateException if the game's computer player system is not the SC:R one
      */
     public static @NotNull ScrComputerPlayerSystem of(org.fogofwarlabs.sc4j.engine.game.@NotNull Game game) {
-        if (!(game.getComputerPlayers() instanceof ScrComputerPlayerSystem computerPlayers)) {
+        if (!(game.getSystem(ComputerPlayerSystem.KEY) instanceof ScrComputerPlayerSystem computerPlayers)) {
             throw Exceptions.newIllegalStateException("The game has no SC:R computer player system.");
         }
 
@@ -52,8 +65,7 @@ public final class ScrComputerPlayerSystem implements ComputerPlayerSystem {
     /**
      * Finds the controller of a player.
      * <p>
-     * A playable slot whose player record is currently a computer player has the controller of the computer-player phase; before world
-     * initialization installs that phase no player has one.
+     * A player of a playable slot that is a computer player has a controller once world initialization installed the computer-player phase.
      *
      * @param player the player
      * @return the controller that plays the player, or {@code null} if no computer plays it
@@ -75,14 +87,12 @@ public final class ScrComputerPlayerSystem implements ComputerPlayerSystem {
 
     /**
      * Resolves what this system uses from the game. Called once, after every system exists.
-     * <p>
-     * Binds the SC:R game system of the game.
      *
      * @param game the game
      */
     @Override
     public void attach(org.fogofwarlabs.sc4j.engine.game.@NotNull Game game) {
-        this.game = game.getModSystem(Game.SYSTEM_KEY);
+        this.game = game.getSystem(Game.SYSTEM_KEY);
     }
 
     /**
@@ -97,31 +107,17 @@ public final class ScrComputerPlayerSystem implements ComputerPlayerSystem {
     }
 
     /**
-     * Runs the computer players of the current frame.
-     * <p>
-     * Runs the computer step ({@link #update}) with the game's current frame.
-     *
-     * @param game the game
-     * @throws UnsupportedOperationException if the world is initialized without a trigger context or the computer-player phase is not
-     *                                       initialized
-     */
-    @Override
-    public void run(org.fogofwarlabs.sc4j.engine.game.@NotNull Game game) {
-        this.update(this.requireGame().requireFrame());
-    }
-
-    /**
      * Runs the computer step of a frame: the scheduler of the computer-player phase with the frame's player types, the elapsed trigger clock
      * and the frame's instruction limit. A game with an initialized world must have its trigger clock; before that, the elapsed clock is
      * zero.
      *
      * @param frame the frame, with this frame's inputs
-     * @throws UnsupportedOperationException if the world is initialized without a trigger context or the computer-player phase is not
-     *                                       initialized
+     * @throws IllegalStateException         if the system is not attached
+     * @throws UnsupportedOperationException if the world is initialized without a trigger context or the computer-player phase is not initialized
      */
     public void update(@NotNull GameFrame frame) {
         Game attached = this.requireGame();
-        TriggerContext triggers = attached.getTriggerContext();
+        ScrTriggerContext triggers = attached.getTriggerContext();
 
         if (triggers == null && attached.hasInitializedWorldState()) {
             throw Exceptions.newUnsupportedOperationException("Regular game phases require the established trigger clock.");
@@ -130,6 +126,78 @@ public final class ScrComputerPlayerSystem implements ComputerPlayerSystem {
         ComputerPlayerPhase computerPhase = attached.requireComputerPlayerPhase();
 
         computerPhase.update(frame.getPlayerTypes(), triggers == null ? 0 : triggers.getElapsedClockTicks(), frame.getInstructionLimit());
+    }
+
+    /**
+     * Tests whether this part can write its state concurrently with the other parts of its game that answer {@code true}
+     * ({@link StateSnapshotBuffer#capture}). Such a part's {@link #writeSnapshot} only reads, or changes only state that no other part's
+     * {@link #writeSnapshot}, {@link StateHashContributor#contributeStateHash} or getter reads, and writes the same values on any thread. It never
+     * runs while the game runs a tick or while the same part writes its state for another capture. A part made of other contributors answers for them
+     * too ({@link SnapshotContributor#isConcurrentCaptureReady}). A part that answers {@code false} is written alone, after every part before it and
+     * before every part after it, as a single writer writes it.
+     * <p>
+     * Writing reads this part's state and the units, and changes only a scratch buffer of this part.
+     *
+     * @return {@code true}
+     */
+    @Override
+    public boolean canCaptureConcurrently() {
+        return true;
+    }
+
+    /**
+     * Writes this part of the simulation state.
+     * <p>
+     * Writes whether the computer-player phase exists, then its state ({@link ComputerPlayerPhase#writeSnapshot}).
+     *
+     * @param writer the writer of the snapshot
+     * @throws IllegalStateException if the system is not attached
+     */
+    @Override
+    public void writeSnapshot(@NotNull StateSnapshotWriter writer) {
+        Game attached = this.requireGame();
+        ComputerPlayerPhase computerPhase = attached.getComputerPlayerPhase();
+
+        if (writer.writePresence(computerPhase)) {
+            computerPhase.writeSnapshot(writer, new SaveReferences(attached));
+        }
+    }
+
+    /**
+     * Reads this part of the simulation state back, replacing the current values.
+     *
+     * @param reader the reader of the snapshot
+     * @throws IOException           if the snapshot ends early or its values do not fit this part
+     * @throws IllegalStateException if the system is not attached
+     */
+    @Override
+    public void readSnapshot(@NotNull StateSnapshotReader reader) throws IOException {
+        Game attached = this.requireGame();
+        ComputerPlayerPhase computerPhase = attached.getComputerPlayerPhase();
+
+        if (reader.readPresence(computerPhase, "computer-player phase")) {
+            computerPhase.readSnapshot(reader, new SaveReferences(attached));
+        }
+    }
+
+    /**
+     * Mixes this part of the simulation state into the hash, as the pass of a scope holds it.
+     * <p>
+     * Mixes whether the computer-player phase is installed and its state ({@link ComputerPlayerPhase#computeStateHash}).
+     *
+     * @param hash  the hash being computed
+     * @param scope the scope of the pass, {@link StateScope#SHARED} for the shared state hash or {@link StateScope#MACHINE} for the full one
+     * @throws IllegalStateException if the system is not attached
+     */
+    @Override
+    public void contributeStateHash(@NotNull StateHash hash, @NotNull StateScope scope) {
+        ComputerPlayerPhase computerPhase = this.requireGame().getComputerPlayerPhase();
+
+        hash.mixBoolean(computerPhase != null);
+
+        if (computerPhase != null) {
+            hash.mix(computerPhase.computeStateHash(0));
+        }
     }
 
     private @NotNull Game requireGame() {

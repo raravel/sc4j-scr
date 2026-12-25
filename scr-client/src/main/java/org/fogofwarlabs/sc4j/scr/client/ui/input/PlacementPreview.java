@@ -6,23 +6,27 @@ import org.fogofwarlabs.sc4j.scr.data.type.ScrUnitTypeView;
 import org.fogofwarlabs.sc4j.scr.data.type.constant.UnitGroupFlags;
 import org.fogofwarlabs.sc4j.scr.data.type.constant.UnitTypeFlags;
 import org.fogofwarlabs.sc4j.scr.game.production.PlacementResult;
+import org.fogofwarlabs.sc4j.scr.game.production.ScrPlacementRules;
 import org.fogofwarlabs.sc4j.scr.game.unit.Unit;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
 /**
- * Retains building placement validity and per-tile preview colors.
+ * Retains building placement validity and per-tile preview colours.
  * The hovered footprint starts at the view tile plus the camera tile, advanced when its leading tile lies before the camera.
+ * The validity is the native placement test of the view's placement rules for the placing player ({@link ScrPlacementRules#evaluateSite}), which
+ * judge fogged tiles from remembered state with the remembered resources of the view ({@link RememberedResources}).
  * Add-on previews check the parent footprint at the add-on offset and retain its map pixel position.
  * A pointer outside the game view hides the preview without changing the last validity code.
- * Fogged tiles are judged from remembered state with the remembered resources of the view ({@link RememberedResources}).
  */
 public final class PlacementPreview {
     private @Nullable PlacementResult result;
     private int type;
-    private int parentType;
+
     private boolean visible;
     private boolean psiFields;
+
+    private int parentType;
     private int parentPixelX;
     private int parentPixelY;
 
@@ -30,11 +34,13 @@ public final class PlacementPreview {
      * Creates a {@link PlacementPreview} instance.
      */
     public PlacementPreview() {
-        this.result       = null;
-        this.type         = -1;
+        this.result = null;
+        this.type   = -1;
+
+        this.visible   = false;
+        this.psiFields = false;
+
         this.parentType   = -1;
-        this.visible      = false;
-        this.psiFields    = false;
         this.parentPixelX = 0;
         this.parentPixelY = 0;
     }
@@ -151,7 +157,7 @@ public final class PlacementPreview {
 
         ScrUnitTypeView units = view.requireGameData().getUnitTypes();
 
-        // The local player's psi fields are shown whenever the active unit is Protoss (== 2).
+        // The local player's psi fields are shown while the active unit is Protoss.
         this.psiFields = builder != null && (units.getGroupFlags(builder.getUnitId()) & UnitGroupFlags.PROTOSS) != 0;
 
         if (viewX < 0 || viewY < 0 || viewX >= viewWidth || viewY >= viewHeight) {
@@ -173,16 +179,12 @@ public final class PlacementPreview {
 
         this.visible    = true;
         this.parentType = -1;
-
-        RememberedResources memory = new RememberedResources(view);
+        this.result     = view.findPlacementRules().evaluateSite(builder, type, tileX, tileY, owner);
 
         if ((units.getFlags(type) & UnitTypeFlags.ADDON) != 0 && builder != null) {
-            this.result       = view.getUnitPlacement().evaluateAddon(builder, owner, type, tileX, tileY, true, false, false, memory);
             this.parentType   = builder.getUnitId();
             this.parentPixelX = tileX * TerrainTileset.TILE_SIZE - (short) units.getAddonHorizontalOffset(type);
             this.parentPixelY = tileY * TerrainTileset.TILE_SIZE - (short) units.getAddonVerticalOffset(type);
-        } else {
-            this.result = view.getUnitPlacement().evaluateBuilding(builder, owner, type, tileX, tileY, true, false, false, memory);
         }
     }
 

@@ -1,8 +1,9 @@
 package org.fogofwarlabs.sc4j.scr.client.glue;
 
 import org.fogofwarlabs.sc4j.base.log.Logger;
+import org.fogofwarlabs.sc4j.engine.client.render.Texture;
+import org.fogofwarlabs.sc4j.engine.client.ui.definition.ControlDefinition;
 import org.fogofwarlabs.sc4j.engine.client.video.VideoStream;
-import org.fogofwarlabs.sc4j.engine.resource.dialog.DialogControl;
 import org.fogofwarlabs.sc4j.scr.data.resource.dialog.ScrDialogControlUtils;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
@@ -11,10 +12,11 @@ import java.io.Closeable;
 import java.io.IOException;
 
 /**
- * Decodes a glue button video into a canvas texture, preserving its loop, hover and fade behavior.
+ * Decodes the video clip of a flic button into a canvas texture and draws it by its loop, hover and fade flags.
  */
 public final class GlueVideo implements AutoCloseable {
     private static final @NotNull Logger LOGGER = Logger.of(GlueVideo.class);
+
     private static final int WHITE = 0xFFFFFFFF;
     private static final int COLOR_WITHOUT_ALPHA = 0xFFFFFF00;
     private static final int ALPHA_MAXIMUM = 0xFF;
@@ -61,20 +63,21 @@ public final class GlueVideo implements AutoCloseable {
 
     private @Nullable VideoStream stream;
     private boolean failed;
-    private int texture;
+
+    private @Nullable Texture texture;
     private long nextFrameTime;
     private float width;
     private float height;
+
     private int fadeLevel;
 
     /**
      * Creates a {@link GlueVideo} instance.
      *
      * @param element   the {@code FLC} element of the button
-     * @param placement the {@code rez/flc.json} rectangle of a high definition element, or {@code null} to draw the clip
-     *                  at the element's offset at its own size
+     * @param placement the {@code rez/flc.json} rectangle of a high definition element, or {@code null} to draw the clip at the element's offset at its own size
      */
-    public GlueVideo(@NotNull DialogControl element, @Nullable GlueFlicLayout.Placement placement) {
+    public GlueVideo(@NotNull ControlDefinition element, @Nullable GlueFlicLayout.Placement placement) {
         this.textureKey = TEXTURE_KEY_PREFIX + System.identityHashCode(this);
 
         this.path      = ScrDialogControlUtils.getContent(element);
@@ -87,13 +90,15 @@ public final class GlueVideo implements AutoCloseable {
         this.faded     = ScrDialogControlUtils.hasFlag(element, FADED_FLAG);
         this.loop      = ScrDialogControlUtils.hasFlag(element, LOOP_FLAG);
 
-        this.stream        = null;
-        this.failed        = false;
-        this.texture       = 0;
+        this.stream = null;
+        this.failed = false;
+
+        this.texture       = null;
         this.nextFrameTime = 0;
         this.width         = 0;
         this.height        = 0;
-        this.fadeLevel     = 0;
+
+        this.fadeLevel = 0;
     }
 
     /**
@@ -130,7 +135,7 @@ public final class GlueVideo implements AutoCloseable {
     }
 
     /**
-     * Advances the clip to a time and draws its current frame.
+     * Advances the clip to a time and draws its current frame. A clip that cannot be opened or decoded draws nothing from then on.
      *
      * @param canvas the glue canvas
      * @param left   the button left in interface pixels
@@ -144,7 +149,7 @@ public final class GlueVideo implements AutoCloseable {
 
         try {
             if (this.stream == null) {
-                this.stream        = VideoStream.open(canvas.readVideo(this.path), false);
+                this.stream        = canvas.openVideo(this.path, false);
                 this.width         = this.stream.getWidth() / (float) canvas.getAssetScale();
                 this.height        = this.stream.getHeight() / (float) canvas.getAssetScale();
                 this.nextFrameTime = now;
@@ -158,9 +163,19 @@ public final class GlueVideo implements AutoCloseable {
 
         VideoStream opened = this.stream;
 
-        if (this.texture == 0 || now >= this.nextFrameTime) {
-            // A clip without FLC_LOOP keeps its last frame once the stream ends.
-            byte[] pixels = this.loop ? opened.readNextLoopedFrame() : opened.readNextFrame();
+        if (this.texture == null || now >= this.nextFrameTime) {
+            byte[] pixels;
+
+            try {
+                // A clip without FLC_LOOP keeps its last frame once the stream ends.
+                pixels = this.loop ? opened.readNextLoopedFrame() : opened.readNextFrame();
+            } catch (RuntimeException exception) {
+                LOGGER.warning("GLUE VIDEO UNAVAILABLE: " + this.path + ": " + exception.getMessage());
+                this.failed = true;
+                this.close();
+
+                return;
+            }
 
             if (pixels != null) {
                 this.texture = canvas.updateTexture(this.textureKey, opened.getWidth(), opened.getHeight(), pixels);
@@ -169,24 +184,26 @@ public final class GlueVideo implements AutoCloseable {
             this.nextFrameTime = Math.max(this.nextFrameTime + opened.getFrameMilliseconds(), now);
         }
 
-        if (this.texture == 0) {
+        Texture frame = this.texture;
+
+        if (frame == null) {
             return;
         }
 
         int color = this.fadeIn || this.faded ? COLOR_WITHOUT_ALPHA | Math.round(ALPHA_MAXIMUM * this.fadeLevel / (float) FADE_MAXIMUM) : WHITE;
 
         if (this.placement != null) {
-            canvas.drawTexture(this.texture,
+            canvas.drawTexture(frame,
                                left + this.placement.getX(), top + this.placement.getY(),
                                this.placement.getWidth(), this.placement.getHeight(),
                                color);
         } else {
-            canvas.drawTexture(this.texture, left + this.offsetX, top + this.offsetY, this.width, this.height, color);
+            canvas.drawTexture(frame, left + this.offsetX, top + this.offsetY, this.width, this.height, color);
         }
     }
 
     /**
-     * Restarts the clip timing, so that a hover clip starts at its current frame when shown again.
+     * Restarts the clip timing: the next frame is due at the given time.
      *
      * @param now the time in milliseconds
      */
@@ -200,11 +217,11 @@ public final class GlueVideo implements AutoCloseable {
      * @param canvas the glue canvas that owns the texture
      */
     public void close(@NotNull GlueCanvas canvas) {
-        if (this.texture != 0) {
+        if (this.texture != null) {
             canvas.releaseTexture(this.textureKey);
         }
 
-        this.texture = 0;
+        this.texture = null;
         this.close();
     }
 
@@ -214,45 +231,45 @@ public final class GlueVideo implements AutoCloseable {
      * {@code try}-with-resources statement.
      *
      * @apiNote While this interface method is declared to throw {@code
-     * Exception}, implementers are <em>strongly</em> encouraged to
-     * declare concrete implementations of the {@code close} method to
-     * throw more specific exceptions, or to throw no exception at all
-     * if the close operation cannot fail.
+     *         Exception}, implementers are <em>strongly</em> encouraged to
+     *         declare concrete implementations of the {@code close} method to
+     *         throw more specific exceptions, or to throw no exception at all
+     *         if the close operation cannot fail.
      *
-     * <p>
-     * Cases where the close operation may fail require careful
-     * attention by implementers. It is strongly advised to relinquish
-     * the underlying resources and to internally <em>mark</em> the
-     * resource as closed, prior to throwing the exception. The {@code
-     * close} method is unlikely to be invoked more than once and so
-     * this ensures that the resources are released in a timely manner.
-     * Furthermore it reduces problems that could arise when the resource
-     * wraps, or is wrapped, by another resource.
+     *         <p>
+     *         Cases where the close operation may fail require careful
+     *         attention by implementers. It is strongly advised to relinquish
+     *         the underlying resources and to internally <em>mark</em> the
+     *         resource as closed, prior to throwing the exception. The {@code
+     *         close} method is unlikely to be invoked more than once and so
+     *         this ensures that the resources are released in a timely manner.
+     *         Furthermore it reduces problems that could arise when the resource
+     *         wraps, or is wrapped, by another resource.
      *
-     * <p>
-     * <em>Implementers of this interface are also strongly advised
-     * to not have the {@code close} method throw {@link
-     * InterruptedException}.</em>
-     * <p>
-     * This exception interacts with a thread's interrupted status,
-     * and runtime misbehavior is likely to occur if an {@code
-     * InterruptedException} is {@linkplain Throwable#addSuppressed
-     * suppressed}.
-     * <p>
-     * More generally, if it would cause problems for an
-     * exception to be suppressed, the {@code AutoCloseable.close}
-     * method should not throw it.
+     *         <p>
+     *         <em>Implementers of this interface are also strongly advised
+     *         to not have the {@code close} method throw {@link
+     *         InterruptedException}.</em>
+     *         <p>
+     *         This exception interacts with a thread's interrupted status,
+     *         and runtime misbehavior is likely to occur if an {@code
+     *         InterruptedException} is {@linkplain Throwable#addSuppressed
+     *         suppressed}.
+     *         <p>
+     *         More generally, if it would cause problems for an
+     *         exception to be suppressed, the {@code AutoCloseable.close}
+     *         method should not throw it.
      *
-     * <p>
-     * Note that unlike the {@link Closeable#close close}
-     * method of {@link Closeable}, this {@code close} method
-     * is <em>not</em> required to be idempotent.  In other words,
-     * calling this {@code close} method more than once may have some
-     * visible side effect, unlike {@code Closeable.close} which is
-     * required to have no effect if called more than once.
-     * <p>
-     * However, implementers of this interface are strongly encouraged
-     * to make their {@code close} methods idempotent.
+     *         <p>
+     *         Note that unlike the {@link Closeable#close close}
+     *         method of {@link Closeable}, this {@code close} method
+     *         is <em>not</em> required to be idempotent.  In other words,
+     *         calling this {@code close} method more than once may have some
+     *         visible side effect, unlike {@code Closeable.close} which is
+     *         required to have no effect if called more than once.
+     *         <p>
+     *         However, implementers of this interface are strongly encouraged
+     *         to make their {@code close} methods idempotent.
      * @implSpec Releases the decoder.
      */
     @Override

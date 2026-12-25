@@ -1,7 +1,7 @@
 package org.fogofwarlabs.sc4j.scr.net.beaconlink;
 
 import org.fogofwarlabs.sc4j.base.exception.Exceptions;
-import org.fogofwarlabs.sc4j.engine.net.beaconlink.LinkParticipant;
+import org.fogofwarlabs.sc4j.beaconlink.api.LinkParticipant;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
@@ -20,25 +20,24 @@ import java.util.Map;
  * Holds the addresses of the participants of one SC:R game over Beacon.Link: the IPv4 socket addresses the Storm session uses for them,
  * one per participant and never one for two.
  * <p>
- * A participant's address derives from its wire form (its player key and connection number, so that two connections of one account get two
- * addresses): SHA-256 of a domain text, the wire form and, after the first, an attempt number; the first four bytes give the host bits of
- * {@code 100.64.0.0/10}, the next two the port above the well-known ports. The host of a game assigns every
- * joiner the first derived address that is free and not the host's own, and its member list is the whole truth for the joiners. So a joiner
- * cannot take another participant's address by grinding a key whose first address collides with it: the later participant of a collision
- * only gets its next address, whoever chose the key.
+ * A participant's address derives from its wire form (its player key and connection number): SHA-256 of a domain text, the wire form and, after
+ * the first attempt, the attempt number; the low 22 bits of the first four bytes give the host part in {@code 100.64.0.0/10}, the next two bytes
+ * the port from {@code 1024} up. The host of a game assigns every joiner the first derived address that is free and not the host's own, and its
+ * member list is the whole truth for the joiners: the later participant of a collision gets its next derived address.
  */
 final class StormAddressBook {
     /**
-     * The most derived addresses tried for one participant: one more than the other members and the host of a game can hold, so a free one
-     * is always found (unless two attempts derive the same address).
+     * The most derived addresses tried for one participant: one more than the other participants of a game can hold.
      */
     static final int MAXIMUM_ATTEMPTS = StormRoomMessage.MAXIMUM_MEMBERS + 1;
 
     private static final @NotNull String ADDRESS_DOMAIN = "SC4J SC:R Storm address 1";
     private static final @NotNull String DIGEST_ALGORITHM = "SHA-256";
+
     private static final int ADDRESS_NETWORK = 0x64400000;
     private static final int ADDRESS_HOST_MASK = 0x003FFFFF;
     private static final int IPV4_ADDRESS_SIZE = 4;
+
     private static final int PORT_OFFSET = 4;
     private static final int FIRST_PORT = 1024;
     private static final int PORT_COUNT = 0x10000 - FIRST_PORT;

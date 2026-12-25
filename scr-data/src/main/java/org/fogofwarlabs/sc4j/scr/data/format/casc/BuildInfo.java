@@ -30,7 +30,7 @@ public final class BuildInfo {
      * Reads the active entry of the given {@code .build.info} file.
      *
      * @param buildInfoFile the path to the {@code .build.info} file
-     * @return the parsed {@link BuildInfo} instance
+     * @return the created {@link BuildInfo} instance
      * @throws IOException              if the file cannot be read
      * @throws IllegalArgumentException if the file has no usable entry
      */

@@ -2,10 +2,11 @@ package org.fogofwarlabs.sc4j.scr.render.hd;
 
 import org.fogofwarlabs.sc4j.scr.core.test.ExternalInput;
 import org.fogofwarlabs.sc4j.scr.core.test.RequiresInstallation;
+import org.fogofwarlabs.sc4j.scr.core.test.TestWorkUtils;
 import org.fogofwarlabs.sc4j.scr.data.format.casc.CascStorage;
 import org.fogofwarlabs.sc4j.scr.data.format.image.AnimFile;
 import org.fogofwarlabs.sc4j.scr.data.format.image.GrpFile;
-import org.fogofwarlabs.sc4j.scr.data.resource.ScrResourceProvider;
+import org.fogofwarlabs.sc4j.scr.render.RenderInstallationTestUtils;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 
@@ -17,7 +18,7 @@ import java.io.IOException;
 @RequiresInstallation
 final class HdRenderAssetsTest {
     /**
-     * The frame units per game pixel of an HD anim.
+     * The frame units per map pixel of an HD anim.
      */
     private static final int HD_FRAME_SCALE = 4;
     /**
@@ -43,8 +44,8 @@ final class HdRenderAssetsTest {
 
     @Test
     void hd_bunker_fire_overlay_is_anchored_at_the_bunker() throws IOException {
-        try (CascStorage storage = CascStorage.open(ExternalInput.INSTALLATION.getPath())) {
-            HdRenderAssets assets = HdRenderAssets.load(ScrResourceProvider.borrow(storage), JUNGLE_TILESET, HdRenderAssets.Quality.HD);
+        try (CascStorage storage = CascStorage.open(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute())) {
+            HdRenderAssets assets = RenderInstallationTestUtils.loadHdAssets(storage, JUNGLE_TILESET, HdRenderAssets.Quality.HD);
             AnimFile.Entry hdEntry = AnimFile.parse(storage.readFile("anim/main_" + BUNKER_FLASH + ".anim")).getEntry(0);
             GrpFile classic = GrpFile.parse(storage.readFile("unit/terran/PillBoxT.grp"));
 
@@ -52,7 +53,8 @@ final class HdRenderAssetsTest {
                 int frame = index * DIRECTION_FRAME_STEP;
                 int offset = assets.getAnchoredOverlayOffset(BUNKER_FLASH, frame, false);
                 GrpFile.Frame classicFrame = classic.decodeFrame(frame);
-                // The classic flash is drawn around the sprite (Bunker + LO offset); the HD flash around the Bunker.
+
+                // The SD flash is drawn around the sprite (Bunker + LO offset); the HD flash around the Bunker.
                 double classicX = (short) offset + classicFrame.getXOffset() + classicFrame.getFrameWidth() / 2.0 - classic.getWidth() / 2.0;
                 double classicY = (short) (offset >>> VERTICAL_OFFSET_SHIFT) + classicFrame.getYOffset() + classicFrame.getFrameHeight() / 2.0 -
                                   classic.getHeight() / 2.0;

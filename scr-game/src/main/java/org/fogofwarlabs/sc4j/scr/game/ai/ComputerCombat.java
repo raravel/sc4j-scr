@@ -1,9 +1,7 @@
 package org.fogofwarlabs.sc4j.scr.game.ai;
 
-import org.fogofwarlabs.sc4j.scr.content.ScrOrderIds;
-import org.fogofwarlabs.sc4j.scr.content.ScrTechIds;
-import org.fogofwarlabs.sc4j.scr.content.ScrUnitIds;
-import org.fogofwarlabs.sc4j.scr.content.ScrUpgradeIds;
+import org.fogofwarlabs.sc4j.engine.content.type.OrderType;
+import org.fogofwarlabs.sc4j.scr.content.*;
 import org.fogofwarlabs.sc4j.scr.data.format.terrain.TerrainTileset;
 import org.fogofwarlabs.sc4j.scr.data.type.ScrUnitTypeView;
 import org.fogofwarlabs.sc4j.scr.data.type.constant.UnitGroupFlags;
@@ -25,11 +23,12 @@ import org.fogofwarlabs.sc4j.scr.game.unit.UnitPool;
 import org.fogofwarlabs.sc4j.scr.game.unit.UnitQueries;
 import org.fogofwarlabs.sc4j.scr.game.unit.UnitStatusFlags;
 import org.fogofwarlabs.sc4j.scr.game.unit.finder.UnitSpatialIndex;
+import org.jetbrains.annotations.Contract;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
 /**
- * Executes the computer combat orders AtkMoveEP and GuardPost and the computer target acquisition.
+ * Executes the computer combat orders AtkMoveEP, HarassMove, ComputerReturn, GuardPost and PICKUP4 and the computer target acquisition.
  * <p>
  * The target tests use the common combat model: the attack test is {@link UnitTargeting#canAttackTarget}, the weapon range
  * test {@link UnitTargeting#isInWeaponMovementRange}, the maximum range test {@link UnitTargeting#isOutOfMaximumRange} and
@@ -101,17 +100,6 @@ public final class ComputerCombat {
      * The fraction bits removed from a transport's stored shield points.
      */
     private static final int SHIELD_POINT_FRACTION_BITS = 8;
-
-    /**
-     * Returns the Carrier of an Interceptor target, which stands for its Carrier, or the target itself.
-     */
-    private static @Nullable Unit resolveCarrier(@NotNull Game game, @Nullable Unit target) {
-        if (target != null && game.requireGameData().getBaseType(target) == ScrUnitIds.PROTOSS_INTERCEPTOR) {
-            return target.getHangarParent();
-        }
-
-        return target;
-    }
 
     private static int getCenterDistance(@NotNull Unit unit, @NotNull Unit target) {
         Sprite sprite = unit.requireSprite();
@@ -205,7 +193,7 @@ public final class ComputerCombat {
         ScrUnitTypeView units = this.game.requireGameData().getUnitTypes();
 
         if ((target.getStatus() & UnitStatusFlags.HALLUCINATION) != 0 &&
-            UnitQueries.getLife(units, target) != UnitQueries.getMaximumLife(units, target)) {
+            UnitQueries.getLife(units, target) != this.game.getUnitQueries().getMaximumLife(target)) {
             return false;
         }
 
@@ -416,7 +404,7 @@ public final class ComputerCombat {
             Sprite sprite = unit.requireSprite();
 
             if (targetX != (short) sprite.getX() || targetY != (short) sprite.getY()) {
-                if (!this.moveTo(unit, targetX, targetY)) {
+                if (!this.game.getUnitPointMovement().moveToPoint(unit, targetX, targetY)) {
                     if (this.game.getComputerMilitary().canReachSafely(unit, targetX, targetY)) {
                         return;
                     }
@@ -493,16 +481,10 @@ public final class ComputerCombat {
 
             if (this.game.getComputerTerrain().getUnitRegion(unit) != region) {
                 TerrainRegions terrain = this.game.getComputerTerrain().getRegions();
-                int move = this.game.requireGameData().getBaseType(unit) == ScrUnitIds.TERRAN_MEDIC ? ScrOrderIds.HEAL_MOVE
-                                                                                                    : ScrOrderIds.HARASS_MOVE;
+                OrderType move = this.game.requireGameData().getBaseType(unit) == ScrUnitIds.TERRAN_MEDIC ? ScrOrders.HEAL_MOVE
+                                                                                                          : ScrOrders.HARASS_MOVE;
 
-                this.game.getOrders().issue(unit,
-                                            move,
-                                            null,
-                                            terrain.getCenterX(region), terrain.getCenterY(region),
-                                            ScrUnitIds.NONE,
-                                            false,
-                                            instructionLimit);
+                this.game.getComputerOrders().assignOrder(unit, move, null, terrain.getCenterX(region), terrain.getCenterY(region), instructionLimit);
             }
         }
 
@@ -530,7 +512,7 @@ public final class ComputerCombat {
 
         if (done) {
             this.game.getOrders().finishOrder(unit, instructionLimit);
-        } else if (!this.moveTo(unit, targetX, targetY)) {
+        } else if (!this.game.getUnitPointMovement().moveToPoint(unit, targetX, targetY)) {
             return;
         }
 
@@ -560,7 +542,7 @@ public final class ComputerCombat {
         }
 
         if (unit.getPrimaryOrderState() == 0) {
-            if (!this.moveTo(unit, (short) unit.getOrderTargetX(), (short) unit.getOrderTargetY())) {
+            if (!this.game.getUnitPointMovement().moveToPoint(unit, (short) unit.getOrderTargetX(), (short) unit.getOrderTargetY())) {
                 return;
             }
 
@@ -574,7 +556,7 @@ public final class ComputerCombat {
         }
 
         if (record.getKind() != ComputerUnitRecord.KIND_GUARD) {
-            this.game.getOrders().issueUntargeted(unit, ScrOrderIds.COMPUTER_AI, instructionLimit);
+            this.game.getComputerOrders().assignOrder(unit, ScrOrders.COMPUTER_AI, instructionLimit);
 
             return;
         }
@@ -587,7 +569,7 @@ public final class ComputerCombat {
 
         ComputerMilitary.setGuardPosition(unit, sprite.getX(), sprite.getY());
 
-        this.game.getOrders().issueUntargeted(unit, ScrOrderIds.GUARD, instructionLimit);
+        this.game.getComputerOrders().assignOrder(unit, ScrOrders.GUARD, instructionLimit);
     }
 
     /**
@@ -639,7 +621,7 @@ public final class ComputerCombat {
             }
         }
 
-        this.game.getOrders().issueUntargeted(unit, ScrOrderIds.COMPUTER_AI, instructionLimit);
+        this.game.getComputerOrders().assignOrder(unit, ScrOrders.COMPUTER_AI, instructionLimit);
     }
 
     /**
@@ -650,7 +632,7 @@ public final class ComputerCombat {
      */
     private boolean moveAndAcquire(@NotNull Unit unit, int instructionLimit) {
         if (unit.getPrimaryOrderState() == 0) {
-            if (!this.moveTo(unit, (short) unit.getOrderTargetX(), (short) unit.getOrderTargetY())) {
+            if (!this.game.getUnitPointMovement().moveToPoint(unit, (short) unit.getOrderTargetX(), (short) unit.getOrderTargetY())) {
                 return false;
             }
 
@@ -707,7 +689,8 @@ public final class ComputerCombat {
      * Chooses among the region target, the order target, the automatic target and a nearby target, and attacks the
      * choice.
      * <p>
-     * Initial record, attack eligibility and queued Patrol guards can return before the phase check.
+     * A unit without a computer record, a unit that cannot attack and a unit with a queued Patrol return {@code false} before
+     * the phase check.
      *
      * @param unit             the unit with a computer record
      * @param attackArgument   the attack argument passed to {@link #attack}
@@ -859,11 +842,37 @@ public final class ComputerCombat {
     }
 
     /**
+     * Returns the Carrier of an Interceptor target when the Carrier is in weapon movement range of the unit or the unit can move, or the target
+     * itself. Only the Interceptor unit type counts, not an added unit type based on it.
+     *
+     * @param unit   the unit facing the target
+     * @param target the target, or {@code null}
+     * @return the Carrier standing for the target, the target itself, or {@code null} without a target
+     * @throws IllegalStateException if the unit or the Carrier has no sprite
+     * @throws NullPointerException  if the world was built without game data
+     */
+    @Contract("_, null -> null; _, !null -> !null")
+    @Nullable Unit resolveCarrier(@NotNull Unit unit, @Nullable Unit target) {
+        if (target == null || target.getUnitId() != ScrUnitIds.PROTOSS_INTERCEPTOR) {
+            return target;
+        }
+
+        Unit carrier = target.getHangarParent();
+
+        if (carrier != null &&
+            (this.game.getUnitTargeting().isInWeaponMovementRange(unit, carrier) || (unit.getStatus() & UnitStatusFlags.CAN_MOVE) != 0)) {
+            return carrier;
+        }
+
+        return target;
+    }
+
+    /**
      * Chooses between two targets: an attacking-capable, then an engaging, then an in-range and then the nearer target.
      */
     private @Nullable Unit choose(@NotNull Unit unit, @Nullable Unit first, @Nullable Unit second) {
-        Unit firstCandidate = resolveCarrier(this.game, first);
-        Unit secondCandidate = resolveCarrier(this.game, second);
+        Unit firstCandidate = this.resolveCarrier(unit, first);
+        Unit secondCandidate = this.resolveCarrier(unit, second);
 
         if (firstCandidate == null || this.isClaimedElsewhere(unit, firstCandidate) ||
             !this.game.getUnitTargeting().canAttackTarget(unit, firstCandidate)) {
@@ -933,14 +942,9 @@ public final class ComputerCombat {
 
         ScrUnitTypeView units = this.game.requireGameData().getUnitTypes();
         Sprite sprite = target.requireSprite();
+        OrderType attack = ScrOrders.get(units.getAttackUnitOrder(unit.getUnitId()));
 
-        this.game.getOrders().issue(unit,
-                                    units.getAttackUnitOrder(unit.getUnitId()),
-                                    target,
-                                    sprite.getX(), sprite.getY(),
-                                    ScrUnitIds.NONE,
-                                    false,
-                                    instructionLimit);
+        this.game.getComputerOrders().assignOrder(unit, attack, target, sprite.getX(), sprite.getY(), instructionLimit);
 
         if (ready) {
             unit.markReadyToAttack();
@@ -949,13 +953,9 @@ public final class ComputerCombat {
         Unit turret = unit.getSubunit();
 
         if (turret != null && (units.getFlags(turret.getUnitId()) & UnitTypeFlags.SUBUNIT) != 0) {
-            this.game.getOrders().issue(turret,
-                                        units.getAttackUnitOrder(turret.getUnitId()),
-                                        target,
-                                        sprite.getX(), sprite.getY(),
-                                        ScrUnitIds.NONE,
-                                        false,
-                                        instructionLimit);
+            OrderType turretAttack = ScrOrders.get(units.getAttackUnitOrder(turret.getUnitId()));
+
+            this.game.getComputerOrders().assignOrder(turret, turretAttack, target, sprite.getX(), sprite.getY(), instructionLimit);
 
             if (ready) {
                 turret.markReadyToAttack();
@@ -967,11 +967,12 @@ public final class ComputerCombat {
 
     /**
      * Handles a sieged Siege Tank with a computer record whose new target is out of range: it keeps its siege when another
-     * enemy threatens it and chooses again; otherwise it unsieges and queues the Siege Tank's attack of the target.
+     * enemy threatens it and requests detection of the target or chooses a target again; otherwise it unsieges and queues the
+     * {@code units.dat} Attack Unit order of the Siege Tank (Tank Mode) at the target.
      *
      * @param unit             the attacking unit
      * @param target           the attacked target
-     * @param attackArgument   nonzero to request detection instead of choosing again
+     * @param attackArgument   nonzero to request detection of the target, {@code 0} to choose a target again
      * @param instructionLimit the iscript budget for issued orders
      * @throws NullPointerException          if the world was built without game data
      * @throws IllegalStateException         if the target has no sprite
@@ -993,7 +994,7 @@ public final class ComputerCombat {
             return;
         }
 
-        this.game.getOrders().issueUntargeted(unit, ScrOrderIds.UNSIEGING, instructionLimit);
+        this.game.getComputerOrders().assignOrder(unit, ScrOrders.UNSIEGING, instructionLimit);
 
         Sprite sprite = target.requireSprite();
         int attack = this.game.requireGameData().getUnitTypes().getAttackUnitOrder(ScrUnitIds.TERRAN_SIEGE_TANK_TANK_MODE);
@@ -1153,7 +1154,7 @@ public final class ComputerCombat {
             return false;
         }
 
-        if (UnitQueries.getHitPoints(unit) < UnitQueries.getMaximumHitPoints(units, unit) / STIM_HEALTH_DIVISOR) {
+        if (UnitQueries.getHitPoints(unit) < this.game.getUnitQueries().getMaximumHitPoints(unit) / STIM_HEALTH_DIVISOR) {
             return false;
         }
 
@@ -1183,7 +1184,7 @@ public final class ComputerCombat {
 
         ComputerUnitRecord record = unit.requireComputerRecord();
 
-        this.game.getOrders().issue(unit, ScrOrderIds.COMPUTER_RETURN, null, record.guardX, record.guardY, ScrUnitIds.NONE, false, instructionLimit);
+        this.game.getComputerOrders().assignOrder(unit, ScrOrders.COMPUTER_RETURN, null, record.guardX, record.guardY, instructionLimit);
 
         return true;
     }
@@ -1205,7 +1206,8 @@ public final class ComputerCombat {
         int group = units.getGroupFlags(type);
         boolean terran = (group & UnitGroupFlags.ZERG) == 0 && (group & UnitGroupFlags.PROTOSS) == 0 && (group & UnitGroupFlags.TERRAN) != 0;
 
-        if (terran && (units.getFlags(type) & UnitTypeFlags.MECHANICAL) != 0 && unit.getHitPoints() != units.getHitPoints(type)) {
+        if (terran && (units.getFlags(type) & UnitTypeFlags.MECHANICAL) != 0 &&
+            unit.getHitPoints() != this.game.getUnitHealth().getMaximumHitPoints(unit)) {
             return false;
         }
 
@@ -1234,7 +1236,7 @@ public final class ComputerCombat {
      * attacking, or far away for a Reaver, asks for a transport. Without a usable own transport the move proceeds; with
      * one the unit starts waiting for it.
      * <p>
-     * Initial waiting, flying and subunit guards can return before position validation.
+     * A unit already waiting for a transport, a flying unit and a subunit return before the sprite is read.
      *
      * @param unit      the moving unit
      * @param positionX the horizontal destination
@@ -1361,7 +1363,7 @@ public final class ComputerCombat {
                 return candidate;
             }
 
-            int maximum = UnitQueries.getMaximumHitPoints(units, candidate);
+            int maximum = this.game.getUnitQueries().getMaximumHitPoints(candidate);
 
             if (UnitQueries.getHitPoints(candidate) < maximum * TRANSPORT_HEALTH_NUMERATOR / TRANSPORT_HEALTH_DENOMINATOR &&
                 (units.getShieldEnabled(type) == 0 || candidate.getShieldPoints() >> SHIELD_POINT_FRACTION_BITS != units.getShieldAmount(type))) {
@@ -1426,7 +1428,7 @@ public final class ComputerCombat {
         ScrUnitTypeView units = this.game.requireGameData().getUnitTypes();
 
         if (subunit != null && (units.getFlags(subunit.getUnitId()) & UnitTypeFlags.SUBUNIT) != 0) {
-            this.game.getOrders().issueUntargeted(subunit, ScrOrderIds.NOTHING, limit);
+            this.game.getComputerOrders().assignOrder(subunit, ScrOrders.NOTHING, limit);
         }
 
         this.game.getOrders().completeOrder(unit, limit);
@@ -1453,9 +1455,9 @@ public final class ComputerCombat {
 
         if (unit.getOwnerIndex() == PlayerTable.NEUTRAL_PLAYER_ID) {
             // Both leave through the general order issue, which accepts a queue.
-            int order = loaded ? ScrOrderIds.NOTHING : units.getReturnToIdleOrder(unit.getUnitId());
+            OrderType order = loaded ? ScrOrders.NOTHING : ScrOrders.get(units.getReturnToIdleOrder(unit.getUnitId()));
 
-            this.game.getOrders().issueUntargeted(unit, order, instructionLimit);
+            this.game.getComputerOrders().assignOrder(unit, order, instructionLimit);
 
             return;
         }
@@ -1515,13 +1517,9 @@ public final class ComputerCombat {
 
         if (this.game.getUnitTargeting().isInRange(unit, transport, 1)) {
             this.game.getUnitTransport().load(transport, unit, instructionLimit);
-            this.game.getOrders().issue(transport,
-                                        ScrOrderIds.MOVE_UNLOAD,
-                                        null,
-                                        (short) unit.getOrderTargetX(), (short) unit.getOrderTargetY(),
-                                        ScrUnitIds.NONE,
-                                        false,
-                                        instructionLimit);
+            this.game.getComputerOrders().assignOrder(transport, ScrOrders.MOVE_UNLOAD,
+                                                      null, (short) unit.getOrderTargetX(), (short) unit.getOrderTargetY(),
+                                                      instructionLimit);
 
             if (transport.getComputerRecord() != null) {
                 Sprite sprite = transport.requireSprite();
@@ -1560,20 +1558,5 @@ public final class ComputerCombat {
         }
 
         this.game.getUnitAttack().tryFollowTarget(unit, transport, instructionLimit);
-    }
-
-    /**
-     * Sets the movement destination and the direction target; the direction target is set even when the transport test
-     * starts a pickup.
-     */
-    private boolean moveTo(@NotNull Unit unit, int positionX, int positionY) {
-        boolean moved = this.game.getUnitPositioning().setMovementDestination(unit, positionX, positionY);
-
-        if ((short) unit.getDirectionTargetX() != positionX || (short) unit.getDirectionTargetY() != positionY) {
-            unit.setDirectionTargetX(positionX);
-            unit.setDirectionTargetY(positionY);
-        }
-
-        return moved;
     }
 }

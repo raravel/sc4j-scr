@@ -22,16 +22,13 @@ import java.io.UncheckedIOException;
  * <ul>
  *     <li>a unit is its handle (one-based slot and generation; decoded back without the generation check);</li>
  *     <li>a sprite, an order and a thingy of the first list are their one-based slots;</li>
- *     <li>a path is its byte offset in the path pool of the pathing data ({@link PathPool#SAVED_RECORD_SIZE}-byte
- *     paths);</li>
- *     <li>a computer unit record is its kind in the high WORD and its one-based pool index in the low WORD.</li>
+ *     <li>a path is its byte offset in the path pool of the pathing data ({@link PathPool#SAVED_RECORD_SIZE}-byte paths);</li>
+ *     <li>a computer unit record is its kind in the high WORD and its one-based pool index in the low WORD
+ *     ({@link ComputerUnitRecord#encodeReference}).</li>
  * </ul>
  * The value {@code 0} stands for no object everywhere.
  */
 public final class SaveReferences {
-    private static final int RECORD_KIND_SHIFT = 16;
-    private static final int RECORD_INDEX_MASK = 0xFFFF;
-
     /**
      * Encodes a sprite as its one-based slot.
      *
@@ -53,6 +50,7 @@ public final class SaveReferences {
      * Creates a {@link SaveReferences} instance over a game's pools.
      *
      * @param game the game
+     * @throws IllegalStateException if the game has no unit, sprite, order or sprite effect pool
      */
     public SaveReferences(@NotNull Game game) {
         this.units     = SaveGameUtils.require(game.getUnitSystem().getUnitPool(), "unit pool");
@@ -233,13 +231,13 @@ public final class SaveReferences {
     }
 
     /**
-     * Encodes a computer unit record as its kind and one-based pool index.
+     * Encodes a computer unit record as its kind and one-based pool index ({@link ComputerUnitRecord#encodeReference}).
      *
      * @param record a computer unit record, or {@code null}
      * @return its kind and one-based pool index, or {@code 0}
      */
     public int encodeComputerRecord(@Nullable ComputerUnitRecord record) {
-        return record == null ? 0 : record.getKind() << RECORD_KIND_SHIFT | record.getPoolIndex() + 1;
+        return ComputerUnitRecord.encodeReference(record);
     }
 
     /**
@@ -254,14 +252,12 @@ public final class SaveReferences {
             return null;
         }
 
-        int index = value & RECORD_INDEX_MASK;
-
-        if (this.computers == null || index == 0) {
+        if (this.computers == null) {
             throw SaveFileReader.createFailure("A saved computer unit record reference 0x{0} names no record.", Integer.toHexString(value));
         }
 
         try {
-            return this.computers.getUnitRecord(value >>> RECORD_KIND_SHIFT, index - 1);
+            return ComputerUnitRecord.decodeReference(this.computers, value);
         } catch (IndexOutOfBoundsException exception) {
             throw SaveFileReader.createFailure("A saved computer unit record reference 0x{0} names no record.", Integer.toHexString(value));
         }

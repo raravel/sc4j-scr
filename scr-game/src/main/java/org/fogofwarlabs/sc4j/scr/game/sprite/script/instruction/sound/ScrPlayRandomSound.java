@@ -47,7 +47,7 @@ public final class ScrPlayRandomSound extends ScrInstruction {
         Sprite sprite = target.getSprite();
         int sound = sounds[target.getGame().getRandom().next(RANDOM_SOURCE) % sounds.length];
 
-        target.getExecutor().playSound(sound, sprite.getX(), sprite.getY());
+        target.getExecutor().playSound(sound, sprite);
     }
 
 
@@ -66,11 +66,11 @@ public final class ScrPlayRandomSound extends ScrInstruction {
 
 
     /**
-     * Runs this instruction for the animated object of the context.
+     * Runs this instruction for the animated entity of the context.
      * <p>
      * Plays the sound {@link #playRandomSound} selects.
      *
-     * @param context the running animation of one object
+     * @param context the running animation of one entity
      * @return how the program continues
      */
     @Override

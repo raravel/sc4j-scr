@@ -15,17 +15,20 @@ import java.util.function.Consumer;
  * OK button and its text box once at open.
  */
 public final class GlueEditPopup extends GluePopup {
-    private static final @NotNull String DIALOG = "gluPEdit";
-    private static final int OK = 1;
-    private static final int PROMPT = 2;
-    private static final int CANCEL = 3;
-    private static final int EDIT = 4;
-    private static final @NotNull String PANEL = "pEPopup.pcx";
-    private static final @NotNull String FOLDER_SEPARATOR = "/";
     /**
      * The characters the text box always refuses, before the caller-supplied ones; a field whose text the popup asks for again refuses them too.
      */
     public static final @NotNull String ALWAYS_REJECTED = "*\\/:><|&+^?-";
+
+    private static final @NotNull String DIALOG = "gluPEdit";
+    private static final @NotNull String PANEL = "pEPopup.pcx";
+    private static final @NotNull String FOLDER_SEPARATOR = "/";
+
+    private static final int OK = 1;
+    private static final int PROMPT = 2;
+    private static final int CANCEL = 3;
+    private static final int EDIT = 4;
+
     private static final @NotNull String EMPTY_TEXT = "";
 
     private final @NotNull String prompt;
@@ -73,7 +76,9 @@ public final class GlueEditPopup extends GluePopup {
         ScrControl ok = this.bindControl(OK);
 
         this.bindControl(PROMPT).setReplacedText(this.prompt);
+
         this.textBox = this.setEditText(EDIT, EMPTY_TEXT, this.maximumLength, this.rejected);
+
         ok.setEnabled(false);
         this.okButton = ok;
 
@@ -122,7 +127,7 @@ public final class GlueEditPopup extends GluePopup {
 
 
     /**
-     * Releases the videos and the popup.
+     * Closes the open popup and releases the screen's timers, text input and videos.
      * <p>
      * Text input ends after the inherited resources are released.
      */

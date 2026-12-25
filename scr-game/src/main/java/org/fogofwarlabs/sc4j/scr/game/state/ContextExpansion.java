@@ -1,10 +1,9 @@
 package org.fogofwarlabs.sc4j.scr.game.state;
 
 /**
- * Holds the expansion BYTE of the game context: the product selection stores {@code 1} for Brood War and {@code 0} for
- * StarCraft, the replay header copies it, and the simulation tests it for zero wherever Brood War content is gated
- * (upgrade and technology stores, unit speeds, orders, computer scripts). An EUD write stores any byte, which the readers
- * then see.
+ * Holds the expansion BYTE of the game context: {@code 1} for Brood War and {@code 0} for StarCraft. The simulation tests it for zero
+ * wherever Brood War content is gated (upgrade and technology stores, unit speeds, orders, computer scripts). An EUD write can store any
+ * byte.
  */
 public final class ContextExpansion {
     /**

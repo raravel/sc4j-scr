@@ -3,6 +3,7 @@ package org.fogofwarlabs.sc4j.scr.game.presentation;
 import org.fogofwarlabs.sc4j.scr.content.ScrUnitIds;
 import org.fogofwarlabs.sc4j.scr.core.test.ExternalInput;
 import org.fogofwarlabs.sc4j.scr.core.test.RequiresInstallation;
+import org.fogofwarlabs.sc4j.scr.core.test.TestWorkUtils;
 import org.fogofwarlabs.sc4j.scr.data.format.replay.ReplayFile;
 import org.fogofwarlabs.sc4j.scr.game.frame.GameSpeed;
 import org.fogofwarlabs.sc4j.scr.game.replay.ReplayRuntime;
@@ -35,19 +36,18 @@ final class NotificationEventsTest {
     void trained_workers_raise_unit_ready_notifications() throws Exception {
         ReplayFile replay = ReplayFile.parse(Files.readAllBytes(GameTestResources.getPath(GameTestResources.REPLAY_TVT_BAEKDUDAEGAN)));
 
-        try (GameData gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath())) {
+        try (GameData gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute())) {
             ReplayRuntime runtime = RunningGameScenario.createRuntime(replay, gameData);
 
-            runtime.start(0, 0);
+            runtime.start(0);
 
             Assertions.assertNull(runtime.getFailure());
 
             Game game = runtime.getGame();
-            int hostTicks = 0;
             int readyCount = 0;
 
             while (game.getCurrentFrame() < FINAL_FRAME) {
-                Assertions.assertTrue(runtime.step(GameSpeed.FASTEST_DURATION, hostTicks += GameSpeed.FASTEST_DURATION));
+                Assertions.assertTrue(runtime.step(GameSpeed.FASTEST_DURATION));
 
                 NotificationEvents events = game.getInterfaceLink().getNotificationEvents();
 

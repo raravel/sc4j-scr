@@ -1,8 +1,8 @@
 package org.fogofwarlabs.sc4j.scr.client;
 
 import org.fogofwarlabs.sc4j.base.log.Logger;
-import org.fogofwarlabs.sc4j.engine.client.render.WorldLayer;
-import org.fogofwarlabs.sc4j.engine.client.render.WorldViewport;
+import org.fogofwarlabs.sc4j.engine.client.camera.ViewTransform;
+import org.fogofwarlabs.sc4j.engine.client.world.layer.WorldLayer;
 import org.fogofwarlabs.sc4j.scr.client.world.ScrWorldPass;
 import org.fogofwarlabs.sc4j.scr.data.format.chk.ChkUnit;
 import org.fogofwarlabs.sc4j.scr.game.presentation.ImageScriptPreview;
@@ -20,8 +20,8 @@ import java.util.Set;
 import java.util.function.Supplier;
 
 /**
- * Draws the map placements of a preview (no playback) over the SC:R world: the selected placement with its inspected frame or image preview,
- * the others in their first frame. A unit type whose images cannot load is skipped from then on with an asset warning.
+ * Draws the map placements of a preview (no playback) over the SC:R world: the selected placement with its inspected image frame or iscript
+ * preview, the others in their first image frame. A unit type whose images cannot load is skipped from then on with an asset warning.
  */
 final class PlacementPreviewLayer implements WorldLayer {
     private static final @NotNull Logger LOGGER = Logger.of(PlacementPreviewLayer.class);
@@ -82,7 +82,7 @@ final class PlacementPreviewLayer implements WorldLayer {
      * @param viewport the frame's viewport
      */
     @Override
-    public void draw(@NotNull WorldViewport viewport) {
+    public void draw(@NotNull ViewTransform viewport) {
         ClientSession session = this.sessions.get();
         ScrWorldPass current = this.pass;
 

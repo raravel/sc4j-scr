@@ -1,7 +1,7 @@
 package org.fogofwarlabs.sc4j.scr.eud.runner;
 
 import org.fogofwarlabs.sc4j.scr.game.state.Game;
-import org.fogofwarlabs.sc4j.scr.game.trigger.TriggerContext;
+import org.fogofwarlabs.sc4j.scr.game.trigger.ScrTriggerContext;
 import org.fogofwarlabs.sc4j.scr.game.trigger.eud.ClassicAddressSpace;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
@@ -16,7 +16,7 @@ import java.util.Map;
  * Counts the trigger work of each frame: walked trigger records and executed actions. With the trace of a {@code [main] debug} build it
  * also attributes every action to the epScript statement running when it ran, by watching the writes into the trace stack.
  */
-final class Profiler implements TriggerContext.ExecutionCounter, ClassicAddressSpace.WriteWatch {
+final class Profiler implements ScrTriggerContext.ExecutionCounter, ClassicAddressSpace.WriteWatch {
     private static final int STACK_SLOTS = 2048;
     private static final int TOP_LINES = 15;
     private static final int TOP_FUNCTIONS = 10;
@@ -46,7 +46,7 @@ final class Profiler implements TriggerContext.ExecutionCounter, ClassicAddressS
      * @param game the game
      */
     void attach(@NotNull Game game) {
-        TriggerContext context = game.getTriggerContext();
+        ScrTriggerContext context = game.getTriggerContext();
 
         if (context != null) {
             context.setExecutionCounter(this);

@@ -20,7 +20,7 @@ import org.jetbrains.annotations.NotNull;
  * its mineral field type; each covers the units.dat placement box of that type centered on the image. The geyser test reads only Vespene Geyser
  * images whose remembered type can be selected ({@link UnitPicker#canBeSelected(int)}).
  */
-final class RememberedResources implements PlacementResult.Memory {
+public final class RememberedResources implements PlacementResult.Memory {
     /**
      * The unit type of an image that is not a remembered resource.
      */
@@ -58,7 +58,7 @@ final class RememberedResources implements PlacementResult.Memory {
      *
      * @param view the game view
      */
-    RememberedResources(@NotNull ScrGameView view) {
+    public RememberedResources(@NotNull ScrGameView view) {
         this.view = view;
     }
 

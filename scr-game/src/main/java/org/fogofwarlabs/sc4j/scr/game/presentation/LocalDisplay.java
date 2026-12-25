@@ -8,11 +8,11 @@ import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
 /**
- * The game screen of the local machine as the client last drew it: the interface size in interface units, the real pixels per interface unit, the
- * graphics and the measure of the interface fonts. The client supplies it for every drawn frame; until then the screen is the classic
- * {@value #CLASSIC_WIDTH} by {@value #CLASSIC_HEIGHT} screen at one pixel per unit in the classic graphics, and texts measure {@code 0}.
+ * Holds the game screen of the local machine as the client last drew it: the interface size in interface units, the real pixels per interface unit, the
+ * graphics and the measure of the interface fonts. The client supplies it for every client frame; until then the screen is the classic
+ * {@value #CLASSIC_WIDTH} by {@value #CLASSIC_HEIGHT} screen at one pixel per unit in SD graphics, and texts measure {@code 0}.
  * <p>
- * The pointer position in interface units ({@link #setPointer}) follows every pointer move and drawn frame of the client, in the units of the
+ * The pointer position in interface units ({@link #setPointer}) follows every pointer move and client frame, in the units of the
  * screen space of the plugins' draw lists ({@link ScrDrawList.Space#SCREEN}) at any interface size and camera zoom; it is unknown until the
  * client supplies it.
  */
@@ -36,7 +36,7 @@ public final class LocalDisplay {
          *
          * @param dialog    the dialog
          * @param rectangle receives the left, top, width and height
-         * @return {@code true} if the client drew the dialog, {@code false} if the dialog is hidden or unknown, the rectangle then unchanged
+         * @return {@code true} if the client drew the dialog, {@code false} otherwise, leaving the rectangle unchanged
          */
         boolean findDialogRectangle(ScrConsolePlacement.@NotNull Dialog dialog, float @NotNull [] rectangle);
 
@@ -44,10 +44,9 @@ public final class LocalDisplay {
          * Finds the rectangle of a control of a console dialog.
          *
          * @param dialog    the dialog
-         * @param control   the control's identifier in the dialog's definition
+         * @param control   the control's ID in the dialog's definition
          * @param rectangle receives the left, top, width and height
-         * @return {@code true} if the client drew the dialog with the control, {@code false} if the dialog or the control is hidden or unknown,
-         * the rectangle then unchanged
+         * @return {@code true} if the client drew the dialog with the control, {@code false} otherwise, leaving the rectangle unchanged
          */
         boolean findControlRectangle(ScrConsolePlacement.@NotNull Dialog dialog, int control, float @NotNull [] rectangle);
     }
@@ -67,13 +66,15 @@ public final class LocalDisplay {
         float measureText(@NotNull String text, ScrDrawList.@NotNull Font font);
     }
 
+
     private int interfaceWidth;
     private int interfaceHeight;
     private float scale;
     private AssetResolver.@NotNull AssetSet graphics;
+    private boolean known;
+
     private @Nullable TextMeasure textMeasure;
     private @Nullable ConsoleRectangles consoleRectangles;
-    private boolean known;
 
     private boolean pointerKnown;
     private float pointerX;
@@ -83,13 +84,14 @@ public final class LocalDisplay {
      * Creates a {@link LocalDisplay} instance with the classic screen, not yet supplied.
      */
     public LocalDisplay() {
-        this.interfaceWidth    = CLASSIC_WIDTH;
-        this.interfaceHeight   = CLASSIC_HEIGHT;
-        this.scale             = 1;
-        this.graphics          = AssetResolver.AssetSet.SD;
+        this.interfaceWidth  = CLASSIC_WIDTH;
+        this.interfaceHeight = CLASSIC_HEIGHT;
+        this.scale           = 1;
+        this.graphics        = AssetResolver.AssetSet.SD;
+        this.known           = false;
+
         this.textMeasure       = null;
         this.consoleRectangles = null;
-        this.known             = false;
 
         this.pointerKnown = false;
         this.pointerX     = 0;
@@ -153,7 +155,7 @@ public final class LocalDisplay {
     }
 
     /**
-     * Sets the game screen of the frame the client draws.
+     * Sets the game screen of the current client frame.
      *
      * @param interfaceWidth  the interface width in interface units
      * @param interfaceHeight the interface height in interface units
@@ -220,7 +222,7 @@ public final class LocalDisplay {
      * Finds the rectangle of a control of a console dialog as the client last drew it ({@link ConsoleRectangles#findControlRectangle}).
      *
      * @param dialog    the dialog
-     * @param control   the control's identifier in the dialog's definition
+     * @param control   the control's ID in the dialog's definition
      * @param rectangle receives the left, top, width and height in interface units
      * @return {@code true} if the client drew the dialog with the control, {@code false} otherwise
      */

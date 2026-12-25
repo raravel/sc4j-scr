@@ -153,183 +153,183 @@ public final class ScrOrderTypeView {
     }
 
     /**
-     * @param orderIdentifier the orders.dat entry
+     * @param orderId the orders.dat entry
      * @return the stat_txt.tbl string of the order name
      */
-    public int getLabel(int orderIdentifier) {
+    public int getLabel(int orderId) {
         DatColumn values = this.label;
 
-        return orderIdentifier >= 0 && orderIdentifier < values.getLength()
-               ? values.get(orderIdentifier)
-               : this.overrunReader.read(Column.LABEL, orderIdentifier);
+        return orderId >= 0 && orderId < values.getLength()
+               ? values.get(orderId)
+               : this.overrunReader.read(Column.LABEL, orderId);
     }
 
     /**
-     * @param orderIdentifier the orders.dat entry
+     * @param orderId the orders.dat entry
      * @return non-zero if the order targets with the weapon target flags
      */
-    public int getUseWeaponTargeting(int orderIdentifier) {
+    public int getUseWeaponTargeting(int orderId) {
         DatColumn values = this.useWeaponTargeting;
 
-        return orderIdentifier >= 0 && orderIdentifier < values.getLength()
-               ? values.get(orderIdentifier)
-               : this.overrunReader.read(Column.USE_WEAPON_TARGETING, orderIdentifier);
+        return orderId >= 0 && orderId < values.getLength()
+               ? values.get(orderId)
+               : this.overrunReader.read(Column.USE_WEAPON_TARGETING, orderId);
     }
 
     /**
-     * @param orderIdentifier the orders.dat entry
+     * @param orderId the orders.dat entry
      * @return non-zero if a subunit takes over the order
      */
-    public int getSubunitInheritance(int orderIdentifier) {
+    public int getSubunitInheritance(int orderId) {
         DatColumn values = this.subunitInheritance;
 
-        return orderIdentifier >= 0 && orderIdentifier < values.getLength()
-               ? values.get(orderIdentifier)
-               : this.overrunReader.read(Column.SUBUNIT_INHERITANCE, orderIdentifier);
+        return orderId >= 0 && orderId < values.getLength()
+               ? values.get(orderId)
+               : this.overrunReader.read(Column.SUBUNIT_INHERITANCE, orderId);
     }
 
     /**
-     * @param orderIdentifier the orders.dat entry
+     * @param orderId the orders.dat entry
      * @return non-zero if the order can be interrupted
      */
-    public int getCanBeInterrupted(int orderIdentifier) {
+    public int getCanBeInterrupted(int orderId) {
         DatColumn values = this.canBeInterrupted;
 
-        return orderIdentifier >= 0 && orderIdentifier < values.getLength()
-               ? values.get(orderIdentifier)
-               : this.overrunReader.read(Column.CAN_BE_INTERRUPTED, orderIdentifier);
+        return orderId >= 0 && orderId < values.getLength()
+               ? values.get(orderId)
+               : this.overrunReader.read(Column.CAN_BE_INTERRUPTED, orderId);
     }
 
     /**
-     * @param orderIdentifier the orders.dat entry
+     * @param orderId the orders.dat entry
      * @return the {@code Can Be Lifted} byte
      */
-    public int getCanBeLifted(int orderIdentifier) {
+    public int getCanBeLifted(int orderId) {
         DatColumn values = this.canBeLifted;
 
-        return orderIdentifier >= 0 && orderIdentifier < values.getLength()
-               ? values.get(orderIdentifier)
-               : this.overrunReader.read(Column.CAN_BE_LIFTED, orderIdentifier);
+        return orderId >= 0 && orderId < values.getLength()
+               ? values.get(orderId)
+               : this.overrunReader.read(Column.CAN_BE_LIFTED, orderId);
     }
 
     /**
-     * @param orderIdentifier the orders.dat entry
+     * @param orderId the orders.dat entry
      * @return non-zero if the order can be queued
      */
-    public int getCanBeQueued(int orderIdentifier) {
+    public int getCanBeQueued(int orderId) {
         DatColumn values = this.canBeQueued;
 
-        return orderIdentifier >= 0 && orderIdentifier < values.getLength()
-               ? values.get(orderIdentifier)
-               : this.overrunReader.read(Column.CAN_BE_QUEUED, orderIdentifier);
+        return orderId >= 0 && orderId < values.getLength()
+               ? values.get(orderId)
+               : this.overrunReader.read(Column.CAN_BE_QUEUED, orderId);
     }
 
     /**
-     * @param orderIdentifier the orders.dat entry
+     * @param orderId the orders.dat entry
      * @return non-zero if the order keeps its target when the unit is disabled
      */
-    public int getDisablingKeepsTarget(int orderIdentifier) {
+    public int getDisablingKeepsTarget(int orderId) {
         DatColumn values = this.disablingKeepsTarget;
 
-        return orderIdentifier >= 0 && orderIdentifier < values.getLength()
-               ? values.get(orderIdentifier)
-               : this.overrunReader.read(Column.DISABLING_KEEPS_TARGET, orderIdentifier);
+        return orderId >= 0 && orderId < values.getLength()
+               ? values.get(orderId)
+               : this.overrunReader.read(Column.DISABLING_KEEPS_TARGET, orderId);
     }
 
     /**
-     * @param orderIdentifier the orders.dat entry
+     * @param orderId the orders.dat entry
      * @return non-zero if the order can be obstructed
      */
-    public int getCanBeObstructed(int orderIdentifier) {
+    public int getCanBeObstructed(int orderId) {
         DatColumn values = this.canBeObstructed;
 
-        return orderIdentifier >= 0 && orderIdentifier < values.getLength()
-               ? values.get(orderIdentifier)
-               : this.overrunReader.read(Column.CAN_BE_OBSTRUCTED, orderIdentifier);
+        return orderId >= 0 && orderId < values.getLength()
+               ? values.get(orderId)
+               : this.overrunReader.read(Column.CAN_BE_OBSTRUCTED, orderId);
     }
 
     /**
-     * @param orderIdentifier the orders.dat entry
+     * @param orderId the orders.dat entry
      * @return the {@code Fleeable} byte
      */
-    public int getFleeable(int orderIdentifier) {
+    public int getFleeable(int orderId) {
         DatColumn values = this.fleeable;
 
-        return orderIdentifier >= 0 && orderIdentifier < values.getLength()
-               ? values.get(orderIdentifier)
-               : this.overrunReader.read(Column.FLEEABLE, orderIdentifier);
+        return orderId >= 0 && orderId < values.getLength()
+               ? values.get(orderId)
+               : this.overrunReader.read(Column.FLEEABLE, orderId);
     }
 
     /**
-     * @param orderIdentifier the orders.dat entry
+     * @param orderId the orders.dat entry
      * @return the weapons.dat entry the order uses, {@code 130} for none
      */
-    public int getWeapon(int orderIdentifier) {
+    public int getWeapon(int orderId) {
         DatColumn values = this.weapon;
 
-        return orderIdentifier >= 0 && orderIdentifier < values.getLength()
-               ? values.get(orderIdentifier)
-               : this.overrunReader.read(Column.WEAPON, orderIdentifier);
+        return orderId >= 0 && orderId < values.getLength()
+               ? values.get(orderId)
+               : this.overrunReader.read(Column.WEAPON, orderId);
     }
 
     /**
-     * @param orderIdentifier the orders.dat entry
+     * @param orderId the orders.dat entry
      * @return the techdata.dat entry whose energy the order spends, {@code 44} for none
      */
-    public int getTechnology(int orderIdentifier) {
+    public int getTechnology(int orderId) {
         DatColumn values = this.technology;
 
-        return orderIdentifier >= 0 && orderIdentifier < values.getLength()
-               ? values.get(orderIdentifier)
-               : this.overrunReader.read(Column.TECHNOLOGY, orderIdentifier);
+        return orderId >= 0 && orderId < values.getLength()
+               ? values.get(orderId)
+               : this.overrunReader.read(Column.TECHNOLOGY, orderId);
     }
 
     /**
-     * @param orderIdentifier the orders.dat entry
+     * @param orderId the orders.dat entry
      * @return the iscript animation the order plays
      */
-    public int getAnimation(int orderIdentifier) {
+    public int getAnimation(int orderId) {
         DatColumn values = this.animation;
 
-        return orderIdentifier >= 0 && orderIdentifier < values.getLength()
-               ? values.get(orderIdentifier)
-               : this.overrunReader.read(Column.ANIMATION, orderIdentifier);
+        return orderId >= 0 && orderId < values.getLength()
+               ? values.get(orderId)
+               : this.overrunReader.read(Column.ANIMATION, orderId);
     }
 
     /**
-     * @param orderIdentifier the orders.dat entry
+     * @param orderId the orders.dat entry
      * @return the command icon highlighted while the order runs, {@link #NO_HIGHLIGHT} for none
      */
-    public int getHighlight(int orderIdentifier) {
+    public int getHighlight(int orderId) {
         DatColumn values = this.highlight;
 
-        return orderIdentifier >= 0 && orderIdentifier < values.getLength()
-               ? values.get(orderIdentifier)
-               : this.overrunReader.read(Column.HIGHLIGHT, orderIdentifier);
+        return orderId >= 0 && orderId < values.getLength()
+               ? values.get(orderId)
+               : this.overrunReader.read(Column.HIGHLIGHT, orderId);
     }
 
     /**
-     * @param orderIdentifier the orders.dat entry
+     * @param orderId the orders.dat entry
      * @return the position of the order in the order requirement script, {@code 0xFFFF} until built
      */
-    public int getRequirementIndex(int orderIdentifier) {
+    public int getRequirementIndex(int orderId) {
         DatColumn values = this.requirementIndex;
 
-        return orderIdentifier >= 0 && orderIdentifier < values.getLength()
-               ? values.get(orderIdentifier)
-               : this.overrunReader.read(Column.REQUIREMENT_INDEX, orderIdentifier);
+        return orderId >= 0 && orderId < values.getLength()
+               ? values.get(orderId)
+               : this.overrunReader.read(Column.REQUIREMENT_INDEX, orderId);
     }
 
     /**
-     * @param orderIdentifier the orders.dat entry
+     * @param orderId the orders.dat entry
      * @return the order used when the target is obscured
      */
-    public int getObscuredOrder(int orderIdentifier) {
+    public int getObscuredOrder(int orderId) {
         DatColumn values = this.obscuredOrder;
 
-        return orderIdentifier >= 0 && orderIdentifier < values.getLength()
-               ? values.get(orderIdentifier)
-               : this.overrunReader.read(Column.OBSCURED_ORDER, orderIdentifier);
+        return orderId >= 0 && orderId < values.getLength()
+               ? values.get(orderId)
+               : this.overrunReader.read(Column.OBSCURED_ORDER, orderId);
     }
 
     /**

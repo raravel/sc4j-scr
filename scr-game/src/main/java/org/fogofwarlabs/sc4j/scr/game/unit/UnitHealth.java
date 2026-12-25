@@ -4,6 +4,7 @@ import org.fogofwarlabs.sc4j.base.exception.Exceptions;
 import org.fogofwarlabs.sc4j.scr.data.type.ScrImageTypeView;
 import org.fogofwarlabs.sc4j.scr.data.type.constant.ImageIds;
 import org.fogofwarlabs.sc4j.scr.game.ai.UnitStrengthTable;
+import org.fogofwarlabs.sc4j.scr.game.extension.ScrSimulationPlugins;
 import org.fogofwarlabs.sc4j.scr.game.sprite.Sprite;
 import org.fogofwarlabs.sc4j.scr.game.sprite.SpriteImage;
 import org.fogofwarlabs.sc4j.scr.game.state.Game;
@@ -13,7 +14,8 @@ import org.jetbrains.annotations.Nullable;
 import java.io.IOException;
 
 /**
- * Applies shared hit-point writes, strength refresh and pooled damage overlays.
+ * Reads the maximum hit points of a unit and writes its hit points with the health bar, damage overlay and strength updates. Every read of a
+ * unit's maximum hit points goes through {@link #getMaximumHitPoints}.
  */
 public final class UnitHealth {
     /**
@@ -64,17 +66,33 @@ public final class UnitHealth {
     }
 
     /**
-     * Sets bounded fixed-point health and refreshes completed-unit presentation and strength.
+     * Returns the maximum hit points of a unit: the {@code units.dat} hit points of its type, adjusted by the simulation plugins
+     * ({@link ScrSimulationPlugins#adjustMaximumHitPoints}).
+     *
+     * @param unit the unit
+     * @return the maximum hit points with eight fractional bits
+     * @throws NullPointerException if the world was built without game data
+     */
+    public int getMaximumHitPoints(@NotNull Unit unit) {
+        int maximum = this.game.requireGameData().getUnitTypes().getHitPoints(unit.getUnitId());
+        ScrSimulationPlugins plugins = this.game.getSimulationPlugins();
+
+        return plugins != null ? plugins.adjustMaximumHitPoints(unit, maximum) : maximum;
+    }
+
+    /**
+     * Sets the hit points of a unit, capped at its maximum. A selected sprite that the local player sees marks its health bar for redrawing; a
+     * completed unit also updates its damage overlays ({@link #updateDamageOverlays}) and its strength.
      *
      * @param unit             the receiving unit
-     * @param hitPoints        the requested health with eight fractional bits
-     * @param instructionLimit the image creation instruction budget
+     * @param hitPoints        the requested hit points with eight fractional bits
+     * @param instructionLimit the iscript instruction limit of the created images
      * @throws IllegalStateException         if the unit has no sprite
      * @throws NullPointerException          if the world was built without game data
      * @throws UnsupportedOperationException if the strength tables are not initialized
      */
     public void setHitPoints(@NotNull Unit unit, int hitPoints, int instructionLimit) {
-        unit.setHitPoints(Math.min(hitPoints, this.game.requireGameData().getUnitTypes().getHitPoints(unit.getUnitId())));
+        unit.setHitPoints(Math.min(hitPoints, this.getMaximumHitPoints(unit)));
 
         Sprite sprite = unit.requireSprite();
 
@@ -103,12 +121,16 @@ public final class UnitHealth {
 
 
     /**
-     * Updates the small and large flame image states using the damage-overlay table.
+     * Updates the flame images of a unit to the damage state of its hit points. The upper two thirds of the maximum hit points split into one step
+     * more than the main image has damage overlays; the damage state counts the whole steps above one third of the maximum, and the overlay count
+     * follows it. A main image without damage overlays leaves the unit unchanged.
+     * <p>
+     * Each step of damage turns a small flame into a large one at its overlay position, or adds a small flame at a random free position. Each step
+     * of repair turns a large flame into a small one, or removes a small flame.
      *
      * @param unit             the damaged or repaired unit
-     * @param instructionLimit the image creation instruction budget
-     * @throws IllegalStateException         if the main image is absent, overlay data cannot be loaded, or the position search finds no usable
-     *                                       position or exceeds its instruction limit
+     * @param instructionLimit the iscript instruction limit of the created images, which also bounds the position search
+     * @throws IllegalStateException         if the main image is absent, overlay data cannot be loaded, or the position search finds no usable position or exceeds its instruction limit
      * @throws NullPointerException          if the world was built without game data
      * @throws UnsupportedOperationException if the image pool is not initialized
      */
@@ -127,7 +149,7 @@ public final class UnitHealth {
 
         try {
             int states = this.game.requireGameData().getImageDamageOverlayCount(mainImage.getImageTypeId());
-            int maximum = this.game.requireGameData().getUnitTypes().getHitPoints(unit.getUnitId());
+            int maximum = this.getMaximumHitPoints(unit);
             int twoThirds = maximum - maximum / HIT_POINT_THIRDS;
             int healthPerState = Math.max(1, twoThirds / (states + 1));
             int damageState = Math.max(0, (unit.getHitPoints() - twoThirds % healthPerState - maximum / HIT_POINT_THIRDS - 1) / healthPerState);

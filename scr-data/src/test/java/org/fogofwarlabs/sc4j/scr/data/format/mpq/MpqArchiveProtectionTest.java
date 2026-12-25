@@ -5,11 +5,18 @@ import org.fogofwarlabs.sc4j.scr.data.format.mpq.MpqArchive.MpqEntry;
 import org.jetbrains.annotations.NotNull;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 import java.io.IOException;
+import java.nio.ByteBuffer;
+import java.nio.channels.SeekableByteChannel;
 import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
 import java.util.Arrays;
+import java.util.List;
 import java.util.zip.Deflater;
 
 /**
@@ -22,6 +29,7 @@ final class MpqArchiveProtectionTest {
     private static final int BLOCK_TABLE_POSITION = 0x200;
     private static final int SCENARIO_DATA_POSITION = 0x300;
     private static final int ATTRIBUTES_DATA_POSITION = 0x400;
+
     private static final int UNRELATED_ENTRY_SLOT_DISTANCE = 5;
     private static final int NEUTRAL_ENTRY_SLOT_DISTANCE = 2;
     private static final int ZLIB_TEXT_REPEAT_COUNT = 40;
@@ -34,6 +42,7 @@ final class MpqArchiveProtectionTest {
     private static final int HASH_ENTRY_SIZE = HASH_ENTRY_DWORD_COUNT * Integer.BYTES;
     private static final int TWO_SECTOR_OFFSET_TABLE_SIZE = 3 * Integer.BYTES;
     private static final int BASE_SECTOR_SIZE = 512;
+
     private static final int MPQ_MAGIC = 0x1A51504D;
     private static final int HEADER_SIZE = 32;
     private static final int HEADER_SIZE_FIELD = 4;
@@ -45,6 +54,7 @@ final class MpqArchiveProtectionTest {
     private static final int BLOCK_TABLE_POSITION_FIELD = 20;
     private static final int HASH_TABLE_SIZE_FIELD = 24;
     private static final int BLOCK_TABLE_SIZE_FIELD = 28;
+
     private static final int SECTOR_SHIFT = 3;
     private static final int SECTOR_SIZE = BASE_SECTOR_SIZE << SECTOR_SHIFT;
     private static final int HASH_ENTRY_COUNT = 16;
@@ -53,6 +63,11 @@ final class MpqArchiveProtectionTest {
     private static final int ATTRIBUTES_FLAGS_OFFSET = 4;
     private static final int CRC32_AND_FILE_TIME_FLAGS = 3;
     private static final int UNKNOWN_ATTRIBUTE_FLAG = 8;
+
+    /**
+     * The size of an archive file larger than a byte array holds: the archive, then a sparse tail.
+     */
+    private static final long LARGE_ARCHIVE_SIZE = Integer.MAX_VALUE + (1L << 20);
 
     private static final int CUT_SECTOR_SIZE = 100;
     private static final int MISSING_SECTOR_BYTES = 50;
@@ -92,12 +107,14 @@ final class MpqArchiveProtectionTest {
         int[] attributesEntry = MpqArchiveScenario.createHashEntry("(attributes)", 0, 1);
 
         System.arraycopy(attributesEntry, 0, hashTable, attributesSlot * HASH_ENTRY_DWORD_COUNT, HASH_ENTRY_DWORD_COUNT);
+
         putHashTable(archive, HASH_TABLE_POSITION, hashTable);
 
         int stored = putSectors(archive, SCENARIO_DATA_POSITION, new byte[][]{SCENARIO}, 0);
 
         LittleEndianUtils.writeInt32(archive, ATTRIBUTES_DATA_POSITION, ATTRIBUTES_VERSION);
         LittleEndianUtils.writeInt32(archive, ATTRIBUTES_DATA_POSITION + ATTRIBUTES_FLAGS_OFFSET, attributeFlags);
+
         putBlockTable(archive, BLOCK_TABLE_POSITION, new int[]{SCENARIO_DATA_POSITION, stored, SCENARIO.length, COMPRESSED_FILE,
                                                                ATTRIBUTES_DATA_POSITION, attributesSize, attributesSize, MpqArchive.MPQ_FILE_EXISTS});
 
@@ -113,6 +130,19 @@ final class MpqArchiveProtectionTest {
         MpqArchiveScenario.putInts(archive, dataPosition, new int[]{tableLength, tableLength + SECTOR_SIZE, tableLength + content.length});
         System.arraycopy(content, 0, archive, dataPosition + tableLength, content.length - MISSING_SECTOR_BYTES);
         putBlockTable(archive, BLOCK_TABLE_POSITION, new int[]{dataPosition, tableLength + content.length, content.length, COMPRESSED_FILE});
+
+        return archive;
+    }
+
+    private static byte @NotNull [] createScenarioArchive() {
+        byte[] archive = new byte[DEFAULT_ARCHIVE_SIZE];
+
+        putHeader(archive, 0, HEADER_SIZE, HASH_TABLE_POSITION, BLOCK_TABLE_POSITION, HASH_ENTRY_COUNT, 1);
+        putHashTable(archive, HASH_TABLE_POSITION, createHashTable(MpqArchiveScenario.createHashEntry(SCENARIO_NAME, 0, 0)));
+
+        int stored = putSectors(archive, SCENARIO_DATA_POSITION, new byte[][]{SCENARIO}, 0);
+
+        putBlockTable(archive, BLOCK_TABLE_POSITION, new int[]{SCENARIO_DATA_POSITION, stored, SCENARIO.length, COMPRESSED_FILE});
 
         return archive;
     }
@@ -281,6 +311,7 @@ final class MpqArchiveProtectionTest {
 
         System.arraycopy(new int[]{0x12345678, 0x9ABCDEF0, 0, 0x0FFFFFF0}, 0,
                          hashTable, unrelatedIndex * HASH_ENTRY_DWORD_COUNT, HASH_ENTRY_DWORD_COUNT);
+
         putHashTable(archive, HASH_TABLE_POSITION, hashTable);
 
         int stored = putSectors(archive, SCENARIO_DATA_POSITION, new byte[][]{SCENARIO}, 0);
@@ -292,8 +323,8 @@ final class MpqArchiveProtectionTest {
 
     @Test
     void read_file_should_read_block_table_overlapping_header_and_past_file_end() throws IOException {
-        // The eud_com.scx layout: the block table starts at offset 0 and declares more entries than the file holds. The
-        // entries past the end are read as zero and decrypted; the scenario uses an entry inside the file.
+        // The block table starts at offset 0 and declares more entries than the file holds. The entries past the end are
+        // read as zero and decrypted; the scenario uses an entry inside the file.
         byte[] archive = new byte[DEFAULT_ARCHIVE_SIZE];
         int blockCount = 0x3FFF0;
         int scenarioBlock = 0x60;
@@ -362,6 +393,7 @@ final class MpqArchiveProtectionTest {
         System.arraycopy(deleted, 0, hashTable, startIndex * HASH_ENTRY_DWORD_COUNT, HASH_ENTRY_DWORD_COUNT);
         System.arraycopy(decoy, 0, hashTable, decoySlot * HASH_ENTRY_DWORD_COUNT, HASH_ENTRY_DWORD_COUNT);
         System.arraycopy(real, 0, hashTable, realSlot * HASH_ENTRY_DWORD_COUNT, HASH_ENTRY_DWORD_COUNT);
+
         putHashTable(archive, HASH_TABLE_POSITION, hashTable);
 
         int stored = putSectors(archive, SCENARIO_DATA_POSITION, new byte[][]{SCENARIO}, 0);
@@ -553,8 +585,8 @@ final class MpqArchiveProtectionTest {
 
     @Test
     void read_file_should_find_files_by_raw_map_string_bytes() throws IOException {
-        // A Play WAV path from a Korean map: the CP949 bytes are hashed as stored, and the encryption key uses
-        // the bytes after the last backslash.
+        // A WAV path with CP949 bytes: the bytes are hashed as stored, and the encryption key uses the bytes after the
+        // last backslash.
         byte[] rawName = "staredit\\wav\\.wav".getBytes(StandardCharsets.ISO_8859_1);
         byte[] korean = "\uD55C\uAE00".getBytes(Charset.forName("x-windows-949"));
         byte[] name = new byte[rawName.length + korean.length];
@@ -578,6 +610,7 @@ final class MpqArchiveProtectionTest {
 
         System.arraycopy(new int[]{MpqCryptoUtils.hashNameA(name), MpqCryptoUtils.hashNameB(name), 0, 0}, 0,
                          hashTable, slot * HASH_ENTRY_DWORD_COUNT, HASH_ENTRY_DWORD_COUNT);
+
         putHashTable(archive, HASH_TABLE_POSITION, hashTable);
 
         int stored = putSectors(archive, SCENARIO_DATA_POSITION, new byte[][]{SCENARIO}, MpqCryptoUtils.hashKey(plainName));
@@ -655,5 +688,46 @@ final class MpqArchiveProtectionTest {
 
         Assertions.assertNotNull(unnamedEntry);
         Assertions.assertEquals(SCENARIO.length, unnamedEntry.getFileSize());
+    }
+
+    @Test
+    void read_archived_file_should_read_from_the_file_as_the_opened_archive_reads(@TempDir @NotNull Path folder) throws IOException {
+        byte[] content = new byte[SECTOR_SIZE + CUT_SECTOR_SIZE];
+
+        Arrays.fill(content, (byte) 0x11);
+
+        List<byte[]> archives = List.of(createScenarioArchive(),
+                                        createAttributesArchive(CRC32_AND_FILE_TIME_FLAGS, 32),
+                                        createCutSectorArchive(SCENARIO_DATA_POSITION, content),
+                                        createCutSectorArchive(0x2000 - SECTOR_SIZE - TWO_SECTOR_OFFSET_TABLE_SIZE, content));
+
+        for (int index = 0; index < archives.size(); index++) {
+            byte[] archive = archives.get(index);
+            Path file = Files.write(folder.resolve("archive" + index + ".scx"), archive);
+
+            byte[] expected = MpqArchive.open(archive, "opened").readFile(SCENARIO_NAME);
+
+            Assertions.assertArrayEquals(expected, MpqArchive.readArchivedFile(file, SCENARIO_NAME));
+        }
+
+        Path rejected = Files.write(folder.resolve("rejected.scx"), createAttributesArchive(CRC32_AND_FILE_TIME_FLAGS, 44));
+
+        Assertions.assertThrows(IOException.class, () -> MpqArchive.readArchivedFile(rejected, SCENARIO_NAME));
+        Assertions.assertThrows(IOException.class, () -> MpqArchive.readArchivedFile(folder.resolve("archive0.scx"), "missing.txt"));
+    }
+
+    @Test
+    void read_archived_file_should_read_an_archive_file_larger_than_a_byte_array(@TempDir @NotNull Path folder) throws IOException {
+        Path file = folder.resolve("large.scx");
+
+        try (SeekableByteChannel channel = Files.newByteChannel(file, StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE,
+                                                                StandardOpenOption.SPARSE)) {
+            channel.write(ByteBuffer.wrap(createScenarioArchive()));
+            channel.position(LARGE_ARCHIVE_SIZE - 1);
+            channel.write(ByteBuffer.wrap(new byte[1]));
+        }
+
+        Assertions.assertEquals(LARGE_ARCHIVE_SIZE, Files.size(file));
+        Assertions.assertArrayEquals(SCENARIO, MpqArchive.readArchivedFile(file, SCENARIO_NAME));
     }
 }

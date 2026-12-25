@@ -15,9 +15,11 @@ import java.util.Arrays;
 final class RandomCountersSampleTest {
     private static final long MODULE_BASE = 0x140000000L;
     private static final long CONTEXT_ADDRESS = 0x20000000;
+    private static final long RANDOM_COUNTERS_OFFSET = 0x10936B0;
+
     private static final int NATIVE_COUNTER_COUNT = 256;
     private static final int NATIVE_COUNTER_BYTES = NATIVE_COUNTER_COUNT * Integer.BYTES;
-    private static final long RANDOM_COUNTERS_OFFSET = 0x10936B0;
+
 
     @Test
     void random_counters_sampler_collects_and_round_trips_every_counter() throws IOException {

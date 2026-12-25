@@ -1,20 +1,32 @@
 package org.fogofwarlabs.sc4j.scr.game.trigger.eud;
 
 import org.fogofwarlabs.sc4j.base.binary.LittleEndianUtils;
+import org.fogofwarlabs.sc4j.engine.state.snapshot.SnapshotContributor;
+import org.fogofwarlabs.sc4j.engine.state.snapshot.StateSnapshotReader;
+import org.fogofwarlabs.sc4j.engine.state.snapshot.StateSnapshotWriter;
 import org.fogofwarlabs.sc4j.scr.game.player.PlayerScores;
 import org.fogofwarlabs.sc4j.scr.game.trigger.TriggerModifiers;
 import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.Nullable;
+
+import java.io.IOException;
 
 /**
- * Translates one range of classic 1.16 addresses to game state. Offsets are relative to the base; the byte layout
- * exists at this boundary without requiring retained memory.
+ * Translates one range of classic addresses to game state. Offsets are relative to the base. The byte layout exists only at this interface;
+ * a region need not keep its bytes in memory.
+ * <p>
+ * A region is a part of the state snapshot of its address space ({@link ClassicAddressSpace#writeSnapshot}): a region that shows the state of
+ * a game part writes nothing, since that part writes its own state, and a region with state of its own (emulation storage, shadows of host
+ * values, links) writes that state. The state hash of the address space ({@link ClassicAddressSpace#computeStateHash}) takes the same state from
+ * each region ({@link #computeStateHash}), except the state that follows the machine, which the machine state hash of the address space
+ * ({@link ClassicAddressSpace#computeMachineStateHash}) takes: the whole region ({@link #isMachineState()}) or a part of its own state
+ * ({@link #computeMachineStateHash}).
  */
-public interface ClassicRegion {
+public interface ClassicRegion extends SnapshotContributor {
     /**
      * The mask of the low BYTE.
      */
     int BYTE_MASK = 0xFF;
-
     /**
      * The mask of a byte's position inside its aligned DWORD.
      */
@@ -31,7 +43,8 @@ public interface ClassicRegion {
     int getSize();
 
     /**
-     * Tells whether the address space accepts writes without calling the region or changing its state.
+     * Tells whether the address space accepts writes without calling the region or changing its state. The answer stays the same for the
+     * life of the region; the address space reads it when the region is added.
      *
      * @return {@code true} if writes are ignored, {@code false} otherwise
      */
@@ -50,12 +63,34 @@ public interface ClassicRegion {
     }
 
     /**
+     * Returns the array that holds the region's bytes from offset {@code 0} when every read of the region gives the bytes the array holds at
+     * that moment: the address space then reads aligned DWORDs from the array instead of calling {@link #readDword}. Writes still go through
+     * the region. The array stays the same for the life of the region; the address space reads it when the region is added.
+     *
+     * @return the array the region's reads give, which callers only read, or {@code null} if reads go through the region
+     */
+    default byte @Nullable [] getPlainBytes() {
+        return null;
+    }
+
+    /**
      * Tells whether the region is served from the emulation's own storage: zero-initialized memory, a write-protected value or the emulation's
      * own node bytes, which no game state holds and a memory source may serve instead ({@link ClassicMemorySource}).
      *
      * @return {@code true} if the region is emulation storage, {@code false} otherwise
      */
     default boolean isEmulatorStorage() {
+        return false;
+    }
+
+    /**
+     * Tells whether the whole region follows the machine: each machine places it or fills it from its own local player or game information. The
+     * state hash of the address space leaves such a region out and its machine state hash holds it
+     * ({@link ClassicAddressSpace#computeMachineStateHash}).
+     *
+     * @return {@code true} if the region follows the machine, {@code false} otherwise
+     */
+    default boolean isMachineState() {
         return false;
     }
 
@@ -94,8 +129,7 @@ public interface ClassicRegion {
      * @param offset      the first byte offset, with {@code length} bytes inside the region
      * @param length      the number of bytes, at least {@code 1}
      * @param changeCount a change count observed earlier
-     * @return the index in the range of that byte, or {@code -1} only if the range surely holds the bytes it held then;
-     * {@code 0} for untracked regions
+     * @return the index in the range of that byte, or {@code -1} only if the range surely holds the bytes it held then; {@code 0} for untracked regions
      */
     default int findChangeSince(int offset, int length, long changeCount) {
         return 0;
@@ -173,5 +207,53 @@ public interface ClassicRegion {
      */
     default void writeModified(int offset, int modifier, int amount) {
         this.writeDword(offset, modifier == TriggerModifiers.SET_TO ? amount : PlayerScores.modify(this.readDword(offset), modifier, amount));
+    }
+
+
+    /**
+     * Adds the region's own state, which {@link #writeSnapshot} writes, to a diagnostic hash.
+     * <p>
+     * A region that shows the state of a game part adds nothing; a region with state of its own overrides this method.
+     *
+     * @param hash the hash so far
+     * @return the hash with the region's own state mixed in
+     */
+    default int computeStateHash(int hash) {
+        return hash;
+    }
+
+    /**
+     * Adds the region's own state that follows the machine, which {@link #writeSnapshot} also writes, to a diagnostic hash: state that each
+     * machine fills from its own local player or game information and that {@link #computeStateHash} leaves out.
+     * <p>
+     * A region without such state adds nothing; a region with such state overrides this method. A region that follows the machine as a whole
+     * ({@link #isMachineState()}) has the state {@link #computeStateHash} adds in the machine state hash of the address space instead.
+     *
+     * @param hash the hash so far
+     * @return the hash with the region's machine state mixed in
+     */
+    default int computeMachineStateHash(int hash) {
+        return hash;
+    }
+
+    /**
+     * Writes this part of the simulation state.
+     *
+     * @param writer the writer of the snapshot
+     * @implSpec Writes nothing.
+     */
+    @Override
+    default void writeSnapshot(@NotNull StateSnapshotWriter writer) {
+    }
+
+    /**
+     * Reads this part of the simulation state back, replacing the current values.
+     *
+     * @param reader the reader of the snapshot
+     * @throws IOException if the snapshot ends early or its values do not fit this part
+     * @implSpec Reads nothing.
+     */
+    @Override
+    default void readSnapshot(@NotNull StateSnapshotReader reader) throws IOException {
     }
 }

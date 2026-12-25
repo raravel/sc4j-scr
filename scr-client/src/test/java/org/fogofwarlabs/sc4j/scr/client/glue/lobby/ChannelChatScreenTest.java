@@ -1,12 +1,12 @@
 package org.fogofwarlabs.sc4j.scr.client.glue.lobby;
 
+import org.fogofwarlabs.sc4j.beaconlink.api.LinkFailure;
+import org.fogofwarlabs.sc4j.beaconlink.api.community.PlayerPresence;
+import org.fogofwarlabs.sc4j.beaconlink.api.community.PlayerStatus;
+import org.fogofwarlabs.sc4j.beaconlink.api.community.RecordingCommunitySession;
+import org.fogofwarlabs.sc4j.beaconlink.api.community.Whisper;
+import org.fogofwarlabs.sc4j.beaconlink.chat.ChannelChat;
 import org.fogofwarlabs.sc4j.engine.client.input.Key;
-import org.fogofwarlabs.sc4j.engine.net.beaconlink.LinkFailure;
-import org.fogofwarlabs.sc4j.engine.net.beaconlink.community.PlayerPresence;
-import org.fogofwarlabs.sc4j.engine.net.beaconlink.community.PlayerStatus;
-import org.fogofwarlabs.sc4j.engine.net.beaconlink.community.RecordingCommunitySession;
-import org.fogofwarlabs.sc4j.engine.net.beaconlink.community.Whisper;
-import org.fogofwarlabs.sc4j.engine.net.beaconlink.community.chat.ChannelChat;
 import org.fogofwarlabs.sc4j.scr.client.glue.GlueCanvas;
 import org.fogofwarlabs.sc4j.scr.client.glue.GlueNavigator;
 import org.fogofwarlabs.sc4j.scr.core.test.RequiresInstallation;
@@ -22,15 +22,14 @@ import java.nio.file.Path;
 import java.util.List;
 
 /**
- * Checks that the Beacon.Link channel chat's status drop-down sets this player away without pressing the tab behind its open list, that a
- * typed whisper start makes the input whisper to its player (Backspace in the empty input says lines in the channel again) and a member's
- * context menu blocks the member, and that a session refused for too many devices of the account shows the failure, which Ok closes: SD at
- * 640x480 in English and HD at 1920x1080 in Korean.
+ * Verifies that the Beacon.Link channel chat sets this player away through its status drop-down, whispers and blocks through the input and a
+ * member's context menu, and shows a too-many-devices failure that Ok closes, in SD English and HD Korean.
  */
 @RequiresInstallation
 final class ChannelChatScreenTest {
     private static final @NotNull String RENDER_SMOKE_PROPERTY = "sc4j.render.smoke";
     private static final @NotNull String RENDER_SMOKE_MESSAGE = "Pass -Psc4j.render.smoke=true to run the GPU check.";
+
     /**
      * The key bytes of the players.
      */
@@ -42,6 +41,7 @@ final class ChannelChatScreenTest {
     private static final int SMALL_HEIGHT = 480;
     private static final int LARGE_WIDTH = 1920;
     private static final int LARGE_HEIGHT = 1080;
+
     /**
      * The status drop-down's bar, its Away item over the Friends tab, and the tab's button, in dialog pixels; a channel the channel list
      * joins by its typed name.
@@ -52,6 +52,7 @@ final class ChannelChatScreenTest {
     private static final float TAB_BUTTON_X = 500;
     private static final float TAB_BUTTON_Y = 414;
     private static final @NotNull String TYPED_CHANNEL = "Lounge";
+
     /**
      * The channel tab's third member row (this player, Kerrigan, Tassadar below the channel's label) and the third action of its context
      * menu (Block, after Whisper and Add Friend) below the press that opened it: the name's row and two action rows, then half a row.

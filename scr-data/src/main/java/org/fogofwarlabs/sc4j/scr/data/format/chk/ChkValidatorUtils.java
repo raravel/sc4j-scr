@@ -14,7 +14,10 @@ import java.util.List;
  * Validates required CHK tags, section sizes and expansion restrictions for each map version and game mode.
  */
 public final class ChkValidatorUtils {
+    private static final @NotNull Logger LOGGER = Logger.of(ChkValidatorUtils.class);
+
     private static final int FIRST_EXPANSION_TILESET = 5;
+
     private static final int PLAYER_SECTION_SIZE = 12;
     private static final int SCENARIO_PROPERTIES_SIZE = 4;
     private static final int MAXIMUM_FORCE_SIZE = 20;
@@ -34,11 +37,10 @@ public final class ChkValidatorUtils {
     private static final int EXPANSION_TECHNOLOGY_SETTINGS_SIZE = 396;
     private static final int EXPANSION_UPGRADE_LEVELS_SIZE = 2318;
     private static final int EXPANSION_TECHNOLOGY_AVAILABILITY_SIZE = 1672;
+
     private static final int UNIT_PROPERTIES_SIZE = 1280;
     private static final int ORIGINAL_LOCATIONS_SIZE = 1280;
     private static final int LOCATIONS_SIZE = 5100;
-
-    private static final @NotNull Logger LOGGER = Logger.of(ChkValidatorUtils.class);
 
     private static final @NotNull List<ListEntry> MAP_INFORMATION_LIST = List.of(
             new ListEntry(ChkFile.VERSION_SECTION, createExactRule(ChkFile.WORD_SECTION_SIZE), true),

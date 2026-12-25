@@ -1,15 +1,15 @@
 package org.fogofwarlabs.sc4j.scr.client.glue.menu;
 
 import org.fogofwarlabs.sc4j.base.log.Logger;
-import org.fogofwarlabs.sc4j.base.text.AsciiCaseUtils;
-import org.fogofwarlabs.sc4j.base.text.TerminatedStringUtils;
 import org.fogofwarlabs.sc4j.scr.client.ClientPlayer;
 import org.fogofwarlabs.sc4j.scr.client.glue.*;
 import org.fogofwarlabs.sc4j.scr.client.glue.popup.GlueEditPopup;
 import org.fogofwarlabs.sc4j.scr.client.glue.popup.GlueSavePopup;
 import org.fogofwarlabs.sc4j.scr.client.ui.dialog.ListBox;
 import org.fogofwarlabs.sc4j.scr.client.ui.dialog.ScrControl;
+import org.fogofwarlabs.sc4j.scr.core.AsciiCaseUtils;
 import org.fogofwarlabs.sc4j.scr.core.FileNameUtils;
+import org.fogofwarlabs.sc4j.scr.core.TerminatedStringUtils;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
@@ -40,12 +40,14 @@ public final class LoginScreen extends GlueScreen {
     private static final int NEW_ID = 6;
     private static final int DELETE = 7;
     private static final int LIST = 8;
+
     /**
      * The slide-in panels: the list panel {@code 1} from the left, the Cancel panel {@code 2} from below and the Ok panel {@code 3} from the
-     * right, no delay.
+     * right.
      */
     private static final int @NotNull [] SWISH = {1, 0, 2, 3, 3, 2};
     private static final int SWISH_DELAY_MILLISECONDS = 0;
+
     /**
      * The time after the screen opened at which an empty list opens New ID.
      */
@@ -63,6 +65,7 @@ public final class LoginScreen extends GlueScreen {
 
     private @Nullable ListBox list;
     private @NotNull List<CharacterFile> characters;
+
     private boolean newIdPending;
 
     private @Nullable ScrControl okButton;
@@ -78,8 +81,9 @@ public final class LoginScreen extends GlueScreen {
 
         this.next = next;
 
-        this.list         = null;
-        this.characters   = List.of();
+        this.list       = null;
+        this.characters = List.of();
+
         this.newIdPending = false;
 
         this.okButton     = null;
@@ -122,7 +126,7 @@ public final class LoginScreen extends GlueScreen {
     }
 
     /**
-     * Lists the local IDs of the character folder and selects one.
+     * Lists the local IDs of the local ID folder and selects one.
      *
      * @param fileName the file name of the ID to select, or {@code null} for the first one
      */
@@ -251,7 +255,7 @@ public final class LoginScreen extends GlueScreen {
     /**
      * Creates an ID of a typed name and selects it, or tells why the name is refused.
      *
-     * @param text the typed name, or {@code null} if New ID was canceled
+     * @param text the typed name, or {@code null} if New ID was cancelled
      */
     private void createCharacter(@Nullable String text) {
         if (text == null) {

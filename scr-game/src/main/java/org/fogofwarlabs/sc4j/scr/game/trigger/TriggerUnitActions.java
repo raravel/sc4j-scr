@@ -18,6 +18,8 @@ import org.fogofwarlabs.sc4j.scr.game.creep.CreepField;
 import org.fogofwarlabs.sc4j.scr.game.map.PreplacedUnitLoaderUtils;
 import org.fogofwarlabs.sc4j.scr.game.order.UnitOrderEligibility;
 import org.fogofwarlabs.sc4j.scr.game.player.*;
+import org.fogofwarlabs.sc4j.scr.game.production.PlacementResult;
+import org.fogofwarlabs.sc4j.scr.game.production.UnitPlacement;
 import org.fogofwarlabs.sc4j.scr.game.sprite.Sprite;
 import org.fogofwarlabs.sc4j.scr.game.state.Game;
 import org.fogofwarlabs.sc4j.scr.game.unit.*;
@@ -50,7 +52,7 @@ public final class TriggerUnitActions {
     /**
      * The number of {@code UPRP} unit property records.
      */
-    static final int PROPERTY_RECORD_COUNT = TriggerContext.UNIT_PROPERTIES_SIZE / PROPERTY_RECORD_SIZE;
+    static final int PROPERTY_RECORD_COUNT = ScrTriggerContext.UNIT_PROPERTIES_SIZE / PROPERTY_RECORD_SIZE;
 
     /**
      * The offsets of the fields of a {@code UPRP} record, in the layout of {@code UNIT} bytes {@code 12..31}.
@@ -93,7 +95,7 @@ public final class TriggerUnitActions {
      * @return the unit record with the record's properties
      * @throws UnsupportedOperationException if the map's {@code UPRP} records are not loaded
      */
-    static @NotNull ChkUnit readUnitPropertyRecord(@NotNull TriggerContext context, int index) {
+    static @NotNull ChkUnit readUnitPropertyRecord(@NotNull ScrTriggerContext context, int index) {
         byte[] records = context.unitProperties;
 
         if (records == null) {
@@ -137,8 +139,20 @@ public final class TriggerUnitActions {
         return TriggerLocations.matchesGroupType(units, unit.getUnitId(), unitType & WORD_MASK);
     }
 
+    /**
+     * @return {@code true} if the type is below {@code 228} and has the unit listing availability flag, {@code false} otherwise
+     */
+    private static boolean isListed(@NotNull ScrUnitTypeView units, int unitType) {
+        return unitType < ScrUnitIds.NONE && (units.getAvailabilityFlags(unitType) & UnitAvailabilityFlags.UNIT_LISTING) != 0;
+    }
+
 
     private final @NotNull Game game;
+
+    /**
+     * The center of the unit {@link #createUnit} creates, reused between calls.
+     */
+    private final int @NotNull [] createCenter;
 
     /**
      * Creates a {@link TriggerUnitActions} instance for one game.
@@ -147,6 +161,8 @@ public final class TriggerUnitActions {
      */
     public TriggerUnitActions(@NotNull Game game) {
         this.game = game;
+
+        this.createCenter = new int[UnitPositioning.POSITION_COORDINATES];
     }
 
     /**
@@ -165,7 +181,7 @@ public final class TriggerUnitActions {
      * @throws UnsupportedOperationException if a location action has no unit rectangle query or the unit pool is not initialized
      * @throws IllegalStateException         if the terrain miniature flags cannot be loaded
      */
-    public void removeUnits(@NotNull TriggerContext context, int player, int unitType, int location, int limit, boolean remove) {
+    public void removeUnits(@NotNull ScrTriggerContext context, int player, int unitType, int location, int limit, boolean remove) {
         ScrUnitTypeView units = this.game.requireGameData().getUnitTypes();
 
         if (location == NO_LOCATION) {
@@ -310,7 +326,7 @@ public final class TriggerUnitActions {
         }
 
         if (providesSpace && remove) {
-            // A transport is not hidden now: its Die order hides it, then it is killed.
+            // A transport is not hidden here: its Die order hides it, then it is killed.
             unit.setUserActionFlags(unit.getUserActionFlags() | Unit.USER_ACTION_HIDE_ON_DEATH);
             this.game.getUnitLifecycle().kill(unit, Integer.MAX_VALUE);
 
@@ -339,7 +355,7 @@ public final class TriggerUnitActions {
      * @param checkElevation whether the elevation filter applies
      * @param modifier       the modifier
      */
-    void setInvincibility(@NotNull TriggerContext context,
+    void setInvincibility(@NotNull ScrTriggerContext context,
                           @NotNull ScrUnitTypeView units,
                           @NotNull TerrainTileset tileset,
                           @NotNull Unit unit,
@@ -432,7 +448,7 @@ public final class TriggerUnitActions {
      * @param elevationFlags the location's elevation flags
      * @return {@code true} if Move Unit moves the unit, {@code false} otherwise
      */
-    boolean acceptsMoveUnit(@NotNull TriggerContext context,
+    boolean acceptsMoveUnit(@NotNull ScrTriggerContext context,
                             @NotNull ScrUnitTypeView units,
                             @NotNull TerrainTileset tileset,
                             @NotNull Unit unit,
@@ -501,12 +517,12 @@ public final class TriggerUnitActions {
 
     /**
      * Creates a {@link Unit} instance of a listed type below {@code 228}, clamps its center inside the map and completes it at
-     * a free position. Kills an unplaceable unit. A failed building site and an unplaceable unit show the warning
-     * {@code errCANTPLACE_sdd} ({@link UnitStorageConstructor#notifyUnplaceable}).
+     * a free position. A building's site is tested with {@link UnitPlacement#evaluateTriggerSite}. Kills an unplaceable unit. A failed building
+     * site and an unplaceable unit show the warning {@code errCANTPLACE_sdd} ({@link UnitStorageConstructor#notifyUnplaceable}).
      * <p>
      * The creep of a creep building ({@link CreepField#addBuilding}) is added before the placement, so an unplaceable unit
      * leaves it. A placed unit of any type is then finished in this order: a creep spreader provides creep again as a
-     * completed unit, an add-on becomes neutral, a grounded Terran building connects an add-on, the computer AI adopts the
+     * completed unit, an add-on becomes neutral, a grounded Terran building connects an add-on, the computer player adopts the
      * unit, the building power refresh is requested, and resource types receive their resources.
      *
      * @param unitType         the {@code units.dat} type
@@ -514,15 +530,33 @@ public final class TriggerUnitActions {
      * @param positionY        the center Y
      * @param owner            the owner
      * @param instructionLimit the iscript budget
-     * @return the created {@link Unit} instance, or {@code null} if the type is not listed, the building site fails, the
-     * creation fails or the unit cannot be placed
+     * @return the created {@link Unit} instance, or {@code null} if the type is not listed, the building site fails, the creation fails or the unit cannot be placed
      * @throws NullPointerException          if the world was built without game data
      * @throws UnsupportedOperationException if the creation context, the accounting, the owner or the creep field is missing
      */
     public @Nullable Unit createUnit(int unitType, int positionX, int positionY, int owner, int instructionLimit) {
+        return this.createUnit(unitType, positionX, positionY, owner, true, instructionLimit);
+    }
+
+    /**
+     * Creates a {@link Unit} instance as {@link #createUnit(int, int, int, int, int)} does, with or without the messages of a failed creation:
+     * the warning {@code errCANTPLACE_sdd} to every player and the pending creation message to the owner. Without them the pending creation
+     * message is discarded ({@link UnitStorageConstructor#discardCreationFailure}).
+     *
+     * @param unitType         the {@code units.dat} type
+     * @param positionX        the center X
+     * @param positionY        the center Y
+     * @param owner            the owner
+     * @param notifyFailure    whether a failed creation shows its messages
+     * @param instructionLimit the iscript budget
+     * @return the created {@link Unit} instance, or {@code null} if the type is not listed, the building site fails, the creation fails or the unit cannot be placed
+     * @throws NullPointerException          if the world was built without game data
+     * @throws UnsupportedOperationException if the creation context, the accounting, the owner or the creep field is missing
+     */
+    public @Nullable Unit createUnit(int unitType, int positionX, int positionY, int owner, boolean notifyFailure, int instructionLimit) {
         ScrUnitTypeView units = this.game.requireGameData().getUnitTypes();
 
-        if (unitType >= ScrUnitIds.NONE || (units.getAvailabilityFlags(unitType) & UnitAvailabilityFlags.UNIT_LISTING) == 0) {
+        if (!isListed(units, unitType)) {
             return null;
         }
 
@@ -535,48 +569,36 @@ public final class TriggerUnitActions {
             throw Exceptions.newUnsupportedOperationException("Trigger unit creation requires the established creation context and creep field.");
         }
 
-        int horizontal = UnitPositioning.clampCoordinate(positionX,
-                                                         units.getDimensionLeft(unitType), units.getDimensionRight(unitType),
-                                                         this.game.getMap().getWidth() * TerrainTileset.TILE_SIZE,
-                                                         0);
-        int vertical = UnitPositioning.clampCoordinate(positionY,
-                                                       units.getDimensionUp(unitType), units.getDimensionDown(unitType),
-                                                       this.game.getMap().getHeight() * TerrainTileset.TILE_SIZE,
-                                                       EXCLUDED_BOTTOM_EXTENT);
-        boolean building = (units.getFlags(unitType) & UnitTypeFlags.BUILDING) != 0;
+        UnitStorageConstructor constructor = this.game.getUnitStorageConstructor();
+        boolean site = this.findCreateCenter(units, unitType, positionX, positionY, owner, this.createCenter);
+        int horizontal = this.createCenter[UnitPositioning.X_INDEX];
+        int vertical = this.createCenter[UnitPositioning.Y_INDEX];
 
-        if (building) {
-            // Snap the placement box to the tile grid inside the map and validate the site without a builder.
-            int width = units.getPlacementWidth(unitType);
-            int height = units.getPlacementHeight(unitType);
-            int left = Math.max(0, Math.min(horizontal - width / POSITION_CENTER_DIVISOR,
-                                            this.game.getMap().getWidth() * TerrainTileset.TILE_SIZE - 1));
-            int top = Math.max(0, Math.min(vertical - height / POSITION_CENTER_DIVISOR,
-                                           this.game.getMap().getHeight() * TerrainTileset.TILE_SIZE - 1));
-
-            horizontal = left / TerrainTileset.TILE_SIZE * TerrainTileset.TILE_SIZE + width / POSITION_CENTER_DIVISOR;
-            vertical   = top / TerrainTileset.TILE_SIZE * TerrainTileset.TILE_SIZE + height / POSITION_CENTER_DIVISOR;
-
-            if (!this.game.getUnitPlacement().canPlaceTriggerBuilding(owner, unitType, horizontal, vertical)) {
-                // The warning names the requested type at the snapped placement center.
-                this.game.getUnitStorageConstructor().notifyUnplaceable(unitType, horizontal, vertical);
-
-                return null;
+        if (!site) {
+            // The warning names the requested type at the snapped placement center.
+            if (notifyFailure) {
+                constructor.notifyUnplaceable(unitType, horizontal, vertical);
             }
+
+            return null;
         }
 
         int ownerByte = owner & BYTE_MASK;
-        Unit unit = this.game.getUnitStorageConstructor().create(creation,
-                                                                 accounting,
-                                                                 unitType,
-                                                                 horizontal, vertical,
-                                                                 owner,
-                                                                 ownerByte | ownerByte << BYTE_BITS,
-                                                                 instructionLimit);
+        Unit unit = constructor.create(creation,
+                                       accounting,
+                                       unitType,
+                                       horizontal, vertical,
+                                       owner,
+                                       ownerByte | ownerByte << BYTE_BITS,
+                                       instructionLimit);
 
         if (unit == null) {
             // The owner sees the pending creation message.
-            this.game.getUnitStorageConstructor().notifyCreationFailure(ownerByte);
+            if (notifyFailure) {
+                constructor.notifyCreationFailure(ownerByte);
+            } else {
+                constructor.discardCreationFailure();
+            }
 
             return null;
         }
@@ -584,12 +606,15 @@ public final class TriggerUnitActions {
         // The creep comes before the placement test, so an unplaceable unit leaves it.
         creep.addBuilding(this.game, unit);
 
-        boolean placed = this.game.getUnitStorageConstructor().tryComplete(creation, unit, player.getType(), instructionLimit);
+        boolean placed = constructor.tryComplete(creation, unit, player.getType(), notifyFailure, instructionLimit);
 
         if (!placed) {
             // After the owner's pending message, the warning names the requested type at the unit's position; the unit is
             // then killed.
-            this.game.getUnitStorageConstructor().notifyUnplaceable(unitType, unit);
+            if (notifyFailure) {
+                constructor.notifyUnplaceable(unitType, unit);
+            }
+
             this.game.getUnitLifecycle().kill(unit, instructionLimit);
 
             return null;
@@ -601,8 +626,86 @@ public final class TriggerUnitActions {
     }
 
     /**
+     * Finds the position at which {@link #createUnit(int, int, int, int, int)} places a unit of a type requested at a point, without creating
+     * it: the center clamped inside the map, a building's center snapped to the tile grid with its site tested for the owner, then the
+     * free-position search of a new unit of the type around the center ({@link UnitPositioning#findPlacement}). It finds none for a type that
+     * is not listed, a failed building site or a center outside the creation bounds. The search changes no game state. A creation can still
+     * fail where the search succeeds, when the unit pool is full or the unit's sprite cannot be created.
+     *
+     * @param unitType  the {@code units.dat} type
+     * @param positionX the center X
+     * @param positionY the center Y
+     * @param owner     the owner
+     * @param result    the two WORD output coordinates, written only on success
+     * @return {@code true} if a position was found, {@code false} otherwise
+     * @throws IllegalArgumentException      if the result has fewer than two coordinates
+     * @throws NullPointerException          if the world was built without game data
+     * @throws UnsupportedOperationException if required placement storage is unavailable
+     */
+    public boolean findCreatePosition(int unitType, int positionX, int positionY, int owner, int @NotNull [] result) {
+        ScrUnitTypeView units = this.game.requireGameData().getUnitTypes();
+
+        if (!isListed(units, unitType) || !this.findCreateCenter(units, unitType, positionX, positionY, owner, this.createCenter)) {
+            return false;
+        }
+
+        int horizontal = this.createCenter[UnitPositioning.X_INDEX];
+        int vertical = this.createCenter[UnitPositioning.Y_INDEX];
+
+        if (!UnitCreationBoundsUtils.isWithinCreationBounds(units, this.game.getMap(), unitType, horizontal, vertical)) {
+            return false;
+        }
+
+        return this.game.getUnitPositioning().findPlacement(unitType, horizontal, vertical, result);
+    }
+
+    /**
+     * Finds the center of a created unit: the requested center clamped inside the map; for a building, the placement box snapped to the tile
+     * grid inside the map, whose footprint is then tested with the trigger site check ({@link UnitPlacement#evaluateTriggerSite}).
+     *
+     * @param center receives the center, also for a failed site
+     * @return {@code false} if the building site fails, {@code true} otherwise
+     */
+    private boolean findCreateCenter(@NotNull ScrUnitTypeView units, int unitType, int positionX, int positionY, int owner, int @NotNull [] center) {
+        int horizontal = UnitPositioning.clampCoordinate(positionX,
+                                                         units.getDimensionLeft(unitType), units.getDimensionRight(unitType),
+                                                         this.game.getMap().getWidth() * TerrainTileset.TILE_SIZE,
+                                                         0);
+        int vertical = UnitPositioning.clampCoordinate(positionY,
+                                                       units.getDimensionUp(unitType), units.getDimensionDown(unitType),
+                                                       this.game.getMap().getHeight() * TerrainTileset.TILE_SIZE,
+                                                       EXCLUDED_BOTTOM_EXTENT);
+        boolean building = (units.getFlags(unitType) & UnitTypeFlags.BUILDING) != 0;
+
+        if (building) {
+            // Snap the placement box to the tile grid inside the map.
+            int width = units.getPlacementWidth(unitType);
+            int height = units.getPlacementHeight(unitType);
+            int left = Math.max(0, Math.min(horizontal - width / POSITION_CENTER_DIVISOR,
+                                            this.game.getMap().getWidth() * TerrainTileset.TILE_SIZE - 1));
+            int top = Math.max(0, Math.min(vertical - height / POSITION_CENTER_DIVISOR,
+                                           this.game.getMap().getHeight() * TerrainTileset.TILE_SIZE - 1));
+
+            horizontal = left / TerrainTileset.TILE_SIZE * TerrainTileset.TILE_SIZE + width / POSITION_CENTER_DIVISOR;
+            vertical   = top / TerrainTileset.TILE_SIZE * TerrainTileset.TILE_SIZE + height / POSITION_CENTER_DIVISOR;
+        }
+
+        center[UnitPositioning.X_INDEX] = horizontal;
+        center[UnitPositioning.Y_INDEX] = vertical;
+
+        if (!building) {
+            return true;
+        }
+
+        int tileX = horizontal / TerrainTileset.TILE_SIZE - units.getPlacementWidth(unitType) / POSITION_CENTER_DIVISOR / TerrainTileset.TILE_SIZE;
+        int tileY = vertical / TerrainTileset.TILE_SIZE - units.getPlacementHeight(unitType) / POSITION_CENTER_DIVISOR / TerrainTileset.TILE_SIZE;
+
+        return this.game.getUnitPlacement().evaluateTriggerSite(owner, unitType, tileX, tileY) == PlacementResult.VALID;
+    }
+
+    /**
      * Finishes a placed created unit of any type: a creep spreader provides creep again as a completed unit, an add-on becomes
-     * neutral, a grounded Terran building connects an add-on, the computer AI adopts the unit, the building power refresh is
+     * neutral, a grounded Terran building connects an add-on, the computer player adopts the unit, the building power refresh is
      * requested, and a geyser or a completed refinery receives its gas and a mineral field its minerals.
      *
      * @param units            the unit type table
@@ -652,7 +755,7 @@ public final class TriggerUnitActions {
      * @param targetX  the target X
      * @param targetY  the target Y
      */
-    void issueUnitOrder(@NotNull TriggerContext context,
+    void issueUnitOrder(@NotNull ScrTriggerContext context,
                         @NotNull ScrUnitTypeView units,
                         @NotNull Unit unit,
                         int unitType,
@@ -727,7 +830,7 @@ public final class TriggerUnitActions {
      * @param ownerOperand the receiving player operand
      * @return {@code true} if the unit was given, {@code false} otherwise
      */
-    boolean giveUnit(@NotNull TriggerContext context, @NotNull Unit unit, int ownerOperand) {
+    boolean giveUnit(@NotNull ScrTriggerContext context, @NotNull Unit unit, int ownerOperand) {
         int owner = ownerOperand == TriggerPlayerSelectors.CURRENT_PLAYER ? context.currentPlayer : ownerOperand;
 
         return this.game.getUnitOwnership().giveUnit(unit, owner, context.instructionLimit);
@@ -735,7 +838,7 @@ public final class TriggerUnitActions {
 
     /**
      * Applies Modify Unit Hit Points to one unit: the hit points become the unsigned {@code 32}-bit percentage of the
-     * maximum (at least one eighth-bit unit); hallucinations and Broodlings then receive their default removal timer.
+     * maximum, at least {@code 1/256} of a hit point; hallucinations and Broodlings then receive their default removal timer.
      *
      * @param unit             the unit
      * @param percent          the percentage
@@ -745,7 +848,7 @@ public final class TriggerUnitActions {
      */
     public boolean modifyHitPoints(@NotNull Unit unit, int percent, int instructionLimit) {
         ScrUnitTypeView units = this.game.requireGameData().getUnitTypes();
-        int hitPoints = Integer.divideUnsigned(units.getHitPoints(unit.getUnitId()) * percent, PERCENT);
+        int hitPoints = Integer.divideUnsigned(this.game.getUnitHealth().getMaximumHitPoints(unit) * percent, PERCENT);
 
         this.game.getUnitHealth().setHitPoints(unit, hitPoints == 0 ? 1 : hitPoints, instructionLimit);
 
@@ -828,7 +931,7 @@ public final class TriggerUnitActions {
 
     /**
      * Applies Modify Unit Hanger Count to a Carrier or Reaver: up to {@code count} subordinates (Interceptors or Scarabs)
-     * are added while the requirement test accepts another one (represented by {@link UnitHangar#canBuildFighter}); each
+     * are added while the requirement test ({@link UnitHangar#canBuildFighter}) accepts another one; each
      * is constructed at the parent, completed, linked to its parent and hidden in the inside hangar list.
      *
      * @param unit             the unit
@@ -884,8 +987,8 @@ public final class TriggerUnitActions {
     }
 
     /**
-     * Drops the targets of every unit of a player whose weapon-targeting order targets a unit of a player it is now
-     * allied with, unless the target is still an enemy.
+     * Drops the order target of every unit of a player whose weapon-targeting order targets a unit of a player that the
+     * owner does not treat as an enemy, unless the unit still treats the target as an enemy.
      *
      * @param owner the player whose units drop their targets
      * @throws NullPointerException          if the world was built without game data

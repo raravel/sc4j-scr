@@ -21,6 +21,7 @@ public final class CommandAcceptanceCheck implements ReplayCommandObserver {
     private static final int CHANGED_STATE = 2;
 
     private long digest;
+
     private int observed;
     private int executed;
     private int changedState;
@@ -32,7 +33,8 @@ public final class CommandAcceptanceCheck implements ReplayCommandObserver {
      * Creates a {@link CommandAcceptanceCheck} instance with no observed command.
      */
     public CommandAcceptanceCheck() {
-        this.digest       = GoldenDigestUtils.OFFSET_BASIS;
+        this.digest = GoldenDigestUtils.OFFSET_BASIS;
+
         this.observed     = 0;
         this.executed     = 0;
         this.changedState = 0;

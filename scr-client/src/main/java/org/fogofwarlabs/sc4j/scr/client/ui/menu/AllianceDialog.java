@@ -102,24 +102,28 @@ public final class AllianceDialog {
     }
 
     private final @NotNull List<Row> rows;
-    private final int @NotNull [] pendingAlliances;
 
+    private final int @NotNull [] pendingAlliances;
     private int pendingVision;
+
     private int local;
     private boolean alliedVictoryEnabled;
+
     private boolean open;
 
     /**
      * Creates a closed {@link AllianceDialog} instance.
      */
     public AllianceDialog() {
-        this.rows             = new ArrayList<>();
-        this.pendingAlliances = new int[PLAYERS];
+        this.rows = new ArrayList<>();
 
-        this.pendingVision        = 0;
+        this.pendingAlliances = new int[PLAYERS];
+        this.pendingVision    = 0;
+
         this.local                = 0;
         this.alliedVictoryEnabled = false;
-        this.open                 = false;
+
+        this.open = false;
     }
 
     /**
@@ -190,7 +194,7 @@ public final class AllianceDialog {
     /**
      * Opens the dialog with the local player's alliances and vision.
      *
-     * @param rows                 the rows in list order
+     * @param rows                 the rows in list order, of which the first {@link #ROWS} are kept
      * @param alliances            the local player's alliance bytes of players {@code 0..11}
      * @param vision               the local player's shared vision mask
      * @param local                the local player's slot
@@ -211,7 +215,7 @@ public final class AllianceDialog {
     /**
      * Applies an enabled ally, shared-vision or Allied Victory control to the pending state.
      *
-     * @param control the dialog control identifier
+     * @param control the dialog control ID
      */
     public void press(int control) {
         if (control >= FIRST_ALLY && control < FIRST_ALLY + this.rows.size()) {

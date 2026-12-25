@@ -20,7 +20,7 @@ import org.fogofwarlabs.sc4j.scr.game.sprite.script.IscriptExecutor;
 import org.fogofwarlabs.sc4j.scr.game.state.Game;
 import org.fogofwarlabs.sc4j.scr.game.terrain.Foliage;
 import org.fogofwarlabs.sc4j.scr.game.terrain.GameMap;
-import org.fogofwarlabs.sc4j.scr.game.trigger.TriggerContext;
+import org.fogofwarlabs.sc4j.scr.game.trigger.ScrTriggerContext;
 import org.fogofwarlabs.sc4j.scr.game.unit.finder.UnitPositioning;
 import org.fogofwarlabs.sc4j.scr.game.unit.finder.UnitSpatialIndex;
 import org.jetbrains.annotations.NotNull;
@@ -30,10 +30,10 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 
 /**
- * Creates units: {@link #create} allocates a unit slot, applies the state before and after {@link UnitInitializer#initialize} in the established
- * execution order and commits the slot.
+ * Creates units: {@link #create} allocates a unit slot, applies the state before and after {@link UnitInitializer#initialize} and commits the
+ * slot.
  * <p>
- * Completed-unit initialization and placement remain separate from storage creation and active-list insertion.
+ * Completion and placement are separate steps ({@link #tryComplete}).
  */
 public final class UnitStorageConstructor {
     /**
@@ -80,7 +80,7 @@ public final class UnitStorageConstructor {
     private static final int SUBUNIT_OVERLAY_POINT = 0;
 
     /**
-     * Resets the modeled unit state before {@link UnitInitializer#initialize} while retaining unrelated fields.
+     * Resets the unit state before {@link UnitInitializer#initialize}; the other fields keep their values.
      *
      * @param unit the free unit slot that the creation reuses
      */
@@ -117,15 +117,14 @@ public final class UnitStorageConstructor {
     }
 
     /**
-     * Applies the modeled state changes after {@link UnitInitializer#initialize} succeeds.
+     * Applies the state changes after {@link UnitInitializer#initialize} succeeds.
      * <p>
-     * Generation advances here while the slot remains on the free list. The caller must finish the remaining storage
-     * effects before committing pool allocation.
+     * The generation advances here while the slot is still on the free list; the caller finishes the storage and then commits the slot.
      *
-     * @param pool          the pool owning the available unit slot
+     * @param pool          the pool owning the free unit slot
      * @param unit          the unit slot after a successful {@link UnitInitializer#initialize}
      * @param requestedType the unsigned WORD constructor type
-     * @param units         the initialized unit type table
+     * @param units         the unit type table
      * @param random        the shared random generator
      * @throws UnsupportedOperationException if the unit type is past {@link ScrUnitIds#NONE}
      */
@@ -244,12 +243,19 @@ public final class UnitStorageConstructor {
         this.game.getInterfaceLink().getCommandErrorEvents().raiseStatusKey(player, key);
 
         // Write the local player's status line before triggers in the same pass read it.
-        TriggerContext triggers = this.game.getTriggerContext();
+        ScrTriggerContext triggers = this.game.getTriggerContext();
 
         if (triggers != null && triggers.getLocalPlayer() == player) {
             this.game.getInterfaceLink().getMessageLines().writeStatus(key, 0);
         }
 
+        this.game.getGameContext().setLastErrorBytes(NO_MESSAGE);
+    }
+
+    /**
+     * Empties the pending creation message without showing it.
+     */
+    public void discardCreationFailure() {
         this.game.getGameContext().setLastErrorBytes(NO_MESSAGE);
     }
 
@@ -260,12 +266,32 @@ public final class UnitStorageConstructor {
      * @param creation         the unit creation inputs
      * @param unit             the successfully constructed unit
      * @param ownerPlayerType  the owner player type BYTE
-     * @param instructionLimit the checked script instruction limit
+     * @param instructionLimit the iscript instruction limit
      * @return {@code true} if the unit was placed and completed, {@code false} otherwise
      * @throws UnsupportedOperationException if the unit sprite or the unit accounting is unavailable
      * @throws NullPointerException          if the world was built without game data
      */
     public boolean tryComplete(@NotNull UnitCreationContext creation, @NotNull Unit unit, int ownerPlayerType, int instructionLimit) {
+        return this.tryComplete(creation, unit, ownerPlayerType, true, instructionLimit);
+    }
+
+    /**
+     * Initializes completion state, places a hidden unit and, if asked, reports placement failure to its owner; otherwise the pending creation
+     * message of a failed placement is discarded ({@link #discardCreationFailure}). Final completion runs only after placement succeeds.
+     *
+     * @param creation         the unit creation inputs
+     * @param unit             the successfully constructed unit
+     * @param ownerPlayerType  the owner player type BYTE
+     * @param notifyFailure    whether a failed placement shows the pending creation message to the owner
+     * @param instructionLimit the iscript instruction limit
+     * @return {@code true} if the unit was placed and completed, {@code false} otherwise
+     * @throws UnsupportedOperationException if the unit sprite or the unit accounting is unavailable
+     * @throws NullPointerException          if the world was built without game data
+     */
+    public boolean tryComplete(@NotNull UnitCreationContext creation, @NotNull Unit unit,
+                               int ownerPlayerType,
+                               boolean notifyFailure,
+                               int instructionLimit) {
         this.game.getUnitCompletion().initializeBeforePlacement(creation, unit, instructionLimit);
 
         Sprite sprite = unit.getSpriteOrNull();
@@ -279,7 +305,11 @@ public final class UnitStorageConstructor {
 
             if (!this.game.getUnitPositioning().find(unit, sprite.getX(), sprite.getY(), position)) {
                 // The owner sees the pending message the search left (strEXITBLOCKED).
-                this.notifyCreationFailure(unit.getOwnerIndex());
+                if (notifyFailure) {
+                    this.notifyCreationFailure(unit.getOwnerIndex());
+                } else {
+                    this.discardCreationFailure();
+                }
 
                 return false;
             }
@@ -298,7 +328,7 @@ public final class UnitStorageConstructor {
 
                 accounting.updateCompleted(subunit, units, 1, false, this.game.getPlayerTable().getProductionStatistics());
                 subunit.setStatus(subunit.getStatus() | UnitStatusFlags.COMPLETED);
-                subunit.setHitPoints(units.getHitPoints(subunit.getUnitId()));
+                subunit.setHitPoints(this.game.getUnitHealth().getMaximumHitPoints(subunit));
                 this.game.getUnitPositioning().move(subunit, position[UnitPositioning.X_INDEX], position[UnitPositioning.Y_INDEX]);
             }
         }
@@ -316,14 +346,14 @@ public final class UnitStorageConstructor {
      * creation after its list insertion.
      *
      * @param creation         the unit creation inputs
-     * @param accounting       the established game-context counters
+     * @param accounting       the unit accounting
      * @param unitType         the DWORD constructor type
      * @param positionX        the horizontal DWORD coordinate
      * @param positionY        the vertical DWORD coordinate
      * @param owner            the DWORD owner
      * @param creationTag      the caller's WORD metadata
-     * @param instructionLimit the iscript execution bound
-     * @return the linked unit, or {@code null} for a represented creation failure
+     * @param instructionLimit the iscript instruction limit
+     * @return the linked unit, or {@code null} if the creation failed
      * @throws NullPointerException          if the world was built without game data
      * @throws UnsupportedOperationException if the unit pool is not initialized
      */
@@ -386,21 +416,21 @@ public final class UnitStorageConstructor {
     }
 
     /**
-     * Initializes an available unit slot and commits it after accounting and storage setup succeed.
+     * Initializes a free unit slot and commits it after the accounting and the storage setup succeed.
      * <p>
-     * {@link #create} calls it with the normalized owner after consuming random source {@code 14}. Active-list insertion, subunit creation and
-     * completed-unit initialization are separate operations. An unsupported later effect preserves preceding writes and does not commit the pool.
+     * {@link #create} calls it with the normalized owner. A failure after the slot initialization keeps the preceding writes and does not
+     * commit the slot.
      *
      * @param creation         the unit creation inputs
-     * @param accounting       the established game-context counters
+     * @param accounting       the unit accounting
      * @param unitType         the requested unit type
      * @param positionX        the horizontal DWORD coordinate
      * @param positionY        the vertical DWORD coordinate
-     * @param owner            the previously normalized owner in {@code 0..11}
+     * @param owner            the normalized owner in {@code 0..11}
      * @param creationTag      the caller's WORD metadata
-     * @param instructionLimit the iscript execution bound
-     * @return the created storage, or {@code null} for a handled creation failure
-     * @throws UnsupportedOperationException if required creation storage or effects are unavailable
+     * @param instructionLimit the iscript instruction limit
+     * @return the created unit, or {@code null} if the creation failed
+     * @throws UnsupportedOperationException if the unit pool or a required creation part is not initialized
      * @throws NullPointerException          if the world was built without game data
      */
     public @Nullable Unit createStorage(@NotNull UnitCreationContext creation,
@@ -506,12 +536,12 @@ public final class UnitStorageConstructor {
     }
 
     /**
-     * Applies the established spatial, occupancy and collision sequence of a new unit.
+     * Registers a new unit in the unit finder, the tile occupancy of a building, the collision state, the flying units and the foliage of a
+     * resource.
      *
      * @param unit           the unit being registered
      * @param foliageEnabled whether foliage is enabled, which registers a resource in the foliage
-     * @throws UnsupportedOperationException if required spatial, terrain, foliage or sprite storage is unavailable, or the occupied tiles lie outside
-     *                                       the terrain tile flags
+     * @throws UnsupportedOperationException if required spatial, terrain, foliage or sprite storage is unavailable, or the occupied tiles lie outside the terrain tile flags
      * @throws NullPointerException          if the world was built without game data
      */
     public void registerSpatially(@NotNull Unit unit, boolean foliageEnabled) {
@@ -590,14 +620,13 @@ public final class UnitStorageConstructor {
     }
 
     /**
-     * Finishes storage after owner and global accounting updates.
+     * Finishes the storage of a unit after the owner and global accounting updates.
      *
-     * @param unit             the storage after creation accounting
+     * @param unit             the unit after the creation accounting
      * @param requestedType    the unsigned WORD constructor type
      * @param creation         the unit creation inputs
-     * @param instructionLimit the iscript execution bound
-     * @throws UnsupportedOperationException if a building refresh is requested, the unit sprite is missing or the unit type is past
-     *                                       {@link ScrUnitIds#NONE}
+     * @param instructionLimit the iscript instruction limit
+     * @throws UnsupportedOperationException if the unit sprite is missing or the unit type is past {@link ScrUnitIds#NONE}
      * @throws IllegalStateException         if the sprite is absent after construction image initialization or the unit registry is missing
      * @throws NullPointerException          if the world was built without game data
      */
@@ -615,13 +644,8 @@ public final class UnitStorageConstructor {
             }
 
             sprite.setVisibilityFlags(0);
-
-            if (creation.isBuildingRefreshEnabled()) {
-                throw Exceptions.newUnsupportedOperationException("The building refresh after unit storage creation is not modeled.");
-            }
         } else {
             int currentType = unit.getUnitId();
-
             int ammunition = this.game.requireGameData().getUnitTypes().getInitialAmmunition(currentType);
 
             if (ammunition != 0) {
@@ -655,7 +679,7 @@ public final class UnitStorageConstructor {
         }
 
         if ((requestedType & WORD_MASK) != ScrUnitIds.ZERG_LARVA && creation.isRegistryPresent()) {
-            UnitRegistry registry = this.game.getUnitSystem().getUnitRegistry();
+            UnitRegistry registry = this.game.getUnitRegistrySystem().getRegistry();
 
             if (registry == null) {
                 throw Exceptions.newIllegalStateException("The unit registry is created with the game, before any unit.");

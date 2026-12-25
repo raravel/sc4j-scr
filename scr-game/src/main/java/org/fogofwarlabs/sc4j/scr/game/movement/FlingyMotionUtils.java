@@ -1,16 +1,12 @@
 package org.fogofwarlabs.sc4j.scr.game.movement;
 
-import org.fogofwarlabs.sc4j.engine.entity.MovingEntity;
 import org.fogofwarlabs.sc4j.engine.math.IntegerMathUtils;
-import org.fogofwarlabs.sc4j.engine.movement.MotionProfileProperties;
-import org.fogofwarlabs.sc4j.engine.movement.MotionStep;
-import org.fogofwarlabs.sc4j.engine.movement.MovementFlags;
 import org.fogofwarlabs.sc4j.scr.data.type.ScrFlingyTypeView;
 import org.jetbrains.annotations.NotNull;
 
 /**
  * Applies the flingy motion of the SC:R units and bullets: the direction toward the waypoint, the turn, the speed and the prospective position
- * of the next movement step, over the motion fields of the engine {@link MovingEntity} that the SC:R unit and bullet keep at their native
+ * of the next movement step, over the motion fields of the {@link FlingyEntity} that the SC:R unit and bullet keep at their native
  * widths (directions, turn rate, movement control and flags in eight bits, the acceleration and the map coordinates of the destination,
  * waypoint and direction target in sixteen bits).
  * <p>
@@ -269,9 +265,8 @@ public final class FlingyMotionUtils {
      * @param object     the moving object
      * @param properties reads the motion profile values of the object
      */
-    public static <E extends MovingEntity> void update(@NotNull MotionStep step,
-                                                       @NotNull E object,
-                                                       @NotNull MotionProfileProperties<? super E> properties) {
+    public static <E extends FlingyEntity> void update(@NotNull FlingyMotionStep step,
+                                                       @NotNull E object, @NotNull FlingyMotionProperties<? super E> properties) {
         int originalFlags = object.getMovementFlags();
 
         step.setPreMovementFlags(originalFlags);
@@ -288,7 +283,7 @@ public final class FlingyMotionUtils {
      * @param object        the moving object
      * @param originalFlags the movement flags restored after the calculation
      */
-    public static void updateValues(@NotNull MotionStep step, @NotNull MovingEntity object, int originalFlags) {
+    public static void updateValues(@NotNull FlingyMotionStep step, @NotNull FlingyEntity object, int originalFlags) {
         step.setPreMovementFlags(originalFlags);
         calculateValues(step, object);
         object.setMovementFlags(originalFlags);
@@ -298,7 +293,7 @@ public final class FlingyMotionUtils {
      * @param object the moving object
      * @return {@code true} if the object stands on its movement destination, {@code false} otherwise
      */
-    public static boolean isAtMovementDestination(@NotNull MovingEntity object) {
+    public static boolean isAtMovementDestination(@NotNull FlingyEntity object) {
         return object.getMovementDestinationX() == (object.getPositionX() & COORDINATE_MASK) &&
                object.getMovementDestinationY() == (object.getPositionY() & COORDINATE_MASK);
     }
@@ -311,7 +306,7 @@ public final class FlingyMotionUtils {
      * @param step   receives the animation requests
      * @param object the moving object
      */
-    public static void updateMovementFlags(@NotNull MotionStep step, @NotNull MovingEntity object) {
+    public static void updateMovementFlags(@NotNull FlingyMotionStep step, @NotNull FlingyEntity object) {
         step.setStartingMovement(false);
         step.setStoppingMovement(false);
 
@@ -319,25 +314,25 @@ public final class FlingyMotionUtils {
         boolean atTarget = isAtMovementDestination(object);
 
         if (!atTarget) {
-            if ((flags & MovementFlags.ACCELERATING) == 0) {
-                if (object.getMovementControl() != CONTROL_ANIMATION || (flags & MovementFlags.STARTING_ATTACK) == 0) {
-                    object.setMovementFlags(flags | MovementFlags.ACCELERATING);
+            if ((flags & FlingyMovementFlags.ACCELERATING) == 0) {
+                if (object.getMovementControl() != CONTROL_ANIMATION || (flags & FlingyMovementFlags.STARTING_ATTACK) == 0) {
+                    object.setMovementFlags(flags | FlingyMovementFlags.ACCELERATING);
                 }
 
-                if ((flags & MovementFlags.STARTING_ATTACK) == 0) {
+                if ((flags & FlingyMovementFlags.STARTING_ATTACK) == 0) {
                     step.setStartingMovement(true);
                 }
             }
-        } else if ((flags & MovementFlags.ACCELERATING) != 0) {
-            object.setMovementFlags(flags & ~MovementFlags.ACCELERATING);
+        } else if ((flags & FlingyMovementFlags.ACCELERATING) != 0) {
+            object.setMovementFlags(flags & ~FlingyMovementFlags.ACCELERATING);
 
-            if ((flags & MovementFlags.STARTING_ATTACK) == 0) {
+            if ((flags & FlingyMovementFlags.STARTING_ATTACK) == 0) {
                 step.setStoppingMovement(true);
             }
         }
     }
 
-    private static void calculateValues(@NotNull MotionStep step, @NotNull MovingEntity object) {
+    private static void calculateValues(@NotNull FlingyMotionStep step, @NotNull FlingyEntity object) {
         updateMovementFlags(step, object);
 
         int movementFlags = object.getMovementFlags();
@@ -350,7 +345,7 @@ public final class FlingyMotionUtils {
         int positionX = object.getPositionX() & COORDINATE_MASK;
         int positionY = object.getPositionY() & COORDINATE_MASK;
 
-        if ((movementFlags & MovementFlags.ACCELERATING) != 0 && speed != 0) {
+        if ((movementFlags & FlingyMovementFlags.ACCELERATING) != 0 && speed != 0) {
             int targetX = (short) object.getMovementWaypointX() << FIXED_POINT_SHIFT;
             int targetY = (short) object.getMovementWaypointY() << FIXED_POINT_SHIFT;
             int distance = IntegerMathUtils.getApproximateDistance(horizontal, vertical, targetX, targetY);
@@ -381,12 +376,12 @@ public final class FlingyMotionUtils {
     }
 
     /**
-     * Turns the desired direction toward the waypoint, or toward the direction target when the object stands on its waypoint, and applies the turn of
-     * one frame.
+     * Sets the desired movement direction toward the waypoint, or toward the direction target when the object stands on its waypoint, and applies the
+     * turn of one frame ({@link #setDesiredDirection}).
      *
      * @param object the moving object
      */
-    public static void updateDirection(@NotNull MovingEntity object) {
+    public static void updateDirection(@NotNull FlingyEntity object) {
         int sourceX = object.getPositionX();
         int sourceY = object.getPositionY();
         int target = object.getMovementWaypointX() | object.getMovementWaypointY() << POSITION_VERTICAL_SHIFT;
@@ -415,7 +410,7 @@ public final class FlingyMotionUtils {
      * @param object         the turning object
      * @param frameDirection the direction in thirty-seconds of a turn ({@link #DIRECTION_THIRTY_SECOND_TURN} direction steps each)
      */
-    public static void faceFrameDirection(@NotNull MovingEntity object, int frameDirection) {
+    public static void faceFrameDirection(@NotNull FlingyEntity object, int frameDirection) {
         long vector = calculateDirectionVector(DIRECTION_THIRTY_SECOND_TURN * frameDirection, FACING_TARGET_DISTANCE << FIXED_POINT_SHIFT);
 
         object.setDirectionTargetX((object.getFixedPositionX() + (int) vector) >> FIXED_POINT_SHIFT);
@@ -423,13 +418,13 @@ public final class FlingyMotionUtils {
     }
 
     /**
-     * Sets the desired movement direction and turns the movement direction toward it by the turn rate (half the turn rate for an object that is not
-     * animation-controlled), refreshing the velocity when it changes.
+     * Sets the desired movement direction, then sets the movement direction to the target heading turned toward it by at most the turn rate (half
+     * the turn rate for an object that is not animation-controlled), refreshing the velocity when the movement direction changes.
      *
      * @param object    the moving object
      * @param direction the desired direction
      */
-    public static void setDesiredDirection(@NotNull MovingEntity object, int direction) {
+    public static void setDesiredDirection(@NotNull FlingyEntity object, int direction) {
         object.setDesiredMovementDirection(direction);
 
         int heading = object.getTargetHeading();
@@ -454,16 +449,17 @@ public final class FlingyMotionUtils {
 
     /**
      * Turns the heading toward the desired movement direction by the turn rate; the turn rate of a motion profile with an accelerating turn
-     * grows by one each frame, and the ordered flag clears once the object faces its direction.
+     * grows by one each frame, and the ordered flag clears once the heading and the target heading face the desired direction. An accelerating
+     * object without the ordered flag keeps its heading.
      *
      * @param <E>        the object class
      * @param object     the turning object
      * @param properties reads the motion profile values of the object
      */
-    public static <E extends MovingEntity> void updateFacing(@NotNull E object, @NotNull MotionProfileProperties<? super E> properties) {
+    public static <E extends FlingyEntity> void updateFacing(@NotNull E object, @NotNull FlingyMotionProperties<? super E> properties) {
         int movementFlags = object.getMovementFlags();
 
-        if ((movementFlags & MovementFlags.ACCELERATING) != 0 && (movementFlags & MovementFlags.ORDERED) == 0) {
+        if ((movementFlags & FlingyMovementFlags.ACCELERATING) != 0 && (movementFlags & FlingyMovementFlags.ORDERED) == 0) {
             return;
         }
 
@@ -487,7 +483,7 @@ public final class FlingyMotionUtils {
         }
 
         if (object.getTargetHeading() == direction && (heading & DIRECTION_MASK) == direction) {
-            object.setMovementFlags(movementFlags & ~MovementFlags.ORDERED);
+            object.setMovementFlags(movementFlags & ~FlingyMovementFlags.ORDERED);
         }
     }
 
@@ -499,13 +495,13 @@ public final class FlingyMotionUtils {
      * @param object     the moving object
      * @param properties reads the motion profile values of the object
      */
-    public static <E extends MovingEntity> void updateSpeed(@NotNull E object, @NotNull MotionProfileProperties<? super E> properties) {
+    public static <E extends FlingyEntity> void updateSpeed(@NotNull E object, @NotNull FlingyMotionProperties<? super E> properties) {
         int control = object.getMovementControl();
         boolean atTarget = isAtMovementDestination(object);
         int flags = object.getMovementFlags();
 
         if ((control == CONTROL_INSTANT_STOP || control == CONTROL_ANIMATION) && atTarget) {
-            object.setMovementFlags(flags & ~MovementFlags.BRAKING);
+            object.setMovementFlags(flags & ~FlingyMovementFlags.BRAKING);
             setSpeed(object, 0);
 
             return;
@@ -514,9 +510,9 @@ public final class FlingyMotionUtils {
         if (control == CONTROL_ANIMATION) {
             int difference = (object.getHeading() - object.getDesiredMovementDirection()) & DIRECTION_MASK;
 
-            if ((flags & MovementFlags.ORDERED) != 0 && Math.min(difference, DIRECTION_FULL_TURN - difference) >= DIRECTION_EIGHTH_TURN) {
-                if ((flags & MovementFlags.ACCELERATING) != 0) {
-                    object.setMovementFlags(flags & ~(MovementFlags.ACCELERATING | MovementFlags.BRAKING));
+            if ((flags & FlingyMovementFlags.ORDERED) != 0 && Math.min(difference, DIRECTION_FULL_TURN - difference) >= DIRECTION_EIGHTH_TURN) {
+                if ((flags & FlingyMovementFlags.ACCELERATING) != 0) {
+                    object.setMovementFlags(flags & ~(FlingyMovementFlags.ACCELERATING | FlingyMovementFlags.BRAKING));
                     setSpeed(object, 0);
                 }
 
@@ -529,8 +525,8 @@ public final class FlingyMotionUtils {
         }
 
         if (control == CONTROL_MOTION_PROFILE && atTarget && object.getNextSpeed() < INSTANT_STOP_SPEED &&
-            (flags & (MovementFlags.MOVING | MovementFlags.PASSING_THROUGH)) == 0) {
-            object.setMovementFlags(flags & ~MovementFlags.BRAKING);
+            (flags & (FlingyMovementFlags.MOVING | FlingyMovementFlags.PASSING_THROUGH)) == 0) {
+            object.setMovementFlags(flags & ~FlingyMovementFlags.BRAKING);
             setSpeed(object, 0);
 
             return;
@@ -558,8 +554,8 @@ public final class FlingyMotionUtils {
         }
 
         if (!decelerate && control == CONTROL_MOTION_PROFILE &&
-            ((flags & MovementFlags.MOVING) == 0 || (flags & MovementFlags.BRAKE_ON_PATH_STEP) != 0) &&
-            ((flags & MovementFlags.PASSING_THROUGH) == 0 ||
+            ((flags & FlingyMovementFlags.MOVING) == 0 || (flags & FlingyMovementFlags.BRAKE_ON_PATH_STEP) != 0) &&
+            ((flags & FlingyMovementFlags.PASSING_THROUGH) == 0 ||
              (object.getMovementWaypointX() | object.getMovementWaypointY() << POSITION_VERTICAL_SHIFT) !=
              (object.getMovementDestinationX() | object.getMovementDestinationY() << POSITION_VERTICAL_SHIFT))) {
             int stoppingDistance = calculateStoppingDistance(properties, object);
@@ -581,7 +577,7 @@ public final class FlingyMotionUtils {
      * @param object the moving object
      * @param speed  the new current speed, fixed-point
      */
-    public static void setSpeed(@NotNull MovingEntity object, int speed) {
+    public static void setSpeed(@NotNull FlingyEntity object, int speed) {
         if (object.getCurrentSpeed() != speed) {
             object.setCurrentSpeed(speed);
             writeVelocity(object, speed);
@@ -594,7 +590,7 @@ public final class FlingyMotionUtils {
      * @param object    the moving object
      * @param direction the new movement direction
      */
-    public static void setDirection(@NotNull MovingEntity object, int direction) {
+    public static void setDirection(@NotNull FlingyEntity object, int direction) {
         if (object.getMovementDirection() != (direction & DIRECTION_MASK)) {
             object.setMovementDirection(direction);
             writeVelocity(object, object.getCurrentSpeed());
@@ -603,7 +599,7 @@ public final class FlingyMotionUtils {
 
     /**
      * Calculates the stopping distance of an object from its movement control, motion profile, next speed and acceleration
-     * ({@link #calculateStoppingDistance(MotionProfileProperties, Object, int, int, int)}).
+     * ({@link #calculateStoppingDistance(FlingyMotionProperties, Object, int, int, int)}).
      *
      * @param <E>        the object class
      * @param properties reads the motion profile values of the object
@@ -611,7 +607,7 @@ public final class FlingyMotionUtils {
      * @return the stopping distance with eight fraction bits
      * @throws ArithmeticException if the distance is derived from the speed with an acceleration of {@code 0}
      */
-    public static <E extends MovingEntity> int calculateStoppingDistance(@NotNull MotionProfileProperties<? super E> properties, @NotNull E object) {
+    public static <E extends FlingyEntity> int calculateStoppingDistance(@NotNull FlingyMotionProperties<? super E> properties, @NotNull E object) {
         return calculateStoppingDistance(properties, object, object.getMovementControl(), object.getNextSpeed(), object.getAcceleration());
     }
 
@@ -629,7 +625,7 @@ public final class FlingyMotionUtils {
      * @return the stopping distance with eight fraction bits
      * @throws ArithmeticException if the distance is derived from the speed with an acceleration of {@code 0}
      */
-    public static <T> int calculateStoppingDistance(@NotNull MotionProfileProperties<? super T> properties, @NotNull T object,
+    public static <T> int calculateStoppingDistance(@NotNull FlingyMotionProperties<? super T> properties, @NotNull T object,
                                                     int movementControl, int speed, int acceleration) {
         if (speed == 0 || movementControl != CONTROL_MOTION_PROFILE) {
             return 0;
@@ -642,7 +638,7 @@ public final class FlingyMotionUtils {
         return (speed * speed) / (acceleration * STOPPING_DISTANCE_ACCELERATION_FACTOR);
     }
 
-    private static void writeVelocity(@NotNull MovingEntity object, int speed) {
+    private static void writeVelocity(@NotNull FlingyEntity object, int speed) {
         long velocity = calculateDirectionVector(object.getMovementDirection(), speed);
 
         object.setVelocityX((int) velocity);

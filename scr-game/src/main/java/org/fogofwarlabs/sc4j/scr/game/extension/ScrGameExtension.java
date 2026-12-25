@@ -13,12 +13,15 @@ import org.jetbrains.annotations.Nullable;
  * <p>
  * A mod whose extensions only create plugins plays with SC:R players and SC:R replays. A mod with an extension that provides memory
  * ({@link #providesMemory()}) runs games SC:R does not run, so it needs a game identity of its own: its own LAN join version (the SC:R mod's
- * LAN lobby refuses to start without one) besides its own mod identity for rooms and replays.
+ * LAN room refuses to start without one) besides its own mod identity for rooms and replays.
+ * <p>
+ * A run of the mod tells the extensions when it opens and closes ({@link ScrRunListener}), so an extension keeps what the games of the run share
+ * and gives its plugins the run's work scope.
  */
-public interface ScrGameExtension {
+public interface ScrGameExtension extends ScrRunListener {
     /**
      * Creates the extension's plugin of a game, once, when the game's SC:R system attaches; the plugin lives as long as the game, so every new
-     * game, live, replay or loaded save, starts with a new plugin.
+     * game, live, replay or loaded saved game, starts with a new plugin.
      *
      * @param game the game, attached and not yet initialized
      * @return the created plugin, or {@code null} if the game needs none

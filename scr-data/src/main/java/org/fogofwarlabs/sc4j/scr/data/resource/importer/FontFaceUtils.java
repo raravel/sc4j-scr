@@ -32,6 +32,7 @@ public final class FontFaceUtils {
     private static final int FIRST_CHARACTER_OFFSET = 8;
     private static final int MAXIMUM_WIDTH_OFFSET = 10;
     private static final int MAXIMUM_HEIGHT_OFFSET = 11;
+
     private static final int GLYPH_RECORD_SIZE = 8;
     private static final int GLYPH_OFFSET_X = 0;
     private static final int GLYPH_OFFSET_Y = 1;
@@ -39,6 +40,7 @@ public final class FontFaceUtils {
     private static final int GLYPH_HEIGHT = 3;
     private static final int GLYPH_ATLAS_X = 4;
     private static final int GLYPH_ATLAS_Y = 6;
+
     private static final int BYTE_MASK = 0xFF;
 
     private static final char TAB = '\t';
@@ -59,12 +61,12 @@ public final class FontFaceUtils {
     private static final int SMOOTHSTEP_FACTOR = 2;
 
     /**
-     * Creates the font face of a game font.
+     * Creates a {@link FontFace} instance of a game font.
      *
      * @param name  the font name, for the error messages
      * @param data  the {@code .fnt} file
      * @param atlas the distance-field atlas
-     * @return the font face
+     * @return the created {@link FontFace} instance
      * @throws IOException if the {@code .fnt} file is not a font or a glyph leaves the atlas
      */
     public static @NotNull FontFace createFont(@NotNull String name, byte @NotNull [] data, @NotNull DdsFile atlas) throws IOException {

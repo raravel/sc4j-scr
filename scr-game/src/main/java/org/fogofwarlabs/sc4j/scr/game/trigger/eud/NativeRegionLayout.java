@@ -4,20 +4,13 @@ import org.jetbrains.annotations.NotNull;
 
 /**
  * Classifies classic addresses below the first map-dependent region using merged start/end intervals.
- * The lookup compares addresses as unsigned values. Addresses at or above {@link #MAP_REGION_BASE} are left
- * unclassified so that a missing region can be distinguished from a represented range that is not implemented.
+ * The lookup compares addresses as unsigned values. Addresses at or above {@link #MAP_REGION_BASE} are not classified.
  */
 public final class NativeRegionLayout {
-    /**
-     * The mask that reads a DWORD as an unsigned value.
-     */
-    private static final long DWORD_MASK = 0xFFFFFFFFL;
-
     /**
      * The lowest base of a dynamically allocated region.
      */
     public static final int DYNAMIC_BASE = 0x6DE000;
-
     /**
      * The base of the first map-dependent region (type {@code 0x02}); every region below it is the same on every map.
      */
@@ -32,6 +25,11 @@ public final class NativeRegionLayout {
      * The alignment of allocated regions.
      */
     static final int REGION_ALIGNMENT = 16;
+
+    /**
+     * The mask that reads a DWORD as an unsigned value.
+     */
+    private static final long DWORD_MASK = 0xFFFFFFFFL;
 
     /**
      * The merged coverage of the regions below {@link #MAP_REGION_BASE}: {start, end} rows in ascending order.
@@ -100,8 +98,8 @@ public final class NativeRegionLayout {
             0x19018F38, 0x19018F3C, 0x190452C8, 0x19045348, 0x19046134, 0x19046238, 0x190913D8, 0x190913DC, 0x190913E0, 0x190DC2B5,
             0x190DC2C0, 0x190E810A, 0x190E8110, 0x190F4917, 0x190F4920, 0x190F4924, 0x190F4930, 0x190F5CB8, 0x190F5CC0, 0x190F7048,
             0x190F7050, 0x19108D78, 0x19108D80, 0x1911AAA8, 0x1911AAB0, 0x1912C7D8, 0x1912C7E0, 0x1913E508, 0x1913E510, 0x19150238,
-            0x19150240, 0x19161F68, 0x19161F70, 0x19173C98, 0x19173CA0, 0x19184644, 0x19184650, 0x19184654, 0x19184660, 0x191943C8,
-            };
+            0x19150240, 0x19161F68, 0x19161F70, 0x19173C98, 0x19173CA0, 0x19184644, 0x19184650, 0x19184654, 0x19184660, 0x191943C8
+    };
 
     /**
      * Aligns an address up to the alignment of allocated regions, as the region allocator places the next region.
@@ -145,8 +143,7 @@ public final class NativeRegionLayout {
      * Tells whether an address below the map-dependent range is outside the intervals.
      *
      * @param address a classic address
-     * @return {@code true} if the address is below {@link #MAP_REGION_BASE} and no region serves it, {@code false}
-     * otherwise
+     * @return {@code true} if the address is below {@link #MAP_REGION_BASE} and no region serves it, {@code false} otherwise
      */
     public static boolean isUnmapped(int address) {
         return Integer.compareUnsigned(address, MAP_REGION_BASE) < 0 && !isMapped(address);

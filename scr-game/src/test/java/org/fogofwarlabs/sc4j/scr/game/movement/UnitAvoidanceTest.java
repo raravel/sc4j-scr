@@ -6,10 +6,10 @@ import org.fogofwarlabs.sc4j.scr.data.format.dat.FlingyDat;
 import org.fogofwarlabs.sc4j.scr.data.format.dat.UnitsDat;
 import org.fogofwarlabs.sc4j.scr.game.sprite.SpriteScenario;
 import org.fogofwarlabs.sc4j.scr.game.test.GameTestResources;
-import org.fogofwarlabs.sc4j.scr.game.test.UnitTestUtils;
 import org.fogofwarlabs.sc4j.scr.game.unit.Unit;
 import org.fogofwarlabs.sc4j.scr.game.unit.UnitDiagnosticAssert;
 import org.fogofwarlabs.sc4j.scr.game.unit.UnitMemoryScenario;
+import org.fogofwarlabs.sc4j.scr.game.unit.UnitPool;
 import org.jetbrains.annotations.NotNull;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
@@ -44,7 +44,8 @@ final class UnitAvoidanceTest {
         int[] positions = new int[PREDICTION_SAMPLE_COUNT];
 
         for (int caseIndex = 0; caseIndex < CASE_COUNT; caseIndex++) {
-            Unit unit = UnitTestUtils.createUnit(1);
+            UnitPool unitPool = new UnitPool(1);
+            Unit unit = unitPool.getUnit(1);
 
             for (int offset = 0; offset < MovementCheck.UNIT_CAPTURE_SIZE; offset++) {
                 UnitMemoryScenario.of(unit).writeMemoryByte(offset, records.get());
@@ -53,7 +54,7 @@ final class UnitAvoidanceTest {
             int horizontalPosition = (short) UnitMemoryScenario.of(unit).readMemoryUnsignedWord(MovementCheck.UNIT_POSITION_X_OFFSET);
             int verticalPosition = (short) UnitMemoryScenario.of(unit).readMemoryUnsignedWord(MovementCheck.UNIT_POSITION_Y_OFFSET);
 
-            unit.setSprite(SpriteScenario.createSprite(0, horizontalPosition, verticalPosition, 0));
+            unit.setSprite(SpriteScenario.createSprite(SpriteScenario.createBoundPool(unitPool, 1), 0, horizontalPosition, verticalPosition, 0));
 
             int frameCount = records.getInt();
 

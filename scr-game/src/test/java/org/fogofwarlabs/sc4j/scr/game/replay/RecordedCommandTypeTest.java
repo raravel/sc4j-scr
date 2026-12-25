@@ -2,7 +2,6 @@ package org.fogofwarlabs.sc4j.scr.game.replay;
 
 import org.fogofwarlabs.sc4j.engine.command.CommandInput;
 import org.fogofwarlabs.sc4j.engine.command.CommandOutput;
-import org.fogofwarlabs.sc4j.scr.core.LcgRandom;
 import org.fogofwarlabs.sc4j.scr.data.format.replay.ReplayCommand;
 import org.fogofwarlabs.sc4j.scr.game.player.PlayerTable;
 import org.fogofwarlabs.sc4j.scr.game.state.Game;
@@ -15,8 +14,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Tests that a {@link RecordedCommandType} writes back what it reads and runs a whole recorded command through its handler, whatever player
- * the stream submits it as.
+ * Verifies that a {@link RecordedCommandType} writes back what it reads and runs the recorded command through its handler.
  */
 final class RecordedCommandTypeTest {
     private static final int SEED = 0x2026_1106;
@@ -26,7 +24,7 @@ final class RecordedCommandTypeTest {
 
     @Test
     void read_should_return_the_written_record_and_execute_should_run_it_through_the_handler() throws IOException {
-        Game game = Game.create(null, new GameMap(1, 1, 0, new int[1], new int[1]), new LcgRandom(SEED));
+        Game game = Game.create(null, new GameMap(1, 1, 0, new int[1], new int[1]), SEED);
         List<ReplayCommand> handled = new ArrayList<>();
         RecordedCommandType type = new RecordedCommandType(game, (currentGame, command) -> {
             Assertions.assertSame(game, currentGame);

@@ -53,15 +53,17 @@ final class RuntimeRandomSampleTest {
     private static final long CHANGED_STATE = 0x12345678L;
     private static final long SECOND_THREAD_STATE = 5;
     private static final long LIVE_THREAD_STATE = 0x2A2A2A2AL;
+    private static final long LATE_THREAD_STATE = 7;
     private static final long FOREIGN_ANCHOR = 0x7FF000000000L;
+
     private static final int FIRST_THREAD_ORDER = 0;
     private static final int EMPTY_THREAD_ORDER = 1;
     private static final int FOREIGN_THREAD_ORDER = 2;
     private static final int SECOND_THREAD_ORDER = 4;
     private static final int LATE_THREAD_ORDER = 5;
-    private static final long LATE_THREAD_STATE = 7;
     private static final int SECOND_LISTED_ORDER = 1;
     private static final int LATE_LISTED_ORDER = 2;
+
     private static final int ROW_BYTES = 6;
     private static final int MAXIMUM_THREAD_ORDER = 0xFFFF;
 

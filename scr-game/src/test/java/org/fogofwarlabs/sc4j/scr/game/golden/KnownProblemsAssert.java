@@ -15,14 +15,14 @@ import java.util.*;
  * listed class.
  * <p>
  * The list is a UTF-8 resource with one {@code <key> TAB <class> TAB <signals> TAB <note>} line per case that is not {@code ok}; lines starting with
- * {@code #} and blank lines are ignored. A line without a class or with a repeated key fails the read. The failure messages name the list, so that a
- * fixed case is removed from it and a changed one is updated with evidence.
+ * {@code #} and blank lines are ignored. A line without a class or with a repeated key fails the read. The failure messages name the list.
  */
 final class KnownProblemsAssert {
     private static final @NotNull String OK = "ok";
     private static final @NotNull String NO_SIGNALS = "none";
     private static final @NotNull String COMMENT_PREFIX = "#";
     private static final @NotNull String COLUMN_SEPARATOR = "\t";
+
     private static final int KEY_COLUMN = 0;
     private static final int CLASS_COLUMN = 1;
     private static final int SIGNALS_COLUMN = 2;
@@ -70,7 +70,6 @@ final class KnownProblemsAssert {
 
         return listed == null || listed.length <= SIGNALS_COLUMN ? NO_SIGNALS : listed[SIGNALS_COLUMN];
     }
-
 
     /**
      * Checks that every listed key names a case.

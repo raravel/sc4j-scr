@@ -13,9 +13,9 @@ import java.util.List;
 /**
  * Digests the observable game state with 64-bit FNV-1a.
  * <p>
- * The observable state is what the native recording comparison reads ({@link RecorderStateUtils}): the RNG state, total and source counters, every
- * player's resource and supply values, the unit count, every live unit slot with its recorded fields, and the visible and hidden unit list order. It
- * does not depend on how the Java state is organized, so it stays comparable across structural changes.
+ * The observable state is the current frame and what the native recording comparison reads ({@link RecorderStateUtils}): the RNG state, total and
+ * source counters, every player's resource and supply values, the unit count, every live unit slot with its recorded fields, and the visible and
+ * hidden unit list order. The digest does not depend on the layout of the Java state.
  */
 public final class StateDigestCheck {
     private static final int MISSING = -1;

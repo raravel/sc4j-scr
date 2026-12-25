@@ -2,6 +2,7 @@ package org.fogofwarlabs.sc4j.scr.game.test;
 
 import org.fogofwarlabs.sc4j.base.json.JsonReader;
 import org.fogofwarlabs.sc4j.scr.data.format.chk.ChkFile;
+import org.fogofwarlabs.sc4j.scr.data.format.replay.ReplayFile;
 import org.fogofwarlabs.sc4j.scr.data.type.constant.ButtonSetIds;
 import org.fogofwarlabs.sc4j.scr.game.frame.GameSpeed;
 import org.fogofwarlabs.sc4j.scr.game.order.UnitSelection;
@@ -13,6 +14,8 @@ import org.fogofwarlabs.sc4j.scr.game.session.LiveGame;
 import org.fogofwarlabs.sc4j.scr.game.state.Game;
 import org.fogofwarlabs.sc4j.scr.game.state.GameData;
 import org.fogofwarlabs.sc4j.scr.game.trigger.eud.region.LocalInterfaceState;
+import org.fogofwarlabs.sc4j.scr.game.unit.UnitSystem;
+import org.fogofwarlabs.sc4j.scr.game.unit.finder.SearchCounter;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 import org.junit.jupiter.api.Assertions;
@@ -38,6 +41,7 @@ public final class LiveMapGameScenario {
      * The installed status texts that the message lines resolve numbered texts from.
      */
     private static final @NotNull String STATUS_TEXT_PATH = "locales/enUS/Assets/rez/stat_txt.json";
+
     /**
      * The key field of an installed text entry.
      */
@@ -46,6 +50,7 @@ public final class LiveMapGameScenario {
      * The value field of an installed text entry.
      */
     private static final @NotNull String TEXT_VALUE = "Value";
+
     /**
      * The message format of a player who left the game.
      */
@@ -66,11 +71,26 @@ public final class LiveMapGameScenario {
      * @throws IOException if the map, its source file or the installed text files cannot be read
      */
     public static @NotNull ReplayRuntime startLive(@NotNull GameData gameData, @NotNull LiveGame live, @NotNull Path mapPath) throws IOException {
+        return startLive(gameData, live, mapPath, false);
+    }
+
+    /**
+     * Creates a {@link ReplayRuntime} instance and starts the supplied live session, attached to the runtime's session as the client
+     * attaches it, with the game started as a network game when {@code networkGame} is {@code true}.
+     *
+     * @param gameData    the installed game data
+     * @param live        the live session
+     * @param mapPath     the map file the game is loaded from
+     * @param networkGame whether the runtime starts the game as a network game
+     * @return the created {@link ReplayRuntime} instance after startup
+     * @throws IOException if the map, its source file or the installed text files cannot be read
+     */
+    public static @NotNull ReplayRuntime startLive(@NotNull GameData gameData, @NotNull LiveGame live, @NotNull Path mapPath, boolean networkGame) throws IOException {
         ReplayRuntime runtime = ReplayRuntime.createLiveGame(live.getReplay(),
                                                              ChkFile.parseTolerant(live.getSetup().getMapData()),
                                                              gameData,
                                                              live.getLocalPlayer(),
-                                                             false,
+                                                             networkGame,
                                                              live.getTeamSlotRaces(),
                                                              RunningGameScenario.VIEWPORT_WIDTH, RunningGameScenario.VIEWPORT_HEIGHT,
                                                              RunningGameScenario.INSTRUCTION_LIMIT);
@@ -79,7 +99,7 @@ public final class LiveMapGameScenario {
 
         runtime.setSourceFile(GameSourceFile.read(mapPath));
         live.startSession(runtime.getGame(), runtime.getFrameTiming());
-        runtime.start(0, 0);
+        runtime.start(0);
 
         Assertions.assertNull(runtime.getFailure());
 
@@ -93,12 +113,54 @@ public final class LiveMapGameScenario {
     }
 
     /**
-     * Supplies the input, view and message state before session startup.
+     * Creates a {@link ReplayRuntime} instance that runs a recorded network game live as the client of one player runs it, and starts it.
+     * <p>
+     * The runtime plays the recorded commands. It gets the local interface state a client supplies before session startup and its own unit
+     * finder search counter ({@link #separateSearchCounter}), so several runtimes in one process stand for several machines. A source file
+     * that is not {@code null} is set before the game starts ({@link ReplayRuntime#setSourceFile}).
+     *
+     * @param gameData    the installed game data
+     * @param replay      the recording, which holds its map
+     * @param localPlayer the local player of the client
+     * @param sourceFile  the file the client loads the game from (the map file of a live game), or {@code null} for none
+     * @return the created {@link ReplayRuntime} instance after startup
+     * @throws IOException if a required installed resource or the installed text files cannot be read
+     */
+    public static @NotNull ReplayRuntime startRecorded(@NotNull GameData gameData, @NotNull ReplayFile replay, int localPlayer,
+                                                       @Nullable GameSourceFile sourceFile) throws IOException {
+        byte[] mapData = replay.getMapData();
+
+        Assertions.assertNotNull(mapData);
+
+        ReplayRuntime runtime = ReplayRuntime.createLiveGame(replay,
+                                                             ChkFile.parseTolerant(mapData),
+                                                             gameData,
+                                                             localPlayer,
+                                                             true,
+                                                             RunningGameScenario.VIEWPORT_WIDTH, RunningGameScenario.VIEWPORT_HEIGHT,
+                                                             RunningGameScenario.INSTRUCTION_LIMIT);
+
+        prepareInterface(runtime.getGame());
+        separateSearchCounter(runtime.getGame());
+
+        if (sourceFile != null) {
+            runtime.setSourceFile(sourceFile);
+        }
+
+        runtime.start(0);
+
+        Assertions.assertNull(runtime.getFailure());
+
+        return runtime;
+    }
+
+    /**
+     * Supplies the input, view and message state a client supplies before session startup.
      *
      * @param game the game
      * @throws IOException if the installed text files cannot be read
      */
-    private static void prepareInterface(@NotNull Game game) throws IOException {
+    static void prepareInterface(@NotNull Game game) throws IOException {
         game.getInterfaceLink().getLocalKeyStates().setAllReleased();
         game.getInterfaceLink().getLocalView().setView(0, 0, RunningGameScenario.VIEWPORT_WIDTH, RunningGameScenario.VIEWPORT_HEIGHT);
 
@@ -159,12 +221,12 @@ public final class LiveMapGameScenario {
             /**
              * Resolves a localized numbered text.
              *
-             * @param textIdentifier the 1-based {@code stat_txt} id
+             * @param textId the 1-based {@code stat_txt} id
              * @return the localized text bytes, or {@code null} when the id is unknown
              */
             @Override
-            public byte @Nullable [] resolveNumberedText(int textIdentifier) {
-                return textIdentifier >= 1 && textIdentifier <= numbered.size() ? numbered.get(textIdentifier - 1) : null;
+            public byte @Nullable [] resolveNumberedText(int textId) {
+                return textId >= 1 && textId <= numbered.size() ? numbered.get(textId - 1) : null;
             }
         });
     }
@@ -183,11 +245,27 @@ public final class LiveMapGameScenario {
         }
 
         runtime.getGame().getInterfaceLink().getMessageLines().expire(frame * GameSpeed.FASTEST_DURATION);
-        runtime.step(GameSpeed.FASTEST_DURATION, frame * GameSpeed.FASTEST_DURATION);
+        runtime.step(GameSpeed.FASTEST_DURATION);
 
         if (live != null) {
             live.updateOutcome(runtime.getGame());
         }
+    }
+
+    /**
+     * Gives a game its own unit finder search counter at the value of the shared counter.
+     * <p>
+     * The counter belongs to the process ({@link UnitSystem#getUnitFinderSearchCounter()}) and a restore sets it to the value of the game's
+     * snapshot. Games that stand for several machines in one process each need their own counter.
+     *
+     * @param game the game
+     */
+    static void separateSearchCounter(@NotNull Game game) {
+        UnitSystem units = game.getUnitSystem();
+        SearchCounter counter = new SearchCounter();
+
+        counter.setValue(units.getUnitFinderSearchCounter().getValue());
+        units.setUnitFinderSearchCounter(counter);
     }
 
 

@@ -10,7 +10,7 @@ import java.io.IOException;
 /**
  * Represents a decoded selection request without applying it to game state.
  * <p>
- * Raw handles retain their packet order and duplicates. They are not CHK serial numbers, and decoding does not validate unit identity or
+ * Raw handles retain their recorded order and duplicates. They are not CHK serial numbers, and decoding does not validate unit identity or
  * selection rules.
  */
 public final class ReplaySelectionCommand extends SelectionRequest {
@@ -22,11 +22,11 @@ public final class ReplaySelectionCommand extends SelectionRequest {
     /**
      * Checks whether the command type carries a supported selection payload.
      *
-     * @param typeIdentifier the command type identifier
+     * @param typeId the command type ID
      * @return {@code true} if the type is one of the six selection command types, {@code false} otherwise
      */
-    public static boolean supports(int typeIdentifier) {
-        return switch (typeIdentifier) {
+    public static boolean supports(int typeId) {
+        return switch (typeId) {
             case ReplayCommandIds.SELECT, ReplayCommandIds.SELECT_ADD, ReplayCommandIds.SELECT_REMOVE, ReplayCommandIds.SELECT_121,
                  ReplayCommandIds.SELECT_ADD_121, ReplayCommandIds.SELECT_REMOVE_121 -> true;
             default -> false;
@@ -36,8 +36,8 @@ public final class ReplaySelectionCommand extends SelectionRequest {
     /**
      * Creates a {@link ReplaySelectionCommand} instance from the command payload.
      * <p>
-     * The payload excludes the opcode and must contain one count byte followed by exactly that many little-endian handles. Counts above
-     * {@code 12} are retained because this method does not execute the request.
+     * The payload excludes the type byte and must contain one count byte followed by exactly that many little-endian handles. Counts above
+     * {@code 12} are retained.
      *
      * @param command the source command
      * @return the created {@link ReplaySelectionCommand} instance
@@ -50,14 +50,14 @@ public final class ReplaySelectionCommand extends SelectionRequest {
     /**
      * Creates the codec of one selection command type: a read is {@link #read}, a write {@link #write}.
      *
-     * @param typeIdentifier the command type byte, a selection command type ({@link #supports})
+     * @param typeId the command type byte, a selection command type ({@link #supports})
      * @return the created codec
      */
-    public static @NotNull ReplayCommandCodec<ReplaySelectionCommand> createCodec(int typeIdentifier) {
+    public static @NotNull ReplayCommandCodec<ReplaySelectionCommand> createCodec(int typeId) {
         return new ReplayCommandCodec<>() {
             @Override
             public @NotNull ReplaySelectionCommand read(@NotNull CommandInput input) throws IOException {
-                return ReplaySelectionCommand.read(typeIdentifier, input);
+                return ReplaySelectionCommand.read(typeId, input);
             }
 
             @Override
@@ -70,21 +70,21 @@ public final class ReplaySelectionCommand extends SelectionRequest {
     /**
      * Creates a {@link ReplaySelectionCommand} instance from the payload of a selection command, as {@link #parse} does.
      *
-     * @param typeIdentifier the command type byte
-     * @param input          the payload, of which every byte left belongs to the command
+     * @param typeId the command type byte
+     * @param input  the payload, of which every byte left belongs to the command
      * @return the created {@link ReplaySelectionCommand} instance
      * @throws IOException if the type is unsupported or the payload length does not match its handle count
      */
-    public static @NotNull ReplaySelectionCommand read(int typeIdentifier, @NotNull CommandInput input) throws IOException {
-        Operation operation = switch (typeIdentifier) {
+    public static @NotNull ReplaySelectionCommand read(int typeId, @NotNull CommandInput input) throws IOException {
+        Operation operation = switch (typeId) {
             case ReplayCommandIds.SELECT, ReplayCommandIds.SELECT_121 -> Operation.REPLACE;
             case ReplayCommandIds.SELECT_ADD, ReplayCommandIds.SELECT_ADD_121 -> Operation.ADD;
             case ReplayCommandIds.SELECT_REMOVE, ReplayCommandIds.SELECT_REMOVE_121 -> Operation.REMOVE;
-            default -> throw Exceptions.newIOException("The replay command is not a selection command: {0}", typeIdentifier);
+            default -> throw Exceptions.newIOException("The replay command is not a selection command: {0}", typeId);
         };
 
-        int handleWidthBytes = typeIdentifier < ReplayCommandIds.SELECT_121 ? ReplayCommandUtils.LEGACY_HANDLE_WIDTH
-                                                                            : ReplayCommandUtils.HANDLE_WIDTH_121;
+        int handleWidthBytes = typeId < ReplayCommandIds.SELECT_121 ? ReplayCommandUtils.LEGACY_HANDLE_WIDTH
+                                                                    : ReplayCommandUtils.HANDLE_WIDTH_121;
         int payloadLength = input.getRemaining();
 
         if (payloadLength == 0) {
@@ -110,7 +110,7 @@ public final class ReplaySelectionCommand extends SelectionRequest {
 
 
     /**
-     * Creates a selection command.
+     * Creates a {@link ReplaySelectionCommand} instance.
      *
      * @param operation        the selection operation
      * @param handleWidthBytes the handle width of the command type in bytes

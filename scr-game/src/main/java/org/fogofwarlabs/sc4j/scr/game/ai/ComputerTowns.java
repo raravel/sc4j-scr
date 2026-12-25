@@ -1,10 +1,7 @@
 package org.fogofwarlabs.sc4j.scr.game.ai;
 
 import org.fogofwarlabs.sc4j.base.exception.Exceptions;
-import org.fogofwarlabs.sc4j.scr.content.ScrOrderIds;
-import org.fogofwarlabs.sc4j.scr.content.ScrRaceIds;
-import org.fogofwarlabs.sc4j.scr.content.ScrUnitIds;
-import org.fogofwarlabs.sc4j.scr.content.ScrUpgradeIds;
+import org.fogofwarlabs.sc4j.scr.content.*;
 import org.fogofwarlabs.sc4j.scr.data.type.ScrUnitTypeView;
 import org.fogofwarlabs.sc4j.scr.data.type.constant.UnitTypeFlags;
 import org.fogofwarlabs.sc4j.scr.game.movement.FlingyMotionUtils;
@@ -15,7 +12,7 @@ import org.fogofwarlabs.sc4j.scr.game.sprite.Sprite;
 import org.fogofwarlabs.sc4j.scr.game.state.Game;
 import org.fogofwarlabs.sc4j.scr.game.terrain.RegionPathSearch;
 import org.fogofwarlabs.sc4j.scr.game.terrain.TerrainRegionLookupUtils;
-import org.fogofwarlabs.sc4j.scr.game.trigger.TriggerContext;
+import org.fogofwarlabs.sc4j.scr.game.trigger.ScrTriggerContext;
 import org.fogofwarlabs.sc4j.scr.game.unit.Unit;
 import org.fogofwarlabs.sc4j.scr.game.unit.UnitPool;
 import org.fogofwarlabs.sc4j.scr.game.unit.UnitStatusFlags;
@@ -320,7 +317,7 @@ public final class ComputerTowns {
      * @return the elapsed clock ticks of the trigger context, or {@code 0} without one
      */
     int getElapsedClockTicks() {
-        TriggerContext triggers = this.game.getTriggerContext();
+        ScrTriggerContext triggers = this.game.getTriggerContext();
 
         return triggers == null ? 0 : triggers.getElapsedClockTicks();
     }
@@ -535,8 +532,7 @@ public final class ComputerTowns {
      *
      * @param player   the requesting computer player
      * @param town     the requesting town
-     * @param kind     the town request kind ({@link ComputerTown#REQUEST_UNIT}, {@link ComputerTown#REQUEST_UPGRADE} or
-     *                 {@link ComputerTown#REQUEST_TECHNOLOGY})
+     * @param kind     the town request kind ({@link ComputerTown#REQUEST_UNIT}, {@link ComputerTown#REQUEST_UPGRADE} or {@link ComputerTown#REQUEST_TECHNOLOGY})
      * @param type     the requested type
      * @param priority the priority BYTE
      * @throws NullPointerException if the world was built without game data
@@ -623,8 +619,7 @@ public final class ComputerTowns {
      *
      * @param phase the owning phase
      * @param owner the computer owner
-     * @throws UnsupportedOperationException if the unit accounting, the player upgrade storage, the unit pool or the player technology storage is not
-     *                                       initialized
+     * @throws UnsupportedOperationException if the unit accounting, the player upgrade storage, the unit pool or the player technology storage is not initialized
      */
     void processRequests(@NotNull ComputerPlayerPhase phase, int owner) {
         ComputerPlayer player = phase.getPlayer(owner);
@@ -1135,7 +1130,7 @@ public final class ComputerTowns {
                 (unit.getStatus() & UnitStatusFlags.LOADED) != 0) {
                 record.lastUpdateClock = now;
             } else if (Integer.compareUnsigned(now - record.lastUpdateClock, WORKER_IDLE_LIMIT) >= 0) {
-                phase.issueOrder(unit, ScrOrderIds.COMPUTER_AI);
+                phase.assignOrder(unit, ScrOrders.COMPUTER_AI);
 
                 record.workerDelay     = WORKER_RETRY_DELAY;
                 record.workerState     = (record.workerState + 1) & BYTE_MASK;

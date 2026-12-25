@@ -1,20 +1,24 @@
 package org.fogofwarlabs.sc4j.scr.client.glue.popup;
 
 import org.fogofwarlabs.sc4j.base.exception.Exceptions;
-import org.fogofwarlabs.sc4j.engine.resource.dialog.DialogControl;
-import org.fogofwarlabs.sc4j.engine.resource.dialog.DialogDefinition;
-import org.fogofwarlabs.sc4j.scr.client.audio.SoundSettings;
-import org.fogofwarlabs.sc4j.scr.client.configuration.ClientSettings;
+import org.fogofwarlabs.sc4j.engine.client.ui.definition.ControlDefinition;
+import org.fogofwarlabs.sc4j.engine.client.ui.definition.DialogDefinition;
+import org.fogofwarlabs.sc4j.manifest.settings.EngineSettings;
+import org.fogofwarlabs.sc4j.manifest.settings.IntegerSetting;
+import org.fogofwarlabs.sc4j.manifest.settings.SettingKey;
+import org.fogofwarlabs.sc4j.scr.ScrMod;
+import org.fogofwarlabs.sc4j.scr.client.configuration.GraphicsChoice;
 import org.fogofwarlabs.sc4j.scr.client.configuration.GraphicsSettings;
 import org.fogofwarlabs.sc4j.scr.client.configuration.InterfaceSettings;
+import org.fogofwarlabs.sc4j.scr.client.configuration.ScrOptions;
 import org.fogofwarlabs.sc4j.scr.client.cursor.PointerSpeed;
 import org.fogofwarlabs.sc4j.scr.client.glue.*;
 import org.fogofwarlabs.sc4j.scr.client.ui.dialog.*;
-import org.fogofwarlabs.sc4j.scr.client.ui.observer.ApmAlert;
 import org.fogofwarlabs.sc4j.scr.client.ui.text.GluText;
+import org.fogofwarlabs.sc4j.scr.data.format.casc.SoundPathResolver;
+import org.fogofwarlabs.sc4j.scr.data.resource.dialog.ScrControlKinds;
 import org.fogofwarlabs.sc4j.scr.data.resource.dialog.ScrControlType;
 import org.fogofwarlabs.sc4j.scr.data.resource.dialog.ScrDialogControlUtils;
-import org.fogofwarlabs.sc4j.scr.game.frame.GameSpeed;
 import org.fogofwarlabs.sc4j.scr.render.ui.InterfaceText;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
@@ -23,11 +27,11 @@ import java.io.IOException;
 import java.util.*;
 
 /**
- * Shows available client options in a framed glue popup with tabs and restore-default controls.
+ * Shows the client options in a framed glue popup with tabs and restore-default controls.
  * <p>
- * Unavailable options and empty tabs are omitted. Sliders show values and range captions; checkbox and radio
- * controls use the glue and web panel styles. Each change is stored immediately through {@link GlueSettings}.
- * Restore to Default asks for confirmation and resets only options whose defaults are known.
+ * Empty tabs are omitted. Sliders show values and range captions; checkbox and radio controls use the glue and web panel styles. Each control
+ * reads and keeps its option through {@link GlueSettings} under the option's typed key, with the default and the range of the option's
+ * definition. Each change is kept immediately. Restore to Default asks for confirmation and resets the shown tab's options to their defaults.
  */
 public final class OptionsPopup extends GluePopup {
     private static final @NotNull String DIALOG = "gluOptionsPopup";
@@ -51,15 +55,13 @@ public final class OptionsPopup extends GluePopup {
     private static final int BOX_SIDES = 2;
     private static final int SLIDER_WIDTH_INSET = 8;
     private static final int SLIDER_LABEL_GAP = 2;
-    private static final int DEFAULT_GAME_SPEED = 4;
     private static final int MOUSE_SENSITIVITY_STEP = 5;
     private static final int VOLUME_STEP = 5;
+    /**
+     * The frame rate limits the page's slider covers, inside the range of the option.
+     */
     private static final int MINIMUM_FRAME_RATE_LIMIT = 100;
     private static final int MAXIMUM_FRAME_RATE_LIMIT = 300;
-    private static final @NotNull String MINIMUM_FRAME_RATE_CAPTION = "100";
-    private static final @NotNull String MAXIMUM_FRAME_RATE_CAPTION = "300";
-    private static final int MAXIMUM_SD_FILTER_MODE = 3;
-    private static final int DEFAULT_SD_FILTER_MODE = 1;
     /**
      * The network latency values of the low, high and extra-high settings.
      */
@@ -130,7 +132,7 @@ public final class OptionsPopup extends GluePopup {
      */
     private static final float NUMBER_RADIUS = 2;
     /**
-     * The number box's fill color: none.
+     * The number box's fill colour: none.
      */
     private static final int NO_FILL = 0;
     /**
@@ -186,28 +188,17 @@ public final class OptionsPopup extends GluePopup {
     private static final @NotNull String LOCALE_FOLDER = "locales/";
     private static final @NotNull String LOCALE_TEXT_FILE = "/Assets/rez/gluAll.json";
 
-    private static final @NotNull String GAME_SPEED_KEY = "game.gameSpeed";
-    private static final @NotNull String VSYNC_KEY = "graphics.vsync";
-    private static final @NotNull String RENDERER_KEY = "graphics.renderer";
-    private static final @NotNull String FRAME_RATE_LIMIT_ENABLED_KEY = "graphics.fpsLimitEnabled";
-    private static final @NotNull String HD_LIGHTING_KEY = "graphics.hdLighting";
-    private static final @NotNull String AUDIO_SET_KEY = "audio.set";
-    private static final @NotNull String LOCALE_KEY = "game.locale";
-    private static final @NotNull String LATENCY_KEY = "network.latency";
-    private static final @NotNull String APM_ALERT_THRESHOLD_KEY = "game.apmAlertValue";
+    /**
+     * The vertical sync choices of the check box: off, and on for a checked box.
+     */
     private static final @NotNull String VSYNC_ON = "on";
     private static final @NotNull String VSYNC_OFF = "off";
-    private static final @NotNull String CLASSIC_RENDERER = "classic";
-    private static final @NotNull String HD_RENDERER = "hd";
-    private static final @NotNull String HD2_RENDERER = "hd2";
-    private static final @NotNull String REMASTERED_AUDIO_SET = "remastered";
-    private static final @NotNull String CLASSIC_AUDIO_SET = "classic";
 
     /**
-     * Keeps options unchanged when their defaults are unknown or the page has no such option.
+     * The options Restore to Default keeps as they are.
      */
-    private static final @NotNull Set<String> UNKNOWN_DEFAULTS = Set.of(FRAME_RATE_LIMIT_ENABLED_KEY, RENDERER_KEY,
-                                                                        HD_LIGHTING_KEY, AUDIO_SET_KEY, LOCALE_KEY);
+    private static final @NotNull Set<SettingKey<?>> KEPT_ON_RESTORE = Set.of(ScrOptions.FRAME_RATE_LIMIT_ENABLED, ScrOptions.RENDERER,
+                                                                              ScrOptions.HD_LIGHTING, ScrOptions.AUDIO_SET, ScrMod.LOCALE_KEY);
 
     /**
      * The installed text locales offered by Language ({@code bnet119_optionsPanel_language_<code>}).
@@ -252,11 +243,12 @@ public final class OptionsPopup extends GluePopup {
     }
 
     /**
-     * One option control: its tab, settings key and default value.
+     * One option control: its tab, the option's key and its default value in the page's form. The Network tab's latency has no key: it is the
+     * running game's and never kept in the options ({@link GlueSettings#getLatency()}).
      */
     private static final class Option {
         private final @NotNull Tab tab;
-        private final @NotNull String key;
+        private final @Nullable SettingKey<?> key;
         private final @NotNull Object defaultValue;
 
         private final int minimum;
@@ -265,7 +257,7 @@ public final class OptionsPopup extends GluePopup {
 
         private final @NotNull List<Object> values;
 
-        private Option(@NotNull Tab tab, @NotNull String key, @NotNull Object defaultValue,
+        private Option(@NotNull Tab tab, @Nullable SettingKey<?> key, @NotNull Object defaultValue,
                        int minimum, int step, int enabledBy,
                        @NotNull List<Object> values) {
             this.tab          = tab;
@@ -285,6 +277,7 @@ public final class OptionsPopup extends GluePopup {
      */
     private final class Column {
         private final @NotNull Tab tab;
+
         private final int left;
         private final int width;
         private final int sliderWidth;
@@ -293,7 +286,8 @@ public final class OptionsPopup extends GluePopup {
         private boolean empty;
 
         private Column(@NotNull Tab tab, int left, int width) {
-            this.tab         = tab;
+            this.tab = tab;
+
             this.left        = left;
             this.width       = width;
             this.sliderWidth = Math.min(SLIDER_WIDTH, width - SLIDER_WIDTH_INSET);
@@ -301,11 +295,6 @@ public final class OptionsPopup extends GluePopup {
             this.top   = BODY_TOP;
             this.empty = true;
         }
-
-        private boolean hasOption(@NotNull String key) {
-            return OptionsPopup.this.getContext().getSettings().getOption(key) != null;
-        }
-
 
         private void beginSection() {
             if (!this.empty) {
@@ -320,12 +309,12 @@ public final class OptionsPopup extends GluePopup {
                                    int left, int top,
                                    int width, int height,
                                    @NotNull String @NotNull ... flags) {
-            int identifier = OptionsPopup.this.addControl(type, left, top, width, height, flags);
+            int id = OptionsPopup.this.addControl(type, left, top, width, height, flags);
 
-            OptionsPopup.this.labels.put(identifier, label);
-            OptionsPopup.this.tabs.put(identifier, this.tab);
+            OptionsPopup.this.labels.put(id, label);
+            OptionsPopup.this.tabs.put(id, this.tab);
 
-            return identifier;
+            return id;
         }
 
         private void addDescription(@NotNull String label) {
@@ -336,44 +325,65 @@ public final class OptionsPopup extends GluePopup {
         /**
          * Adds a check box that no other check box enables, without indent and with its whole row.
          *
-         * @param label        the {@code gluAll} key of the check box's label
-         * @param key          the settings key of the option
-         * @param defaultValue the option's default value
-         * @return the check box's control id, or {@link OptionsPopup#NO_CONTROL} if the client has no such option
+         * @param label the {@code gluAll} key of the check box's label
+         * @param key   the key of the option
+         * @return the check box's control id
          */
-        private int addCheckBox(@NotNull String label, @NotNull String key, boolean defaultValue) {
-            return this.addCheckBox(label, key, defaultValue, NO_CONTROL, 0, 0);
+        private int addCheckBox(@NotNull String label, @NotNull SettingKey<?> key) {
+            return this.addCheckBox(label, key, NO_CONTROL, 0, 0);
         }
 
         /**
          * Adds a check box, indented and enabled only while another check box is checked (the page's sub-options), with
          * room left on its row for a number box.
          *
-         * @param label        the {@code gluAll} key of the check box's label
-         * @param key          the settings key of the option
-         * @param defaultValue the option's default value
-         * @param enabledBy    the control id of the check box that enables it, or {@link OptionsPopup#NO_CONTROL}
-         * @param indent       the indent from the column's left edge
-         * @param reserved     the width left free at the row's right end
-         * @return the check box's control id, or {@link OptionsPopup#NO_CONTROL} if the client has no such option
+         * @param label     the {@code gluAll} key of the check box's label
+         * @param key       the key of the option
+         * @param enabledBy the control id of the check box that enables it, or {@link OptionsPopup#NO_CONTROL}
+         * @param indent    the indent from the column's left edge
+         * @param reserved  the width left free at the row's right end
+         * @return the check box's control id
          */
-        private int addCheckBox(@NotNull String label, @NotNull String key, boolean defaultValue, int enabledBy, int indent, int reserved) {
-            if (!this.hasOption(key)) {
-                return NO_CONTROL;
-            }
-
+        private int addCheckBox(@NotNull String label, @NotNull SettingKey<?> key, int enabledBy, int indent, int reserved) {
             this.empty = false;
 
-            int identifier = this.addTextControl(ScrControlType.CHECKBOX,
-                                                 label,
-                                                 this.left + indent, this.top,
-                                                 this.width - indent - reserved, ROW_HEIGHT,
-                                                 WebPanelStyleUtils.FLAG);
+            int id = this.addTextControl(ScrControlType.CHECKBOX,
+                                         label,
+                                         this.left + indent, this.top,
+                                         this.width - indent - reserved, ROW_HEIGHT,
+                                         WebPanelStyleUtils.FLAG);
 
-            OptionsPopup.this.options.put(identifier, new Option(this.tab, key, defaultValue, 0, 1, enabledBy, List.of()));
+            OptionsPopup.this.options.put(id, new Option(this.tab, key, OptionsPopup.this.getDefaultValue(key), 0, 1, enabledBy, List.of()));
             this.top += ROW_HEIGHT + ROW_GAP;
 
-            return identifier;
+            return id;
+        }
+
+        /**
+         * Adds a slider of the page over the whole range of its option.
+         *
+         * @param label          the {@code gluAll} key of the slider's label, or {@code null} when a check box above names it
+         * @param key            the key of the integer option
+         * @param step           the value difference of one scroll bar step
+         * @param enabledBy      the control id of the check box that enables it, or {@link OptionsPopup#NO_CONTROL}
+         * @param minimumCaption the {@code gluAll} key or text of the caption under the track's left end
+         * @param maximumCaption the {@code gluAll} key or text of the caption under the track's right end
+         * @throws IllegalArgumentException if the option is not an integer option with a minimum and a maximum
+         */
+        private void addSliderControl(@Nullable String label,
+                                      @NotNull SettingKey<Integer> key,
+                                      int step,
+                                      int enabledBy,
+                                      @NotNull String minimumCaption, @NotNull String maximumCaption) {
+            IntegerSetting definition = OptionsPopup.this.getIntegerDefinition(key);
+            Integer minimum = definition.getMinimum();
+            Integer maximum = definition.getMaximum();
+
+            if (minimum == null || maximum == null) {
+                throw Exceptions.newIllegalArgumentException("The option {0} has no range.", key);
+            }
+
+            this.addSliderControl(label, key, minimum, maximum, step, enabledBy, minimumCaption, maximumCaption);
         }
 
         /**
@@ -381,26 +391,20 @@ public final class OptionsPopup extends GluePopup {
          * a check box above names it) and the value on one row, the track, the two captions under its ends.
          *
          * @param label          the {@code gluAll} key of the slider's label, or {@code null} when a check box above names it
-         * @param key            the settings key of the option
+         * @param key            the key of the integer option
          * @param minimum        the smallest value
          * @param maximum        the largest value
          * @param step           the value difference of one scroll bar step
-         * @param defaultValue   the option's default value
          * @param enabledBy      the control id of the check box that enables it, or {@link OptionsPopup#NO_CONTROL}
          * @param minimumCaption the {@code gluAll} key or text of the caption under the track's left end
          * @param maximumCaption the {@code gluAll} key or text of the caption under the track's right end
          */
         private void addSliderControl(@Nullable String label,
-                                      @NotNull String key,
+                                      @NotNull SettingKey<Integer> key,
                                       int minimum, int maximum,
                                       int step,
-                                      int defaultValue,
                                       int enabledBy,
                                       @NotNull String minimumCaption, @NotNull String maximumCaption) {
-            if (!this.hasOption(key)) {
-                return;
-            }
-
             if (label != null) {
                 this.beginSection();
                 this.addTextControl(ScrControlType.LTEXT, label, this.left, this.top, this.width, ROW_HEIGHT);
@@ -415,17 +419,18 @@ public final class OptionsPopup extends GluePopup {
             OptionsPopup.this.tabs.put(valueText, this.tab);
             this.top += ROW_HEIGHT + SLIDER_LABEL_GAP;
 
-            int identifier = OptionsPopup.this.addControl(ScrControlType.SCROLLBAR,
-                                                          this.left, this.top,
-                                                          this.sliderWidth, SLIDER_HEIGHT,
-                                                          HORIZONTAL_SCROLL_BAR_FLAG);
+            int id = OptionsPopup.this.addControl(ScrControlType.SCROLLBAR,
+                                                  this.left, this.top,
+                                                  this.sliderWidth, SLIDER_HEIGHT,
+                                                  HORIZONTAL_SCROLL_BAR_FLAG);
 
-            OptionsPopup.this.tabs.put(identifier, this.tab);
-            OptionsPopup.this.valueTexts.put(identifier, valueText);
-            OptionsPopup.this.options.put(identifier, new Option(this.tab, key, defaultValue,
-                                                                 minimum, step, enabledBy,
-                                                                 List.of((maximum - minimum) / step)));
+            OptionsPopup.this.tabs.put(id, this.tab);
+            OptionsPopup.this.valueTexts.put(id, valueText);
+            OptionsPopup.this.options.put(id, new Option(this.tab, key, OptionsPopup.this.getDefaultValue(key),
+                                                         minimum, step, enabledBy,
+                                                         List.of((maximum - minimum) / step)));
             this.top += SLIDER_HEIGHT;
+
             this.addTextControl(ScrControlType.LTEXT,
                                 minimumCaption,
                                 this.left, this.top,
@@ -439,37 +444,47 @@ public final class OptionsPopup extends GluePopup {
             this.top += CAPTION_HEIGHT + ROW_GAP / HALF_DIVISOR;
         }
 
+        /**
+         * Adds a check box and below it the slider it enables, over the whole range of the slider's option.
+         */
         private void addCheckedSlider(@NotNull String label,
-                                      @NotNull String checkKey, boolean checkDefault,
-                                      @NotNull String key,
-                                      int minimum, int maximum,
+                                      @NotNull SettingKey<Boolean> checkKey,
+                                      @NotNull SettingKey<Integer> key,
                                       int step,
-                                      int defaultValue,
                                       @NotNull String minimumCaption, @NotNull String maximumCaption) {
             this.beginSection();
 
-            int check = this.addCheckBox(label, checkKey, checkDefault);
+            int check = this.addCheckBox(label, checkKey);
 
-            if (check != NO_CONTROL) {
-                this.addSliderControl(null, key, minimum, maximum, step, defaultValue, check, minimumCaption, maximumCaption);
-            }
+            this.addSliderControl(null, key, step, check, minimumCaption, maximumCaption);
+        }
+
+        /**
+         * Adds a check box and below it the slider it enables, over a part of the range of the slider's option.
+         */
+        private void addCheckedSlider(@NotNull String label,
+                                      @NotNull SettingKey<Boolean> checkKey,
+                                      @NotNull SettingKey<Integer> key,
+                                      int minimum, int maximum,
+                                      int step,
+                                      @NotNull String minimumCaption, @NotNull String maximumCaption) {
+            this.beginSection();
+
+            int check = this.addCheckBox(label, checkKey);
+
+            this.addSliderControl(null, key, minimum, maximum, step, check, minimumCaption, maximumCaption);
         }
 
         /**
          * Adds a radio group of the page: the label, then one radio button per value in a row; each button holds its value.
          *
-         * @param label        the {@code gluAll} key of the group's label
-         * @param key          the settings key of the option
-         * @param items        the {@code gluAll} keys of the buttons' labels
-         * @param values       the values of the buttons, in item order
-         * @param defaultValue the option's default value
+         * @param label  the {@code gluAll} key of the group's label
+         * @param key    the key of the option, or {@code null} for the Network tab's latency
+         * @param items  the {@code gluAll} keys of the buttons' labels
+         * @param values the values of the buttons, in item order
          */
-        private void addRadioGroup(@NotNull String label,
-                                   @NotNull String key,
-                                   @NotNull List<String> items,
-                                   @NotNull List<Object> values,
-                                   @NotNull Object defaultValue) {
-            if (!this.hasOption(key) || items.isEmpty()) {
+        private void addRadioGroup(@NotNull String label, @Nullable SettingKey<?> key, @NotNull List<String> items, @NotNull List<Object> values) {
+            if (items.isEmpty()) {
                 return;
             }
 
@@ -479,11 +494,12 @@ public final class OptionsPopup extends GluePopup {
 
             // The buttons lie in a row, 10 px apart, each as wide as its circle, gap and label; a button that does not fit starts the next row.
             GlueContext glueContext = OptionsPopup.this.getContext();
+            Object defaultValue = OptionsPopup.this.getDefaultValue(key);
             int itemLeft = this.left;
 
             for (int index = 0; index < items.size(); index++) {
                 String itemLabel = glueContext.getGluText().get(items.get(index));
-                // The button shows its label as the page does: without the hotkey character of a hotkey string (ScrControl.getDrawnString).
+                // Measures the label without the hotkey character of a hotkey string.
                 String text = InterfaceText.isHotkeyString(itemLabel) ? InterfaceText.stripHotkey(itemLabel) : itemLabel;
                 int itemWidth = RADIO_LABEL_LEFT + (int) Math.ceil(glueContext.getCanvas().measure(GlueCanvas.NORMAL_FONT, text));
 
@@ -492,13 +508,13 @@ public final class OptionsPopup extends GluePopup {
                     this.top += ROW_HEIGHT;
                 }
 
-                int identifier = this.addTextControl(ScrControlType.RADIOBUTTON,
-                                                     items.get(index),
-                                                     itemLeft, this.top,
-                                                     itemWidth, ROW_HEIGHT,
-                                                     WebPanelStyleUtils.FLAG);
+                int id = this.addTextControl(ScrControlType.RADIOBUTTON,
+                                             items.get(index),
+                                             itemLeft, this.top,
+                                             itemWidth, ROW_HEIGHT,
+                                             WebPanelStyleUtils.FLAG);
 
-                OptionsPopup.this.options.put(identifier, new Option(this.tab, key, defaultValue, 0, 1, NO_CONTROL, List.of(values.get(index))));
+                OptionsPopup.this.options.put(id, new Option(this.tab, key, defaultValue, 0, 1, NO_CONTROL, List.of(values.get(index))));
                 itemLeft += itemWidth + RADIO_SPACING;
             }
 
@@ -506,11 +522,11 @@ public final class OptionsPopup extends GluePopup {
         }
 
         private void addComboBoxControl(@NotNull String label,
-                                        @NotNull String key,
+                                        @NotNull SettingKey<String> key,
                                         @NotNull List<String> items,
                                         @NotNull List<Object> values,
                                         int defaultIndex) {
-            if (!this.hasOption(key) || items.isEmpty()) {
+            if (items.isEmpty()) {
                 return;
             }
 
@@ -518,28 +534,25 @@ public final class OptionsPopup extends GluePopup {
             this.addTextControl(ScrControlType.LTEXT, label, this.left, this.top, this.width, ROW_HEIGHT);
             this.top += ROW_HEIGHT + SLIDER_LABEL_GAP;
 
-            int identifier = OptionsPopup.this.addControl(ScrControlType.COMBOBOX,
-                                                          this.left, this.top,
-                                                          COMBO_BOX_WIDTH, COMBO_BOX_HEIGHT,
-                                                          SMALL_TEXT_FLAG);
+            int id = OptionsPopup.this.addControl(ScrControlType.COMBOBOX, this.left, this.top, COMBO_BOX_WIDTH, COMBO_BOX_HEIGHT, SMALL_TEXT_FLAG);
 
-            OptionsPopup.this.tabs.put(identifier, this.tab);
-            OptionsPopup.this.comboBoxItems.put(identifier, items);
-            OptionsPopup.this.options.put(identifier, new Option(this.tab, key, values.get(defaultIndex), 0, 1, NO_CONTROL, values));
+            OptionsPopup.this.tabs.put(id, this.tab);
+            OptionsPopup.this.comboBoxItems.put(id, items);
+            OptionsPopup.this.options.put(id, new Option(this.tab, key, values.get(defaultIndex), 0, 1, NO_CONTROL, values));
             this.top += COMBO_BOX_HEIGHT + ROW_GAP;
         }
     }
 
-    private static @NotNull DialogControl createControl(@NotNull ScrControlType type,
-                                                        int identifier,
-                                                        int left, int top,
-                                                        int width, int height,
-                                                        @NotNull String @NotNull ... flags) {
+    private static @NotNull ControlDefinition createControl(@NotNull ScrControlType type,
+                                                            int id,
+                                                            int left, int top,
+                                                            int width, int height,
+                                                            @NotNull String @NotNull ... flags) {
         Set<String> names = new HashSet<>(List.of(flags));
 
         names.add(VISIBLE_FLAG);
 
-        return ScrDialogControlUtils.createControl(type, identifier, left, top, width, height, names, NO_CONTENT, List.of());
+        return ScrDialogControlUtils.createControl(ScrControlKinds.of(type), id, left, top, width, height, names, NO_CONTENT, List.of());
     }
 
     private static @NotNull String createNonDigits() {
@@ -554,12 +567,54 @@ public final class OptionsPopup extends GluePopup {
         return refused.toString();
     }
 
-    private final @NotNull List<DialogControl> builtControls;
+    /**
+     * Converts an option's value into the page's form: the check boxes of the vertical sync, the HD graphics and the remastered audio show
+     * whether the value is the checked one; the other values are shown as they are.
+     *
+     * @param key   the key of the option
+     * @param value the option's value, or {@code null} for none
+     * @return the value in the page's form, or {@code null} for none
+     */
+    private static @Nullable Object toPageValue(@NotNull SettingKey<?> key, @Nullable Object value) {
+        if (value == null) {
+            return null;
+        }
+
+        if (key.equals(EngineSettings.VSYNC)) {
+            return !VSYNC_OFF.equals(value);
+        }
+
+        if (key.equals(ScrOptions.RENDERER)) {
+            return value != GraphicsChoice.SD;
+        }
+
+        if (key.equals(ScrOptions.AUDIO_SET)) {
+            return value == SoundPathResolver.AudioSet.REMASTERED;
+        }
+
+        return value;
+    }
+
+    /**
+     * Keeps a value of the page that has the option's own form.
+     *
+     * @param <T>      the Java type of the value
+     * @param settings the menu choices of the run
+     * @param key      the key of the option
+     * @param value    the value
+     */
+    private static <T> void storeValue(@NotNull GlueSettings settings, @NotNull SettingKey<T> key, @NotNull Object value) {
+        settings.setOption(key, key.getValueType().cast(value));
+    }
+
+    private final @NotNull List<ControlDefinition> builtControls;
     private final @NotNull Map<Integer, String> labels;
     private final @NotNull Map<Integer, Tab> tabs;
     private final @NotNull Map<Integer, Option> options;
     private final @NotNull Map<Integer, List<String>> comboBoxItems;
     private final @NotNull Map<Integer, Integer> valueTexts;
+    private int nextId;
+
     private final @NotNull Map<Integer, Slider> sliders;
     private final @NotNull Map<Integer, ComboBox> comboBoxes;
     /**
@@ -568,7 +623,6 @@ public final class OptionsPopup extends GluePopup {
     private final @NotNull Map<Integer, ScrControl> boundControls;
 
     private final @NotNull Set<Tab> shownTabs;
-    private int nextIdentifier;
     private @NotNull Tab tab;
 
     /**
@@ -585,13 +639,14 @@ public final class OptionsPopup extends GluePopup {
         this.options       = new HashMap<>();
         this.comboBoxItems = new HashMap<>();
         this.valueTexts    = new HashMap<>();
+        this.nextId        = FIRST_OPTION;
+
         this.sliders       = new HashMap<>();
         this.comboBoxes    = new HashMap<>();
         this.boundControls = new HashMap<>();
 
-        this.shownTabs      = EnumSet.noneOf(Tab.class);
-        this.nextIdentifier = FIRST_OPTION;
-        this.tab            = Tab.SPEED;
+        this.shownTabs = EnumSet.noneOf(Tab.class);
+        this.tab       = Tab.SPEED;
     }
 
     /**
@@ -599,39 +654,75 @@ public final class OptionsPopup extends GluePopup {
      * @return the option's current value in the page's form
      */
     private @NotNull Object getValue(@NotNull Option option) {
-        Object stored = this.getContext().getSettings().getOption(option.key);
+        GlueSettings settings = this.getContext().getSettings();
+        SettingKey<?> key = option.key;
 
-        if (stored == null) {
-            return option.defaultValue;
+        if (key == null) {
+            return settings.getLatency();
         }
 
-        return switch (option.key) {
-            case VSYNC_KEY -> !VSYNC_OFF.equals(stored);
-            case RENDERER_KEY -> !CLASSIC_RENDERER.equals(stored);
-            case AUDIO_SET_KEY -> REMASTERED_AUDIO_SET.equals(stored);
-            default -> stored;
-        };
+        Object value = toPageValue(key, settings.findOption(key));
+
+        return value == null ? option.defaultValue : value;
     }
 
-    private boolean isEditControl(int identifier) {
-        DialogControl control = ScrDialogControlUtils.findControl(this.getDialog(), identifier);
+    /**
+     * Returns the default value of an option in the page's form: the default of the option's definition, the pointer's default speed for the
+     * mouse sensitivity, which follows the system until one is chosen, and the low latency for the Network tab's latency.
+     *
+     * @param key the key of the option, or {@code null} for the Network tab's latency
+     * @return the default value
+     * @throws IllegalArgumentException if the option has no default
+     */
+    private @NotNull Object getDefaultValue(@Nullable SettingKey<?> key) {
+        if (key == null) {
+            return LOW_LATENCY;
+        }
+
+        if (key.equals(ScrOptions.MOUSE_SENSITIVITY)) {
+            return PointerSpeed.DEFAULT_SENSITIVITY;
+        }
+
+        Object value = toPageValue(key, this.getContext().getSettings().getDefinition(key).getDefaultValue());
+
+        if (value == null) {
+            throw Exceptions.newIllegalArgumentException("The option {0} has no default.", key);
+        }
+
+        return value;
+    }
+
+    /**
+     * @param key the key of an integer option
+     * @return the option's definition, which gives its range
+     * @throws IllegalArgumentException if the option is not an integer option
+     */
+    private @NotNull IntegerSetting getIntegerDefinition(@NotNull SettingKey<Integer> key) {
+        if (!(this.getContext().getSettings().getDefinition(key) instanceof IntegerSetting definition)) {
+            throw Exceptions.newIllegalArgumentException("The option {0} is not an integer option.", key);
+        }
+
+        return definition;
+    }
+
+    private boolean isEditControl(int id) {
+        ControlDefinition control = ScrDialogControlUtils.findControl(this.getDialog(), id);
 
         return control != null && ScrDialogControlUtils.getType(control) == ScrControlType.EDITTEXT;
     }
 
-    private boolean isRadioControl(int identifier) {
-        DialogControl control = ScrDialogControlUtils.findControl(this.getDialog(), identifier);
+    private boolean isRadioControl(int id) {
+        ControlDefinition control = ScrDialogControlUtils.findControl(this.getDialog(), id);
 
         return control != null && ScrDialogControlUtils.getType(control) == ScrControlType.RADIOBUTTON;
     }
 
-
     private int addControl(@NotNull ScrControlType type, int left, int top, int width, int height, @NotNull String @NotNull ... flags) {
-        int identifier = this.nextIdentifier++;
+        int id = this.nextId++;
 
-        this.builtControls.add(createControl(type, identifier, left, top, width, height, flags));
+        this.builtControls.add(createControl(type, id, left, top, width, height, flags));
 
-        return identifier;
+        return id;
     }
 
     /**
@@ -647,7 +738,7 @@ public final class OptionsPopup extends GluePopup {
     @Override
     protected @NotNull DialogDefinition loadDialog(@NotNull GlueContext glueContext) throws IOException {
         DialogDefinition loaded = super.loadDialog(glueContext);
-        List<DialogControl> controls = new ArrayList<>();
+        List<ControlDefinition> controls = new ArrayList<>();
 
         controls.add(createControl(ScrControlType.CTEXT, TITLE, PANEL_LEFT, TITLE_TOP, PANEL_WIDTH, TITLE_HEIGHT, BIG_TEXT_FLAG));
         this.buildPage(glueContext);
@@ -690,34 +781,22 @@ public final class OptionsPopup extends GluePopup {
         Column speed = new Column(Tab.SPEED, CONTENT_LEFT, HALF_WIDTH);
         Column speedRight = new Column(Tab.SPEED, CONTENT_LEFT + HALF_WIDTH + COLUMN_GAP, HALF_WIDTH);
 
-        speed.addSliderControl(PREFIX + "speed_label_gameSpeed", GAME_SPEED_KEY, 0, GameSpeed.FASTEST, 1, DEFAULT_GAME_SPEED, NO_CONTROL, SLOW, FAST);
+        speed.addSliderControl(PREFIX + "speed_label_gameSpeed", ScrOptions.GAME_SPEED, 1, NO_CONTROL, SLOW, FAST);
         // Keyboard and pointer-edge scroll speeds select rows in the shared scroll step table.
-        speed.addSliderControl(PREFIX + "speed_label_keyScroll",
-                               "input.keyScroll",
-                               0, InterfaceSettings.MAXIMUM_SCROLL_SPEED,
-                               1,
-                               InterfaceSettings.DEFAULT_SCROLL_SPEED,
-                               NO_CONTROL,
-                               SLOW, FAST);
-        speed.addSliderControl(PREFIX + "speed_label_mouseScroll",
-                               "input.mouseScroll",
-                               0, InterfaceSettings.MAXIMUM_SCROLL_SPEED,
-                               1,
-                               InterfaceSettings.DEFAULT_SCROLL_SPEED,
-                               NO_CONTROL,
-                               SLOW, FAST);
+        speed.addSliderControl(PREFIX + "speed_label_keyScroll", ScrOptions.KEY_SCROLL, 1, NO_CONTROL, SLOW, FAST);
+        speed.addSliderControl(PREFIX + "speed_label_mouseScroll", ScrOptions.MOUSE_SCROLL, 1, NO_CONTROL, SLOW, FAST);
+
         // The right column controls pointer sensitivity, scaling, hardware rendering and confinement.
         speedRight.addCheckedSlider(PREFIX + "speed_label_mouseSensitivity",
-                                    "input.useMouseSensitivity", true,
-                                    "input.mouseSensitivity",
-                                    0, InterfaceSettings.MAXIMUM_MOUSE_SENSITIVITY,
+                                    ScrOptions.MOUSE_SENSITIVITY_ENABLED,
+                                    ScrOptions.MOUSE_SENSITIVITY,
                                     MOUSE_SENSITIVITY_STEP,
-                                    PointerSpeed.DEFAULT_SENSITIVITY,
                                     SLOW, FAST);
         speedRight.beginSection();
-        speedRight.addCheckBox(PREFIX + "speed_label_mouseScaling", "input.mouseScaling", false);
-        speedRight.addCheckBox("optionsPanel_speed_hardwareCursor_label", "input.hardwareCursor", true);
-        speedRight.addCheckBox("optionsPanel_speed_mouseConfine_label", "input.mouseConfine", true);
+        speedRight.addCheckBox(PREFIX + "speed_label_mouseScaling", ScrOptions.MOUSE_SCALING);
+        speedRight.addCheckBox("optionsPanel_speed_hardwareCursor_label", ScrOptions.HARDWARE_CURSOR);
+        speedRight.addCheckBox("optionsPanel_speed_mouseConfine_label", ScrOptions.MOUSE_CONFINE);
+
         this.finishColumn(speed);
         this.finishColumn(speedRight);
 
@@ -725,148 +804,140 @@ public final class OptionsPopup extends GluePopup {
         Column sound = new Column(Tab.SOUND, CONTENT_LEFT, HALF_WIDTH);
         Column soundChecks = new Column(Tab.SOUND, CONTENT_LEFT + HALF_WIDTH + COLUMN_GAP, HALF_WIDTH);
 
-        sound.addCheckedSlider(PREFIX + "sound_label_musicVolume",
-                               "audio.musicEnabled", true,
-                               "audio.musicVolume",
-                               0, SoundSettings.MAXIMUM_VOLUME,
-                               VOLUME_STEP,
-                               SoundSettings.DEFAULT_MUSIC_VOLUME,
-                               MINIMUM, MAXIMUM);
+        sound.addCheckedSlider(PREFIX + "sound_label_musicVolume", ScrOptions.MUSIC_ENABLED, ScrOptions.MUSIC_VOLUME, VOLUME_STEP, MINIMUM, MAXIMUM);
         sound.addCheckedSlider(PREFIX + "sound_label_digitalVolume",
-                               "audio.sfxEnabled", true,
-                               "audio.sfxVolume",
-                               0, SoundSettings.MAXIMUM_VOLUME,
+                               ScrOptions.SOUND_EFFECTS_ENABLED,
+                               ScrOptions.SOUND_EFFECTS_VOLUME,
                                VOLUME_STEP,
-                               SoundSettings.DEFAULT_SOUND_EFFECTS_VOLUME,
                                MINIMUM, MAXIMUM);
-        soundChecks.addCheckBox(PREFIX + "sound_label_unitSpeech", "audio.unitSpeech", true);
-        soundChecks.addCheckBox(PREFIX + "sound_label_unitAck", "audio.unitAcknowledgments", true);
-        soundChecks.addCheckBox(PREFIX + "sound_label_soundPlaysInBackground", "audio.soundInBackground", true);
-        soundChecks.addCheckBox(PREFIX + "sound_label_buildingSounds", "audio.buildingSounds", true);
-        soundChecks.addCheckBox(PREFIX + "sound_label_gameSubtitles", "audio.gameSubtitles", true);
-        soundChecks.addCheckBox(PREFIX + "sound_label_cinematicSubtitles", "audio.cinematicSubtitles", true);
-        soundChecks.addCheckBox(PREFIX + "sound_label_originalUnitVO", "audio.originalUnitVoices", false);
-        soundChecks.addCheckBox(PREFIX + "sound_label_originalCampaignVO", "audio.originalCampaign", false);
+
+        soundChecks.addCheckBox(PREFIX + "sound_label_unitSpeech", ScrOptions.UNIT_SPEECH);
+        soundChecks.addCheckBox(PREFIX + "sound_label_unitAck", ScrOptions.UNIT_ACKNOWLEDGMENTS);
+        soundChecks.addCheckBox(PREFIX + "sound_label_soundPlaysInBackground", ScrOptions.SOUND_IN_BACKGROUND);
+        soundChecks.addCheckBox(PREFIX + "sound_label_buildingSounds", ScrOptions.BUILDING_SOUNDS);
+        soundChecks.addCheckBox(PREFIX + "sound_label_gameSubtitles", ScrOptions.GAME_SUBTITLES);
+        soundChecks.addCheckBox(PREFIX + "sound_label_cinematicSubtitles", ScrOptions.CINEMATIC_SUBTITLES);
+        soundChecks.addCheckBox(PREFIX + "sound_label_originalUnitVO", ScrOptions.ORIGINAL_UNIT_VOICES);
+        soundChecks.addCheckBox(PREFIX + "sound_label_originalCampaignVO", ScrOptions.ORIGINAL_CAMPAIGN);
         // The client's audio set, labeled with the remastered audio string of the text table.
-        soundChecks.addCheckBox(PREFIX + "sound_label_remasteredAudio", AUDIO_SET_KEY, true);
+        soundChecks.addCheckBox(PREFIX + "sound_label_remasteredAudio", ScrOptions.AUDIO_SET);
+
         this.finishColumn(sound);
         this.finishColumn(soundChecks);
 
         Column video = new Column(Tab.VIDEO, CONTENT_LEFT, HALF_WIDTH);
         Column videoChecks = new Column(Tab.VIDEO, CONTENT_LEFT + HALF_WIDTH + COLUMN_GAP, HALF_WIDTH);
 
-        // Display mode values follow GraphicsSettings and default to windowed fullscreen.
+        // The display modes are the engine setting's choices, in the order of GraphicsSettings; the page's default is windowed fullscreen.
         video.addComboBoxControl(PREFIX + "video_label_windowMode",
-                                 "graphics.windowMode",
+                                 EngineSettings.WINDOW_MODE,
                                  List.of(PREFIX + "video_label_windowMode_windowed",
                                          PREFIX + "video_label_windowMode_windowedFullscreen",
                                          PREFIX + "video_label_windowMode_fullscreen"),
-                                 List.of(GraphicsSettings.WINDOWED, GraphicsSettings.WINDOWED_FULLSCREEN, GraphicsSettings.FULLSCREEN),
+                                 List.copyOf(EngineSettings.WINDOW_MODE_OPTIONS),
                                  GraphicsSettings.WINDOWED_FULLSCREEN);
+        // The page's frame rate slider covers part of the option's range.
         video.addCheckedSlider(PREFIX + "video_label_fpsCap",
-                               FRAME_RATE_LIMIT_ENABLED_KEY, false,
-                               "graphics.fpsLimit",
+                               ScrOptions.FRAME_RATE_LIMIT_ENABLED,
+                               ScrOptions.FRAME_RATE_LIMIT,
                                MINIMUM_FRAME_RATE_LIMIT, MAXIMUM_FRAME_RATE_LIMIT,
                                1,
-                               GraphicsSettings.DEFAULT_FRAME_RATE_LIMIT,
-                               MINIMUM_FRAME_RATE_CAPTION, MAXIMUM_FRAME_RATE_CAPTION);
-        video.addSliderControl(PREFIX + "video_label_gamma",
-                               "graphics.gamma",
-                               GraphicsSettings.MINIMUM_GAMMA, GraphicsSettings.MAXIMUM_GAMMA,
-                               1,
-                               GraphicsSettings.DEFAULT_GAMMA,
-                               NO_CONTROL,
-                               MINIMUM, MAXIMUM);
-        // The classic graphics filter selects one of four modes, with mode one as the default.
+                               Integer.toString(MINIMUM_FRAME_RATE_LIMIT), Integer.toString(MAXIMUM_FRAME_RATE_LIMIT));
+        video.addSliderControl(PREFIX + "video_label_gamma", ScrOptions.GAMMA, 1, NO_CONTROL, MINIMUM, MAXIMUM);
+        // The SD graphics filter selects one of its modes, from sharp to filtered.
         video.addSliderControl("optionsPanel_video_Filtering_label",
-                               "graphics.sdFilterMode",
-                               0, MAXIMUM_SD_FILTER_MODE,
+                               ScrOptions.SD_FILTER_MODE,
                                1,
-                               DEFAULT_SD_FILTER_MODE,
                                NO_CONTROL,
                                "optionsPanel_video_Sharp_label", "optionsPanel_video_Filtered_label");
-        videoChecks.addCheckBox(PREFIX + "video_label_vsync", VSYNC_KEY, false);
-        videoChecks.addCheckBox(PREFIX + "video_label_hd", RENDERER_KEY, true);
-        videoChecks.addCheckBox(PREFIX + "video_label_environmentEffects", "graphics.environmentEffects", true);
-        videoChecks.addCheckBox(PREFIX + "video_label_realTimeLighting", HD_LIGHTING_KEY, true);
-        videoChecks.addCheckBox(PREFIX + "video_label_smoothAnimations", "graphics.smoothTurning", true);
-        videoChecks.addCheckBox(PREFIX + "video_label_shadowStacking", "graphics.shadowStacking", true);
+
+        videoChecks.addCheckBox(PREFIX + "video_label_vsync", EngineSettings.VSYNC);
+        videoChecks.addCheckBox(PREFIX + "video_label_hd", ScrOptions.RENDERER);
+        videoChecks.addCheckBox(PREFIX + "video_label_environmentEffects", ScrOptions.ENVIRONMENT_EFFECTS);
+        videoChecks.addCheckBox(PREFIX + "video_label_realTimeLighting", ScrOptions.HD_LIGHTING);
+        videoChecks.addCheckBox(PREFIX + "video_label_smoothAnimations", ScrOptions.SMOOTH_TURNING);
+        videoChecks.addCheckBox(PREFIX + "video_label_shadowStacking", ScrOptions.SHADOW_STACKING);
         // The aspect-ratio option controls pillarboxing.
-        videoChecks.addCheckBox(PREFIX + "video_label_aspect_ratio_letterbox", ClientSettings.ORIGINAL_ASPECT_RATIO_KEY, false);
+        videoChecks.addCheckBox(PREFIX + "video_label_aspect_ratio_letterbox", ScrOptions.ORIGINAL_ASPECT_RATIO);
+
         this.finishColumn(video);
         this.finishColumn(videoChecks);
 
-        // Network latency presents the available low, high and extra-high settings.
+        // Network latency presents the available low, high and extra-high settings while a game runs.
         Column network = new Column(Tab.NETWORK, CONTENT_LEFT, CONTENT_WIDTH);
 
-        if (network.hasOption(LATENCY_KEY)) {
+        if (glueContext.getSettings().getLatency() >= 0) {
             network.addDescription(PREFIX + "network_description");
             network.addRadioGroup(PREFIX + "network_subtitle_defaultLatency",
-                                  LATENCY_KEY,
+                                  null,
                                   List.of(PREFIX + "network_label_lowLat", PREFIX + "network_label_highLat", PREFIX + "network_label_extraHighLat"),
-                                  List.of(LOW_LATENCY, HIGH_LATENCY, EXTRA_HIGH_LATENCY),
-                                  LOW_LATENCY);
+                                  List.of(LOW_LATENCY, HIGH_LATENCY, EXTRA_HIGH_LATENCY));
         }
 
         this.finishColumn(network);
 
         Column game = new Column(Tab.GAME, CONTENT_LEFT, HALF_WIDTH);
         Column gameRight = new Column(Tab.GAME, CONTENT_LEFT + HALF_WIDTH + COLUMN_GAP, HALF_WIDTH);
-        List<String> localeNames = new ArrayList<>();
-        List<Object> locales = new ArrayList<>();
 
-        for (String locale : LOCALES) {
-            if (!glueContext.getCanvas().getStorage().hasFile(LOCALE_FOLDER + locale + LOCALE_TEXT_FILE)) {
-                continue;
-            }
-
-            localeNames.add(LANGUAGE_TEXT_PREFIX + locale);
-            locales.add(locale);
-        }
-
-        int currentLocale = Math.max(0, locales.indexOf(glueContext.getCanvas().getLocale()));
-
-        // The gameplay column contains timer, color, portrait and console-position settings.
-        game.addCheckBox(PREFIX + "game_label_gameTimer", "game.gameTimer", false);
-        game.addCheckBox(PREFIX + "game_label_colorCycling", "game.colorCycling", true);
+        // The gameplay column contains timer, colour, portrait and console-position settings.
+        game.addCheckBox(PREFIX + "game_label_gameTimer", ScrOptions.GAME_TIMER);
+        game.addCheckBox(PREFIX + "game_label_colorCycling", ScrOptions.COLOR_CYCLING);
         game.addRadioGroup(PREFIX + "game_label_portraits",
-                           "game.unitPortraits",
+                           ScrOptions.UNIT_PORTRAITS,
                            List.of(PREFIX + "game_label_unitPortraits_animated",
                                    PREFIX + "game_label_unitPortraits_still",
                                    PREFIX + "game_label_unitPortraits_disable"),
-                           List.of(InterfaceSettings.ANIMATED_PORTRAITS, InterfaceSettings.STILL_PORTRAITS, InterfaceSettings.NO_PORTRAITS),
-                           InterfaceSettings.ANIMATED_PORTRAITS);
+                           List.of(InterfaceSettings.ANIMATED_PORTRAITS, InterfaceSettings.STILL_PORTRAITS, InterfaceSettings.NO_PORTRAITS));
         game.addRadioGroup(PREFIX + "game_label_consolePosition",
-                           "game.consoleSplit",
+                           ScrOptions.CONSOLE_SPLIT,
                            List.of(PREFIX + "game_label_consolePosition_leftCorner", PREFIX + "game_label_consolePosition_standard"),
-                           List.of(true, false),
-                           true);
-        // The right column: Language and its description, then Actions Per Minute Tracking (the console APM and its alert, ApmAlert).
-        gameRight.addComboBoxControl(PREFIX + "game_label_textLanguage", LOCALE_KEY, localeNames, locales, currentLocale);
+                           List.of(true, false));
+
+        // The right column: the text language and its description, then the actions per minute options.
+        if (glueContext.getSettings().hasOption(ScrMod.LOCALE_KEY)) {
+            List<String> localeNames = new ArrayList<>();
+            List<Object> locales = new ArrayList<>();
+
+            for (String locale : LOCALES) {
+                if (!glueContext.getCanvas().getResources().containsFile(LOCALE_FOLDER + locale + LOCALE_TEXT_FILE)) {
+                    continue;
+                }
+
+                localeNames.add(LANGUAGE_TEXT_PREFIX + locale);
+                locales.add(locale);
+            }
+
+            // The default is the language the menus run with, which a chosen language whose texts are not installed also shows.
+            int currentLocale = Math.max(0, locales.indexOf(glueContext.getCanvas().getLocale()));
+
+            gameRight.addComboBoxControl(PREFIX + "game_label_textLanguage", ScrMod.LOCALE_KEY, localeNames, locales, currentLocale);
+        }
 
         if (!gameRight.empty) {
             gameRight.addDescription(PREFIX + "game_language_description");
         }
 
         gameRight.beginSection();
-        gameRight.addCheckBox(PREFIX + "game_label_apm", "game.showApm", false);
+        gameRight.addCheckBox(PREFIX + "game_label_apm", ScrOptions.SHOW_ACTIONS_PER_MINUTE);
 
         int alertRowTop = gameRight.top;
-        int apmAlert = gameRight.addCheckBox(PREFIX + "game_label_epm", "game.apmAlert", false, NO_CONTROL, 0, NUMBER_WIDTH + NUMBER_GAP);
+        int apmAlert = gameRight.addCheckBox(PREFIX + "game_label_epm", ScrOptions.ACTIONS_PER_MINUTE_ALERT,
+                                             NO_CONTROL, 0, NUMBER_WIDTH + NUMBER_GAP);
+        int thresholdControl = this.addControl(ScrControlType.EDITTEXT,
+                                               gameRight.left + gameRight.width - NUMBER_WIDTH, alertRowTop,
+                                               NUMBER_WIDTH, ROW_HEIGHT,
+                                               SMALL_TEXT_FLAG);
 
-        if (apmAlert != NO_CONTROL && gameRight.hasOption(APM_ALERT_THRESHOLD_KEY)) {
-            int thresholdControl = this.addControl(ScrControlType.EDITTEXT,
-                                                   gameRight.left + gameRight.width - NUMBER_WIDTH, alertRowTop,
-                                                   NUMBER_WIDTH, ROW_HEIGHT,
-                                                   SMALL_TEXT_FLAG);
+        this.tabs.put(thresholdControl, gameRight.tab);
+        this.options.put(thresholdControl,
+                         new Option(gameRight.tab, ScrOptions.ACTIONS_PER_MINUTE_ALERT_THRESHOLD,
+                                    this.getDefaultValue(ScrOptions.ACTIONS_PER_MINUTE_ALERT_THRESHOLD),
+                                    0, 1, apmAlert,
+                                    List.of()));
 
-            this.tabs.put(thresholdControl, gameRight.tab);
-            this.options.put(thresholdControl,
-                             new Option(gameRight.tab, APM_ALERT_THRESHOLD_KEY, ApmAlert.DEFAULT_THRESHOLD, 0, 1, apmAlert, List.of()));
-        }
+        gameRight.addCheckBox(PREFIX + "game_label_colorText", ScrOptions.ACTIONS_PER_MINUTE_ALERT_COLOR, apmAlert, SUB_OPTION_INDENT, 0);
+        gameRight.addCheckBox(PREFIX + "game_label_playSound", ScrOptions.ACTIONS_PER_MINUTE_ALERT_SOUND, apmAlert, SUB_OPTION_INDENT, 0);
 
-        gameRight.addCheckBox(PREFIX + "game_label_colorText", "game.apmAlertColor", false, apmAlert, SUB_OPTION_INDENT, 0);
-        gameRight.addCheckBox(PREFIX + "game_label_playSound", "game.apmAlertSound", false, apmAlert, SUB_OPTION_INDENT, 0);
         this.finishColumn(game);
         this.finishColumn(gameRight);
     }
@@ -908,32 +979,32 @@ public final class OptionsPopup extends GluePopup {
         }
 
         for (Map.Entry<Integer, Option> entry : this.options.entrySet()) {
-            int identifier = entry.getKey();
+            int id = entry.getKey();
             Option option = entry.getValue();
-            DialogControl control = ScrDialogControlUtils.findControl(this.getDialog(), identifier);
+            ControlDefinition control = ScrDialogControlUtils.findControl(this.getDialog(), id);
 
             if (control == null) {
                 throw Exceptions.newNullPointerException();
             }
 
             if (ScrDialogControlUtils.getType(control) == ScrControlType.SCROLLBAR) {
-                Slider slider = this.addSlider(identifier);
+                Slider slider = this.addSlider(id);
 
                 slider.setRange(0, (Integer) option.values.getFirst());
-                this.sliders.put(identifier, slider);
+                this.sliders.put(id, slider);
             } else if (ScrDialogControlUtils.getType(control) == ScrControlType.EDITTEXT) {
                 // The number box takes text only once clicked (onPointerPressed).
-                this.setEditText(identifier, String.valueOf(this.getValue(option)), NUMBER_DIGITS, NON_DIGITS);
+                this.setEditText(id, String.valueOf(this.getValue(option)), NUMBER_DIGITS, NON_DIGITS);
                 this.setFocusedEdit(null);
             } else if (ScrDialogControlUtils.getType(control) == ScrControlType.COMBOBOX) {
-                ComboBox comboBox = this.addComboBox(identifier);
-                List<String> items = this.comboBoxItems.getOrDefault(identifier, List.of());
+                ComboBox comboBox = this.addComboBox(id);
+                List<String> items = this.comboBoxItems.getOrDefault(id, List.of());
 
                 for (int index = 0; index < items.size(); index++) {
                     comboBox.addItem(strings.get(items.get(index)), index);
                 }
 
-                this.comboBoxes.put(identifier, comboBox);
+                this.comboBoxes.put(id, comboBox);
             }
         }
 
@@ -941,13 +1012,13 @@ public final class OptionsPopup extends GluePopup {
         this.bindTableControls();
 
         for (Map.Entry<Integer, Option> entry : this.options.entrySet()) {
-            int identifier = entry.getKey();
+            int id = entry.getKey();
             Option option = entry.getValue();
 
-            if (this.isRadioControl(identifier)) {
-                this.getBoundControl(identifier).setChecked(option.values.getFirst().equals(this.getValue(option)));
-            } else if (!this.isEditControl(identifier)) {
-                this.showValue(identifier, this.getValue(option));
+            if (this.isRadioControl(id)) {
+                this.getBoundControl(id).setChecked(option.values.getFirst().equals(this.getValue(option)));
+            } else if (!this.isEditControl(id)) {
+                this.showValue(id, this.getValue(option));
             }
         }
 
@@ -960,16 +1031,16 @@ public final class OptionsPopup extends GluePopup {
     private void bindTableControls() {
         this.boundControls.clear();
 
-        for (Integer identifier : this.options.keySet()) {
-            this.boundControls.put(identifier, this.bindControl(identifier));
+        for (Integer id : this.options.keySet()) {
+            this.boundControls.put(id, this.bindControl(id));
         }
 
-        for (Integer identifier : this.tabs.keySet()) {
-            this.boundControls.put(identifier, this.bindControl(identifier));
+        for (Integer id : this.tabs.keySet()) {
+            this.boundControls.put(id, this.bindControl(id));
         }
 
-        for (Integer identifier : this.valueTexts.values()) {
-            this.boundControls.put(identifier, this.bindControl(identifier));
+        for (Integer id : this.valueTexts.values()) {
+            this.boundControls.put(id, this.bindControl(id));
         }
 
         for (Tab each : this.shownTabs) {
@@ -978,54 +1049,56 @@ public final class OptionsPopup extends GluePopup {
     }
 
     /**
-     * @param identifier a control id of the option table
+     * @param id a control id of the option table
      * @return the control bound at open
      * @throws IllegalStateException if the screen is not open or the id is not one of the table's
      */
-    private @NotNull ScrControl getBoundControl(int identifier) {
-        return requireBound(this.boundControls.get(identifier));
+    private @NotNull ScrControl getBoundControl(int id) {
+        return requireBound(this.boundControls.get(id));
     }
 
     /**
-     * Shows a value on its control.
+     * Shows a value on its control; a combo box shows its option's default for a value it does not offer.
      *
-     * @param identifier the control id
-     * @param value      the value in the page's form
+     * @param id    the control id
+     * @param value the value in the page's form
      */
-    private void showValue(int identifier, @NotNull Object value) {
-        Option option = this.options.get(identifier);
-        Slider slider = this.sliders.get(identifier);
-        ComboBox comboBox = this.comboBoxes.get(identifier);
+    private void showValue(int id, @NotNull Object value) {
+        Option option = this.options.get(id);
+        Slider slider = this.sliders.get(id);
+        ComboBox comboBox = this.comboBoxes.get(id);
 
-        if (this.isEditControl(identifier)) {
-            this.setEditText(identifier, String.valueOf(value), NUMBER_DIGITS, NON_DIGITS);
+        if (this.isEditControl(id)) {
+            this.setEditText(id, String.valueOf(value), NUMBER_DIGITS, NON_DIGITS);
             this.setFocusedEdit(null);
-        } else if (this.isRadioControl(identifier)) {
+        } else if (this.isRadioControl(id)) {
             // Every button of the group shows whether it holds the value.
             for (Map.Entry<Integer, Option> entry : this.options.entrySet()) {
-                if (entry.getValue().key.equals(option.key) && this.isRadioControl(entry.getKey())) {
+                if (Objects.equals(entry.getValue().key, option.key) && this.isRadioControl(entry.getKey())) {
                     this.getBoundControl(entry.getKey()).setChecked(entry.getValue().values.getFirst().equals(value));
                 }
             }
         } else if (slider != null && value instanceof Integer number) {
             slider.setValue((number - option.minimum) / option.step);
-            this.showSliderValue(identifier);
+            this.showSliderValue(id);
         } else if (comboBox != null) {
-            comboBox.select(option.values.indexOf(value));
+            int index = option.values.indexOf(value);
+
+            comboBox.select(index >= 0 ? index : option.values.indexOf(option.defaultValue));
         } else if (value instanceof Boolean checked) {
-            this.getBoundControl(identifier).setChecked(checked);
+            this.getBoundControl(id).setChecked(checked);
         }
     }
 
     /**
      * Writes a slider's value above its track end: the speed name for Game Speed, the number otherwise.
      *
-     * @param identifier the slider's control id
+     * @param id the slider's control id
      */
-    private void showSliderValue(int identifier) {
-        Option option = this.options.get(identifier);
-        Slider slider = this.sliders.get(identifier);
-        Integer valueText = this.valueTexts.get(identifier);
+    private void showSliderValue(int id) {
+        Option option = this.options.get(id);
+        Slider slider = this.sliders.get(id);
+        Integer valueText = this.valueTexts.get(id);
 
         if (option == null || slider == null || valueText == null) {
             return;
@@ -1033,29 +1106,35 @@ public final class OptionsPopup extends GluePopup {
 
         int value = option.minimum + slider.getValue() * option.step;
 
-        this.getBoundControl(valueText).setReplacedText(option.key.equals(GAME_SPEED_KEY)
+        this.getBoundControl(valueText).setReplacedText(ScrOptions.GAME_SPEED.equals(option.key)
                                                         ? this.getContext().getGluText().get(GluText.GAME_SPEED_KEYS.get(value))
                                                         : Integer.toString(value));
     }
 
     /**
-     * Stores a changed value under the option's key.
+     * Keeps a changed value under the option's key. The check boxes keep their option's form: the vertical sync box on or off, the HD graphics box
+     * SD or HD graphics and the remastered audio box the remastered or the classic audio set.
      *
      * @param option the option
      * @param value  the value in the page's form
      */
     private void storeOptionValue(@NotNull Option option, @NotNull Object value) {
         GlueSettings settings = this.getContext().getSettings();
-        Object stored = switch (option.key) {
-            case VSYNC_KEY -> (Boolean) value ? VSYNC_ON : VSYNC_OFF;
-            case RENDERER_KEY -> (Boolean) value
-                                 ? HD2_RENDERER.equals(settings.getOption(option.key)) ? HD2_RENDERER : HD_RENDERER
-                                 : CLASSIC_RENDERER;
-            case AUDIO_SET_KEY -> (Boolean) value ? REMASTERED_AUDIO_SET : CLASSIC_AUDIO_SET;
-            default -> value;
-        };
+        SettingKey<?> key = option.key;
 
-        settings.setOption(option.key, stored);
+        if (key == null) {
+            settings.setLatency((Integer) value);
+        } else if (key.equals(EngineSettings.VSYNC)) {
+            settings.setOption(EngineSettings.VSYNC, (Boolean) value ? VSYNC_ON : VSYNC_OFF);
+        } else if (key.equals(ScrOptions.RENDERER)) {
+            settings.setOption(ScrOptions.RENDERER, (Boolean) value ? GraphicsChoice.HD : GraphicsChoice.SD);
+        } else if (key.equals(ScrOptions.AUDIO_SET)) {
+            SoundPathResolver.AudioSet audioSet = (Boolean) value ? SoundPathResolver.AudioSet.REMASTERED : SoundPathResolver.AudioSet.CLASSIC;
+
+            settings.setOption(ScrOptions.AUDIO_SET, audioSet);
+        } else {
+            storeValue(settings, key, value);
+        }
     }
 
     /**
@@ -1083,7 +1162,7 @@ public final class OptionsPopup extends GluePopup {
             // A control is also disabled by the client's state (GlueSettings.isOptionEnabled): Game Speed in a multiplayer
             // game or a replay, Use Mouse Confine in full screen, Gamma outside WindowMode 2.
             boolean enabled = (option.enabledBy == NO_CONTROL || this.getBoundControl(option.enabledBy).isChecked()) &&
-                              this.getContext().getSettings().isOptionEnabled(option.key);
+                              (option.key == null || this.getContext().getSettings().isOptionEnabled(option.key));
 
             this.getBoundControl(entry.getKey()).setEnabled(enabled);
 
@@ -1102,7 +1181,8 @@ public final class OptionsPopup extends GluePopup {
      * divider under the controls.
      *
      * @param canvas the glue canvas
-     * @throws IOException if an image cannot be read
+     * @throws IOException           if an image cannot be read
+     * @throws IllegalStateException if the screen is not open
      */
     @Override
     protected void drawControls(@NotNull GlueCanvas canvas) throws IOException {
@@ -1116,7 +1196,7 @@ public final class OptionsPopup extends GluePopup {
         if (canvas.hasImage(art)) {
             GlueCanvas.Image panel = canvas.getImage(art);
 
-            // The popup art is translucent; the panel is backed so that the screen below does not show through.
+            // Backs the translucent popup art.
             canvas.fillRectangle(left + PANEL_LEFT + GlueCanvas.POPUP_PANEL_BORDER, top + PANEL_TOP + GlueCanvas.POPUP_PANEL_BORDER,
                                  PANEL_WIDTH - BOX_SIDES * GlueCanvas.POPUP_PANEL_BORDER, PANEL_HEIGHT - BOX_SIDES * GlueCanvas.POPUP_PANEL_BORDER,
                                  PANEL_BACKING_COLOR);
@@ -1125,6 +1205,7 @@ public final class OptionsPopup extends GluePopup {
 
         canvas.fillRectangle(left + PANEL_LEFT + MARGIN, top + RULE_TOP, PANEL_WIDTH - BOX_SIDES * MARGIN, RULE_THICKNESS, PANEL_RULE_COLOR);
         canvas.fillRectangle(left + DIVIDER_LEFT, top + BODY_TOP, RULE_THICKNESS, BODY_BOTTOM - BODY_TOP, PANEL_RULE_COLOR);
+
         super.drawControls(canvas);
     }
 
@@ -1137,14 +1218,15 @@ public final class OptionsPopup extends GluePopup {
      * @return {@code true} if the control has {@link #FRAMED_FLAG} or is the shown tab's button, {@code false} otherwise
      */
     @Override
-    protected boolean isFramed(@NotNull DialogControl control) {
+    protected boolean isFramed(@NotNull ControlDefinition control) {
         return super.isFramed(control) || control.getId() == FIRST_TAB + this.tab.ordinal() && this.shownTabs.contains(this.tab);
     }
 
     /**
      * Draws the frame of a framed button or text field ({@link #FRAMED_FLAG}): the bar of a closed drop-down ({@link ComboBox#getSmallTextBarFrame},
      * the hovered bar while the pointer is on an enabled button) over the control's rectangle, its rounded ends at their size and its sides
-     * stretched to the control's height, without a fill: a framed control looks as a drop-down beside it.
+     * stretched to the control's height ({@link GlueCanvas#drawBar(String, int, float, float, float, float, int)}), without a fill: a framed
+     * control looks as a drop-down beside it.
      * <p>
      * The options popup's buttons stand on its popup art (the panel is backed): their frame is the one the art gives its Ok button, stretched
      * over the control's rectangle; nothing when the palette has no popup art.
@@ -1157,7 +1239,7 @@ public final class OptionsPopup extends GluePopup {
      * @throws IOException if the popup art cannot be read
      */
     @Override
-    protected void drawControlFrame(@NotNull GlueCanvas canvas, @NotNull DialogControl control, float left, float top, boolean hovered) throws IOException {
+    protected void drawControlFrame(@NotNull GlueCanvas canvas, @NotNull ControlDefinition control, float left, float top, boolean hovered) throws IOException {
         String art = this.getPaletteFolder() + POPUP_PANEL_IMAGE;
 
         if (canvas.hasImage(art)) {
@@ -1178,7 +1260,7 @@ public final class OptionsPopup extends GluePopup {
      * @throws IllegalStateException if the screen is not open
      */
     @Override
-    protected void drawControl(@NotNull GlueCanvas canvas, @NotNull DialogControl control, float left, float top) throws IOException {
+    protected void drawControl(@NotNull GlueCanvas canvas, @NotNull ControlDefinition control, float left, float top) throws IOException {
         if (ScrDialogControlUtils.getType(control) == ScrControlType.EDITTEXT) {
             this.drawNumberBox(canvas, control, left, top);
 
@@ -1197,7 +1279,7 @@ public final class OptionsPopup extends GluePopup {
      * @param top     its top edge in interface pixels
      * @throws IllegalStateException if the screen is not open
      */
-    private void drawNumberBox(@NotNull GlueCanvas canvas, @NotNull DialogControl control, float left, float top) {
+    private void drawNumberBox(@NotNull GlueCanvas canvas, @NotNull ControlDefinition control, float left, float top) {
         boolean enabled = this.requireDialogState().requireControl(control.getId()).isEnabled();
 
         WebPanelStyleUtils.drawBox(canvas,
@@ -1300,7 +1382,7 @@ public final class OptionsPopup extends GluePopup {
         EditControl focused = null;
 
         for (Map.Entry<Integer, Option> entry : this.options.entrySet()) {
-            DialogControl control = ScrDialogControlUtils.findControl(this.getDialog(), entry.getKey());
+            ControlDefinition control = ScrDialogControlUtils.findControl(this.getDialog(), entry.getKey());
 
             if (control == null || ScrDialogControlUtils.getType(control) != ScrControlType.EDITTEXT || entry.getValue().tab != this.tab ||
                 !this.requireDialogState().requireControl(entry.getKey()).isEnabled()) {
@@ -1374,7 +1456,7 @@ public final class OptionsPopup extends GluePopup {
         for (Map.Entry<Integer, Option> entry : this.options.entrySet()) {
             Option option = entry.getValue();
 
-            if (option.tab != this.tab || UNKNOWN_DEFAULTS.contains(option.key)) {
+            if (option.tab != this.tab || (option.key != null && KEPT_ON_RESTORE.contains(option.key))) {
                 continue;
             }
 

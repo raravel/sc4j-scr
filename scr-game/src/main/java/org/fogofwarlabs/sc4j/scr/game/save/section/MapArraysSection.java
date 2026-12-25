@@ -17,7 +17,7 @@ import java.nio.ByteOrder;
 /**
  * Writes and restores fixed tile, graphics cache and tile flag arrays.
  * <p>
- * The arrays have the fixed size of a 256 x 256 map and keep the map's tiles row-major from their start: the MTXM tile
+ * The arrays have the fixed size of a 256 x 256 map and keep the map's tiles row-major from their start: the {@code MTXM} tile
  * WORDs ({@code 0x20000} bytes), the graphics cache WORDs (the megatile each tile shows,
  * {@link CreepField#getGraphicsCache}) and the tile flag DWORDs ({@code 0x40000} bytes, {@link GameMap#getStoredTileFlags}).
  * Past the map's tiles, a new game writes zero WORDs and {@link GameMap#UNUSED_TILE_FLAGS}; a loaded game retains the saved
@@ -77,11 +77,11 @@ public final class MapArraysSection implements SaveSection {
 
         for (int tileIndex = 0; tileIndex < TILE_CAPACITY; tileIndex++) {
             if (tileIndex < tileCount) {
-                int tile = map.getTileIdentifier(tileIndex);
+                int tile = map.getTileId(tileIndex);
 
                 tiles.putShort(tileIndex * Short.BYTES, (short) tile);
 
-                int megatile = creep == null ? tileset.getMegatileIdentifier(tile) : creep.getGraphicsCache(tileIndex);
+                int megatile = creep == null ? tileset.getMegatileId(tile) : creep.getGraphicsCache(tileIndex);
 
                 megatiles.putShort(tileIndex * Short.BYTES, (short) megatile);
             }
@@ -115,7 +115,7 @@ public final class MapArraysSection implements SaveSection {
         map.retainSavedArrays(tileArray, megatileArray, flagArray);
 
         for (int tileIndex = 0; tileIndex < tileCount; tileIndex++) {
-            map.restoreTileIdentifier(tileIndex, tiles.getShort(tileIndex * Short.BYTES));
+            map.restoreTileId(tileIndex, tiles.getShort(tileIndex * Short.BYTES));
 
             if (creep != null) {
                 creep.restoreGraphicsCache(tileIndex, megatiles.getShort(tileIndex * Short.BYTES));

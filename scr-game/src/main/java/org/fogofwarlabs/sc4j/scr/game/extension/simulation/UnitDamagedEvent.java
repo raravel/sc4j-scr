@@ -9,9 +9,11 @@ import org.jetbrains.annotations.Nullable;
  */
 public final class UnitDamagedEvent extends SimulationEvent {
     private final @NotNull SimulationUnit target;
+
     private final @Nullable SimulationUnit source;
     private final int sourcePlayer;
     private final int weapon;
+
     private final int damage;
 
     /**
@@ -24,11 +26,13 @@ public final class UnitDamagedEvent extends SimulationEvent {
      * @param damage       the hit point damage with eight fractional bits after the damage cheats; it may exceed the hit points
      */
     public UnitDamagedEvent(@NotNull SimulationUnit target, @Nullable SimulationUnit source, int sourcePlayer, int weapon, int damage) {
-        this.target       = target;
+        this.target = target;
+
         this.source       = source;
         this.sourcePlayer = sourcePlayer;
         this.weapon       = weapon;
-        this.damage       = damage;
+
+        this.damage = damage;
     }
 
     /**

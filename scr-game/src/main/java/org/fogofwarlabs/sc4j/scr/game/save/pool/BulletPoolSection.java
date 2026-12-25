@@ -80,7 +80,7 @@ public final class BulletPoolSection implements SaveSection {
      * @param context the restored game
      * @param input   the file input
      * @throws UncheckedIOException if the saved bullet count or a saved slot does not fit the bullet pool
-     * @throws NullPointerException if the world was built without game data
+     * @throws NullPointerException if the game was built without game data
      */
     @Override
     public void read(@NotNull SaveGameContext context, @NotNull SaveFileReader input) {

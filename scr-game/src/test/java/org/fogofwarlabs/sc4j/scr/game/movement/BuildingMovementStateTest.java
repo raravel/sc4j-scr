@@ -1,15 +1,13 @@
 package org.fogofwarlabs.sc4j.scr.game.movement;
 
-import org.fogofwarlabs.sc4j.engine.movement.MovementFlags;
-import org.fogofwarlabs.sc4j.scr.core.LcgRandom;
 import org.fogofwarlabs.sc4j.scr.core.test.ExternalInput;
 import org.fogofwarlabs.sc4j.scr.core.test.RequiresInstallation;
+import org.fogofwarlabs.sc4j.scr.core.test.TestWorkUtils;
 import org.fogofwarlabs.sc4j.scr.game.path.PathPool;
 import org.fogofwarlabs.sc4j.scr.game.sprite.SpriteScenario;
 import org.fogofwarlabs.sc4j.scr.game.state.Game;
 import org.fogofwarlabs.sc4j.scr.game.state.GameData;
 import org.fogofwarlabs.sc4j.scr.game.terrain.GameMap;
-import org.fogofwarlabs.sc4j.scr.game.test.UnitTestUtils;
 import org.fogofwarlabs.sc4j.scr.game.unit.Unit;
 import org.fogofwarlabs.sc4j.scr.game.unit.UnitStatusFlags;
 import org.jetbrains.annotations.NotNull;
@@ -42,7 +40,7 @@ final class BuildingMovementStateTest {
 
     @BeforeAll
     static void loadGameData() throws IOException {
-        gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath());
+        gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute());
     }
 
     @AfterAll
@@ -53,9 +51,8 @@ final class BuildingMovementStateTest {
     }
 
     private static @NotNull Unit createUnit(int movementState) {
-        Unit unit = UnitTestUtils.createUnit(1);
+        Unit unit = SpriteScenario.createUnitWithSprite(1, 0, UNIT_POSITION, UNIT_POSITION, 0);
 
-        unit.setSprite(SpriteScenario.createSprite(0, UNIT_POSITION, UNIT_POSITION, 0));
         unit.setPositionX(UNIT_POSITION);
         unit.setPositionY(UNIT_POSITION);
         unit.setMovementDestinationX(UNIT_POSITION);
@@ -73,7 +70,7 @@ final class BuildingMovementStateTest {
 
     @Test
     void update_should_turn_building_turret_toward_waypoint_and_keep_vision_refresh() {
-        Game game = Game.create(gameData, new GameMap(MAP_DIMENSION, MAP_DIMENSION, 0, new int[MAP_TILE_COUNT]), new LcgRandom(0));
+        Game game = Game.create(gameData, new GameMap(MAP_DIMENSION, MAP_DIMENSION, 0, new int[MAP_TILE_COUNT]), 0);
 
         game.getPathSystem().setPathPool(new PathPool());
 
@@ -89,14 +86,14 @@ final class BuildingMovementStateTest {
         Assertions.assertEquals(8, unit.getMovementDirection(), "Non-control-2 turning uses half the turn rate.");
         Assertions.assertEquals(8, unit.getTargetHeading());
         Assertions.assertEquals(16, unit.getHeading(), "The heading turns by the full rate towards the desired direction.");
-        Assertions.assertEquals(0, unit.getMovementFlags() & MovementFlags.ACCELERATING, "A unit at its move target does not start moving.");
+        Assertions.assertEquals(0, unit.getMovementFlags() & FlingyMovementFlags.ACCELERATING, "A unit at its move target does not start moving.");
         Assertions.assertEquals(1, context.getResult(), "BldgTurret keeps the vision refresh result.");
         Assertions.assertEquals(0, game.getRandom().getTotalRandomCounts());
     }
 
     @Test
     void update_should_turn_bunker_without_vision_refresh() {
-        Game game = Game.create(gameData, new GameMap(MAP_DIMENSION, MAP_DIMENSION, 0, new int[MAP_TILE_COUNT]), new LcgRandom(0));
+        Game game = Game.create(gameData, new GameMap(MAP_DIMENSION, MAP_DIMENSION, 0, new int[MAP_TILE_COUNT]), 0);
 
         game.getPathSystem().setPathPool(new PathPool());
 
@@ -114,14 +111,14 @@ final class BuildingMovementStateTest {
 
     @Test
     void update_should_pin_turret_move_target_and_skip_heading_for_fixed_turret() {
-        Game game = Game.create(gameData, new GameMap(MAP_DIMENSION, MAP_DIMENSION, 0, new int[MAP_TILE_COUNT]), new LcgRandom(0));
+        Game game = Game.create(gameData, new GameMap(MAP_DIMENSION, MAP_DIMENSION, 0, new int[MAP_TILE_COUNT]), 0);
 
         game.getPathSystem().setPathPool(new PathPool());
 
         Unit unit = createUnit(MovementStates.TURRET);
 
         unit.setMovementDestinationX(TURRET_DESTINATION_X);
-        unit.setMovementFlags(MovementFlags.ORDERED);
+        unit.setMovementFlags(FlingyMovementFlags.ORDERED);
 
         UnitMovement.Context context = new UnitMovement.Context(0, 0);
 
@@ -139,13 +136,13 @@ final class BuildingMovementStateTest {
 
         fixed.setStatus(UnitStatusFlags.TURRET_FOLLOWS_BASE);
         fixed.setDesiredMovementDirection(FIXED_TURRET_DIRECTION);
-        fixed.setMovementFlags(MovementFlags.ORDERED);
+        fixed.setMovementFlags(FlingyMovementFlags.ORDERED);
 
         game.getUnitMovement().update(new UnitMovement.Context(0, 0), fixed, TRANSITION_LIMIT);
 
         Assertions.assertEquals(0, fixed.getHeading(), "Status 0x2000000 skips the heading update.");
         Assertions.assertEquals(FIXED_TURRET_DIRECTION, fixed.getDesiredMovementDirection());
-        Assertions.assertEquals(MovementFlags.ORDERED, fixed.getMovementFlags() & MovementFlags.ORDERED,
+        Assertions.assertEquals(FlingyMovementFlags.ORDERED, fixed.getMovementFlags() & FlingyMovementFlags.ORDERED,
                                 "A direction error beyond ten keeps movement flag 1.");
     }
 }

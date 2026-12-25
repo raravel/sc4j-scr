@@ -1,6 +1,6 @@
 package org.fogofwarlabs.sc4j.scr.game.presentation;
 
-import org.fogofwarlabs.sc4j.base.io.AuditedResourceUtils;
+import org.fogofwarlabs.sc4j.scr.core.AuditedResourceUtils;
 import org.jetbrains.annotations.NotNull;
 
 /**
@@ -9,9 +9,9 @@ import org.jetbrains.annotations.NotNull;
  */
 public final class ObserverOverlay {
     /**
-     * The identifier of the parsed subscriber record.
+     * The id of the parsed subscriber record.
      */
-    private static final int RECORD_IDENTIFIER = 1;
+    private static final int RECORD_ID = 1;
     /**
      * The record type of a web browser control.
      */
@@ -19,7 +19,7 @@ public final class ObserverOverlay {
     /**
      * The flag that makes the parsed record visible.
      */
-    private static final int VISIBLE_FLAG = StatusButtonPanel.VISIBLE_FLAG;
+    private static final int VISIBLE_FLAG = 0x2;
 
     /**
      * The SHA-256 digest of the audited observer overlay resource.
@@ -39,14 +39,15 @@ public final class ObserverOverlay {
         return new ObserverOverlay();
     }
 
+
     private ObserverOverlay() {
     }
 
     /**
-     * @return the parsed record identifier
+     * @return the parsed record id
      */
-    public int getRecordIdentifier() {
-        return RECORD_IDENTIFIER;
+    public int getRecordId() {
+        return RECORD_ID;
     }
 
     /**

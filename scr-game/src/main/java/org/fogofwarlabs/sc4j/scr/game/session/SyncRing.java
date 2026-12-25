@@ -2,37 +2,49 @@ package org.fogofwarlabs.sc4j.scr.game.session;
 
 import org.fogofwarlabs.sc4j.base.binary.LittleEndianUtils;
 import org.fogofwarlabs.sc4j.base.exception.Exceptions;
+import org.fogofwarlabs.sc4j.engine.lockstep.LockstepPeer;
+import org.fogofwarlabs.sc4j.engine.lockstep.SyncMismatch;
+import org.fogofwarlabs.sc4j.engine.state.snapshot.SnapshotContributor;
+import org.fogofwarlabs.sc4j.engine.state.snapshot.StateSnapshotReader;
+import org.fogofwarlabs.sc4j.engine.state.snapshot.StateSnapshotWriter;
 import org.fogofwarlabs.sc4j.scr.data.format.replay.ReplayCommandIds;
 import org.fogofwarlabs.sc4j.scr.game.state.Game;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
+import java.io.IOException;
+
 /**
- * Retains the Sync records of a game and their diagnostic hash inputs in a fixed ring: in a multiplayer session each record
+ * Retains the Sync records of a game and their diagnostic hash inputs in a fixed ring: in a multiplayer game each record
  * keeps the state it hashed ({@link SyncState}), for the mismatch report and the desync dump.
  * <p>
- * Each record combines the current state hash with drawing samples; the outgoing turn sends the newest record.
- * Drawing values are sampled before the frame, and its state hash is computed after commands execute. The first drawn row,
+ * Each record combines the hash of its kind with drawing values; the outgoing turn sends the newest record.
+ * Drawing values are sampled before the frame, and the hash is computed after the frame's commands execute. The first drawn row,
  * the visibility block and its fold are those of the first drawing after the previous turn step ({@link #updateDrawing}):
- * below 24 turns per second the drawings of frames without a turn step leave them.
+ * below 24 turns per second the drawings of frames without a turn step keep them.
  * <p>
- * Only a multiplayer session alternates the unit and resource kinds and takes drawing values. Outside one (single player
- * and replay playback) every record has kind {@code 0}, whose hash is the record index, and its drawing values stay clear.
+ * Only a multiplayer game alternates the unit and resource kinds and takes drawing values. Outside one (a single-player
+ * game and replay playback) every record has kind {@code 0}, whose hash is the record index, and its drawing values stay clear.
+ * <p>
+ * The state snapshot holds the records and the drawing values of the next records ({@link #writeSnapshot}); the states the records of a
+ * multiplayer game hashed are diagnostics outside it.
  */
-public final class SyncRing {
+public final class SyncRing implements SnapshotContributor {
     /**
      * The records in the ring.
      */
     public static final int RECORDS = 16;
 
     /**
-     * The record kind outside a multiplayer session, whose hash is the record index.
+     * The record kind outside a multiplayer game, whose hash is the record index.
      */
     private static final int KIND_NONE = 0;
     private static final int KIND_UNITS = 1;
     private static final int KIND_RESOURCES = 2;
     private static final int KIND_COUNT = 2;
+
     private static final int FIRST_ROW_MARGIN = 4;
+
     /**
      * The records made at load, before the first drawing.
      */
@@ -50,6 +62,22 @@ public final class SyncRing {
 
     private static final int BYTE_MASK = 0xFF;
 
+    /**
+     * Reads a visibility block of the snapshot ({@link #writeSnapshot}) into a new array: records may share a block, so none is read in place.
+     *
+     * @param reader the reader of the snapshot
+     * @return the read block
+     * @throws IOException if the snapshot ends early or the block has another length
+     */
+    private static int @NotNull [] readVisibility(@NotNull StateSnapshotReader reader) throws IOException {
+        int[] block = new int[SyncChecksumUtils.SPRITE_ROWS];
+
+        reader.readInts(block);
+
+        return block;
+    }
+
+
     private final int localSlot;
     private final boolean multiplayer;
 
@@ -62,7 +90,7 @@ public final class SyncRing {
     private final int @NotNull [] @NotNull [] visibility;
 
     /**
-     * Diagnostics: the frame each record was made in, its kind hash and tile row hash, and in a multiplayer session the state it
+     * Diagnostics: the frame each record was made in, its kind hash and tile row hash, and in a multiplayer game the state it
      * hashed ({@link #describe}, {@link #createDump}).
      */
     private final long @NotNull [] frames;
@@ -71,10 +99,9 @@ public final class SyncRing {
     private final @NotNull SyncState @NotNull [] states;
 
     private boolean @NotNull [] checkedSprites;
-    private int @NotNull [] sampledVisibility;
 
     /**
-     * Whether a turn step ran since the last drawing values were taken, so that the next drawing takes them.
+     * Whether a turn step ran since the last drawing values were taken: the next drawing then takes them.
      */
     private boolean drawingDue;
     private int drawnRow;
@@ -82,11 +109,14 @@ public final class SyncRing {
     private int @NotNull [] drawnVisibility;
 
     private int updates;
+
     private boolean sampled;
     private int sampledFold;
     private int sampledRow;
     private int sampledCount;
     private int sampledParity;
+    private int @NotNull [] sampledVisibility;
+
     private int previousCount;
     private int previousParity;
 
@@ -94,8 +124,7 @@ public final class SyncRing {
      * Creates an empty {@link SyncRing} instance.
      *
      * @param localSlot   the local player's slot
-     * @param multiplayer whether the game runs in a multiplayer session, whose records alternate the unit and resource kinds
-     *                    and take drawing values
+     * @param multiplayer whether the game is a multiplayer game, whose records alternate the unit and resource kinds and take drawing values
      */
     public SyncRing(int localSlot, boolean multiplayer) {
         this.localSlot   = localSlot;
@@ -114,8 +143,7 @@ public final class SyncRing {
         this.rowHashes  = new int[RECORDS];
         this.states     = new SyncState[RECORDS];
 
-        this.checkedSprites    = new boolean[0];
-        this.sampledVisibility = new int[SyncChecksumUtils.SPRITE_ROWS];
+        this.checkedSprites = new boolean[0];
 
         for (int index = 0; index < RECORDS; index++) {
             this.visibility[index] = new int[SyncChecksumUtils.SPRITE_ROWS];
@@ -127,12 +155,15 @@ public final class SyncRing {
         this.drawnFold       = 0;
         this.drawnVisibility = new int[SyncChecksumUtils.SPRITE_ROWS];
 
-        this.updates        = 0;
-        this.sampled        = false;
-        this.sampledFold    = 0;
-        this.sampledRow     = 0;
-        this.sampledCount   = 0;
-        this.sampledParity  = 0;
+        this.updates = 0;
+
+        this.sampled           = false;
+        this.sampledFold       = 0;
+        this.sampledRow        = 0;
+        this.sampledCount      = 0;
+        this.sampledParity     = 0;
+        this.sampledVisibility = new int[SyncChecksumUtils.SPRITE_ROWS];
+
         this.previousCount  = 0;
         this.previousParity = 0;
     }
@@ -182,7 +213,7 @@ public final class SyncRing {
      * Takes the drawing's values for the next record in a turn step: the first drawn row, the visibility block and its fold
      * of the first drawing after the previous turn step ({@link #updateDrawing}), and the parity and minimap count of the
      * drawing before the frame's. The records made at load find them clear. The turn step makes the next drawing take new
-     * drawing values. Outside a multiplayer session the turn step takes none: the drawing values stay clear.
+     * drawing values. Outside a multiplayer game the turn step takes none: the drawing values stay clear.
      *
      * @param game the game state
      * @throws IllegalStateException if the values sampled for the next record were not used yet
@@ -214,7 +245,7 @@ public final class SyncRing {
 
     /**
      * Makes the next record: the WORD of its kind from the current state and the drawing values of the last
-     * {@link #sampleDrawing}. Outside a multiplayer session the kind is {@code 0} and its hash the record index.
+     * {@link #sampleDrawing}. Outside a multiplayer game the kind is {@code 0} and its hash the record index.
      *
      * @param game the game state
      * @throws IllegalStateException if the drawing values were not sampled for this record
@@ -254,7 +285,7 @@ public final class SyncRing {
         this.kindHashes[index] = hash;
         this.rowHashes[index]  = rowHash;
 
-        // Only a multiplayer session checks records, so only it keeps their state.
+        // Only a multiplayer game checks records, so only it keeps their state.
         if (kind != KIND_NONE) {
             this.states[index].capture(game, this.updates - 1, this.sampledVisibility);
         }
@@ -336,6 +367,36 @@ public final class SyncRing {
     }
 
     /**
+     * Checks a received Sync command against the named record ({@link #check}) and reports a failed check as a mismatch of Sync payloads: the
+     * received payload is the command, the local payload the command the record expects from the sender (its kind and
+     * index, state hash WORD and visibility fold, the sent first row, and the sent minimap count with the record's parity bit of the
+     * sender), so the two differ exactly when a check fails.
+     *
+     * @param peer       the sender
+     * @param sync       the seven command bytes
+     * @param senderSlot the sender's slot
+     * @return the mismatch at the frame the record was made in, or {@code null} if the command matches
+     */
+    public @Nullable SyncMismatch findMismatch(@NotNull LockstepPeer peer, byte @NotNull [] sync, int senderSlot) {
+        if (this.check(sync, senderSlot) == null) {
+            return null;
+        }
+
+        int index = (sync[KIND_INDEX_BYTE] & BYTE_MASK) >>> RECORD_INDEX_SHIFT;
+        int firstRow = sync[FIRST_ROW_BYTE] & BYTE_MASK;
+        int expectedFold = SyncChecksumUtils.calculateVisibilityFold(this.visibility[index], firstRow, 1 << senderSlot);
+        int expectedCount = sync[MINIMAP_COUNT_BYTE] & ~1 | this.parities[index] >>> senderSlot & 1;
+        byte[] expected = sync.clone();
+
+        expected[KIND_INDEX_BYTE] = (byte) (this.kinds[index] | index << RECORD_INDEX_SHIFT);
+        LittleEndianUtils.writeInt16(expected, HASH_BYTE, this.words[index]);
+        expected[VISIBILITY_FOLD_BYTE] = (byte) expectedFold;
+        expected[MINIMAP_COUNT_BYTE]   = (byte) expectedCount;
+
+        return SyncMismatch.ofDifferentValue(peer, (int) this.frames[index], expected, sync);
+    }
+
+    /**
      * Checks a received Sync command against the named record using the sender's slot: minimap count parity,
      * visibility fold from the sent first row, state hash WORD and record kind.
      *
@@ -372,6 +433,89 @@ public final class SyncRing {
         }
 
         return failed.isEmpty() ? null : String.format("record %d (update %d):%s", index, this.findUpdate(index), failed);
+    }
+
+    /**
+     * Writes this part of the simulation state.
+     * <p>
+     * Writes the number of records made and whether the next record's drawing values were sampled, each record's WORD, kind, drawing values,
+     * visibility block, frame and hashes, and the drawing values of the next records. The hashed states of the records ({@link SyncState}) are
+     * not written.
+     *
+     * @param writer the writer of the snapshot
+     */
+    @Override
+    public void writeSnapshot(@NotNull StateSnapshotWriter writer) {
+        writer.writeInt(this.updates);
+        writer.writeBoolean(this.sampled);
+
+        writer.writeInts(this.words);
+        writer.writeInts(this.kinds);
+        writer.writeInts(this.folds);
+        writer.writeInts(this.rows);
+        writer.writeInts(this.counts);
+        writer.writeInts(this.parities);
+
+        for (int[] block : this.visibility) {
+            writer.writeInts(block);
+        }
+
+        writer.writeLongs(this.frames);
+        writer.writeInts(this.kindHashes);
+        writer.writeInts(this.rowHashes);
+
+        writer.writeBoolean(this.drawingDue);
+        writer.writeInt(this.drawnRow);
+        writer.writeInt(this.drawnFold);
+        writer.writeInts(this.drawnVisibility);
+
+        writer.writeInt(this.sampledFold);
+        writer.writeInt(this.sampledRow);
+        writer.writeInt(this.sampledCount);
+        writer.writeInt(this.sampledParity);
+        writer.writeInts(this.sampledVisibility);
+        writer.writeInt(this.previousCount);
+        writer.writeInt(this.previousParity);
+    }
+
+    /**
+     * Reads this part of the simulation state back, replacing the current values.
+     *
+     * @param reader the reader of the snapshot
+     * @throws IOException if the snapshot ends early or its values do not fit this part
+     */
+    @Override
+    public void readSnapshot(@NotNull StateSnapshotReader reader) throws IOException {
+        this.updates = reader.readInt();
+        this.sampled = reader.readBoolean();
+
+        reader.readInts(this.words);
+        reader.readInts(this.kinds);
+        reader.readInts(this.folds);
+        reader.readInts(this.rows);
+        reader.readInts(this.counts);
+        reader.readInts(this.parities);
+
+        for (int index = 0; index < RECORDS; index++) {
+            this.visibility[index] = readVisibility(reader);
+        }
+
+        reader.readLongs(this.frames);
+        reader.readInts(this.kindHashes);
+        reader.readInts(this.rowHashes);
+
+        this.drawingDue      = reader.readBoolean();
+        this.drawnRow        = reader.readInt();
+        this.drawnFold       = reader.readInt();
+        this.drawnVisibility = readVisibility(reader);
+
+        this.sampledFold       = reader.readInt();
+        this.sampledRow        = reader.readInt();
+        this.sampledCount      = reader.readInt();
+        this.sampledParity     = reader.readInt();
+        this.sampledVisibility = readVisibility(reader);
+        this.previousCount     = reader.readInt();
+        this.previousParity    = reader.readInt();
     }
 
     /**

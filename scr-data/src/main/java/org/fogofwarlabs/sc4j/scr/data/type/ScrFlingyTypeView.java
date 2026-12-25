@@ -91,74 +91,74 @@ public final class ScrFlingyTypeView {
     }
 
     /**
-     * @param flingyTypeIdentifier the flingy.dat entry
+     * @param flingyTypeId the flingy.dat entry
      * @return the sprites.dat entry
      */
-    public int getSprite(int flingyTypeIdentifier) {
+    public int getSprite(int flingyTypeId) {
         DatColumn values = this.sprite;
 
-        return flingyTypeIdentifier >= 0 && flingyTypeIdentifier < values.getLength()
-               ? values.get(flingyTypeIdentifier)
-               : this.overrunReader.read(Column.SPRITE, flingyTypeIdentifier);
+        return flingyTypeId >= 0 && flingyTypeId < values.getLength()
+               ? values.get(flingyTypeId)
+               : this.overrunReader.read(Column.SPRITE, flingyTypeId);
     }
 
     /**
-     * @param flingyTypeIdentifier the flingy.dat entry
+     * @param flingyTypeId the flingy.dat entry
      * @return the top speed in 1/256 pixels per frame
      */
-    public int getTopSpeed(int flingyTypeIdentifier) {
+    public int getTopSpeed(int flingyTypeId) {
         DatColumn values = this.topSpeed;
 
-        return flingyTypeIdentifier >= 0 && flingyTypeIdentifier < values.getLength()
-               ? values.get(flingyTypeIdentifier)
-               : this.overrunReader.read(Column.TOP_SPEED, flingyTypeIdentifier);
+        return flingyTypeId >= 0 && flingyTypeId < values.getLength()
+               ? values.get(flingyTypeId)
+               : this.overrunReader.read(Column.TOP_SPEED, flingyTypeId);
     }
 
     /**
-     * @param flingyTypeIdentifier the flingy.dat entry
+     * @param flingyTypeId the flingy.dat entry
      * @return the acceleration in 1/256 pixels per frame per frame
      */
-    public int getAcceleration(int flingyTypeIdentifier) {
+    public int getAcceleration(int flingyTypeId) {
         DatColumn values = this.acceleration;
 
-        return flingyTypeIdentifier >= 0 && flingyTypeIdentifier < values.getLength()
-               ? values.get(flingyTypeIdentifier)
-               : this.overrunReader.read(Column.ACCELERATION, flingyTypeIdentifier);
+        return flingyTypeId >= 0 && flingyTypeId < values.getLength()
+               ? values.get(flingyTypeId)
+               : this.overrunReader.read(Column.ACCELERATION, flingyTypeId);
     }
 
     /**
-     * @param flingyTypeIdentifier the flingy.dat entry
+     * @param flingyTypeId the flingy.dat entry
      * @return the halt distance in 1/256 pixels
      */
-    public int getHaltDistance(int flingyTypeIdentifier) {
+    public int getHaltDistance(int flingyTypeId) {
         DatColumn values = this.haltDistance;
 
-        return flingyTypeIdentifier >= 0 && flingyTypeIdentifier < values.getLength()
-               ? values.get(flingyTypeIdentifier)
-               : this.overrunReader.read(Column.HALT_DISTANCE, flingyTypeIdentifier);
+        return flingyTypeId >= 0 && flingyTypeId < values.getLength()
+               ? values.get(flingyTypeId)
+               : this.overrunReader.read(Column.HALT_DISTANCE, flingyTypeId);
     }
 
     /**
-     * @param flingyTypeIdentifier the flingy.dat entry
+     * @param flingyTypeId the flingy.dat entry
      * @return the turn rate in 1/256 turns per frame
      */
-    public int getTurnRate(int flingyTypeIdentifier) {
+    public int getTurnRate(int flingyTypeId) {
         DatColumn values = this.turnRate;
 
-        return flingyTypeIdentifier >= 0 && flingyTypeIdentifier < values.getLength()
-               ? values.get(flingyTypeIdentifier)
-               : this.overrunReader.read(Column.TURN_RATE, flingyTypeIdentifier);
+        return flingyTypeId >= 0 && flingyTypeId < values.getLength()
+               ? values.get(flingyTypeId)
+               : this.overrunReader.read(Column.TURN_RATE, flingyTypeId);
     }
 
     /**
-     * @param flingyTypeIdentifier the flingy.dat entry
+     * @param flingyTypeId the flingy.dat entry
      * @return the movement control, {@link #MOVEMENT_CONTROL_FLINGY}, {@link #MOVEMENT_CONTROL_PARTIALLY_MOBILE} or {@link #MOVEMENT_CONTROL_ISCRIPT}
      */
-    public int getMovementControl(int flingyTypeIdentifier) {
+    public int getMovementControl(int flingyTypeId) {
         DatColumn values = this.movementControl;
 
-        return flingyTypeIdentifier >= 0 && flingyTypeIdentifier < values.getLength()
-               ? values.get(flingyTypeIdentifier)
-               : this.overrunReader.read(Column.MOVEMENT_CONTROL, flingyTypeIdentifier);
+        return flingyTypeId >= 0 && flingyTypeId < values.getLength()
+               ? values.get(flingyTypeId)
+               : this.overrunReader.read(Column.MOVEMENT_CONTROL, flingyTypeId);
     }
 }

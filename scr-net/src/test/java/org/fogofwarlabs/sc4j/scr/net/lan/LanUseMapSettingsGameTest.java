@@ -3,6 +3,7 @@ package org.fogofwarlabs.sc4j.scr.net.lan;
 import org.fogofwarlabs.sc4j.scr.content.ScrUnitIds;
 import org.fogofwarlabs.sc4j.scr.core.test.ExternalInput;
 import org.fogofwarlabs.sc4j.scr.core.test.RequiresInstallation;
+import org.fogofwarlabs.sc4j.scr.core.test.TestWorkUtils;
 import org.fogofwarlabs.sc4j.scr.data.format.chk.ChkFile;
 import org.fogofwarlabs.sc4j.scr.data.format.mpq.MpqArchive;
 import org.fogofwarlabs.sc4j.scr.data.format.replay.ReplayCommand;
@@ -18,11 +19,14 @@ import org.fogofwarlabs.sc4j.scr.game.session.SyncChecksumUtils;
 import org.fogofwarlabs.sc4j.scr.game.session.setup.MeleeGameSetup;
 import org.fogofwarlabs.sc4j.scr.game.state.Game;
 import org.fogofwarlabs.sc4j.scr.game.state.GameData;
+import org.fogofwarlabs.sc4j.scr.game.test.GameTestResources;
 import org.fogofwarlabs.sc4j.scr.game.unit.Unit;
 import org.fogofwarlabs.sc4j.scr.game.unit.UnitPool;
 import org.fogofwarlabs.sc4j.scr.net.provider.ProviderPacket;
 import org.fogofwarlabs.sc4j.scr.net.provider.ProviderSession;
 import org.fogofwarlabs.sc4j.scr.net.proxy.GameProxySocket;
+import org.fogofwarlabs.sc4j.scr.net.room.RoomGameOptions;
+import org.fogofwarlabs.sc4j.scr.net.room.ScrGameRoom;
 import org.jetbrains.annotations.NotNull;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
@@ -38,22 +42,26 @@ import java.util.HexFormat;
 import java.util.List;
 
 /**
- * Tests a Use Map Settings LAN game between two sc4j clients in memory, from the lobby to the played game, in which every
+ * Verifies a Use Map Settings LAN game between two SC4J clients in memory, from the lobby to the played game, in which every
  * Sync command matches the receiver's own record and both simulations hash alike every frame.
  */
 @RequiresInstallation
 final class LanUseMapSettingsGameTest {
     private static final @NotNull InetSocketAddress HOST = new InetSocketAddress("192.168.0.88", GameProxySocket.GAME_PORT);
     private static final @NotNull InetSocketAddress JOINER = new InetSocketAddress("192.168.0.2", GameProxySocket.GAME_PORT);
+
     /**
-     * The options of the user's Use Map Settings LAN games.
+     * The options of a Use Map Settings LAN game.
      */
     private static final @NotNull String OPTIONS = "0a00010000000000000000020001030100010000000000000000000000000000";
     private static final int FRAMES = 600;
     private static final int ZERGLING = ScrUnitIds.ZERG_ZERGLING;
+
     private static final int CLOCK_BASE = 10_000_000;
+
     private static final int HOST_PLAYER = 0;
     private static final int JOINER_PLAYER = 1;
+
     private static final int JOIN_STEPS = 3000;
     private static final int COUNTDOWN_LIMIT = 10_000;
     private static final int BRIEFING_LIMIT = 5000;
@@ -63,12 +71,14 @@ final class LanUseMapSettingsGameTest {
      * The turns between the room's end and the turn frame {@code 0} executes: the game start step's and frame {@code 0}'s.
      */
     private static final int ROOM_END_TO_FIRST_FRAME = 2;
+
     private static final int ITERATION_LIMIT = 200_000;
     private static final int TURNS_IN_TRANSIT = 3;
     private static final int FRAME_MILLISECONDS = 42;
     private static final int VIEWPORT_WIDTH = 640;
     private static final int VIEWPORT_HEIGHT = 480;
     private static final int INSTRUCTION_LIMIT = 100_000;
+
     /**
      * The most units of one selection.
      */
@@ -81,6 +91,7 @@ final class LanUseMapSettingsGameTest {
      * The select command's unit count byte, ahead of the units' handles.
      */
     private static final int SELECT_COUNT_SIZE = 1;
+
     private static final int HOST_MOVE_FRAME = 40;
     private static final int JOINER_MOVE_FRAME = 41;
     private static final int HOST_SECOND_MOVE_FRAME = 200;
@@ -93,14 +104,13 @@ final class LanUseMapSettingsGameTest {
     private static final int JOINER_MOVE_Y = 1200;
     private static final int HOST_SECOND_MOVE_X = 700;
     private static final int HOST_SECOND_MOVE_Y = 700;
+
     /**
      * The select and order commands of the three moves, and those of the host's two moves.
      */
     private static final int COMMANDS = 6;
     private static final int HOST_COMMANDS = 4;
     private static final int JOINER_COMMANDS = 2;
-
-    private static final int STATE_GAME = 9;
 
     private static final class Datagram {
         private final @NotNull InetSocketAddress source;
@@ -153,7 +163,7 @@ final class LanUseMapSettingsGameTest {
     }
 
     /**
-     * One client's game: the live game, its simulation and its own zerglings.
+     * One client's game: the live game and its simulation.
      */
     private static final class Client {
         private final @NotNull LiveGame live;
@@ -214,9 +224,9 @@ final class LanUseMapSettingsGameTest {
                                              @NotNull ChkFile scenario, byte @NotNull [] mapData,
                                              @NotNull Path mapPath, byte @NotNull [] mapFile) throws Exception {
         MeleeGameSetup setup = lobby.createGameSetup(mapData, GameSpeed.FASTEST, true);
-        LiveGame live = new LiveGame(setup, lobby.getSeed(), session.getLocalIdentifier());
+        LiveGame live = new LiveGame(setup, lobby.getSeed(), session.getLocalId());
 
-        live.attachNetwork(new LanTurnTransport(session, network::deliver), TURNS_IN_TRANSIT, false);
+        live.attachNetwork(new LanTurnTransport(session, network::deliver), TURNS_IN_TRANSIT);
 
         ReplayRuntime runtime = ReplayRuntime.createLiveGame(live.getReplay(), scenario,
                                                              data,
@@ -227,7 +237,7 @@ final class LanUseMapSettingsGameTest {
 
         runtime.setSourceFile(GameSourceFile.create(mapPath, mapFile));
         live.setSyncSource(game, () -> 0);
-        runtime.start(0, network.now);
+        runtime.start(0);
 
         Assertions.assertNull(runtime.getFailure(), () -> "startup: " + runtime.getFailure());
 
@@ -242,22 +252,22 @@ final class LanUseMapSettingsGameTest {
 
 
     /**
-     * Checks that the host creates the lobby of {@code Maps/test/zergling.scm} (a map whose eight slots are human, one force, trigger-made
-     * zerglings), the joiner takes its slot, the countdown runs, both pass the ready room ({@link LanLobby#updateBriefing()}) and both games take the
-     * turn stream over ({@link LanTurnTransport}). Each player then moves its zerglings; every Sync command must match the receiver's own record and
-     * both simulations must hash alike every frame.
+     * Checks that the host creates the lobby of {@link GameTestResources#MAP_ZERGLING_BLOOD} (a map whose eight slots are human, one force,
+     * trigger-made zerglings), the joiner takes its slot, the countdown runs, both pass the ready room ({@link LanLobby#updateBriefing()}) and both
+     * games take the turn stream over ({@link LanTurnTransport}). Each player then moves its zerglings; every Sync command must match the receiver's
+     * own record and both simulations must hash alike every frame.
      */
     @Test
     void both_players_move_their_zerglings_and_every_sync_matches() throws Exception {
-        Path mapPath = ExternalInput.INSTALLATION.resolveFile(ExternalInput.MAPS_FOLDER, ExternalInput.TEST_MAPS_FOLDER, "zergling.scm");
+        Path mapPath = GameTestResources.getPath(GameTestResources.MAP_ZERGLING_BLOOD);
 
         byte[] mapFile = Files.readAllBytes(mapPath);
         byte[] mapData = MpqArchive.open(mapPath).readFile("staredit\\scenario.chk");
         ChkFile scenario = ChkFile.parseTolerant(mapData);
         byte[] gameData = HexFormat.of().parseHex(OPTIONS);
-        LanGameOptions options = LanGameOptions.parse(gameData);
+        RoomGameOptions options = RoomGameOptions.parse(gameData);
         Network network = new Network();
-        LanLobby.Setup setup = LanLobby.Setup.create(scenario, options, "host", "zergling.scm", mapFile.length, 0);
+        LanLobby.Setup setup = LanLobby.Setup.create(scenario, options, "host", mapPath.getFileName().toString(), mapFile.length, 0);
 
         network.hostSession.createGame("game", "statistics", "", PlayerTable.PLAYABLE_PLAYER_SLOTS, 0, 0, 0, gameData, "host", "");
 
@@ -285,15 +295,17 @@ final class LanUseMapSettingsGameTest {
         Assertions.assertEquals(JOINER_PLAYER, joiner.getRecord(JOINER_PLAYER).getPlayerId(), "the joiner takes slot 1 of force 1");
         Assertions.assertTrue(host.startGame());
 
-        for (int step = 0; step < COUNTDOWN_LIMIT && (host.getState() != STATE_GAME || joiner.getState() != STATE_GAME); step++) {
+        for (int step = 0;
+             step < COUNTDOWN_LIMIT && (host.getState() != ScrGameRoom.State.GAME || joiner.getState() != ScrGameRoom.State.GAME);
+             step++) {
             network.now++;
             network.deliver();
             host.update();
             joiner.update();
         }
 
-        Assertions.assertEquals(STATE_GAME, host.getState());
-        Assertions.assertEquals(STATE_GAME, joiner.getState());
+        Assertions.assertEquals(ScrGameRoom.State.GAME, host.getState());
+        Assertions.assertEquals(ScrGameRoom.State.GAME, joiner.getState());
 
         // The ready room: both press Start at different times; each room ends after the same turn.
         boolean hostReady = false;
@@ -327,13 +339,13 @@ final class LanUseMapSettingsGameTest {
 
         Assertions.assertEquals(roomEnd, network.joinerSession.getSelf().getChannel(ProviderPacket.TURN).getExpectedSequence());
 
-        try (GameData data = GameData.loadFrom(ExternalInput.INSTALLATION.getPath())) {
+        try (GameData data = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute())) {
             Client hostClient = startGame(data, network, host, network.hostSession, scenario, mapData, mapPath, mapFile);
             Client joinerClient = startGame(data, network, joiner, network.joinerSession, scenario, mapData, mapPath, mapFile);
             Client[] clients = {hostClient, joinerClient};
 
-            for (int iteration = 0; iteration < ITERATION_LIMIT && (hostClient.game.getCurrentFrame() < FRAMES ||
-                                                                    joinerClient.game.getCurrentFrame() < FRAMES);
+            for (int iteration = 0;
+                 iteration < ITERATION_LIMIT && (hostClient.game.getCurrentFrame() < FRAMES || joinerClient.game.getCurrentFrame() < FRAMES);
                  iteration++) {
                 network.now++;
 
@@ -368,7 +380,7 @@ final class LanUseMapSettingsGameTest {
                         firstFrameChecked = true;
                     }
 
-                    client.runtime.step(FRAME_MILLISECONDS, network.now);
+                    client.runtime.step(FRAME_MILLISECONDS);
 
                     Assertions.assertNull(client.runtime.getFailure(),
                                           () -> "frame " + client.game.getCurrentFrame() + ": " + client.runtime.getFailure());

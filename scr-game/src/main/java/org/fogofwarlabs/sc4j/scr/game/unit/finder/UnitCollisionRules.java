@@ -1,10 +1,14 @@
 package org.fogofwarlabs.sc4j.scr.game.unit.finder;
 
 import org.fogofwarlabs.sc4j.base.exception.Exceptions;
-import org.fogofwarlabs.sc4j.engine.collision.*;
+import org.fogofwarlabs.sc4j.engine.collision.BlockingHook;
+import org.fogofwarlabs.sc4j.engine.collision.CollisionAnswer;
+import org.fogofwarlabs.sc4j.engine.collision.CollisionSystem;
 import org.fogofwarlabs.sc4j.engine.hook.HookList;
 import org.fogofwarlabs.sc4j.scr.data.type.ScrUnitTypeView;
 import org.fogofwarlabs.sc4j.scr.data.type.constant.UnitTypeFlags;
+import org.fogofwarlabs.sc4j.scr.game.hook.PlacementExemptionHook;
+import org.fogofwarlabs.sc4j.scr.game.hook.ScrHookPoints;
 import org.fogofwarlabs.sc4j.scr.game.unit.Unit;
 import org.fogofwarlabs.sc4j.scr.game.unit.UnitInitializer;
 import org.fogofwarlabs.sc4j.scr.game.unit.UnitQueries;
@@ -13,8 +17,8 @@ import org.jetbrains.annotations.NotNull;
 
 /**
  * Decides which SC:R units block each other: the movement blocking rule and the placement blocking rule of one game, with the hooks of their
- * native branches resolved once ({@link CollisionSystem#BLOCKING}, {@link CollisionSystem#PLACEMENT_EXEMPTION}). The unit finder, the movement
- * collision and the path obstacles run these rules; the engine {@link org.fogofwarlabs.sc4j.engine.collision.UnitCollisionSearch} takes them as
+ * native branches resolved once ({@link CollisionSystem#BLOCKING}, {@link ScrHookPoints#PLACEMENT_EXEMPTION}). The unit finder, the movement
+ * collision and the path obstacles run these rules; the native blocker search ({@link UnitCollisionSearch}) takes them as
  * {@link BlockingTest} objects.
  * <p>
  * Determinism contract: the rules read the units only and draw no random value; the hooks of a point are asked in registration order until one
@@ -31,7 +35,7 @@ public final class UnitCollisionRules {
      * Creates a {@link UnitCollisionRules} instance over the hooks of a game.
      *
      * @param blockingHooks           the hooks of {@link CollisionSystem#BLOCKING}
-     * @param placementExemptionHooks the hooks of {@link CollisionSystem#PLACEMENT_EXEMPTION}
+     * @param placementExemptionHooks the hooks of {@link ScrHookPoints#PLACEMENT_EXEMPTION}
      */
     public UnitCollisionRules(@NotNull HookList<BlockingHook> blockingHooks, @NotNull HookList<PlacementExemptionHook> placementExemptionHooks) {
         this.blockingHooks           = blockingHooks;
@@ -50,8 +54,7 @@ public final class UnitCollisionRules {
     }
 
     /**
-     * @return the movement blocking rule of ground units as a search test: the other unit blocks the moving unit ({@link #isBlockingMovement})
-     * and has the ground-unit status
+     * @return the movement blocking rule of ground units as a search test: the other unit blocks the moving unit and has the ground-unit status
      */
     public @NotNull BlockingTest<Unit> getGroundMovementTest() {
         return this.groundMovementTest;

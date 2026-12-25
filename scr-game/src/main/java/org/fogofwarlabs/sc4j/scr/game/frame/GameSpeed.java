@@ -1,17 +1,26 @@
 package org.fogofwarlabs.sc4j.scr.game.frame;
 
 import org.fogofwarlabs.sc4j.base.exception.Exceptions;
+import org.fogofwarlabs.sc4j.engine.game.TickRate;
+import org.fogofwarlabs.sc4j.engine.state.snapshot.SnapshotContributor;
+import org.fogofwarlabs.sc4j.engine.state.snapshot.StateSnapshotReader;
+import org.fogofwarlabs.sc4j.engine.state.snapshot.StateSnapshotWriter;
 import org.jetbrains.annotations.NotNull;
 
+import java.io.IOException;
+
 /**
- * Retains the numeric speed configuration: the configured frame duration of every speed setting, the command interval and the per-speed turn timeouts
- * filled from them. Configuration persistence, host-clock scheduling and the final display callback remain caller responsibilities.
+ * Holds the speed configuration of a game: the configured frame duration of every speed setting, the command interval and the per-speed turn
+ * timeouts filled from them. The caller stores the configuration, schedules the frames on the host clock and draws.
  * <p>
  * It also keeps the turn-wait budget that schedules the turn steps: every game loop takes {@value #FRAME_BUDGET} from it and runs a turn step only
  * when that leaves at most {@code 0}; a completed turn step adds the timeout of the speed setting back. With a timeout of {@value #FRAME_BUDGET}
  * (every speed outside a multiplayer session) every loop runs a turn step; a longer timeout leaves loops whose frame runs without one.
+ * <p>
+ * The state snapshot holds every value that changes after creation ({@link #writeSnapshot}). A restore reads them back into the same instance,
+ * which the frame runner, the trigger context and the EUD regions of the durations and the turn-wait budget share.
  */
-public final class GameSpeed {
+public final class GameSpeed implements SnapshotContributor {
     /**
      * The Fastest speed setting, whose static duration the game clock reads.
      */
@@ -49,6 +58,12 @@ public final class GameSpeed {
      */
     public static final int FASTEST_DURATION = 42;
     /**
+     * The shortest and the longest frame duration in milliseconds that a tick rate of the game takes ({@link #getTickRate()}): the engine's
+     * shortest tick ({@link TickRate#MINIMUM_MICROSECONDS}) and the longest tick of a whole number of milliseconds.
+     */
+    public static final int MINIMUM_TICK_DURATION = TickRate.MINIMUM_MICROSECONDS / 1000;
+    public static final int MAXIMUM_TICK_DURATION = Integer.MAX_VALUE / 1000;
+    /**
      * The lowest per-speed timeout, and every timeout outside a multiplayer session.
      */
     public static final int MINIMUM_TIMEOUT = 1000;
@@ -61,11 +76,21 @@ public final class GameSpeed {
      */
     public static final int PRISTINE_SPEED = 4;
     /**
-     * The milliseconds between two drawn frames of a live game whose override throttles drawing ({@link #isDrawThrottled()}). The game loop
-     * clamps a display query result to {@code 16..100}; the query result it divides into {@code 1} is never above {@code 1}, so the clamp
-     * always gives the lower bound.
+     * The milliseconds between two client frames of a live game whose override throttles drawing ({@link #isDrawThrottled()}): the lower bound of
+     * the native clamp {@code 16..100}, which the native game loop always takes.
      */
     public static final int THROTTLED_DRAW_INTERVAL = 16;
+
+    /**
+     * The most frames one pass of a live game loop runs: the due frame and the owed frames that the lag limit ({@link #getLagLimit}) lets a game
+     * without a speed override owe.
+     */
+    public static final int MAXIMUM_LIVE_FRAMES_PER_PASS = GameSpeed.LAG_LIMIT_FRAMES + 1;
+    /**
+     * The frames one pass of a live game loop runs while the frame duration is {@code 0} or less: the frame is due at once, regardless of the
+     * time.
+     */
+    public static final int UNTIMED_LIVE_FRAMES_PER_PASS = 1;
 
     /**
      * The highest override selector that leaves drawing at every game loop pass.
@@ -80,6 +105,10 @@ public final class GameSpeed {
      */
     private static final int @NotNull [] BASE_DURATIONS = {SLOWEST_DURATION, SLOWER_DURATION, SLOW_DURATION, NORMAL_DURATION,
                                                            FAST_DURATION, FASTER_DURATION, FASTEST_DURATION};
+    /**
+     * The tick rates of the static frame durations of the speed settings {@code 0..6}.
+     */
+    private static final @NotNull TickRate @NotNull [] BASE_TICK_RATES = createBaseTickRates();
     /**
      * The frame durations of the override selectors {@code 0..5}; selector {@code 0} uses the configured table.
      */
@@ -150,9 +179,9 @@ public final class GameSpeed {
     private static final int HASH_MULTIPLIER = 31;
 
     /**
-     * Creates a {@link GameSpeed} instance with the default replay speed when no profile is supplied.
+     * Creates a {@link GameSpeed} instance for a replay without a speed profile: speed setting Fast, factor {@code 1} and no override.
      * <p>
-     * Uses no override and factor {@code 1}. This does not restore an existing original client profile or derive speed from a replay header.
+     * It reads no native speed profile and no replay header.
      *
      * @return the created {@link GameSpeed} instance at speed setting {@code 4} with its calculated durations
      */
@@ -161,9 +190,10 @@ public final class GameSpeed {
     }
 
     /**
-     * Creates a {@link GameSpeed} instance with the default replay speed when no profile is supplied and the override selector the recording keeps.
+     * Creates a {@link GameSpeed} instance for a replay without a speed profile: speed setting Fast, factor {@code 1} and the override selector of
+     * the recorded game.
      * <p>
-     * Uses factor {@code 1}. This does not restore an existing original client profile or derive speed from a replay header.
+     * It reads no native speed profile and no replay header.
      *
      * @param overrideIndex the override selector of the recorded game, from {@code 0} through {@code 5}
      * @return the created {@link GameSpeed} instance at speed setting {@code 4} with its calculated durations
@@ -210,8 +240,18 @@ public final class GameSpeed {
     }
 
     /**
+     * Returns the tick rate of a speed setting: one tick of its static frame duration ({@link #getBaseDuration}).
+     *
+     * @param speedIndex the speed setting {@code 0} through {@code 6}
+     * @return the tick rate
+     */
+    public static @NotNull TickRate getTickRate(int speedIndex) {
+        return BASE_TICK_RATES[speedIndex];
+    }
+
+    /**
      * Returns how far a live game's frame schedule may fall behind the host clock before it restarts at the host clock: three static frame
-     * durations of the speed setting, whatever the override, so a game with a short override duration still catches up after a slow drawn frame.
+     * durations of the speed setting, whatever the override, so a game with a short override duration still catches up after a slow client frame.
      *
      * @param speedIndex the speed setting {@code 0} through {@code 6}
      * @return the lag limit in milliseconds
@@ -220,7 +260,29 @@ public final class GameSpeed {
         return LAG_LIMIT_FRAMES * BASE_DURATIONS[speedIndex];
     }
 
+    /**
+     * Selects the speed setting of a live game loop: the requested speed, or the lobby speed while none is requested.
+     *
+     * @param requestedSpeed the speed of the last executed Game Speed command {@code 0} through {@code 6}, or a negative value for none
+     * @param lobbySpeed     the lobby speed {@code 0} through {@code 6}
+     * @return the live speed setting {@code 0} through {@code 6}
+     */
+    public static int selectLiveSpeed(int requestedSpeed, int lobbySpeed) {
+        return requestedSpeed >= 0 ? requestedSpeed : lobbySpeed;
+    }
+
+    private static @NotNull TickRate @NotNull [] createBaseTickRates() {
+        TickRate[] tickRates = new TickRate[BASE_DURATIONS.length];
+
+        for (int speedIndex = 0; speedIndex < tickRates.length; speedIndex++) {
+            tickRates[speedIndex] = TickRate.ofMilliseconds(BASE_DURATIONS[speedIndex]);
+        }
+
+        return tickRates;
+    }
+
     private final int overrideIndex;
+
     private final int @NotNull [] durations;
     private final int @NotNull [] timeouts;
 
@@ -248,14 +310,14 @@ public final class GameSpeed {
     private int turnBudget;
 
     /**
-     * Creates a {@link GameSpeed} instance with unsigned duration scaling for explicit session inputs.
+     * Creates a {@link GameSpeed} instance with an override selector and a speed configuration ({@link #configure}).
      *
-     * @param speedIndex    the resolved speed setting, from {@code 0} through {@code 6}
-     * @param factor        the original unsigned DWORD factor
-     * @param mode          the original low-byte mode
-     * @param overrideIndex the resolved override selector, from {@code 0} through {@code 5}
-     * @throws IllegalArgumentException if an index lies outside the represented native tables
-     * @throws ArithmeticException      if the original unsigned division would divide by zero
+     * @param speedIndex    the speed setting, from {@code 0} through {@code 6}
+     * @param factor        the unsigned DWORD factor
+     * @param mode          the mode; only its low BYTE is kept
+     * @param overrideIndex the override selector, from {@code 0} through {@code 5}
+     * @throws IllegalArgumentException if the speed setting or the override selector lies outside its table
+     * @throws ArithmeticException      if the factor is {@code 0} at a speed setting other than Slowest
      */
     public GameSpeed(int speedIndex, int factor, int mode, int overrideIndex) {
         if (overrideIndex < 0 || overrideIndex >= OVERRIDE_DURATIONS.length) {
@@ -263,8 +325,9 @@ public final class GameSpeed {
         }
 
         this.overrideIndex = overrideIndex;
-        this.durations     = new int[BASE_DURATIONS.length];
-        this.timeouts      = new int[BASE_DURATIONS.length];
+
+        this.durations = new int[BASE_DURATIONS.length];
+        this.timeouts  = new int[BASE_DURATIONS.length];
 
         this.speedIndex      = 0;
         this.factor          = 0;
@@ -281,28 +344,28 @@ public final class GameSpeed {
     }
 
     /**
-     * @return the explicit speed setting
+     * @return the speed setting, from {@code 0} through {@code 6}
      */
     public int getSpeedIndex() {
         return this.speedIndex;
     }
 
     /**
-     * @return the original DWORD scaling factor
+     * @return the DWORD scaling factor
      */
     public int getFactor() {
         return this.factor;
     }
 
     /**
-     * @return the zero-extended mode byte
+     * @return the mode BYTE, zero-extended
      */
     public int getMode() {
         return this.mode;
     }
 
     /**
-     * @return the explicit override selector
+     * @return the override selector, from {@code 0} through {@code 5}
      */
     public int getOverrideIndex() {
         return this.overrideIndex;
@@ -326,15 +389,22 @@ public final class GameSpeed {
     }
 
     /**
-     * @return the selected duration, including the override table when enabled
+     * @return the frame duration of the speed setting in milliseconds; the override duration when an override is selected
      */
     public int getFrameDuration() {
         return this.getDuration(this.speedIndex);
     }
 
     /**
-     * @param speedIndex the represented native speed index
-     * @return the original DWORD timing lookup value, the override duration when an override is selected
+     * @return the tick rate of the selected duration ({@link #getFrameDuration()}), clamped to {@link #MINIMUM_TICK_DURATION} and {@link #MAXIMUM_TICK_DURATION}
+     */
+    public @NotNull TickRate getTickRate() {
+        return TickRate.ofMilliseconds(Math.clamp(this.getFrameDuration(), MINIMUM_TICK_DURATION, MAXIMUM_TICK_DURATION));
+    }
+
+    /**
+     * @param speedIndex the speed setting {@code 0} through {@code 6}
+     * @return the frame duration of the speed setting in milliseconds, a DWORD; the override duration when an override is selected
      */
     public int getDuration(int speedIndex) {
         if (this.overrideIndex != 0) {
@@ -345,7 +415,18 @@ public final class GameSpeed {
     }
 
     /**
-     * @param speedIndex the speed index {@code 0} through {@code 6}
+     * Returns the tick rate of a live game loop at a speed setting: one tick of the speed's duration, the override duration when an override is
+     * selected ({@link #getDuration}), clamped to {@link #MINIMUM_TICK_DURATION} and {@link #MAXIMUM_TICK_DURATION}.
+     *
+     * @param speedIndex the live speed setting {@code 0} through {@code 6}
+     * @return the tick rate
+     */
+    public @NotNull TickRate getLiveTickRate(int speedIndex) {
+        return TickRate.ofMilliseconds(Math.clamp(this.getDuration(speedIndex), MINIMUM_TICK_DURATION, MAXIMUM_TICK_DURATION));
+    }
+
+    /**
+     * @param speedIndex the speed setting {@code 0} through {@code 6}
      * @return the configured duration table entry, without the override
      */
     public int getTableDuration(int speedIndex) {
@@ -367,23 +448,21 @@ public final class GameSpeed {
     }
 
     /**
-     * @return the live per-speed timeouts, one DWORD per speed
+     * @return the per-speed timeouts, one DWORD per speed setting; the array is the one this object holds, not a copy
      */
     public int @NotNull [] getTimeouts() {
         return this.timeouts;
     }
 
     /**
-     * @return the turn-wait budget: the game start stores {@value #FRAME_BUDGET}, every game loop takes {@value #FRAME_BUDGET} and every completed
-     * turn step adds the timeout of the speed setting
+     * @return the turn-wait budget: the game start stores {@value #FRAME_BUDGET}, every game loop takes {@value #FRAME_BUDGET} and every completed turn step adds the timeout of the speed setting
      */
     public int getTurnBudget() {
         return this.turnBudget;
     }
 
     /**
-     * @return {@code true} if the next game loop runs a turn step, because taking {@value #FRAME_BUDGET} leaves the turn-wait budget at most
-     * {@code 0}, {@code false} otherwise
+     * @return {@code true} if the next game loop runs a turn step, because taking {@value #FRAME_BUDGET} leaves the turn-wait budget at most {@code 0}, {@code false} otherwise
      */
     public boolean isTurnStepDue() {
         return this.turnBudget - FRAME_BUDGET <= 0;
@@ -392,8 +471,8 @@ public final class GameSpeed {
     /**
      * Sets a configured duration table entry without changing the active override selector.
      *
-     * @param speedIndex the speed index {@code 0} through {@code 6}
-     * @param duration   the new DWORD
+     * @param speedIndex the speed setting {@code 0} through {@code 6}
+     * @param duration   the duration in milliseconds, a DWORD
      */
     public void setTableDuration(int speedIndex, int duration) {
         this.durations[speedIndex] = duration;
@@ -403,14 +482,14 @@ public final class GameSpeed {
     /**
      * Applies a speed configuration, as the replay speed command and the speed option do: the speed option becomes {@code speedIndex}, then the whole
      * duration table is rebuilt from the static durations (multiplied by the factor at {@link #SLOWEST}, else divided unsigned), which discards
-     * earlier EUD writes to it, and the command interval becomes {@code 10} for a factor of {@code 8} or more (not at {@link #SLOWEST}). The table is
-     * then copied and the timeouts refilled ({@link #fillTimeouts()}).
+     * earlier EUD writes to it, and the command interval becomes {@code 10} for a factor of {@code 8} or more (not at {@link #SLOWEST}). The timeouts
+     * are then refilled ({@link #fillTimeouts()}).
      *
      * @param speedIndex the speed option, from {@code 0} through {@code 6}
      * @param factor     the DWORD factor
-     * @param mode       the mode byte
-     * @throws IllegalArgumentException if the speed index lies outside the table
-     * @throws ArithmeticException      if the original unsigned division would divide by zero
+     * @param mode       the mode; only its low BYTE is kept
+     * @throws IllegalArgumentException if the speed setting lies outside the table
+     * @throws ArithmeticException      if the factor is {@code 0} at a speed setting other than Slowest
      */
     public void configure(int speedIndex, int factor, int mode) {
         if (speedIndex < 0 || speedIndex >= BASE_DURATIONS.length) {
@@ -467,7 +546,7 @@ public final class GameSpeed {
      * Fills the per-speed timeouts: outside a multiplayer session every timeout is {@code 1000}; in one, the turns per second are the game's turn
      * rate when it is {@code 1} through {@code 24}, else the provider's default when it is below {@code 24} ({@code 24} when that is {@code 0}), else
      * {@code 24}, and the timeout of speed {@code s} is {@code 1000 / (duration(s) * turns per second) * 1000 + 0.5} truncated (doubles over the
-     * unsigned product), at least {@code 1000}; the duration is the timing lookup ({@link #getDuration}).
+     * unsigned product), at least {@code 1000}; the duration is the frame duration of speed {@code s} ({@link #getDuration}).
      */
     public void fillTimeouts() {
         int turnsPerSecond = MAXIMUM_TURNS_PER_SECOND;
@@ -520,10 +599,79 @@ public final class GameSpeed {
     }
 
     /**
-     * Mixes the retained numeric timing state into a state hash.
+     * Writes this part of the simulation state.
+     * <p>
+     * Writes the override selector, which the reader checks, the duration table with the EUD writes it holds, the timeouts, the speed setting,
+     * the factor, the mode, the command interval, the multiplayer session, the game's and the provider's turns per second and the turn-wait budget.
+     *
+     * @param writer the writer of the snapshot
+     */
+    @Override
+    public void writeSnapshot(@NotNull StateSnapshotWriter writer) {
+        writer.writeInt(this.overrideIndex);
+        writer.writeInts(this.durations);
+        writer.writeInts(this.timeouts);
+
+        writer.writeInt(this.speedIndex);
+        writer.writeInt(this.factor);
+        writer.writeInt(this.mode);
+        writer.writeInt(this.commandInterval);
+
+        writer.writeInt(this.multiplayerSession);
+        writer.writeInt(this.turnRate);
+        writer.writeInt(this.providerTurnsPerSecond);
+
+        writer.writeInt(this.turnBudget);
+    }
+
+    /**
+     * Reads this part of the simulation state back, replacing the current values.
+     *
+     * @param reader the reader of the snapshot
+     * @throws IOException if the snapshot ends early or its values do not fit this part
+     */
+    @Override
+    public void readSnapshot(@NotNull StateSnapshotReader reader) throws IOException {
+        int writtenOverride = reader.readInt();
+
+        if (writtenOverride != this.overrideIndex) {
+            throw Exceptions.newIOException("The state snapshot holds the speed override {0}, the game {1}.", writtenOverride, this.overrideIndex);
+        }
+
+        reader.readInts(this.durations);
+        reader.readInts(this.timeouts);
+
+        int writtenSpeed = reader.readInt();
+        int writtenFactor = reader.readInt();
+        int writtenMode = reader.readInt();
+        int writtenInterval = reader.readInt();
+        int writtenSession = reader.readInt();
+
+        if (writtenSpeed < 0 || writtenSpeed >= BASE_DURATIONS.length) {
+            throw Exceptions.newIOException("Invalid speed setting {0} in the state snapshot.", writtenSpeed);
+        }
+
+        if ((writtenMode & ~BYTE_MASK) != 0 || (writtenSession & ~BYTE_MASK) != 0) {
+            throw Exceptions.newIOException("Invalid speed mode {0} or multiplayer session {1} in the state snapshot.", writtenMode, writtenSession);
+        }
+
+        this.speedIndex      = writtenSpeed;
+        this.factor          = writtenFactor;
+        this.mode            = writtenMode;
+        this.commandInterval = writtenInterval;
+
+        this.multiplayerSession     = writtenSession;
+        this.turnRate               = reader.readInt();
+        this.providerTurnsPerSecond = reader.readInt();
+
+        this.turnBudget = reader.readInt();
+    }
+
+    /**
+     * Mixes the speed setting, the factor, the mode, the override selector, the command interval and the duration table into a state hash.
      *
      * @param hash the preceding state hash
-     * @return the hash including the complete retained numeric timing state
+     * @return the hash including these values
      */
     public int computeStateHash(int hash) {
         hash = HASH_MULTIPLIER * hash + this.speedIndex;

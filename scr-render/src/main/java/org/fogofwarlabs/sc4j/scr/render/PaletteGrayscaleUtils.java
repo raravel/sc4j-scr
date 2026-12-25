@@ -13,6 +13,7 @@ public final class PaletteGrayscaleUtils {
     private static final int RED_WEIGHT = 0x4D;
     private static final int GREEN_WEIGHT = 0x97;
     private static final int BLUE_WEIGHT = 0x1C;
+
     /**
      * The shift that divides a weighted channel by {@code 256}.
      */
@@ -46,6 +47,7 @@ public final class PaletteGrayscaleUtils {
 
         return gray;
     }
+
 
     private PaletteGrayscaleUtils() {
     }

@@ -4,8 +4,8 @@ import org.fogofwarlabs.sc4j.base.exception.Exceptions;
 import org.jetbrains.annotations.NotNull;
 
 /**
- * Preserves requested and effective seven-DWORD replay resource limits. Missing LMTS values use the lower preset; any invalid signed
- * value selects the entire upper preset.
+ * Preserves the requested and effective replay resource limits, seven DWORDs. A replay without an {@code LMTS} section uses the lower
+ * preset. A requested value below the lower preset's value or above the upper preset's value selects the entire upper preset.
  */
 public final class ReplayLimits {
     /**
@@ -19,11 +19,11 @@ public final class ReplayLimits {
     static final int VALUE_COUNT = 7;
 
     /**
-     * The lower preset: the classic limits, and the values of a replay without an LMTS section.
+     * The lower preset: the classic limits, and the values of a replay without an {@code LMTS} section.
      */
     static final int @NotNull [] MINIMUM_VALUES = {5000, 2500, 500, 1700, CLASSIC_BULLET_CAPACITY, 2000, 500};
     /**
-     * The upper preset: the current limits, and the values of a replay with an invalid LMTS value.
+     * The upper preset: the raised limits, and the values of a replay with an invalid {@code LMTS} value.
      */
     static final int @NotNull [] MAXIMUM_VALUES = {10000, 5000, 1000, 3400, 400, 4000, 1000};
 
@@ -37,7 +37,7 @@ public final class ReplayLimits {
     private final int @NotNull [] effectiveValues;
 
     /**
-     * Creates a {@link ReplayLimits} instance with the replay load defaults without an LMTS section.
+     * Creates a {@link ReplayLimits} instance with the lower preset of a replay without an {@code LMTS} section.
      */
     ReplayLimits() {
         this.explicitSection = false;
@@ -48,7 +48,7 @@ public final class ReplayLimits {
     }
 
     /**
-     * Creates a {@link ReplayLimits} instance from a fully decoded LMTS tuple.
+     * Creates a {@link ReplayLimits} instance from a decoded {@code LMTS} tuple.
      *
      * @param requestedValues the seven signed DWORD values
      * @throws IllegalArgumentException if the tuple does not hold seven values
@@ -76,7 +76,7 @@ public final class ReplayLimits {
     }
 
     /**
-     * @return {@code true} if a decoded LMTS section supplied the requested tuple, {@code false} otherwise
+     * @return {@code true} if a decoded {@code LMTS} section supplied the requested tuple, {@code false} otherwise
      */
     public boolean hasExplicitSection() {
         return this.explicitSection;
@@ -91,7 +91,7 @@ public final class ReplayLimits {
 
 
     /**
-     * @return the effective original unit-pool capacity, without allocating unit identities
+     * @return the effective unit pool capacity
      */
     public int getUnitCapacity() {
         return this.effectiveValues[UNIT_CAPACITY_VALUE];

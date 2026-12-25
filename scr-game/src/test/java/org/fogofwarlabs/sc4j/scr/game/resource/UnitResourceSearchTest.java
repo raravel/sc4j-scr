@@ -4,6 +4,7 @@ import org.fogofwarlabs.sc4j.scr.content.ScrOrderIds;
 import org.fogofwarlabs.sc4j.scr.content.ScrUnitIds;
 import org.fogofwarlabs.sc4j.scr.core.test.ExternalInput;
 import org.fogofwarlabs.sc4j.scr.core.test.RequiresInstallation;
+import org.fogofwarlabs.sc4j.scr.core.test.TestWorkUtils;
 import org.fogofwarlabs.sc4j.scr.game.player.UnitAccounting;
 import org.fogofwarlabs.sc4j.scr.game.replay.ReplayRuntime;
 import org.fogofwarlabs.sc4j.scr.game.state.Game;
@@ -20,7 +21,7 @@ import org.junit.jupiter.api.Test;
 import java.io.IOException;
 
 /**
- * Checks resource-depot selection for a completed worker in a genuine running game.
+ * Checks resource-depot selection for a completed worker in a running game.
  */
 @RequiresInstallation
 final class UnitResourceSearchTest {
@@ -63,6 +64,7 @@ final class UnitResourceSearchTest {
             }
 
             Assertions.assertNull(result, "The fixture must expose exactly one completed human Command Center.");
+
             result = unit;
         }
 
@@ -77,7 +79,7 @@ final class UnitResourceSearchTest {
 
     @Test
     void find_depot_should_accept_a_worker_without_the_ground_elevation_path_flag() throws IOException {
-        try (GameData data = GameData.loadFrom(ExternalInput.INSTALLATION.getPath())) {
+        try (GameData data = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute())) {
             ReplayRuntime runtime = RunningGameScenario.start(data);
 
             RunningGameScenario.runInCommandDispatch(runtime, () -> {
@@ -108,7 +110,7 @@ final class UnitResourceSearchTest {
 
     @Test
     void find_depot_should_return_the_own_depot_for_a_ground_worker_and_reject_a_non_depot() throws IOException {
-        try (GameData data = GameData.loadFrom(ExternalInput.INSTALLATION.getPath())) {
+        try (GameData data = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute())) {
             ReplayRuntime runtime = RunningGameScenario.start(data);
 
             RunningGameScenario.runInCommandDispatch(runtime, () -> {

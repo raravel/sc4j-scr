@@ -13,8 +13,8 @@ import org.jetbrains.annotations.Nullable;
  * <p>
  * The entries start as a copy of a native base script's header (its type and every animation offset), so an added image that names the script
  * animates as the base image does; the mod then replaces the animations it wants with its own code, for example idle, walking, attack and death
- * frames of its own frame sets. The own code is placed after the installed file inside the WORD offset space when the game data is built, so
- * images, saved positions and state hashes keep native offsets.
+ * frames of its own frame sets. The own code is placed after the installed file inside the WORD offset space when the game data is built; the
+ * installed code keeps its offsets.
  */
 public final class ScrAddedScript {
     /**

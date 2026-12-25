@@ -18,7 +18,7 @@ import java.nio.ByteOrder;
  * {@link SyncSample#getSpriteVector()} block.
  */
 public final class SyncSampleDefinition extends SampleDefinition<SyncSample> {
-    private static final int SAMPLE_IDENTIFIER = 14;
+    private static final int SAMPLE_ID = 14;
     private static final int PAYLOAD_BYTES = 4708;
 
     private static final long MAXIMUM_UNSIGNED_INTEGER = 0xFFFFFFFFL;
@@ -123,8 +123,8 @@ public final class SyncSampleDefinition extends SampleDefinition<SyncSample> {
     }
 
     /**
-     * Replaces the game arena pointer at the start of the block by its offset from the unit pool, which lies in the same arena; the arena base moves
-     * with every process.
+     * Replaces a nonzero game arena pointer in the first QWORD of the block by its offset from the unit pool pointer, which
+     * lies in the same arena.
      *
      * @param context the capture session
      * @param block   the block whose first QWORD is normalized
@@ -147,7 +147,7 @@ public final class SyncSampleDefinition extends SampleDefinition<SyncSample> {
      * Creates a {@link SyncSampleDefinition} instance.
      */
     public SyncSampleDefinition() {
-        super(SAMPLE_IDENTIFIER, "sync", SyncSample.class, PAYLOAD_BYTES);
+        super(SAMPLE_ID, "sync", SyncSample.class, PAYLOAD_BYTES);
     }
 
 
@@ -192,6 +192,7 @@ public final class SyncSampleDefinition extends SampleDefinition<SyncSample> {
     public @NotNull Sampler<SyncSample> createSampler(@NotNull CaptureContext context) {
         byte[] scalarStorage = new byte[Integer.BYTES];
         ByteBuffer scalar = ByteBuffer.wrap(scalarStorage).order(ByteOrder.LITTLE_ENDIAN);
+
         byte[] head = new byte[SyncSample.HEAD_BYTES];
         byte[] status = new byte[SyncSample.STATUS_BYTES];
         byte[] visibilityRows = new byte[SyncSample.VISIBILITY_ROWS_BYTES];

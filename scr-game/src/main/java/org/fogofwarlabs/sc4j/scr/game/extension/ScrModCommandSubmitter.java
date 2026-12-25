@@ -7,7 +7,7 @@ import org.jetbrains.annotations.NotNull;
 
 /**
  * Queues mod commands ({@link ReplayCommandIds#MOD_COMMAND}) of the local player of a live game into the outgoing turn. A queued command runs
- * at the same frame on every peer and in every replay of the game, where the game's simulation plugins receive its data with the local player's
+ * at the same frame on every machine and in every replay of the game, where the game's simulation plugins receive its data with the local player's
  * record ({@link ScrSimulationPlugin#onModCommand}). A live game supplies its submitter when its session starts
  * ({@link InterfaceLink#getModCommandSubmitter()}) unless the local player observes; a replay has none. The methods run on the thread that runs
  * and draws the game.

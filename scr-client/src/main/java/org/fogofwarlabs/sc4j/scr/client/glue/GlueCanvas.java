@@ -4,14 +4,19 @@ import org.fogofwarlabs.sc4j.base.exception.Exceptions;
 import org.fogofwarlabs.sc4j.base.exception.IgnoreException;
 import org.fogofwarlabs.sc4j.engine.client.display.LetterboxFit;
 import org.fogofwarlabs.sc4j.engine.client.display.UiSurface;
+import org.fogofwarlabs.sc4j.engine.client.host.AspectRange;
 import org.fogofwarlabs.sc4j.engine.client.render.Canvas;
 import org.fogofwarlabs.sc4j.engine.client.render.Texture;
+import org.fogofwarlabs.sc4j.engine.client.render.TextureFormat;
+import org.fogofwarlabs.sc4j.engine.client.render.TextureSampling;
+import org.fogofwarlabs.sc4j.engine.client.video.VideoDecoder;
+import org.fogofwarlabs.sc4j.engine.client.video.VideoStream;
 import org.fogofwarlabs.sc4j.scr.client.ui.WebImageUtils;
 import org.fogofwarlabs.sc4j.scr.client.ui.dialog.DialogPainter;
 import org.fogofwarlabs.sc4j.scr.client.ui.dialog.SheetFrameRecords;
 import org.fogofwarlabs.sc4j.scr.client.ui.dialog.WebPanelStyleUtils;
 import org.fogofwarlabs.sc4j.scr.data.format.casc.AssetResolver;
-import org.fogofwarlabs.sc4j.scr.data.format.casc.CascStorage;
+import org.fogofwarlabs.sc4j.scr.data.resource.ScrResourceKeys;
 import org.fogofwarlabs.sc4j.scr.data.resource.ScrResourceProvider;
 import org.fogofwarlabs.sc4j.scr.render.OverlayPass;
 import org.fogofwarlabs.sc4j.scr.render.ui.*;
@@ -26,14 +31,13 @@ import java.util.Locale;
 import java.util.Map;
 
 /**
- * The drawing surface of the glue screens: the interface space of {@code 480} lines ({@code 640} wide in SD, the window's aspect in HD)
- * mapped to the framebuffer, the images of the current asset set ({@code SD/}, {@code HD2/} or the bare HD path, with the
- * locale folder first), the four glue fonts and text in the colors of the current glue palette.
+ * Draws the glue screens: the interface space of {@code 480} lines ({@code 640} wide in SD, the window's aspect in HD) mapped to the
+ * framebuffer, the images of the current asset set ({@code SD/}, {@code HD2/} or the bare HD path, with the locale folder first), the four
+ * glue fonts and text in the colours of the current glue palette.
  * <p>
- * The glue canvas is an engine {@link Canvas} whose drawing coordinates are interface pixels: every {@link Canvas} operation
- * (textures, rectangles, outlines, lines, the clip) is scaled and offset onto the interface renderer, so the glue painters and the
- * dialog controls draw through the engine canvas API. Images of the glue's texture caches keep their texture names
- * ({@link #drawImage}, {@link #drawTexture(int, float, float, float, float, int)}): the documented fast path of the GL canvas.
+ * The glue canvas is an engine {@link Canvas} whose drawing coordinates are interface pixels: every {@link Canvas} operation (textures,
+ * rectangles, outlines, lines, the clip) is scaled and offset onto the interface renderer. Images of the glue's texture caches keep their
+ * texture names ({@link #drawImage}, {@link #drawTexture(Texture, float, float, float, float, int)}).
  */
 public final class GlueCanvas implements AutoCloseable, Canvas, InterfaceTransform, DialogPainter {
     /**
@@ -126,6 +130,7 @@ public final class GlueCanvas implements AutoCloseable, Canvas, InterfaceTransfo
     private static final int TINT_CHANNELS = 3;
     private static final int CHANNEL_MAXIMUM = DialogPainter.BYTE_MASK;
     private static final int BORDER_SIDES = 2;
+
     /**
      * The rows of a bar frame's rounded end kept at their size at its top and at its bottom when the bar is stretched to another height
      * ({@link #drawBar(String, int, float, float, float, float, int)}); the rows between are its straight sides.
@@ -133,14 +138,16 @@ public final class GlueCanvas implements AutoCloseable, Canvas, InterfaceTransfo
     private static final float BAR_CORNER = 4;
     private static final int BAR_SLICE_COUNT = 3;
     private static final int OVERLAY_FACTOR = 2;
+
     private static final int RECTANGLE_LEFT_INDEX = 0;
     private static final int RECTANGLE_TOP_INDEX = 1;
     private static final int RECTANGLE_WIDTH_INDEX = 2;
     private static final int RECTANGLE_HEIGHT_INDEX = 3;
+
     private static final int ALPHA_SHIFT = Byte.SIZE * TINT_CHANNELS;
     private static final int GLUE_TILESET = 0;
     private static final int DYNAMIC_TEXTURE_SCALE = 1;
-    private static final @NotNull String NO_SKIN_FOLDER = "";
+
     private static final @NotNull String LEGACY_IMAGE_EXTENSION = ".pcx";
     private static final @NotNull String TEXTURE_EXTENSION = ".DDS";
     private static final @NotNull String KEY_SEPARATOR = "#";
@@ -149,6 +156,7 @@ public final class GlueCanvas implements AutoCloseable, Canvas, InterfaceTransfo
      * The folder of the web pages' images ({@link #getWebImage}), also the images' cache key prefix.
      */
     private static final @NotNull String WEB_IMAGE_PREFIX = "webui/dist/lib/images/";
+
     /**
      * The glue popup panel art: the whole {@code 360x200} panel is the frame region, a {@code 40x40} sample at {@code (20, 20)} its inside.
      */
@@ -164,7 +172,7 @@ public final class GlueCanvas implements AutoCloseable, Canvas, InterfaceTransfo
      * An uploaded image with its size in interface pixels.
      */
     public static final class Image implements DialogPainter.Frame {
-        private final int texture;
+        private final @NotNull Texture texture;
 
         private final float width;
         private final float height;
@@ -176,7 +184,7 @@ public final class GlueCanvas implements AutoCloseable, Canvas, InterfaceTransfo
         private final float classicHeight;
 
         /**
-         * The part of the classic frame offset that the texture already holds as transparent columns and rows (some SD
+         * The part of the GRP frame offset that the texture already holds as transparent columns and rows (some SD
          * {@code .dds.grp} frames keep it, the other sets crop the frame), taken off every draw.
          */
         private final int bakedX;
@@ -190,15 +198,15 @@ public final class GlueCanvas implements AutoCloseable, Canvas, InterfaceTransfo
         private final float u1;
         private final float v1;
 
-        private Image(int texture, float width, float height) {
+        private Image(@NotNull Texture texture, float width, float height) {
             this(texture, width, height, 0, 0, width, height);
         }
 
-        private Image(int texture, float width, float height, int offsetX, int offsetY, float classicWidth, float classicHeight) {
+        private Image(@NotNull Texture texture, float width, float height, int offsetX, int offsetY, float classicWidth, float classicHeight) {
             this(texture, width, height, offsetX, offsetY, classicWidth, classicHeight, 0, 0, 0, 0, 1, 1);
         }
 
-        private Image(int texture,
+        private Image(@NotNull Texture texture,
                       float width, float height,
                       int offsetX, int offsetY,
                       float classicWidth, float classicHeight,
@@ -226,8 +234,7 @@ public final class GlueCanvas implements AutoCloseable, Canvas, InterfaceTransfo
         }
 
         /**
-         * @return the frame width of the sheet's classic {@code .grp} header, which the dialog metric words are copied
-         * from; the drawn width when there is no classic header
+         * @return the frame width of the sheet's classic {@code .grp} header, the source of the dialog metric words, or the drawn width without one
          */
         @Override
         public float getClassicWidth() {
@@ -235,7 +242,7 @@ public final class GlueCanvas implements AutoCloseable, Canvas, InterfaceTransfo
         }
 
         /**
-         * @return the frame height of the sheet's classic {@code .grp} header; the drawn height when there is none
+         * @return the frame height of the sheet's classic {@code .grp} header, or the drawn height without one
          */
         @Override
         public float getClassicHeight() {
@@ -243,7 +250,7 @@ public final class GlueCanvas implements AutoCloseable, Canvas, InterfaceTransfo
         }
 
         /**
-         * @return the width in interface pixels
+         * @return the width in interface units
          */
         @Override
         public float getWidth() {
@@ -251,7 +258,7 @@ public final class GlueCanvas implements AutoCloseable, Canvas, InterfaceTransfo
         }
 
         /**
-         * @return the height in interface pixels
+         * @return the height in interface units
          */
         @Override
         public float getHeight() {
@@ -310,10 +317,10 @@ public final class GlueCanvas implements AutoCloseable, Canvas, InterfaceTransfo
 
     /**
      * Creates a {@link Image} instance sharing the cached texture, with its size divided by the scale in interface pixels.
-     * A sheet frame retains its classic frame record.
+     * A sheet frame keeps its GRP frame record.
      *
      * @param sprite the cached texture and its scale
-     * @param record the classic frame record, or {@code null} for a full texture
+     * @param record the GRP frame record, or {@code null} for a full texture
      * @return the created {@link Image} instance sharing the cached texture
      */
     private static @NotNull Image createImageFromSprite(InterfaceImageCache.@NotNull Sprite sprite, int @Nullable [] record) {
@@ -349,13 +356,15 @@ public final class GlueCanvas implements AutoCloseable, Canvas, InterfaceTransfo
         return normalized;
     }
 
-    private final @NotNull CascStorage storage;
+    private final @NotNull ScrResourceProvider resources;
     private final @NotNull InterfaceRenderer renderer;
+    private final @NotNull VideoDecoder videoDecoder;
     private final @NotNull InterfaceAssets assets;
     private final @NotNull String locale;
 
     private final @NotNull InterfaceFonts fonts;
     private final @NotNull InterfaceFonts gameFonts;
+
     private final @NotNull Map<String, Image> images;
     /**
      * The textures of the images, released when the asset set changes.
@@ -366,6 +375,7 @@ public final class GlueCanvas implements AutoCloseable, Canvas, InterfaceTransfo
      */
     private final @NotNull InterfaceImageCache dynamicTextures;
     private final @NotNull SheetFrameRecords frameRecords;
+
     private @Nullable GluePalette palette;
     private boolean gameFontsActive;
 
@@ -377,32 +387,38 @@ public final class GlueCanvas implements AutoCloseable, Canvas, InterfaceTransfo
     private boolean originalAspectRatio;
 
     /**
-     * Creates a {@link GlueCanvas} instance.
+     * Creates a {@link GlueCanvas} instance. The assets, the web images, the videos and the files of the glue screens are read from the resource
+     * provider ({@link #getResources()}).
      *
      * @param resources    the resource provider of the installation
      * @param renderer     the interface renderer
+     * @param videoDecoder the video decoder of the client platform
      * @param locale       the text locale, for example {@code enUS}
      * @param fonts        the client's glue font set (owned by the client)
      * @param gameFonts    the client's game font set, which the game's dialogs shown through the glue draw in (owned by the client)
-     * @param frameRecords the client's classic frame records (owned by the client)
+     * @param frameRecords the client's GRP frame records (owned by the client)
      * @throws IOException if the interface assets cannot be read
      */
     public GlueCanvas(@NotNull ScrResourceProvider resources,
                       @NotNull InterfaceRenderer renderer,
+                      @NotNull VideoDecoder videoDecoder,
                       @NotNull String locale,
                       @NotNull InterfaceFonts fonts, @NotNull InterfaceFonts gameFonts,
                       @NotNull SheetFrameRecords frameRecords) throws IOException {
-        this.storage  = resources.getStorage();
-        this.renderer = renderer;
-        this.assets   = InterfaceAssets.load(resources, GLUE_TILESET);
-        this.locale   = locale;
+        this.resources    = resources;
+        this.renderer     = renderer;
+        this.videoDecoder = videoDecoder;
+        this.assets       = InterfaceAssets.load(resources, GLUE_TILESET);
+        this.locale       = locale;
 
-        this.fonts           = fonts;
-        this.gameFonts       = gameFonts;
+        this.fonts     = fonts;
+        this.gameFonts = gameFonts;
+
         this.images          = new HashMap<>();
         this.textures        = new InterfaceImageCache(renderer);
         this.dynamicTextures = new InterfaceImageCache(renderer);
         this.frameRecords    = frameRecords;
+
         this.palette         = null;
         this.gameFontsActive = false;
 
@@ -415,10 +431,10 @@ public final class GlueCanvas implements AutoCloseable, Canvas, InterfaceTransfo
     }
 
     /**
-     * @return the installed game storage
+     * @return the resource provider of the installation
      */
-    public @NotNull CascStorage getStorage() {
-        return this.storage;
+    public @NotNull ScrResourceProvider getResources() {
+        return this.resources;
     }
 
     /**
@@ -464,8 +480,7 @@ public final class GlueCanvas implements AutoCloseable, Canvas, InterfaceTransfo
     }
 
     /**
-     * @return the logical width {@code W} of the interface pixels the transform maps
-     * ({@link org.fogofwarlabs.sc4j.engine.client.host.AspectRange#getLogicalWidth}): {@code 640}, or wider for the widescreen interface
+     * @return the logical width {@code W} of the interface pixels the transform maps ({@link AspectRange#getLogicalWidth}): {@code 640}, or wider for the widescreen interface
      */
     @Override
     public float getLogicalWidth() {
@@ -473,7 +488,7 @@ public final class GlueCanvas implements AutoCloseable, Canvas, InterfaceTransfo
     }
 
     /**
-     * @return the width of the drawing coordinates of the current drawing: the interface width in interface pixels
+     * @return the width of the drawing coordinates of the current drawing
      */
     @Override
     public int getWidth() {
@@ -481,7 +496,7 @@ public final class GlueCanvas implements AutoCloseable, Canvas, InterfaceTransfo
     }
 
     /**
-     * @return the height of the drawing coordinates of the current drawing: {@link #INTERFACE_HEIGHT} interface pixels
+     * @return the height of the drawing coordinates of the current drawing: {@link #INTERFACE_HEIGHT}
      */
     @Override
     public int getHeight() {
@@ -518,7 +533,7 @@ public final class GlueCanvas implements AutoCloseable, Canvas, InterfaceTransfo
     }
 
     /**
-     * Returns an image of the current asset set, reading legacy {@code .pcx} dialog paths as {@code .DDS} assets.
+     * Returns an image of the current asset set, reading the {@code .pcx} paths that dialogs name as {@code .DDS} assets.
      * The locale folder ({@code locales/<locale>/Assets/}) is tried first.
      *
      * @param path the path as a dialog names it, for example {@code glue\mainmenu\eTail.dds}
@@ -591,12 +606,12 @@ public final class GlueCanvas implements AutoCloseable, Canvas, InterfaceTransfo
     }
 
     /**
-     * Returns an image of the web pages under a layer of one color blended with {@code mix-blend-mode: overlay} over an
+     * Returns an image of the web pages under a layer of one colour blended with {@code mix-blend-mode: overlay} over an
      * opaque black box (the hotkey page's {@code .actionTint} over an {@code .action}): each channel of the image composed
      * over black becomes {@code OVERLAY_FACTOR * backdrop * color} up to half intensity and the screen of the two above.
      *
      * @param name    the file name in {@code webui/dist/lib/images}
-     * @param overlay the packed {@code 0xRRGGBBAA} color of the layer (its alpha is ignored)
+     * @param overlay the packed {@code 0xRRGGBBAA} colour of the layer (its alpha is ignored)
      * @return the blended, opaque image
      * @throws IOException if the image is missing or unreadable
      */
@@ -640,7 +655,7 @@ public final class GlueCanvas implements AutoCloseable, Canvas, InterfaceTransfo
     }
 
     private @NotNull BufferedImage readWebImage(@NotNull String name) throws IOException {
-        BufferedImage decoded = WebImageUtils.read(this.storage.readFile(WEB_IMAGE_PREFIX + name));
+        BufferedImage decoded = WebImageUtils.read(this.resources.readFile(WEB_IMAGE_PREFIX + name));
 
         if (decoded == null) {
             throw Exceptions.newIOException("Unreadable web image {0}", name);
@@ -650,12 +665,12 @@ public final class GlueCanvas implements AutoCloseable, Canvas, InterfaceTransfo
     }
 
     /**
-     * Returns a sheet frame tinted by the color and factor, retaining its classic frame placement.
+     * Returns a sheet frame tinted by the colour and factor, keeping its GRP frame placement.
      *
      * @param path   the sheet path
      * @param frame  the frame index
-     * @param color  the packed {@code 0xRRGGBBAA} color
-     * @param factor the factor multiplied with each color channel of the tint
+     * @param color  the packed {@code 0xRRGGBBAA} colour
+     * @param factor the factor multiplied with each colour channel of the tint
      * @return the tinted frame image
      * @throws IOException if the sheet or frame is missing or malformed
      */
@@ -700,12 +715,12 @@ public final class GlueCanvas implements AutoCloseable, Canvas, InterfaceTransfo
     }
 
     /**
-     * Returns the height of one line of a text: the line box of a web text slot ({@link WebPanelStyleUtils#getFontSlot}), which can
-     * depend on the faces the text takes; the slot's line height otherwise.
+     * Returns the height of one line of a text: the line box of a web text slot ({@link WebPanelStyleUtils#getFontSlot}), which can depend on the
+     * faces the text takes; the slot's line height otherwise.
      *
      * @param slot the font slot
      * @param text the line
-     * @return the height in interface pixels
+     * @return the height in interface units
      */
     @Override
     public float getLineHeight(int slot, @NotNull String text) {
@@ -713,12 +728,12 @@ public final class GlueCanvas implements AutoCloseable, Canvas, InterfaceTransfo
     }
 
     /**
-     * Returns where the baseline of a line of text lies below the line's top: in a web text slot the baseline of the line
-     * box the text takes, so that spans of one line that take different faces share it.
+     * Returns where the baseline of a line of text lies below the line's top: in a web text slot the baseline of the line box the text takes,
+     * which every span of the line shares.
      *
      * @param slot the font slot
      * @param text the line
-     * @return the baseline in interface pixels, {@code 0} where the painter does not know it
+     * @return the baseline in interface units, {@code 0} where the painter does not know it
      */
     @Override
     public float getBaseline(int slot, @NotNull String text) {
@@ -734,17 +749,13 @@ public final class GlueCanvas implements AutoCloseable, Canvas, InterfaceTransfo
             return false;
         }
 
-        return this.createAssetResolver().resolve(normalizeImagePath(path)) != null;
-    }
-
-    private @NotNull AssetResolver createAssetResolver() {
-        return new AssetResolver(this.storage, this.assets.getAssetSet(), NO_SKIN_FOLDER, this.locale);
+        return this.resources.containsFile(ScrResourceKeys.ofAsset(this.assets.getAssetSet(), null, normalizeImagePath(path)));
     }
 
 
     /**
      * Sets the asset set and fits the interface into the frame's surface: the interface ({@code 640} wide in SD and with the original aspect
-     * ratio setting {@code OriginalAspectRatio}, else as wide as the framebuffer's aspect ratio allows) is centred on the surface's logical area
+     * ratio setting {@code OriginalAspectRatio}, else as wide as the framebuffer's aspect ratio allows) is centered on the surface's logical area
      * ({@link LetterboxFit}) and drawn in framebuffer pixels. The text is drawn at the framebuffer's resolution.
      *
      * @param qualityPrefix       {@link #SD_PREFIX}, {@link #HD2_PREFIX} or {@link #HD_PREFIX}
@@ -786,7 +797,7 @@ public final class GlueCanvas implements AutoCloseable, Canvas, InterfaceTransfo
     }
 
     /**
-     * Sets the palette whose color codes {@link #drawCodeText} uses: the palette of the screen being drawn.
+     * Sets the palette whose colour codes {@link #drawCodeText} uses: the palette of the screen being drawn.
      *
      * @param palette the glue palette
      */
@@ -818,12 +829,13 @@ public final class GlueCanvas implements AutoCloseable, Canvas, InterfaceTransfo
     }
 
     /**
-     * Sets the rectangle the following drawing is limited to, or lifts the limit, in interface pixels
-     * ({@link #setClip(float, float, float, float)}).
+     * Sets the rectangle the following drawing is limited to, or lifts the limit. Within a drawing begun with a clip of its own
+     * ({@link #begin(int, int, int, int, int, int)}, {@link #begin(org.fogofwarlabs.sc4j.engine.client.render.RenderTarget, int, int, int, int, int, int)})
+     * the rectangle is limited to that clip, and lifting the limit returns to it.
      *
      * @param x      the left coordinate
      * @param y      the top coordinate
-     * @param width  the width, or a negative value to draw over the whole target again
+     * @param width  the width, or a negative value to lift the limit
      * @param height the height
      */
     @Override
@@ -875,9 +887,7 @@ public final class GlueCanvas implements AutoCloseable, Canvas, InterfaceTransfo
     }
 
     /**
-     * Begins drawing over the whole window, in window pixel coordinates: the interface renderer begins over the framebuffer, and the
-     * glue maps its interface pixels onto it ({@link #setViewport}). Over a game the glue begins on its own target instead
-     * ({@link GlueInterface}).
+     * Begins drawing over the whole window, in window pixel coordinates.
      *
      * @param width  the window framebuffer width in pixels
      * @param height the window framebuffer height in pixels
@@ -895,7 +905,7 @@ public final class GlueCanvas implements AutoCloseable, Canvas, InterfaceTransfo
     }
 
     /**
-     * Reads a glue video through the current localized asset resolver.
+     * Reads a glue video: the localized asset of the current asset set ({@link #readLocalized}).
      *
      * @param path the path as a dialog names it
      * @return the file bytes
@@ -906,15 +916,34 @@ public final class GlueCanvas implements AutoCloseable, Canvas, InterfaceTransfo
     }
 
     /**
-     * Returns the bytes of a localized asset of the current asset set through the shared resolver
-     * ({@link AssetResolver#readLocalized}), such as the subtitles of a cinematic.
+     * Opens a glue video ({@link #readVideo}) with the client platform's video decoder.
+     *
+     * @param path      the path as a dialog names it
+     * @param withAudio whether the audio track is decoded
+     * @return the open stream, closed by the caller
+     * @throws IOException if no variant exists or the clip cannot be decoded
+     */
+    public @NotNull VideoStream openVideo(@NotNull String path, boolean withAudio) throws IOException {
+        return this.videoDecoder.open(this.readVideo(path), withAudio);
+    }
+
+    /**
+     * @return the video decoder of the client platform
+     */
+    public @NotNull VideoDecoder getVideoDecoder() {
+        return this.videoDecoder;
+    }
+
+    /**
+     * Returns the bytes of a localized asset of the current asset set in the text locale ({@link ScrResourceKeys#ofAsset}: the candidates of the
+     * locale, of {@code enUS}, then unlocalized), such as the subtitles of a cinematic.
      *
      * @param path the path
      * @return the file bytes
      * @throws IOException if no variant exists
      */
     public byte @NotNull [] readLocalized(@NotNull String path) throws IOException {
-        return this.createAssetResolver().readLocalized(path);
+        return this.resources.readFile(ScrResourceKeys.ofAsset(this.assets.getAssetSet(), null, this.locale, path));
     }
 
     /**
@@ -925,9 +954,9 @@ public final class GlueCanvas implements AutoCloseable, Canvas, InterfaceTransfo
      * @param width  the width in pixels
      * @param height the height in pixels
      * @param rgba   the pixels
-     * @return the texture name
+     * @return the texture, owned by the canvas until the image is released or replaced
      */
-    public int updateTexture(@NotNull String key, int width, int height, byte @NotNull [] rgba) {
+    public @NotNull Texture updateTexture(@NotNull String key, int width, int height, byte @NotNull [] rgba) {
         return this.dynamicTextures.update(key, width, height, rgba, DYNAMIC_TEXTURE_SCALE).getTexture();
     }
 
@@ -965,14 +994,14 @@ public final class GlueCanvas implements AutoCloseable, Canvas, InterfaceTransfo
     }
 
     /**
-     * Draws an image stretched into an interface rectangle in a color multiplied with its texels.
+     * Draws an image stretched into an interface rectangle in a colour multiplied with its texels.
      *
      * @param image  the image
      * @param x      the interface left
      * @param y      the interface top
      * @param width  the interface width
      * @param height the interface height
-     * @param color  the packed {@code 0xRRGGBBAA} color
+     * @param color  the packed {@code 0xRRGGBBAA} colour
      */
     public void drawImage(@NotNull Image image, float x, float y, float width, float height, int color) {
         if (image.u0 == 0 && image.v0 == 0 && image.u1 == 1 && image.v1 == 1) {
@@ -1119,7 +1148,7 @@ public final class GlueCanvas implements AutoCloseable, Canvas, InterfaceTransfo
     }
 
     /**
-     * Draws a rectangle outline inside the rectangle, in interface pixels; a one-pixel outline has {@link #OUTLINE_THICKNESS}.
+     * Draws a rectangle outline inside the rectangle.
      *
      * @param x         the left coordinate
      * @param y         the top coordinate
@@ -1134,7 +1163,7 @@ public final class GlueCanvas implements AutoCloseable, Canvas, InterfaceTransfo
     }
 
     /**
-     * Draws a straight line of the given thickness, in interface pixels.
+     * Draws a straight line of the given thickness.
      *
      * @param sourceX      the start x
      * @param sourceY      the start y
@@ -1152,12 +1181,11 @@ public final class GlueCanvas implements AutoCloseable, Canvas, InterfaceTransfo
     }
 
     /**
-     * Uploads an image as a texture of this canvas: a texture of the interface renderer, drawn in interface pixels.
+     * Uploads an image as an {@link TextureFormat#RGBA8} texture of the canvas's device, sampled as {@link TextureSampling#PICTURE}.
      *
      * @param width  the image width in pixels
      * @param height the image height in pixels
-     * @param colors the row-major pixels, top row first, packed {@code 0xAARRGGBB} with straight alpha as the resource model
-     *               stores them
+     * @param colors the row-major pixels, top row first, packed {@code 0xAARRGGBB} with straight alpha
      * @return the created {@link Texture} instance, closed by the caller
      * @throws IllegalArgumentException if a dimension is not positive or the pixels do not match the dimensions
      */
@@ -1167,9 +1195,9 @@ public final class GlueCanvas implements AutoCloseable, Canvas, InterfaceTransfo
     }
 
     /**
-     * Draws a whole texture into a rectangle, in interface pixels.
+     * Draws a whole texture into a rectangle.
      *
-     * @param texture the texture of this canvas
+     * @param texture the texture, of the canvas's device
      * @param x       the left coordinate
      * @param y       the top coordinate
      * @param width   the drawn width
@@ -1182,9 +1210,9 @@ public final class GlueCanvas implements AutoCloseable, Canvas, InterfaceTransfo
     }
 
     /**
-     * Draws part of a texture into a rectangle, in interface pixels.
+     * Draws part of a texture into a rectangle.
      *
-     * @param texture the texture of this canvas
+     * @param texture the texture, of the canvas's device
      * @param x       the left coordinate
      * @param y       the top coordinate
      * @param width   the drawn width
@@ -1207,27 +1235,13 @@ public final class GlueCanvas implements AutoCloseable, Canvas, InterfaceTransfo
     }
 
     /**
-     * Draws a texture into an interface rectangle.
-     *
-     * @param texture the texture name
-     * @param x       the interface left
-     * @param y       the interface top
-     * @param width   the interface width
-     * @param height  the interface height
-     * @param color   the packed color multiplied with the texture
-     */
-    public void drawTexture(int texture, float x, float y, float width, float height, int color) {
-        this.renderer.drawTexture(texture, this.toScreenX(x), this.toScreenY(y), width * this.scale, height * this.scale, color);
-    }
-
-    /**
-     * Fills an interface rectangle with a color.
+     * Fills an interface rectangle with a colour.
      *
      * @param positionX the interface left
      * @param positionY the interface top
      * @param width     the interface width
      * @param height    the interface height
-     * @param color     the packed {@code 0xRRGGBBAA} color
+     * @param color     the packed {@code 0xRRGGBBAA} colour
      */
     @Override
     public void fillRectangle(float positionX, float positionY, float width, float height, int color) {
@@ -1235,19 +1249,21 @@ public final class GlueCanvas implements AutoCloseable, Canvas, InterfaceTransfo
     }
 
     /**
-     * Measures the rendered text.
+     * Measures the first characters of a line as the line is drawn: the whole line selects the glyph path and face, and the last measured
+     * glyph is kerned with the glyph after it in the line. Text ranges, pointer indexes and edit scrolling measure through it.
      *
      * @param slot the font slot
-     * @param text one line
-     * @return its width in interface pixels
+     * @param line one line
+     * @param end  the UTF-16 index after the measured characters
+     * @return the advance of the characters in interface units
      */
     @Override
-    public float measure(int slot, @NotNull String text) {
-        return this.getFont(slot).measure(text, true);
+    public float measure(int slot, @NotNull String line, int end) {
+        return this.getFont(slot).measure(line, end, true);
     }
 
     /**
-     * Draws text through the shared layout in a color code of the current palette.
+     * Draws text through the shared layout in a colour code of the current palette.
      *
      * @param slot   the font slot
      * @param text   the text
@@ -1256,7 +1272,7 @@ public final class GlueCanvas implements AutoCloseable, Canvas, InterfaceTransfo
      * @param width  the rectangle width
      * @param height the rectangle height
      * @param format the {@link InterfaceText} format
-     * @param code   the color code, for example {@link #CODE_BUTTON}
+     * @param code   the colour code, for example {@link #CODE_BUTTON}
      * @throws IllegalStateException if no glue palette is set
      */
     @Override
@@ -1267,8 +1283,8 @@ public final class GlueCanvas implements AutoCloseable, Canvas, InterfaceTransfo
     }
 
     /**
-     * Draws text in a color of its own rather than a color code (the web panels' named colors, such as the lobby's
-     * color picker). Painters without free colors draw it in the button code.
+     * Draws text in a colour of its own rather than a colour code (the web panels' named colours, such as the lobby's colour picker). Painters
+     * without free colours draw it in the button code.
      *
      * @param slot   the font slot
      * @param text   the text
@@ -1276,8 +1292,8 @@ public final class GlueCanvas implements AutoCloseable, Canvas, InterfaceTransfo
      * @param top    the rectangle top
      * @param width  the rectangle width
      * @param height the rectangle height
-     * @param format the text format bits
-     * @param color  the packed {@code 0xRRGGBBAA} color
+     * @param format the {@link InterfaceText} format
+     * @param color  the packed {@code 0xRRGGBBAA} colour
      * @throws IllegalStateException if no glue palette is set
      */
     @Override
@@ -1288,9 +1304,9 @@ public final class GlueCanvas implements AutoCloseable, Canvas, InterfaceTransfo
     }
 
     /**
-     * Draws the nearer of two palette codes by default; painters can override this method to blend them.
+     * Draws text in a blend of two colour codes.
      * <p>
-     * This painter blends the two colors channel by channel by the weight, rounding each channel.
+     * This painter blends the two colours channel by channel by the weight, rounding each channel.
      *
      * @param slot   the font slot
      * @param text   the text
@@ -1299,8 +1315,8 @@ public final class GlueCanvas implements AutoCloseable, Canvas, InterfaceTransfo
      * @param width  the rectangle width
      * @param height the rectangle height
      * @param format the {@link InterfaceText} format
-     * @param from   the color code at weight {@code 0}
-     * @param to     the color code at weight {@code 1}
+     * @param from   the colour code at weight {@code 0}
+     * @param to     the colour code at weight {@code 1}
      * @param weight the blend weight from {@code 0} through {@code 1}
      * @throws IllegalStateException if no glue palette is set
      */
@@ -1366,15 +1382,15 @@ public final class GlueCanvas implements AutoCloseable, Canvas, InterfaceTransfo
     }
 
     /**
-     * Draws a frame into a rectangle, moved by its classic offset, in a color multiplied with the texture. The default
-     * ignores the color; painters that can tint override it.
+     * Draws a frame into a rectangle, moved by its classic offset, in a colour multiplied with the texture. The default ignores the colour; painters
+     * that can tint override it.
      *
      * @param frame     a frame of {@link #getSheetFrame}
      * @param positionX the interface left
      * @param positionY the interface top
      * @param width     the interface width
      * @param height    the interface height
-     * @param color     the packed {@code 0xRRGGBBAA} color
+     * @param color     the packed {@code 0xRRGGBBAA} colour
      */
     @Override
     public void drawFrame(DialogPainter.@NotNull Frame frame, float positionX, float positionY, float width, float height, int color) {
@@ -1385,7 +1401,7 @@ public final class GlueCanvas implements AutoCloseable, Canvas, InterfaceTransfo
 
     /**
      * Draws a frame at its size exactly at a position, without the classic frame offset: the plain image draw that the list item painters use for
-     * their icons (the file list painter places an {@code glue\create\iCreate} icon from the frame height alone).
+     * their icons.
      *
      * @param frame     a frame of {@link #getSheetFrame}
      * @param positionX the interface left
@@ -1416,8 +1432,8 @@ public final class GlueCanvas implements AutoCloseable, Canvas, InterfaceTransfo
     }
 
     /**
-     * Draws text with a font and color table of its own (a game dialog shown through the glue, such as the fatal notice
-     * box, keeps the game's fonts and {@code tfontgam} colors).
+     * Draws text with a font and colour table of its own (a game dialog shown through the glue, such as the fatal notice
+     * box, keeps the game's fonts and {@code tfontgam} colours).
      *
      * @param font       the font
      * @param text       the text
@@ -1426,8 +1442,8 @@ public final class GlueCanvas implements AutoCloseable, Canvas, InterfaceTransfo
      * @param width      the rectangle width
      * @param height     the rectangle height
      * @param format     the {@code FORMAT_*} bits
-     * @param color      the packed starting color
-     * @param codeColors the packed colors of the inline codes
+     * @param color      the packed starting colour
+     * @param codeColors the packed colours of the inline codes
      */
     public void drawText(@NotNull InterfaceFont font,
                          @NotNull String text,
@@ -1440,7 +1456,7 @@ public final class GlueCanvas implements AutoCloseable, Canvas, InterfaceTransfo
     }
 
     /**
-     * Draws text using the selected font slot and the supplied palette for inline color codes.
+     * Draws text using the selected font slot and the supplied palette for inline colour codes.
      *
      * @param slot    the font slot
      * @param text    the text
@@ -1449,8 +1465,8 @@ public final class GlueCanvas implements AutoCloseable, Canvas, InterfaceTransfo
      * @param width   the rectangle width
      * @param height  the rectangle height
      * @param format  the text format bits
-     * @param color   the packed starting color
-     * @param palette the color table for inline codes
+     * @param color   the packed starting colour
+     * @param palette the colour table for inline codes
      */
     public void drawText(int slot,
                          @NotNull String text,
@@ -1468,9 +1484,8 @@ public final class GlueCanvas implements AutoCloseable, Canvas, InterfaceTransfo
     }
 
     /**
-     * Covers the framebuffer outside the interface area with black: the bars of a window wider than {@code 16:9} (or of the original aspect ratio),
-     * where the game's viewport ends. Art that reaches past the interface edges, such as the right-anchored {@code glue\campaign\pBotL}
-     * ({@code 565} interface pixels wide in HD for a {@code 436} wide control), is cut there as by the viewport.
+     * Covers the framebuffer outside the interface area with black: the bars of a window wider than {@code 16:9} or of the original aspect
+     * ratio. Art that reaches past the interface edges is cut there.
      *
      * @param framebufferWidth  the framebuffer width
      * @param framebufferHeight the framebuffer height
@@ -1497,7 +1512,7 @@ public final class GlueCanvas implements AutoCloseable, Canvas, InterfaceTransfo
     }
 
     /**
-     * Submits the pending drawing of the interface renderer.
+     * Submits the pending drawing.
      */
     @Override
     public void end() {
@@ -1516,13 +1531,13 @@ public final class GlueCanvas implements AutoCloseable, Canvas, InterfaceTransfo
      * result must be returned.
      *
      * @apiNote In general, the
-     * {@code toString} method returns a string that
-     * "textually represents" this object. The result should
-     * be a concise but informative representation that is easy for a
-     * person to read.
-     * It is recommended that all subclasses override this method.
-     * The string output is not necessarily stable over time or across
-     * JVM invocations.
+     *         {@code toString} method returns a string that
+     *         "textually represents" this object. The result should
+     *         be a concise but informative representation that is easy for a
+     *         person to read.
+     *         It is recommended that all subclasses override this method.
+     *         The string output is not necessarily stable over time or across
+     *         JVM invocations.
      * @implSpec Returns a diagnostic string containing the asset quality prefix and interface dimensions.
      */
     @Override
@@ -1537,45 +1552,45 @@ public final class GlueCanvas implements AutoCloseable, Canvas, InterfaceTransfo
      * {@code try}-with-resources statement.
      *
      * @apiNote While this interface method is declared to throw {@code
-     * Exception}, implementers are <em>strongly</em> encouraged to
-     * declare concrete implementations of the {@code close} method to
-     * throw more specific exceptions, or to throw no exception at all
-     * if the close operation cannot fail.
+     *         Exception}, implementers are <em>strongly</em> encouraged to
+     *         declare concrete implementations of the {@code close} method to
+     *         throw more specific exceptions, or to throw no exception at all
+     *         if the close operation cannot fail.
      *
-     * <p>
-     * Cases where the close operation may fail require careful
-     * attention by implementers. It is strongly advised to relinquish
-     * the underlying resources and to internally <em>mark</em> the
-     * resource as closed, prior to throwing the exception. The {@code
-     * close} method is unlikely to be invoked more than once and so
-     * this ensures that the resources are released in a timely manner.
-     * Furthermore it reduces problems that could arise when the resource
-     * wraps, or is wrapped, by another resource.
+     *         <p>
+     *         Cases where the close operation may fail require careful
+     *         attention by implementers. It is strongly advised to relinquish
+     *         the underlying resources and to internally <em>mark</em> the
+     *         resource as closed, prior to throwing the exception. The {@code
+     *         close} method is unlikely to be invoked more than once and so
+     *         this ensures that the resources are released in a timely manner.
+     *         Furthermore it reduces problems that could arise when the resource
+     *         wraps, or is wrapped, by another resource.
      *
-     * <p>
-     * <em>Implementers of this interface are also strongly advised
-     * to not have the {@code close} method throw {@link
-     * InterruptedException}.</em>
-     * <p>
-     * This exception interacts with a thread's interrupted status,
-     * and runtime misbehavior is likely to occur if an {@code
-     * InterruptedException} is {@linkplain Throwable#addSuppressed
-     * suppressed}.
-     * <p>
-     * More generally, if it would cause problems for an
-     * exception to be suppressed, the {@code AutoCloseable.close}
-     * method should not throw it.
+     *         <p>
+     *         <em>Implementers of this interface are also strongly advised
+     *         to not have the {@code close} method throw {@link
+     *         InterruptedException}.</em>
+     *         <p>
+     *         This exception interacts with a thread's interrupted status,
+     *         and runtime misbehavior is likely to occur if an {@code
+     *         InterruptedException} is {@linkplain Throwable#addSuppressed
+     *         suppressed}.
+     *         <p>
+     *         More generally, if it would cause problems for an
+     *         exception to be suppressed, the {@code AutoCloseable.close}
+     *         method should not throw it.
      *
-     * <p>
-     * Note that unlike the {@link Closeable#close close}
-     * method of {@link Closeable}, this {@code close} method
-     * is <em>not</em> required to be idempotent.  In other words,
-     * calling this {@code close} method more than once may have some
-     * visible side effect, unlike {@code Closeable.close} which is
-     * required to have no effect if called more than once.
-     * <p>
-     * However, implementers of this interface are strongly encouraged
-     * to make their {@code close} methods idempotent.
+     *         <p>
+     *         Note that unlike the {@link Closeable#close close}
+     *         method of {@link Closeable}, this {@code close} method
+     *         is <em>not</em> required to be idempotent.  In other words,
+     *         calling this {@code close} method more than once may have some
+     *         visible side effect, unlike {@code Closeable.close} which is
+     *         required to have no effect if called more than once.
+     *         <p>
+     *         However, implementers of this interface are strongly encouraged
+     *         to make their {@code close} methods idempotent.
      * @implSpec Releases the textures (the fonts belong to the client).
      */
     @Override

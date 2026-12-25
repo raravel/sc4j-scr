@@ -10,9 +10,8 @@ import java.io.IOException;
 
 /**
  * Names one frame of an interface sheet that a mod ships in its jar ({@link ScrModFiles}) for an added unit type, such as its command icon or
- * its wireframe strip: per quality a {@code .dds.grp} file in the format of the installed sheet ({@link DdsGrpFile}) whose first frame is the
- * picture, so the console reads and draws it as an installed frame. The SD file is required; a quality the mod does not give takes the SD file,
- * whose scale keeps the picture at its interface size.
+ * its wireframe strip: per graphics mode a {@code .dds.grp} file in the format of the installed sheet ({@link DdsGrpFile}) whose first frame is the
+ * picture. The SD file is required; a graphics mode the mod does not give uses the SD file.
  */
 public final class ScrModSheetFrame {
     /**
@@ -88,10 +87,10 @@ public final class ScrModSheetFrame {
     }
 
     /**
-     * Returns the path of the file of a quality.
+     * Returns the path of the file of a graphics mode.
      *
-     * @param quality the asset quality
-     * @return the path of the quality's file, or of the SD file if the mod gives none of the quality
+     * @param quality the graphics mode
+     * @return the path of the graphics mode's file, or of the SD file if the mod gives none of the graphics mode
      */
     public @NotNull String getPath(AssetResolver.@NotNull AssetSet quality) {
         String path = switch (quality) {
@@ -105,9 +104,9 @@ public final class ScrModSheetFrame {
 
 
     /**
-     * Reads the file of a quality.
+     * Reads the file of a graphics mode.
      *
-     * @param quality the asset quality
+     * @param quality the graphics mode
      * @return the parsed file, whose frame {@code 0} is the picture
      * @throws IOException if the file cannot be read, is malformed or holds no frame
      */

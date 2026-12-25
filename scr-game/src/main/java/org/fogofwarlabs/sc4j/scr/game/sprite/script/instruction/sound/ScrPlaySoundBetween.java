@@ -34,9 +34,9 @@ public final class ScrPlaySoundBetween extends ScrInstruction {
 
 
     /**
-     * Runs this instruction for the animated object of the context.
+     * Runs this instruction for the animated entity of the context.
      *
-     * @param context the running animation of one object
+     * @param context the running animation of one entity
      * @return how the program continues
      */
     @Override
@@ -46,7 +46,7 @@ public final class ScrPlaySoundBetween extends ScrInstruction {
         Sprite sprite = target.getSprite();
         int sound = this.firstSound + target.getGame().getRandom().next(RANDOM_SOURCE) % (this.lastSound - this.firstSound + 1);
 
-        target.getExecutor().playSound(sound, sprite.getX(), sprite.getY());
+        target.getExecutor().playSound(sound, sprite);
 
         return AnimationStep.CONTINUE;
     }

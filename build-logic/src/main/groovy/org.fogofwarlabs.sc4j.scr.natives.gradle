@@ -1,5 +1,5 @@
-// Native libraries of a module: the configuration nativeLibraries holds the archives of the native libraries, stageNativeLibraries unpacks
-// them into build/native-libraries for the module's tests and run tasks, and an application distribution gets them in lib/natives.
+// Native libraries of a module's tests and run tasks: the configuration nativeLibraries holds the archives of the native libraries, and
+// stageNativeLibraries unpacks them into build/native-libraries. A mod run takes its native libraries from the engine runtime.
 pluginManager.apply('org.fogofwarlabs.sc4j.scr.java')
 
 def nativeLibraries = configurations.create('nativeLibraries') {
@@ -10,7 +10,7 @@ def nativeDirectory = layout.buildDirectory.dir('native-libraries')
 def stageNativeLibraries = tasks.register('stageNativeLibraries', Sync) {
     description = 'Stages the existing native dependencies outside the Java runtime classpath.'
     from({ nativeLibraries.collect { archive -> zipTree(archive) } }) {
-        include '**/*.dll', '**/*.so', '**/*.so.*'
+        include '**/*.dll', '**/*.so', '**/*.so.*', '**/*.dylib'
         exclude 'META-INF/**', '**/*.sha1', '**/*.git'
         eachFile { details -> details.path = details.name }
         includeEmptyDirs = false
@@ -40,10 +40,5 @@ def stageNativeLibraries = tasks.register('stageNativeLibraries', Sync) {
         systemProperty 'org.bytedeco.javacpp.pathsFirst', 'true'
         systemProperty 'org.bytedeco.javacpp.cacheLibraries', 'false'
         jvmArgs '--enable-native-access=ALL-UNNAMED'
-    }
-}
-plugins.withId('application') {
-    distributions.main.contents {
-        from(stageNativeLibraries) { into 'lib/natives' }
     }
 }

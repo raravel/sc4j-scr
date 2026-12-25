@@ -11,6 +11,7 @@ public final class UpgradesDat {
      * The number of upgrades.dat entries.
      */
     public static final int UPGRADE_COUNT = 61;
+
     /**
      * The {@code Ore Cost} column name.
      */
@@ -59,6 +60,7 @@ public final class UpgradesDat {
      * The {@code BroodWar} column name.
      */
     public static final @NotNull String BROOD_WAR_FLAG = "BroodWar";
+
     /**
      * The alignment of the upgrades.dat column arrays in the game's memory, where they follow each other in file order.
      */

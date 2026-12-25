@@ -17,19 +17,22 @@ final class LocalInterfaceStateTest {
      * The milliseconds of one interface tick on a millisecond clock.
      */
     private static final int TICK_MILLISECONDS = 11;
+
     /**
      * The checked span of host time in milliseconds and the ticks a millisecond-polled interface loop runs in it.
      */
     private static final int SPAN_MILLISECONDS = 10_000;
     private static final int SPAN_TICKS = SPAN_MILLISECONDS / TICK_MILLISECONDS;
+
     /**
-     * The host clock of the tick start; it is near the wrap of a signed DWORD.
+     * The host clock of the tick start, near the wrap of a signed DWORD.
      */
     private static final int START_MILLISECONDS = Integer.MAX_VALUE - 1000;
     /**
      * A pause between two passes far longer than the tick limit.
      */
     private static final int PAUSE_MILLISECONDS = 500;
+
     private static final int MILLISECONDS_PER_SECOND = 1000;
 
     private static int countTicks(int passesPerSecond) {

@@ -1,7 +1,7 @@
 package org.fogofwarlabs.sc4j.scr.data.type.constant;
 
 /**
- * Names weapons.dat flags that select permitted unit and position targets.
+ * Names {@code weapons.dat} flags that select permitted unit and position targets.
  */
 public final class WeaponTargetFlags {
     /**

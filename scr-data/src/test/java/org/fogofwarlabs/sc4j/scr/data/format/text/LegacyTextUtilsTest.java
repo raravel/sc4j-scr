@@ -9,7 +9,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
 
 /**
- * Covers legacy-text decoding: UTF-8 first, then CP949 for Korean, else Windows-1252.
+ * Checks the legacy text decoding of {@link LegacyTextUtils}: UTF-8 first, then CP949 for Korean, else Windows-1252.
  */
 final class LegacyTextUtilsTest {
     private static final @NotNull Charset KOREAN = Charset.forName("x-windows-949");
@@ -18,7 +18,7 @@ final class LegacyTextUtilsTest {
      */
     private static final @NotNull String KOREAN_TEXT = "신 백두대간 2.4";
     /**
-     * The size of a force name field in the LAN lobby's force name message.
+     * The size of a force name field in the force name message of a LAN room.
      */
     private static final int FORCE_NAME_SIZE = 30;
 
@@ -27,6 +27,15 @@ final class LegacyTextUtilsTest {
         byte[] bytes = KOREAN_TEXT.getBytes(StandardCharsets.UTF_8);
 
         Assertions.assertEquals(KOREAN_TEXT, LegacyTextUtils.decode(bytes, 0, bytes.length));
+    }
+
+    @Test
+    void decode_should_keep_valid_utf8_with_supplementary_characters() {
+        String text = "A\uD83D\uDE00\uD83D\uDE00";
+        byte[] bytes = text.getBytes(StandardCharsets.UTF_8);
+
+        Assertions.assertTrue(LegacyTextUtils.isUtf8(bytes, 0, bytes.length));
+        Assertions.assertEquals(text, LegacyTextUtils.decode(bytes, 0, bytes.length));
     }
 
     @Test

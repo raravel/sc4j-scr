@@ -28,11 +28,11 @@ public final class ScrMeleeAttack extends ScrInstruction {
 
 
     /**
-     * Runs this instruction for the animated object of the context.
+     * Runs this instruction for the animated entity of the context.
      * <p>
      * The sound draw is the one of {@code playsndrand} ({@link ScrPlayRandomSound#playRandomSound}), also without a unit context.
      *
-     * @param context the running animation of one object
+     * @param context the running animation of one entity
      * @return how the program continues
      */
     @Override

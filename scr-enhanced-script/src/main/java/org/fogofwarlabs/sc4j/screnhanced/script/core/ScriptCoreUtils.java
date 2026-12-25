@@ -3,7 +3,7 @@ package org.fogofwarlabs.sc4j.screnhanced.script.core;
 import org.fogofwarlabs.sc4j.base.exception.Exceptions;
 import org.fogofwarlabs.sc4j.scr.content.ScrUnitIds;
 import org.fogofwarlabs.sc4j.scr.data.type.constant.TriggerUnitGroups;
-import org.fogofwarlabs.sc4j.scr.game.trigger.TriggerContext;
+import org.fogofwarlabs.sc4j.scr.game.trigger.ScrTriggerContext;
 import org.jetbrains.annotations.NotNull;
 import org.mozilla.javascript.*;
 
@@ -284,11 +284,11 @@ final class ScriptCoreUtils {
      *
      * @param arguments the call arguments
      * @param index     the argument index
-     * @return the location index from {@code 0} to {@value TriggerContext#LOCATION_COUNT} minus one
+     * @return the location index from {@code 0} to {@value ScrTriggerContext#LOCATION_COUNT} minus one
      * @throws EcmaError if the argument is not an integer or not a location index
      */
     static int readLocationId(@NotNull Object @NotNull [] arguments, int index) {
-        return requireId("location", readInteger(arguments, index), TriggerContext.LOCATION_COUNT);
+        return requireId("location", readInteger(arguments, index), ScrTriggerContext.LOCATION_COUNT);
     }
 
     /**

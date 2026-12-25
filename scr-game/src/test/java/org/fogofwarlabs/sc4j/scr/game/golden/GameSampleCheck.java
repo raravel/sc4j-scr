@@ -5,7 +5,7 @@ import org.fogofwarlabs.sc4j.scr.core.LcgRandom;
 import org.fogofwarlabs.sc4j.scr.game.frame.GameFrame;
 import org.fogofwarlabs.sc4j.scr.game.recording.RecorderStateUtils;
 import org.fogofwarlabs.sc4j.scr.game.state.Game;
-import org.fogofwarlabs.sc4j.scr.game.trigger.TriggerContext;
+import org.fogofwarlabs.sc4j.scr.game.trigger.ScrTriggerContext;
 import org.fogofwarlabs.sc4j.scr.game.trigger.TriggerLocation;
 import org.fogofwarlabs.sc4j.scr.game.unit.Unit;
 import org.fogofwarlabs.sc4j.scr.game.unit.UnitPool;
@@ -37,19 +37,18 @@ import java.util.List;
 
 /**
  * Projects the SC4J simulation state at a frame boundary onto the comparison samples of the native recorder
- * ({@link SampleDefinitions#getComparisonDefinitions()}), so that their digests ({@link SampleDigester}) can be compared with the digests of a native
- * recording.
+ * ({@link SampleDefinitions#getComparisonDefinitions()}), whose digests ({@link SampleDigester}) are compared with the digests of a native recording.
  * <p>
- * The unit rows use the native field layout of {@link RecorderStateUtils}; the class-dependent unit union is decoded by unit type exactly as the
- * recorder does ({@link UnitsSampleDefinition#getUnionKind(int)}). The replay session values of the {@code triggers} sample (the local and storm
- * player DWORDs and the session flags) are fixed per run and supplied by the caller, because a replay simulation does not hold the native client's
- * values.
+ * The unit rows use the native field layout of {@link RecorderStateUtils}; the class-dependent unit union is decoded by unit type as the recorder
+ * does ({@link UnitsSampleDefinition#getUnionKind(int)}). The caller supplies the replay session values of the {@code triggers} sample (the local and
+ * storm player DWORDs and the session flags), which a replay simulation does not hold.
  * <p>
  * Instances are confined to one thread.
  */
 final class GameSampleCheck {
     private static final int PLAYER_COUNT = 8;
     private static final int TRIGGER_WAIT_PLAYERS = 8;
+
     private static final int WORD_MASK = 0xFFFF;
     private static final int UNION_SECOND_WORD_SHIFT = 16;
     private static final int UNION_UPPER_WORDS_SHIFT = 32;
@@ -139,10 +138,10 @@ final class GameSampleCheck {
                                     Integer.toUnsignedLong(frame.getUnits().getSecondaryRedistributionTimer()), pool.getCapacity());
     }
 
-    private static @NotNull LocationsSample projectLocations(@NotNull TriggerContext triggers) {
-        List<LocationState> locations = new ArrayList<>(TriggerContext.LOCATION_COUNT);
+    private static @NotNull LocationsSample projectLocations(@NotNull ScrTriggerContext triggers) {
+        List<LocationState> locations = new ArrayList<>(ScrTriggerContext.LOCATION_COUNT);
 
-        for (int index = 0; index < TriggerContext.LOCATION_COUNT; index++) {
+        for (int index = 0; index < ScrTriggerContext.LOCATION_COUNT; index++) {
             TriggerLocation location = triggers.getLocation(index);
 
             locations.add(new LocationState(index + 1, Integer.toUnsignedLong(location.getLeft()), Integer.toUnsignedLong(location.getTop()),
@@ -157,8 +156,8 @@ final class GameSampleCheck {
         return values.stream().mapToInt(Integer::intValue).toArray();
     }
 
-    private static @NotNull TriggerContext requireTriggers(@NotNull Game game) {
-        TriggerContext triggers = game.getTriggerContext();
+    private static @NotNull ScrTriggerContext requireTriggers(@NotNull Game game) {
+        ScrTriggerContext triggers = game.getTriggerContext();
 
         if (triggers == null) {
             throw Exceptions.newIllegalStateException("The game has no trigger context.");
@@ -197,7 +196,7 @@ final class GameSampleCheck {
      *
      * @param definition the comparison sample
      * @param game       the game at a frame boundary
-     * @return the digest, or {@code null} when SC4J cannot project the sample in this game (an active EUD emulator)
+     * @return the digest, or {@code null} if SC4J cannot project the sample in this game (an EUD sample of an EUD map)
      * @throws IOException if the projected sample cannot be encoded
      */
     byte @Nullable [] digest(@NotNull SampleDefinition<?> definition, @NotNull Game game) throws IOException {
@@ -211,7 +210,7 @@ final class GameSampleCheck {
      *
      * @param definition the comparison sample
      * @param game       the game at a frame boundary
-     * @return the sample, or {@code null} when SC4J cannot project it in this game
+     * @return the sample, or {@code null} if SC4J cannot project it in this game (an EUD sample of an EUD map)
      * @throws IllegalArgumentException if {@code definition} is not a comparison sample
      */
     @Nullable Sample project(@NotNull SampleDefinition<?> definition, @NotNull Game game) {
@@ -275,7 +274,7 @@ final class GameSampleCheck {
         return this.digester.digest(definition, definition.getSampleClass().cast(sample));
     }
 
-    private @NotNull TriggersSample projectTriggers(@NotNull TriggerContext triggers) {
+    private @NotNull TriggersSample projectTriggers(@NotNull ScrTriggerContext triggers) {
         List<TriggerWaitState> waits = new ArrayList<>(TRIGGER_WAIT_PLAYERS);
 
         for (int player = 0; player < TRIGGER_WAIT_PLAYERS; player++) {

@@ -1,10 +1,10 @@
 package org.fogofwarlabs.sc4j.scr.client.ui.dialog;
 
-import org.fogofwarlabs.sc4j.engine.client.dialog.DialogKey;
-import org.fogofwarlabs.sc4j.engine.client.dialog.ListModel;
-import org.fogofwarlabs.sc4j.engine.client.dialog.ScrollModel;
-import org.fogofwarlabs.sc4j.engine.client.dialog.ScrollPart;
-import org.fogofwarlabs.sc4j.engine.resource.dialog.DialogControl;
+import org.fogofwarlabs.sc4j.engine.client.ui.UiKey;
+import org.fogofwarlabs.sc4j.engine.client.ui.definition.ControlDefinition;
+import org.fogofwarlabs.sc4j.engine.client.ui.model.ListModel;
+import org.fogofwarlabs.sc4j.engine.client.ui.model.ScrollModel;
+import org.fogofwarlabs.sc4j.engine.client.ui.model.ScrollPart;
 import org.fogofwarlabs.sc4j.scr.data.resource.dialog.ScrDialogControlUtils;
 import org.fogofwarlabs.sc4j.scr.game.presentation.InterfaceTimers;
 import org.fogofwarlabs.sc4j.scr.render.ui.InterfaceText;
@@ -18,7 +18,7 @@ import java.util.List;
  * Draws list rows as classic dialog bars or icon rows with the classic scroll bar, over the engine widget models: the rows, the selection
  * and the first shown row are a {@link ListModel}, the scroll bar's value, held part and thumb drag a {@link ScrollModel}. This class
  * keeps the native metrics (row height from the font and the bar frame, the bar's arrow, track and thumb frames), the scroll repeat on
- * the client's timer list and the look. A shown scroll bar changes wheel input from selection to scrolling.
+ * the client's timer list and the look. A scroll bar control, shown or not, changes wheel input from selection to scrolling.
  * <p>
  * A list is the SC:R control of its {@code LISTBOX} definition: a screen attaches it in place of the control its dialog built
  * ({@link ScrDialog#attach}), and it draws its own rows ({@link #drawAt}).
@@ -29,12 +29,13 @@ public final class ListBox extends ScrControl {
      */
     public static final int NO_SELECTION = ListModel.NO_SELECTION;
     /**
-     * An item without a color of its own: its row starts in its color code.
+     * An item without a colour of its own: its row starts in its colour code.
      */
     public static final int NO_COLOR = 0;
+
     private static final int NO_ICON = -1;
     /**
-     * The file list painter puts the text {@code 4} pixels right of the icon.
+     * The gap between a row's icon and its text.
      */
     private static final int ICON_TEXT_GAP = 4;
     /**
@@ -46,6 +47,7 @@ public final class ListBox extends ScrControl {
     private static final int SMALL_FONT_SELECTED_BAR = 56;
     private static final int BAR = 77;
     private static final int SELECTED_BAR = 80;
+
     private static final int TEXT_INDENT = 2;
     /**
      * The gap adds to the maximum glyph height to make the line height.
@@ -64,8 +66,9 @@ public final class ListBox extends ScrControl {
     private static final int TRACK_MIDDLE = 0x1E;
     private static final int TRACK_BOTTOM = 0x1F;
     private static final int THUMB = 0x1C;
+
     /**
-     * The two pixels between an arrow and the track.
+     * The interface units between an arrow and the track.
      */
     private static final int ARROW_GAP = 2;
     private static final int ENDS_EXTRA = 4;
@@ -74,9 +77,10 @@ public final class ListBox extends ScrControl {
      * The thumb's drag clamp above the lower arrow.
      */
     private static final int DRAG_EXTRA = 3;
+
     private static final int TICK_MILLISECONDS = 100;
     /**
-     * The list scroll-repeat timer identifier.
+     * The list scroll-repeat timer ID.
      */
     private static final int REPEAT_TIMER = 0xC;
 
@@ -89,11 +93,11 @@ public final class ListBox extends ScrControl {
          */
         NONE,
         /**
-         * A row, which is now selected.
+         * A row, which the press selects.
          */
         ROW,
         /**
-         * The scroll bar, which now tracks the pointer until {@link #release}.
+         * The scroll bar, which tracks the pointer until {@link #release}.
          */
         SCROLL_BAR
     }
@@ -103,12 +107,14 @@ public final class ListBox extends ScrControl {
      */
     private static final class Row {
         private final @NotNull String text;
+
         private final int code;
         private final int color;
         private final int icon;
 
         private Row(@NotNull String text, int code, int color, int icon) {
-            this.text  = text;
+            this.text = text;
+
             this.code  = code;
             this.color = color;
             this.icon  = icon;
@@ -116,7 +122,7 @@ public final class ListBox extends ScrControl {
     }
 
     /**
-     * Retains the classic arrow, track and thumb sizes of the scroll bar and lays them out for a list height.
+     * Holds the classic arrow, track and thumb sizes of the scroll bar and lays them out for a list height.
      */
     private static final class ScrollMetrics {
         private final int width;
@@ -206,7 +212,7 @@ public final class ListBox extends ScrControl {
      * @param gap      the space between the icon and the label
      * @param right    the right end of the label
      * @param text     the label
-     * @param code     the color code
+     * @param code     the colour code
      */
     public static void drawIconLabel(@NotNull DialogPainter canvas,
                                      int fontSlot,
@@ -235,12 +241,14 @@ public final class ListBox extends ScrControl {
         canvas.drawCodeText(fontSlot, shown, textLeft, top, width, height, ControlPainterUtils.ROW_TEXT_FORMAT, code);
     }
 
+
     private final @NotNull String sheetPath;
     private final @NotNull ListModel<Row> model;
     private final @NotNull ScrollModel scroll;
 
     private @Nullable String iconSheet;
     private boolean transparent;
+
     private @Nullable InterfaceTimers timers;
 
     /**
@@ -249,7 +257,7 @@ public final class ListBox extends ScrControl {
      * @param control the dialog control
      * @param sheet   the dialog sheet whose frames draw the bars and arrows, for example {@code glue/palnl/dlg.dds.grp}
      */
-    public ListBox(@NotNull DialogControl control, @NotNull String sheet) {
+    public ListBox(@NotNull ControlDefinition control, @NotNull String sheet) {
         super(control);
 
         this.sheetPath = sheet;
@@ -258,7 +266,8 @@ public final class ListBox extends ScrControl {
 
         this.iconSheet   = null;
         this.transparent = false;
-        this.timers      = null;
+
+        this.timers = null;
     }
 
     /**
@@ -284,7 +293,7 @@ public final class ListBox extends ScrControl {
 
     /**
      * @param canvas the glue canvas
-     * @return the row height in interface pixels
+     * @return the row height in interface units
      */
     public float getItemHeight(@NotNull DialogPainter canvas) {
         float fontHeight = canvas.getLineHeight(canvas.getControlFontSlot(this.getDefinition())) - LINE_GAP;
@@ -349,9 +358,10 @@ public final class ListBox extends ScrControl {
 
 
     /**
+     * Tests whether the list has a scroll bar control, shown or not: the list, cut to whole rows, is taller than a track tile and two arrows.
+     *
      * @param canvas the glue canvas
-     * @return {@code true} if the list has a scroll bar control (the list, cut to whole rows, is taller than a track tile and two arrows), shown or
-     * not, {@code false} otherwise
+     * @return {@code true} if the list has a scroll bar control, {@code false} otherwise
      */
     private boolean hasScrollBar(@NotNull DialogPainter canvas) {
         ScrollMetrics metrics = this.getScrollMetrics(canvas);
@@ -361,7 +371,7 @@ public final class ListBox extends ScrControl {
 
     /**
      * @param canvas the glue canvas
-     * @return the list height cut to whole rows, at least one row (bottom = top + max(rows * item height, item height))
+     * @return the list height cut to whole rows, at least one row
      */
     private int getRowsHeight(@NotNull DialogPainter canvas) {
         int itemHeight = (int) this.getItemHeight(canvas);
@@ -414,18 +424,18 @@ public final class ListBox extends ScrControl {
      * Appends an item.
      *
      * @param text the item text
-     * @param code the color code of the unselected row
+     * @param code the colour code of the unselected row
      */
     public void addItem(@NotNull String text, int code) {
         this.addItem(text, code, NO_COLOR);
     }
 
     /**
-     * Appends an item with a color of its own: the row text starts in that color, selected or not, and its inline color codes still change it.
+     * Appends an item with a colour of its own: the row text starts in that colour, selected or not, and its inline colour codes still change it.
      *
      * @param text  the item text
-     * @param code  the color code of the unselected row without a color
-     * @param color the packed {@code 0xRRGGBBAA} starting color, or {@link #NO_COLOR}
+     * @param code  the colour code of the unselected row without a colour
+     * @param color the packed {@code 0xRRGGBBAA} starting colour, or {@link #NO_COLOR}
      */
     public void addItem(@NotNull String text, int code, int color) {
         this.model.addItem(new Row(text, code, color, NO_ICON));
@@ -442,9 +452,11 @@ public final class ListBox extends ScrControl {
     }
 
     /**
-     * Removes an item; a selection past the end moves to the last row.
+     * Removes an item; the selection stays on its item. A removed selected item passes the selection to the next item (the new last item when
+     * it was the last), and an empty list has none. The first shown row stays.
      *
      * @param index the index
+     * @throws IndexOutOfBoundsException if the index is not an item's
      */
     public void removeItem(int index) {
         this.model.removeItem(index);
@@ -475,8 +487,8 @@ public final class ListBox extends ScrControl {
      * Presses the list: the scroll bar when it is shown and hit, else the row under the pointer.
      *
      * @param canvas  the glue canvas
-     * @param offsetX the offset from the control left in interface pixels
-     * @param offsetY the offset from the control top in interface pixels
+     * @param offsetX the offset from the control left in interface units
+     * @param offsetY the offset from the control top in interface units
      * @param time    the time in milliseconds
      * @return what was hit
      */
@@ -526,7 +538,7 @@ public final class ListBox extends ScrControl {
      * stays over it.
      *
      * @param canvas  the glue canvas
-     * @param offsetY the offset from the control top in interface pixels
+     * @param offsetY the offset from the control top in interface units
      */
     public void dragTo(@NotNull DialogPainter canvas, float offsetY) {
         ScrollMetrics metrics = this.getShownScrollBar(canvas);
@@ -569,20 +581,21 @@ public final class ListBox extends ScrControl {
     }
 
     /**
-     * Moves the selection for a navigation key and keeps it visible ({@link ListModel#moveSelection}). Without a selection, only Home and
-     * End choose a row.
+     * Moves the selection for a navigation key ({@link UiKey#UP}, {@link UiKey#DOWN}, {@link UiKey#HOME}, {@link UiKey#END},
+     * {@link UiKey#PAGE_UP} or {@link UiKey#PAGE_DOWN}) and keeps it visible ({@link ListModel#moveSelection}). Without a selection, only
+     * Home and End choose a row.
      *
      * @param canvas the glue canvas
-     * @param key    {@link DialogKey#UP}, {@link DialogKey#DOWN}, {@link DialogKey#HOME}, {@link DialogKey#END}, {@link DialogKey#PAGE_UP}
-     *               or {@link DialogKey#PAGE_DOWN}
+     * @param key    the navigation key
      * @throws IllegalArgumentException if the key is not a navigation key
      */
-    public void pressKey(@NotNull DialogPainter canvas, @NotNull DialogKey key) {
+    public void pressKey(@NotNull DialogPainter canvas, @NotNull UiKey key) {
         this.model.moveSelection(key, this.getVisibleRows(canvas));
     }
 
     /**
-     * Scrolls one row when a scrollbar is available; otherwise moves the current selection by visible rows less one.
+     * Handles one wheel notch ({@link ListModel#scrollByWheel}): a list with a scroll bar control scrolls one row; a list without one moves a
+     * selection as Page Up and Page Down do.
      *
      * @param canvas the glue canvas
      * @param down   {@code true} for a notch toward the user
@@ -599,8 +612,8 @@ public final class ListBox extends ScrControl {
      * The list draws its rows, its border and its shown scroll bar.
      *
      * @param canvas the SC:R dialog painter
-     * @param left   the control's left edge in interface pixels, the shift included
-     * @param top    the control's top edge in interface pixels, the vertical shift included
+     * @param left   the control's left edge in interface units, the shift included
+     * @param top    the control's top edge in interface units, the vertical shift included
      * @throws IOException if the bar sheet cannot be read
      */
     @Override
@@ -651,7 +664,7 @@ public final class ListBox extends ScrControl {
                 canvas.drawBar(this.sheetPath, frame, left, rowTop, rowWidth, tile);
             }
 
-            // Row text includes the bottom pixel below the control-height rectangle.
+            // Row text includes the bottom interface unit below the control-height rectangle.
             if (item.color == NO_COLOR) {
                 canvas.drawCodeText(fontSlot,
                                     item.text,
@@ -660,7 +673,7 @@ public final class ListBox extends ScrControl {
                                     InterfaceText.LEFT | InterfaceText.TOP,
                                     selected ? DialogPainter.CODE_HIGHLIGHT : item.code);
             } else {
-                // A row with its own color starts in it, selected or not.
+                // A row with its own colour starts in it, selected or not.
                 canvas.drawColorText(fontSlot,
                                      item.text,
                                      left + TEXT_INDENT, rowTop,

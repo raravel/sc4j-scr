@@ -1,11 +1,13 @@
 package org.fogofwarlabs.sc4j.scr.game.frame;
 
+import org.fogofwarlabs.sc4j.base.exception.Exceptions;
 import org.fogofwarlabs.sc4j.scr.content.ScrOrderIds;
 import org.fogofwarlabs.sc4j.scr.content.ScrUnitIds;
-import org.fogofwarlabs.sc4j.scr.core.LcgRandom;
 import org.fogofwarlabs.sc4j.scr.core.test.ExternalInput;
 import org.fogofwarlabs.sc4j.scr.core.test.RequiresInstallation;
+import org.fogofwarlabs.sc4j.scr.core.test.TestWorkUtils;
 import org.fogofwarlabs.sc4j.scr.game.player.PlayerTypes;
+import org.fogofwarlabs.sc4j.scr.game.presentation.DisplayRefreshListener;
 import org.fogofwarlabs.sc4j.scr.game.sprite.SpriteScenario;
 import org.fogofwarlabs.sc4j.scr.game.state.Game;
 import org.fogofwarlabs.sc4j.scr.game.state.GameData;
@@ -31,7 +33,6 @@ import java.util.HexFormat;
 final class UnitPhaseTest {
     private static final int MAP_SIDE_TILES = 8;
     private static final int PLAYER_TYPE_LOOKUP_COUNT = 16;
-    private static final int DISPLAY_REFRESH_CONTROL_COUNT = 6;
 
     private static final int POWER_OUTPUT_BYTES = 32;
     private static final int COUNTER_OUTPUT_BYTES = 2 * Integer.BYTES;
@@ -91,6 +92,10 @@ final class UnitPhaseTest {
     private static final int FOURTH_CONTROL_INDEX = 3;
     private static final int FIFTH_CONTROL_INDEX = 4;
     private static final int SIXTH_CONTROL_INDEX = 5;
+    /**
+     * The redraw flags of the display refresh controls after a refresh: the panel, portrait and statistics flags.
+     */
+    private static final long REFRESH_FLAG_SET = 1;
 
     /**
      * The unit types of the created units: a Nexus, a Dropship and an SCV.
@@ -185,9 +190,48 @@ final class UnitPhaseTest {
 
     private static @Nullable GameData gameData;
 
+    /**
+     * Counts the display refreshes a game requests and keeps the building power gate at the last request; a refusing counter then throws.
+     */
+    private static final class RefreshCounter implements DisplayRefreshListener {
+        private final @NotNull Game game;
+        private final boolean refusing;
+
+        private int count;
+        private @Nullable Integer gateAtRefresh;
+
+        private RefreshCounter(@NotNull Game game, boolean refusing) {
+            this.game     = game;
+            this.refusing = refusing;
+
+            this.count         = 0;
+            this.gateAtRefresh = null;
+        }
+
+        @Override
+        public void onDisplayStart(int panelOffset, int localPlayer, int speedIndex) {
+            Assertions.fail("The unit phase starts no display panels.");
+        }
+
+        @Override
+        public void onDisplayRefresh() {
+            this.count++;
+            this.gateAtRefresh = this.game.getBuildingPowerRefresh();
+
+            if (this.refusing) {
+                throw Exceptions.newUnsupportedOperationException("The test interface refuses the display refresh.");
+            }
+        }
+
+        @Override
+        public void onDisplayFrame(int frame, int totalFrames, int framePeriod) {
+            Assertions.fail("The unit phase finishes no display frame.");
+        }
+    }
+
     @BeforeAll
     static void loadGameData() throws IOException {
-        gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath());
+        gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute());
     }
 
     @AfterAll
@@ -204,7 +248,7 @@ final class UnitPhaseTest {
      * @return the created {@link Game} instance
      */
     private static @NotNull Game createGame(int unitCapacity) {
-        Game game = Game.create(gameData, new GameMap(MAP_SIDE_TILES, MAP_SIDE_TILES, 0, new int[MAP_SIDE_TILES * MAP_SIDE_TILES]), new LcgRandom(0));
+        Game game = Game.create(gameData, new GameMap(MAP_SIDE_TILES, MAP_SIDE_TILES, 0, new int[MAP_SIDE_TILES * MAP_SIDE_TILES]), 0);
 
         game.getUnitSystem().initializeUnitPool(unitCapacity);
 
@@ -240,8 +284,7 @@ final class UnitPhaseTest {
 
             playerTypes[owner == EXTENDED_OWNER ? EXTENDED_OWNER_TYPE_INDEX : PLAYER_OWNER] = ownerType;
 
-            UnitPhase.Context context = new UnitPhase.Context(UnitPhase.INITIAL_PRIMARY_REDISTRIBUTION_TIMER,
-                                                              UnitPhase.INITIAL_SECONDARY_REDISTRIBUTION_TIMER);
+            RefreshCounter refreshes = new RefreshCounter(game, false);
             long[] initialControls = {0,
                                       caseIndex * SECOND_CONTROL_FACTOR,
                                       caseIndex & BYTE_MASK,
@@ -249,13 +292,14 @@ final class UnitPhaseTest {
                                       caseIndex + FIFTH_CONTROL_OFFSET,
                                       caseIndex + SIXTH_CONTROL_OFFSET};
 
-            context.getDisplayState().initializeDisplayRefresh(initialControls);
+            game.getInterfaceLink().setDisplayRefreshListener(refreshes);
             game.setBuildingPowerRefresh((caseIndex & CLEARED_REFRESH_CASE_BIT) != 0 ? NO_POWER_REFRESH : POWER_REFRESH_PENDING);
-            game.getUnitPhase().refreshBuildingPower(context, playerTypes);
+            game.getUnitPhase().refreshBuildingPower(playerTypes);
 
-            long[] controls = context.getDisplayState().getDisplayRefreshState();
-
-            Assertions.assertNotNull(controls);
+            // A refresh sets the redraw flags and clears the cached tooltip control of the display refresh controls.
+            long[] controls = refreshes.count == 0
+                              ? initialControls
+                              : new long[]{initialControls[0], REFRESH_FLAG_SET, REFRESH_FLAG_SET, REFRESH_FLAG_SET, 0, 0};
 
             output.clear();
             output.putInt(UnitMemoryScenario.of(unit).readMemoryInteger(STATUS_OFFSET));
@@ -276,7 +320,7 @@ final class UnitPhaseTest {
     }
 
     @Test
-    void refresh_building_power_should_clear_refresh_flag_before_updating_display() {
+    void refresh_building_power_should_clear_refresh_flag_before_requesting_the_display_refresh() {
         Game game = createGame(UnitPool.CLASSIC_UNIT_CAPACITY);
         UnitPool pool = game.getUnitSystem().getUnitPool();
 
@@ -289,33 +333,35 @@ final class UnitPhaseTest {
         UnitMemoryScenario.of(nexus).writeMemoryInteger(STATUS_OFFSET, UnitStatusFlags.COMPLETED | UnitStatusFlags.GROUNDED_BUILDING);
         pool.insertCreatedUnit(nexus);
 
-        UnitPhase.Context context = new UnitPhase.Context(UnitPhase.INITIAL_PRIMARY_REDISTRIBUTION_TIMER,
-                                                          UnitPhase.INITIAL_SECONDARY_REDISTRIBUTION_TIMER);
         int[] playerTypes = new int[PLAYER_TYPE_LOOKUP_COUNT];
 
         playerTypes[PLAYER_OWNER] = PlayerTypes.HUMAN;
 
         game.setBuildingPowerRefresh(POWER_REFRESH_PENDING);
+        game.getUnitPhase().refreshBuildingPower(playerTypes);
 
-        Assertions.assertThrows(UnsupportedOperationException.class, () -> game.getUnitPhase().refreshBuildingPower(context, playerTypes));
-        Assertions.assertEquals(NO_POWER_REFRESH, game.getBuildingPowerRefresh());
+        Assertions.assertEquals(NO_POWER_REFRESH, game.getBuildingPowerRefresh(), "a game without a local interface refreshes no display");
         Assertions.assertEquals(COMPLETED_BUILDING_STATUS, UnitMemoryScenario.of(nexus).readMemoryInteger(STATUS_OFFSET));
 
-        context.getDisplayState().initializeDisplayRefresh(new long[]{0, 5, 7, 9, 11, 13});
+        RefreshCounter refreshes = new RefreshCounter(game, false);
 
+        game.getInterfaceLink().setDisplayRefreshListener(refreshes);
         game.setBuildingPowerRefresh(POWER_REFRESH_PENDING);
-        game.getUnitPhase().refreshBuildingPower(context, playerTypes);
+        game.getUnitPhase().refreshBuildingPower(playerTypes);
 
-        Assertions.assertArrayEquals(new long[]{0, 1, 1, 1, 0, 0}, context.getDisplayState().getDisplayRefreshState());
+        Assertions.assertEquals(1, refreshes.count);
+        Assertions.assertEquals(NO_POWER_REFRESH, refreshes.gateAtRefresh, "the gate is cleared before the display refresh");
         Assertions.assertEquals(NO_POWER_REFRESH, game.getBuildingPowerRefresh());
 
-        context.getDisplayState().initializeDisplayRefresh(new long[]{1, 5, 7, 9, 11, 13});
+        RefreshCounter refusing = new RefreshCounter(game, true);
 
+        game.getInterfaceLink().setDisplayRefreshListener(refusing);
         game.setBuildingPowerRefresh(POWER_REFRESH_PENDING);
 
-        Assertions.assertThrows(UnsupportedOperationException.class, () -> game.getUnitPhase().refreshBuildingPower(context, playerTypes));
+        Assertions.assertThrows(UnsupportedOperationException.class, () -> game.getUnitPhase().refreshBuildingPower(playerTypes));
+        Assertions.assertEquals(1, refusing.count);
         Assertions.assertEquals(NO_POWER_REFRESH, game.getBuildingPowerRefresh());
-        Assertions.assertArrayEquals(new long[]{1, 5, 7, 9, 11, 13}, context.getDisplayState().getDisplayRefreshState());
+        Assertions.assertEquals(COMPLETED_BUILDING_STATUS, UnitMemoryScenario.of(nexus).readMemoryInteger(STATUS_OFFSET));
     }
 
     @Test
@@ -334,24 +380,19 @@ final class UnitPhaseTest {
                                                            UnitStatusFlags.DISABLED);
         pool.insertCreatedUnit(building);
 
-        UnitPhase.Context context = new UnitPhase.Context(UnitPhase.INITIAL_PRIMARY_REDISTRIBUTION_TIMER,
-                                                          UnitPhase.INITIAL_SECONDARY_REDISTRIBUTION_TIMER);
-
-        context.getDisplayState().initializeDisplayRefresh(new long[DISPLAY_REFRESH_CONTROL_COUNT]);
-
         int[] playerTypes = new int[PLAYER_TYPE_LOOKUP_COUNT];
 
         playerTypes[EXTENDED_OWNER_TYPE_INDEX] = PlayerTypes.RESCUE_PASSIVE;
 
         game.setBuildingPowerRefresh(POWER_REFRESH_PENDING);
-        game.getUnitPhase().refreshBuildingPower(context, playerTypes);
+        game.getUnitPhase().refreshBuildingPower(playerTypes);
 
         Assertions.assertEquals(DISABLED_BUILDING_STATUS, UnitMemoryScenario.of(building).readMemoryInteger(STATUS_OFFSET));
 
         playerTypes[EXTENDED_OWNER_TYPE_INDEX] = PlayerTypes.HUMAN;
         game.setBuildingPowerRefresh(POWER_REFRESH_PENDING);
 
-        Assertions.assertThrows(UnsupportedOperationException.class, () -> game.getUnitPhase().refreshBuildingPower(context, playerTypes));
+        Assertions.assertThrows(UnsupportedOperationException.class, () -> game.getUnitPhase().refreshBuildingPower(playerTypes));
         Assertions.assertEquals(POWER_REFRESH_PENDING, game.getBuildingPowerRefresh());
         Assertions.assertEquals(DISABLED_BUILDING_STATUS, UnitMemoryScenario.of(building).readMemoryInteger(STATUS_OFFSET));
     }
@@ -381,7 +422,7 @@ final class UnitPhaseTest {
 
                         Unit unit = units[position];
 
-                        unit.setSprite(SpriteScenario.createSprite(0, SPRITE_POSITION, SPRITE_POSITION, 0));
+                        unit.setSprite(SpriteScenario.createUnitSprite(game, 0, SPRITE_POSITION, SPRITE_POSITION, 0));
                         UnitMemoryScenario.of(unit).writeMemoryByte(PRIMARY_ORDER_OFFSET, NOTHING_ORDER);
                         UnitMemoryScenario.of(unit).writeMemoryByte(PRIMARY_ORDER_COUNTDOWN_OFFSET, PRIMARY_ORDER_COUNTDOWN);
                         UnitMemoryScenario.of(unit).writeMemoryByte(VISIBILITY_UPDATE_COUNTDOWN_OFFSET, VISIBILITY_UPDATE_COUNTDOWN);
@@ -460,7 +501,7 @@ final class UnitPhaseTest {
     @Test
     void clear_restriction_flags_should_resolve_loaded_handles_by_capacity_and_generation() {
         for (int capacity : new int[]{CLASSIC_CAPACITY, EXTENDED_CAPACITY}) {
-            Game game = Game.create(gameData, new GameMap(1, 1, 0, new int[1]), new LcgRandom(0));
+            Game game = Game.create(gameData, new GameMap(1, 1, 0, new int[1]), 0);
 
             game.getUnitSystem().initializeUnitPool(capacity);
 
@@ -480,7 +521,7 @@ final class UnitPhaseTest {
 
             Unit passenger = pool.getUnit(UnitPoolScenario.allocate(pool));
 
-            passenger.setSprite(SpriteScenario.createSprite(0, 0, 0, 0));
+            passenger.setSprite(SpriteScenario.createUnitSprite(game, 0, 0, 0, 0));
             passenger.setPrimaryOrder(ScrOrderIds.NOTHING);
             passenger.setStatus(UnitStatusFlags.CANNOT_ATTACK | UnitStatusFlags.COMPLETED);
 

@@ -1,15 +1,15 @@
 package org.fogofwarlabs.sc4j.scr.net.beaconlink;
 
 import org.fogofwarlabs.sc4j.base.exception.Exceptions;
-import org.fogofwarlabs.sc4j.engine.net.beaconlink.RoomSettings;
-import org.fogofwarlabs.sc4j.scr.net.discovery.LanGameInformation;
+import org.fogofwarlabs.sc4j.net.discovery.RoomDescription;
+import org.fogofwarlabs.sc4j.scr.net.room.GameInformation;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
 import java.nio.ByteBuffer;
 
 /**
- * Holds the SC:R mod's data about a Beacon.Link room, which the room advertisement carries unread ({@link RoomSettings#getModData()}): the
+ * Holds the SC:R mod's data about a Beacon.Link room, which the room advertisement carries unread ({@link RoomDescription#getModData()}): the
  * game type and its subtype, the game speed and the map size, which the game list shows and filters by before a join.
  * <p>
  * Encoded, big endian: the format ({@value #FORMAT}), the game type and the subtype (two bytes each), the speed (one byte), and the map width
@@ -35,7 +35,7 @@ public final class ScrRoomData {
      * @return the created {@link ScrRoomData} instance
      * @throws IllegalArgumentException if an attribute is out of its encoded range
      */
-    public static @NotNull ScrRoomData of(@NotNull LanGameInformation information) {
+    public static @NotNull ScrRoomData of(@NotNull GameInformation information) {
         return new ScrRoomData(information.getGameType(), information.getSubtype(), information.getGameSpeed(),
                                information.getMapWidth(), information.getMapHeight());
     }
@@ -85,7 +85,7 @@ public final class ScrRoomData {
     /**
      * Creates a {@link ScrRoomData} instance.
      *
-     * @param gameType  the game type identifier
+     * @param gameType  the game type ID
      * @param subtype   the game type's subtype
      * @param speed     the game speed, {@code 0..6}
      * @param mapWidth  the map width in tiles
@@ -102,7 +102,7 @@ public final class ScrRoomData {
     }
 
     /**
-     * @return the game type identifier
+     * @return the game type ID
      */
     public int getGameType() {
         return this.gameType;
@@ -162,13 +162,13 @@ public final class ScrRoomData {
      * result must be returned.
      *
      * @apiNote In general, the
-     * {@code toString} method returns a string that
-     * "textually represents" this object. The result should
-     * be a concise but informative representation that is easy for a
-     * person to read.
-     * It is recommended that all subclasses override this method.
-     * The string output is not necessarily stable over time or across
-     * JVM invocations.
+     *         {@code toString} method returns a string that
+     *         "textually represents" this object. The result should
+     *         be a concise but informative representation that is easy for a
+     *         person to read.
+     *         It is recommended that all subclasses override this method.
+     *         The string output is not necessarily stable over time or across
+     *         JVM invocations.
      * @implSpec Returns the type, subtype, speed and map size, for logs.
      */
     @Override

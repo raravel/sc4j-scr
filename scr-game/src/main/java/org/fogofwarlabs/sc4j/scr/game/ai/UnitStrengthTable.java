@@ -17,8 +17,8 @@ import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
 /**
- * Retains the strength of every unit type against air and ground targets, computed from the units.dat and weapons.dat
- * columns before the map unit settings are read.
+ * Retains the strength of every unit type against air and ground targets, computed from the {@code units.dat} and
+ * {@code weapons.dat} columns before the map unit settings are read.
  * <p>
  * The same tables are the computer players' unit values.
  */
@@ -236,10 +236,9 @@ public final class UnitStrengthTable {
     }
 
     /**
-     * Creates a {@link UnitStrengthTable} instance and computes the strength of every native unit type from one table and of every added unit
-     * type of a game's data: a game computes the native strengths from the installed tables and the added ones from its own, the only tables
-     * that hold them and the weapons added for them. An added type's strength comes from its own values with the per-type rules of its base type
-     * ({@link GameData#getBaseType(int)}).
+     * Creates a {@link UnitStrengthTable} instance and computes the strength of every native unit type from the native tables and of every
+     * added unit type from the tables of the game data. An added type's strength comes from its own values with the per-type rules of its base
+     * type ({@link GameData#getBaseType(int)}).
      *
      * @param units    the initialized unit type table of the native types
      * @param weapons  the initialized weapon type table of the native weapons
@@ -382,7 +381,8 @@ public final class UnitStrengthTable {
         }
 
         int currentHealth = UnitQueries.getLife(units, unit);
-        int maximumHealth = UnitQueries.getMaximumLife(units, unit);
+        int maximumHitPoints = game != null ? game.getUnitHealth().getMaximumHitPoints(unit) : units.getHitPoints(unitType);
+        int maximumHealth = UnitQueries.getMaximumLife(units, maximumHitPoints, unit);
 
         if ((unit.getStatus() & UnitStatusFlags.HALLUCINATION) != 0 && currentHealth < maximumHealth) {
             return 0;

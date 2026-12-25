@@ -1,10 +1,10 @@
 package org.fogofwarlabs.sc4j.scr.game.ai;
 
 import org.fogofwarlabs.sc4j.base.exception.Exceptions;
-import org.fogofwarlabs.sc4j.scr.content.ScrOrderIds;
-import org.fogofwarlabs.sc4j.scr.content.ScrRaceIds;
-import org.fogofwarlabs.sc4j.scr.content.ScrTechIds;
-import org.fogofwarlabs.sc4j.scr.content.ScrUnitIds;
+import org.fogofwarlabs.sc4j.engine.content.type.OrderType;
+import org.fogofwarlabs.sc4j.engine.order.MutableOrderTarget;
+import org.fogofwarlabs.sc4j.engine.order.OrderTarget;
+import org.fogofwarlabs.sc4j.scr.content.*;
 import org.fogofwarlabs.sc4j.scr.core.LcgRandom;
 import org.fogofwarlabs.sc4j.scr.data.format.terrain.TerrainTileset;
 import org.fogofwarlabs.sc4j.scr.data.type.ScrUnitTypeView;
@@ -241,7 +241,6 @@ public final class ComputerOrders {
     private static final int MERGE_SOURCE_STATES = 1 << ComputerRegionStates.IDLE | 1 << ComputerRegionStates.ALLY_TOWN |
                                                    1 << ComputerRegionStates.TOWN | 1 << ComputerRegionStates.ATTACK_GATHERING |
                                                    1 << ComputerRegionStates.ATTACK_LAUNCHED;
-
     /**
      * The region states below {@link ComputerRegionStates#ATTACK_LAUNCHED}, one bit per state, whose Dark Templar are taken first.
      */
@@ -287,8 +286,7 @@ public final class ComputerOrders {
 
     /**
      * @param unit the unit
-     * @return {@link #ARRIVAL_AWAY} away from the movement destination, otherwise {@link #ARRIVAL_REACHED}, or
-     * {@link #ARRIVAL_BLOCKED} when immovable
+     * @return {@link #ARRIVAL_AWAY} away from the movement destination, otherwise {@link #ARRIVAL_REACHED}, or {@link #ARRIVAL_BLOCKED} when immovable
      * @throws UnsupportedOperationException if the unit has no sprite
      */
     public static int getArrival(@NotNull Unit unit) {
@@ -319,7 +317,9 @@ public final class ComputerOrders {
 
 
     private final @NotNull Game game;
+
     private final @NotNull BiPredicate<Unit, Unit> threatPredicate;
+    private final @NotNull MutableOrderTarget orderTarget;
 
     /**
      * Creates a {@link ComputerOrders} instance for one game.
@@ -327,23 +327,62 @@ public final class ComputerOrders {
      * @param game the game this system belongs to
      */
     public ComputerOrders(@NotNull Game game) {
-        this.game            = game;
+        this.game = game;
+
         this.threatPredicate = this::isNearbyThreat;
+        this.orderTarget     = new MutableOrderTarget();
     }
 
     /**
-     * Issues the {@code units.dat} Attack Unit order of the unit at the target.
+     * Gives a unit an order a computer routine chose, with no target ({@link #assignOrder(Unit, OrderType, Unit, int, int, int)}).
+     *
+     * @param unit             the unit
+     * @param orderType        the order type
+     * @param instructionLimit the script limit of the routine
+     * @throws UnsupportedOperationException if the order is unrepresented or the order pool is not initialized
+     */
+    void assignOrder(@NotNull Unit unit, @NotNull OrderType orderType, int instructionLimit) {
+        this.game.getOrders().assignOrder(unit, orderType, this.orderTarget.setNone(), false, instructionLimit);
+    }
+
+    /**
+     * Gives a unit an order a computer routine chose through the order system: the order replaces the unit's orders, unchecked
+     * ({@link ScrOrderSystem#assignOrder(Unit, OrderType, OrderTarget, boolean, int)}), with no target type and the instruction limit of the
+     * routine.
+     *
+     * @param unit             the unit
+     * @param orderType        the order type
+     * @param targetUnit       the target unit, or {@code null} for a position target
+     * @param positionX        the target X coordinate
+     * @param positionY        the target Y coordinate
+     * @param instructionLimit the script limit of the routine
+     * @throws IllegalStateException         if the target unit has no sprite
+     * @throws UnsupportedOperationException if the order is unrepresented or the order pool is not initialized
+     */
+    void assignOrder(@NotNull Unit unit, @NotNull OrderType orderType,
+                     @Nullable Unit targetUnit, int positionX, int positionY,
+                     int instructionLimit) {
+        this.game.getOrders().assignOrder(unit, orderType, this.orderTarget.set(positionX, positionY, targetUnit), false, instructionLimit);
+    }
+
+    /**
+     * Gives the unit its {@code units.dat} Attack Unit order at the target.
      *
      * @throws NullPointerException if the world was built without game data
      */
-    private void issueAttack(@NotNull Unit unit, @NotNull Unit target, int instructionLimit) {
-        this.game.getOrders().issue(unit,
-                                    this.game.requireGameData().getUnitTypes().getAttackUnitOrder(unit.getUnitId()),
-                                    target,
-                                    0, 0,
-                                    ScrUnitIds.NONE,
-                                    false,
-                                    instructionLimit);
+    private void assignAttack(@NotNull Unit unit, @NotNull Unit target, int instructionLimit) {
+        OrderType attack = ScrOrders.get(this.game.requireGameData().getUnitTypes().getAttackUnitOrder(unit.getUnitId()));
+
+        this.assignOrder(unit, attack, target, 0, 0, instructionLimit);
+    }
+
+    /**
+     * Gives the unit its {@code units.dat} Computer Idle order.
+     *
+     * @throws NullPointerException if the world was built without game data
+     */
+    private void assignComputerIdleOrder(@NotNull Unit unit, int instructionLimit) {
+        this.assignOrder(unit, ScrOrders.get(this.game.requireGameData().getUnitTypes().getComputerIdleOrder(unit.getUnitId())), instructionLimit);
     }
 
     /**
@@ -474,14 +513,14 @@ public final class ComputerOrders {
         return Integer.compareUnsigned(count, maximum) >= 0;
     }
 
-    private void issueTargetOrder(@NotNull Unit unit, int order, @NotNull Unit target, int instructionLimit) {
+    private void assignTargetOrder(@NotNull Unit unit, @NotNull OrderType orderType, @NotNull Unit target, int instructionLimit) {
         Sprite sprite = target.getSpriteOrNull();
 
         if (sprite == null) {
             throw Exceptions.newUnsupportedOperationException("Computer merge orders require the partner sprite.");
         }
 
-        this.game.getOrders().issue(unit, order, target, sprite.getX(), sprite.getY(), ScrUnitIds.NONE, false, instructionLimit);
+        this.assignOrder(unit, orderType, target, sprite.getX(), sprite.getY(), instructionLimit);
     }
 
     /**
@@ -493,24 +532,9 @@ public final class ComputerOrders {
 
 
     /**
-     * Sets the movement destination and the direction target.
-     *
-     * @param unit      the moving unit
-     * @param positionX the destination horizontal coordinate
-     * @param positionY the destination vertical coordinate
-     */
-    void moveTo(@NotNull Unit unit, int positionX, int positionY) {
-        this.game.getUnitPositioning().setMovementDestination(unit, positionX, positionY);
-
-        if ((short) unit.getDirectionTargetX() != positionX || (short) unit.getDirectionTargetY() != positionY) {
-            unit.setDirectionTargetX(positionX);
-            unit.setDirectionTargetY(positionY);
-        }
-    }
-
-    /**
      * Unburrows a burrowed unit to attack: a burrowed Lurker with an order target stays; otherwise the unit unburrows
-     * and, with an empty queue, queues the Computer AI order.
+     * and, with an empty queue, queues the Computer AI order through the order system's trusted queued path
+     * ({@link ScrOrderSystem#assignOrder(Unit, OrderType, OrderTarget, boolean, int)}).
      *
      * @param unit             the unit
      * @param instructionLimit the iscript budget for issued orders
@@ -528,14 +552,14 @@ public final class ComputerOrders {
                 unit.setStatus(unit.getStatus() | UnitStatusFlags.ORDER_NOT_INTERRUPTIBLE);
             }
 
-            this.game.getOrders().issueUntargeted(unit, ScrOrderIds.UNBURROWING, instructionLimit);
+            this.assignOrder(unit, ScrOrders.UNBURROWING, instructionLimit);
             // The unit may act again: a pending queue activates, otherwise it returns to Computer AI, or to its units.dat
             // Return to Idle order without a computer record.
             this.game.getOrders().completeOrder(unit, instructionLimit);
         }
 
         if (unit.getFirstOrder() == null) {
-            this.game.getOrders().issue(unit, ScrOrderIds.COMPUTER_AI, null, 0, 0, ScrUnitIds.NONE, true, instructionLimit);
+            this.game.getOrders().assignOrder(unit, ScrOrders.COMPUTER_AI, this.orderTarget.setNone(), true, instructionLimit);
         }
     }
 
@@ -568,7 +592,7 @@ public final class ComputerOrders {
 
                     unit.setOrderTargetX(sprite.getX());
                     unit.setOrderTargetY(sprite.getY());
-                    this.moveTo(unit, (short) sprite.getX(), (short) sprite.getY());
+                    this.game.getUnitPointMovement().moveToPoint(unit, (short) sprite.getX(), (short) sprite.getY());
 
                     return;
                 }
@@ -595,7 +619,7 @@ public final class ComputerOrders {
                     int region = phase.getRegions().selectScoutRegion(unit);
                     TerrainRegions terrain = this.game.getComputerTerrain().getRegions();
 
-                    this.moveTo(unit, terrain.getCenterX(region), terrain.getCenterY(region));
+                    this.game.getUnitPointMovement().moveToPoint(unit, terrain.getCenterX(region), terrain.getCenterY(region));
                 }
             }
             default -> {
@@ -610,14 +634,13 @@ public final class ComputerOrders {
      * switches its owner to computer behavior: the owner's player type becomes computer, both alliance BYTEs between the
      * two owners become enemy, and the unit attacks the target (with its {@code units.dat} Attack Unit order, after clearing its
      * order targets; also for its turret) when it can, otherwise it returns to its {@code units.dat} Return to Idle order. The
-     * computer AI adopts it; every other live, non-subunit unit of the owner returns to idle (a unit in a Bunker guards
+     * computer player adopts it; every other live, non-subunit unit of the owner returns to idle (a unit in a Bunker guards
      * it, another loaded unit keeps its order), its turret attacks the same target, and it is adopted too. The automatic
      * target is always cleared.
      *
      * @param unit             the neutral unit
      * @param instructionLimit the iscript budget for issued orders
-     * @throws UnsupportedOperationException if the switch to computer behavior has no computer-player phase or no player relations, or the unit pool
-     *                                       is not initialized
+     * @throws UnsupportedOperationException if the switch to computer behavior has no computer-player phase or no player relations, or the unit pool is not initialized
      * @throws NullPointerException          if the world was built without game data
      * @throws IllegalStateException         if the automatic target has no sprite
      */
@@ -647,15 +670,15 @@ public final class ComputerOrders {
 
             if (this.game.getUnitTargeting().canAttackTarget(unit, target)) {
                 this.game.getComputerCombat().clearOrderTargets(unit);
-                this.issueAttack(unit, target, instructionLimit);
+                this.assignAttack(unit, target, instructionLimit);
 
                 Unit turret = unit.getSubunit();
 
                 if (turret != null && this.game.getComputerUnits().isSubunit(turret)) {
-                    this.issueAttack(turret, target, instructionLimit);
+                    this.assignAttack(turret, target, instructionLimit);
                 }
             } else {
-                this.game.getOrders().issueUntargeted(unit, units.getReturnToIdleOrder(unit.getUnitId()), instructionLimit);
+                this.assignOrder(unit, ScrOrders.get(units.getReturnToIdleOrder(unit.getUnitId())), instructionLimit);
             }
 
             phase.adoptUnit(unit, instructionLimit);
@@ -670,15 +693,15 @@ public final class ComputerOrders {
                 }
 
                 if ((other.getStatus() & UnitStatusFlags.LOADED) == 0) {
-                    this.game.getOrders().issueUntargeted(other, units.getReturnToIdleOrder(other.getUnitId()), instructionLimit);
+                    this.assignOrder(other, ScrOrders.get(units.getReturnToIdleOrder(other.getUnitId())), instructionLimit);
                 } else if ((other.getStatus() & UnitStatusFlags.IN_BUNKER) != 0) {
-                    this.game.getOrders().issueUntargeted(other, ScrOrderIds.BUNKER_GUARD, instructionLimit);
+                    this.assignOrder(other, ScrOrders.BUNKER_GUARD, instructionLimit);
                 }
 
                 Unit turret = other.getSubunit();
 
                 if (turret != null && this.game.getComputerUnits().isSubunit(turret)) {
-                    this.issueAttack(turret, target, instructionLimit);
+                    this.assignAttack(turret, target, instructionLimit);
                 }
 
                 phase.adoptUnit(other, instructionLimit);
@@ -776,7 +799,7 @@ public final class ComputerOrders {
      * its subunit marked ready to attack.
      */
     private void attackAndWander(@NotNull Unit unit, @NotNull Unit target, int instructionLimit) {
-        this.issueAttack(unit, target, instructionLimit);
+        this.assignAttack(unit, target, instructionLimit);
         this.game.getOrders().queueBack(unit, ScrOrderIds.JUNK_YARD_DOG, null, 0, 0, ScrUnitIds.NONE);
         unit.markReadyToAttack();
     }
@@ -812,7 +835,7 @@ public final class ComputerOrders {
                 phase.getRegions().getState(record.regionIndex) == ComputerRegionStates.IDLE) {
                 this.moveToTownRegion(phase, unit, instructionLimit);
             } else {
-                phase.issueOrder(unit, ScrOrderIds.MEDIC_IDLE);
+                phase.assignOrder(unit, ScrOrders.MEDIC_IDLE);
             }
 
             return;
@@ -821,9 +844,7 @@ public final class ComputerOrders {
         ComputerUnitRecord record = unit.getComputerRecord();
 
         if (record == null) {
-            this.game.getOrders().issueUntargeted(unit,
-                                                  this.game.requireGameData().getUnitTypes().getComputerIdleOrder(unit.getUnitId()),
-                                                  instructionLimit);
+            this.assignComputerIdleOrder(unit, instructionLimit);
 
             return;
         }
@@ -839,9 +860,7 @@ public final class ComputerOrders {
                 phase.getMilitary().update(phase, unit, instructionLimit);
                 unit.setOrderTimer(SHORT_TIMER);
             }
-            default -> this.game.getOrders().issueUntargeted(unit,
-                                                             this.game.requireGameData().getUnitTypes().getComputerIdleOrder(unit.getUnitId()),
-                                                             instructionLimit);
+            default -> this.assignComputerIdleOrder(unit, instructionLimit);
         }
 
         if (UnitRacesUtils.getDisplayRace(this.game.requireGameData().getUnitTypes(), unit.getUnitId()) == ScrRaceIds.TERRAN &&
@@ -852,13 +871,7 @@ public final class ComputerOrders {
             if (repairer != null) {
                 Sprite sprite = repairer.requireSprite();
 
-                this.game.getOrders().issue(unit,
-                                            ScrOrderIds.FOLLOW,
-                                            repairer,
-                                            sprite.getX(), sprite.getY(),
-                                            ScrUnitIds.NONE,
-                                            false,
-                                            instructionLimit);
+                this.assignOrder(unit, ScrOrders.FOLLOW, repairer, sprite.getX(), sprite.getY(), instructionLimit);
             }
 
             return;
@@ -888,7 +901,7 @@ public final class ComputerOrders {
             ComputerPlayerPhase burrowPhase = this.game.requireComputerPlayerPhase();
 
             if (burrowPhase.canUseTechnology(unit, ScrTechIds.BURROWING)) {
-                burrowPhase.issueOrder(unit, ScrOrderIds.BURROWING);
+                burrowPhase.assignOrder(unit, ScrOrders.BURROWING);
             }
         }
     }
@@ -916,7 +929,7 @@ public final class ComputerOrders {
             return;
         }
 
-        this.game.getOrders().issueUntargeted(unit, ScrOrderIds.SIEGING, instructionLimit);
+        this.assignOrder(unit, ScrOrders.SIEGING, instructionLimit);
     }
 
     /**
@@ -939,7 +952,7 @@ public final class ComputerOrders {
 
         ScrUnitTypeView units = this.game.requireGameData().getUnitTypes();
 
-        if (UnitQueries.getLife(units, unit) == UnitQueries.getMaximumLife(units, unit)) {
+        if (UnitQueries.getLife(units, unit) == this.game.getUnitQueries().getMaximumLife(unit)) {
             return false;
         }
 
@@ -996,13 +1009,7 @@ public final class ComputerOrders {
             return;
         }
 
-        this.game.getOrders().issue(unit,
-                                    ScrOrderIds.MOVE_UNLOAD,
-                                    null,
-                                    terrain.getCenterX(chosen), terrain.getCenterY(chosen),
-                                    ScrUnitIds.NONE,
-                                    false,
-                                    instructionLimit);
+        this.assignOrder(unit, ScrOrders.MOVE_UNLOAD, null, terrain.getCenterX(chosen), terrain.getCenterY(chosen), instructionLimit);
     }
 
     /**
@@ -1068,14 +1075,14 @@ public final class ComputerOrders {
                                             instructionLimit);
         }
 
-        int order = this.game.requireGameData().getBaseType(unit) == ScrUnitIds.TERRAN_MEDIC ? ScrOrderIds.HEAL_MOVE : ScrOrderIds.MOVE;
+        OrderType order = this.game.requireGameData().getBaseType(unit) == ScrUnitIds.TERRAN_MEDIC ? ScrOrders.HEAL_MOVE : ScrOrders.MOVE;
         int primary = unit.getPrimaryOrder();
 
         if (primary == ScrOrderIds.UNLOAD || primary == ScrOrderIds.MOVE_UNLOAD) {
-            order = ScrOrderIds.MOVE_UNLOAD;
+            order = ScrOrders.MOVE_UNLOAD;
         }
 
-        this.game.getOrders().issue(unit, order, null, bestX, bestY, ScrUnitIds.NONE, false, instructionLimit);
+        this.assignOrder(unit, order, null, bestX, bestY, instructionLimit);
 
         return true;
     }
@@ -1085,8 +1092,7 @@ public final class ComputerOrders {
      *
      * @return {@code true} if a special behavior handled the unit, {@code false} otherwise
      * @throws NullPointerException          if the world was built without game data
-     * @throws UnsupportedOperationException if a unit-type case needs the computer-player phase and the game has none or the unit pool is not
-     *                                       initialized
+     * @throws UnsupportedOperationException if a unit-type case needs the computer-player phase and the game has none or the unit pool is not initialized
      * @throws IllegalStateException         if the repairer, the unit or the candidate has no sprite
      */
     private boolean updateSpecialAbility(@NotNull Unit unit) {
@@ -1105,7 +1111,7 @@ public final class ComputerOrders {
         switch (ScrUnitIds.requireValid(type)) {
             case ScrUnitIds.TERRAN_MISSILE_TURRET, ScrUnitIds.ZERG_SPORE_COLONY, ScrUnitIds.ZERG_SUNKEN_COLONY, ScrUnitIds.PROTOSS_PHOTON_CANNON -> {
                 // Static defenses switch to TowerGuard.
-                this.game.requireComputerPlayerPhase().issueOrder(unit, ScrOrderIds.TOWER_GUARD);
+                this.game.requireComputerPlayerPhase().assignOrder(unit, ScrOrders.TOWER_GUARD);
 
                 return true;
             }
@@ -1121,13 +1127,9 @@ public final class ComputerOrders {
                     return false;
                 }
 
-                this.game.getOrders().issue(unit,
-                                            ScrOrderIds.PLACE_MINE,
-                                            null,
-                                            (short) site, site >> Short.SIZE,
-                                            ScrUnitIds.NONE,
-                                            false,
-                                            this.game.requireComputerPlayerPhase().getInstructionLimit());
+                this.assignOrder(unit, ScrOrders.PLACE_MINE,
+                                 null, (short) site, site >> Short.SIZE,
+                                 this.game.requireComputerPlayerPhase().getInstructionLimit());
 
                 return true;
             }
@@ -1144,7 +1146,7 @@ public final class ComputerOrders {
                     return false;
                 }
 
-                this.game.requireComputerPlayerPhase().issueOrder(unit, ScrOrderIds.SIEGING);
+                this.game.requireComputerPlayerPhase().assignOrder(unit, ScrOrders.SIEGING);
 
                 return true;
             }
@@ -1152,23 +1154,17 @@ public final class ComputerOrders {
                 ComputerPlayerPhase phase = this.game.requireComputerPlayerPhase();
                 ScrUnitTypeView units = this.game.requireGameData().getUnitTypes();
 
-                if (type == ScrUnitIds.TERRAN_DROPSHIP && UnitQueries.getLife(units, unit) != UnitQueries.getMaximumLife(units, unit)) {
+                if (type == ScrUnitIds.TERRAN_DROPSHIP && UnitQueries.getLife(units, unit) != this.game.getUnitQueries().getMaximumLife(unit)) {
                     // A damaged Dropship follows the reserved SCV unless it carries units.
                     Unit repairer = this.game.getComputerResources().findRepairer(unit);
 
                     if (repairer != null) {
                         if (this.game.getUnitTransport().hasLoadedUnits(unit)) {
-                            phase.issueOrder(unit, ScrOrderIds.UNLOAD);
+                            phase.assignOrder(unit, ScrOrders.UNLOAD);
                         } else {
                             Sprite sprite = repairer.requireSprite();
 
-                            this.game.getOrders().issue(unit,
-                                                        ScrOrderIds.FOLLOW,
-                                                        repairer,
-                                                        sprite.getX(), sprite.getY(),
-                                                        ScrUnitIds.NONE,
-                                                        false,
-                                                        phase.getInstructionLimit());
+                            this.assignOrder(unit, ScrOrders.FOLLOW, repairer, sprite.getX(), sprite.getY(), phase.getInstructionLimit());
                         }
 
                         return true;
@@ -1184,7 +1180,7 @@ public final class ComputerOrders {
                     return false;
                 }
 
-                phase.issueOrder(unit, ScrOrderIds.UNLOAD);
+                phase.assignOrder(unit, ScrOrders.UNLOAD);
 
                 return true;
             }
@@ -1209,13 +1205,7 @@ public final class ComputerOrders {
 
                     Sprite target = candidate.requireSprite();
 
-                    this.game.getOrders().issue(unit,
-                                                ScrOrderIds.ATTACK_MOVE,
-                                                null,
-                                                target.getX(), target.getY(),
-                                                ScrUnitIds.NONE,
-                                                false,
-                                                phase.getInstructionLimit());
+                    this.assignOrder(unit, ScrOrders.ATTACK_MOVE, null, target.getX(), target.getY(), phase.getInstructionLimit());
 
                     return true;
                 }
@@ -1269,13 +1259,7 @@ public final class ComputerOrders {
 
                     Sprite sprite = candidate.requireSprite();
 
-                    this.game.getOrders().issue(unit,
-                                                ScrOrderIds.RECHARGE_SHIELDS_BATTERY,
-                                                null,
-                                                sprite.getX(), sprite.getY(),
-                                                ScrUnitIds.NONE,
-                                                false,
-                                                phase.getInstructionLimit());
+                    this.assignOrder(unit, ScrOrders.RECHARGE_SHIELDS_BATTERY, null, sprite.getX(), sprite.getY(), phase.getInstructionLimit());
 
                     return false;
                 }
@@ -1478,7 +1462,7 @@ public final class ComputerOrders {
             }
 
             // The missing hit points leave the shields out: a building whose shields alone are down is not repaired.
-            int missing = UnitQueries.getMaximumHitPoints(this.game.requireGameData().getUnitTypes(), building) - UnitQueries.getHitPoints(building);
+            int missing = this.game.getUnitQueries().getMaximumHitPoints(building) - UnitQueries.getHitPoints(building);
 
             if (Integer.compareUnsigned(bestMissing, missing) < 0) {
                 best        = building;
@@ -1504,7 +1488,7 @@ public final class ComputerOrders {
 
         Sprite sprite = best.requireSprite();
 
-        this.game.getOrders().issue(unit, ScrOrderIds.REPAIR, best, sprite.getX(), sprite.getY(), ScrUnitIds.NONE, false, instructionLimit);
+        this.assignOrder(unit, ScrOrders.REPAIR, best, sprite.getX(), sprite.getY(), instructionLimit);
         best.setParentUnit(unit);
 
         return true;
@@ -1576,10 +1560,10 @@ public final class ComputerOrders {
                 int region = phase.getRegions().selectScoutRegion(unit);
                 TerrainRegions terrain = this.game.getComputerTerrain().getRegions();
 
-                this.moveTo(unit, terrain.getCenterX(region), terrain.getCenterY(region));
+                this.game.getUnitPointMovement().moveToPoint(unit, terrain.getCenterX(region), terrain.getCenterY(region));
             }
         } else if (type == ScrUnitIds.TERRAN_COMSAT_STATION) {
-            // The spell routine has no Comsat case, so it only reads the countdown.
+            // The spell routine only reads the countdown for a Comsat Station.
             ComputerSpells.cast(phase, this.game, unit, false);
         } else if (type == ScrUnitIds.TERRAN_NUCLEAR_SILO) {
             // A Nuclear Silo below its define_max arms a Nuclear Missile.
@@ -1599,7 +1583,7 @@ public final class ComputerOrders {
                         siloRecord.queueTargets[slot] = null;
                     }
 
-                    phase.issueOrder(unit, ScrOrderIds.NUKE_TRAIN);
+                    phase.assignOrder(unit, ScrOrders.NUKE_TRAIN);
                     ScrOrderSystem.setSecondaryOrder(unit, ScrOrderIds.TRAIN);
                 }
             }
@@ -1660,7 +1644,7 @@ public final class ComputerOrders {
                     record.queueKinds[slot]   = ComputerPlayer.REQUEST_KIND_TOWN;
                     record.queueTargets[slot] = record.town;
 
-                    phase.issueOrder(unit, ScrOrderIds.ZERG_UNIT_MORPH);
+                    phase.assignOrder(unit, ScrOrders.ZERG_UNIT_MORPH);
                     this.popRequest(computer, true);
 
                     return false;
@@ -1679,7 +1663,7 @@ public final class ComputerOrders {
                         return false;
                     }
 
-                    phase.issueOrder(unit, ScrOrderIds.ZERG_BUILDING_MORPH);
+                    phase.assignOrder(unit, ScrOrders.ZERG_BUILDING_MORPH);
                     this.popRequest(computer, true);
 
                     return true;
@@ -1719,7 +1703,7 @@ public final class ComputerOrders {
                 }
 
                 if (this.game.requireGameData().getBaseType(unit) == ScrUnitIds.ZERG_LARVA) {
-                    phase.issueOrder(unit, ScrOrderIds.ZERG_UNIT_MORPH);
+                    phase.assignOrder(unit, ScrOrders.ZERG_UNIT_MORPH);
                 } else {
                     ScrOrderSystem.setSecondaryOrder(unit, ScrOrderIds.TRAIN);
                 }
@@ -1765,7 +1749,7 @@ public final class ComputerOrders {
                     return true;
                 }
 
-                phase.issueOrder(unit, upgrade ? ScrOrderIds.UPGRADE : ScrOrderIds.RESEARCH_TECH);
+                phase.assignOrder(unit, upgrade ? ScrOrders.UPGRADE : ScrOrders.RESEARCH_TECH);
                 this.popRequest(computer, true);
 
                 return true;
@@ -1804,13 +1788,7 @@ public final class ComputerOrders {
                 }
 
                 this.popRequest(computer, true);
-                this.game.getOrders().issue(unit,
-                                            ScrOrderIds.PLACE_ADDON,
-                                            null,
-                                            (short) position, position >> Short.SIZE,
-                                            ScrUnitIds.NONE,
-                                            false,
-                                            instructionLimit);
+                this.assignOrder(unit, ScrOrders.PLACE_ADDON, null, (short) position, position >> Short.SIZE, instructionLimit);
                 this.game.getUnitLifecycle().resetBuildQueue(unit, instructionLimit);
                 unit.setAddonBuildType(requestType);
 
@@ -1942,7 +1920,7 @@ public final class ComputerOrders {
             int position = phase.getPlacement().find(computer, worker, type, (short) origin, origin >> Short.SIZE, PLACEMENT_RADIUS);
 
             if (position == -1) {
-                // The placement error code is read without effect: the request fails and the worker branch returns.
+                // A failed placement search drops the request.
                 this.popRequest(computer, false);
 
                 return false;
@@ -1958,18 +1936,18 @@ public final class ComputerOrders {
 
         this.popRequest(computer, true);
 
-        int order = switch (ScrUnitIds.requireValid(this.game.requireGameData().getBaseType(worker.getUnitId()))) {
-            case ScrUnitIds.TERRAN_SCV -> ScrOrderIds.PLACE_BUILDING;
-            case ScrUnitIds.ZERG_DRONE -> ScrOrderIds.DRONE_START_BUILD;
-            case ScrUnitIds.PROTOSS_PROBE -> ScrOrderIds.PLACE_PROTOSS_BUILDING;
-            default -> -1;
+        OrderType order = switch (ScrUnitIds.requireValid(this.game.requireGameData().getBaseType(worker.getUnitId()))) {
+            case ScrUnitIds.TERRAN_SCV -> ScrOrders.PLACE_BUILDING;
+            case ScrUnitIds.ZERG_DRONE -> ScrOrders.DRONE_START_BUILD;
+            case ScrUnitIds.PROTOSS_PROBE -> ScrOrders.PLACE_PROTOSS_BUILDING;
+            default -> null;
         };
 
-        if (order == -1) {
+        if (order == null) {
             return false;
         }
 
-        this.game.getOrders().issue(worker, order, null, positionX, positionY, ScrUnitIds.NONE, false, instructionLimit);
+        this.assignOrder(worker, order, null, positionX, positionY, instructionLimit);
         this.game.getUnitLifecycle().resetBuildQueue(worker, instructionLimit);
         this.game.getUnitProduction().pushBuildQueue(worker, type);
 
@@ -2333,10 +2311,10 @@ public final class ComputerOrders {
                 }
 
                 // Each partner is ordered to merge with the other.
-                int order = type == ScrUnitIds.PROTOSS_ARCHON ? ScrOrderIds.ARCHON_WARP : ScrOrderIds.DARK_ARCHON_MELD;
+                OrderType order = type == ScrUnitIds.PROTOSS_ARCHON ? ScrOrders.ARCHON_WARP : ScrOrders.DARK_ARCHON_MELD;
 
-                this.issueTargetOrder(pair[0], order, pair[1], instructionLimit);
-                this.issueTargetOrder(pair[1], order, pair[0], instructionLimit);
+                this.assignTargetOrder(pair[0], order, pair[1], instructionLimit);
+                this.assignTargetOrder(pair[1], order, pair[0], instructionLimit);
                 this.popRequest(computer, true);
 
                 return false;
@@ -2382,7 +2360,7 @@ public final class ComputerOrders {
                 }
 
                 this.popRequest(computer, true);
-                phase.issueOrder(producer, ScrOrderIds.ZERG_UNIT_MORPH);
+                phase.assignOrder(producer, ScrOrders.ZERG_UNIT_MORPH);
 
                 return true;
             }
@@ -2408,7 +2386,7 @@ public final class ComputerOrders {
                 return true;
             }
 
-            phase.issueOrder(producer, ScrOrderIds.ZERG_UNIT_MORPH);
+            phase.assignOrder(producer, ScrOrders.ZERG_UNIT_MORPH);
 
             return true;
         } else if (computer.isCampaign()) {

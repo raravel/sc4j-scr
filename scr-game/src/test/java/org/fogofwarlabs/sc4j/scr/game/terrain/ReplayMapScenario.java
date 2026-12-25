@@ -17,7 +17,7 @@ import java.nio.file.Files;
 final class ReplayMapScenario {
     /**
      * Creates a {@link ReplayMapScenario} instance from the scenario of a repository replay: the installed tileset of the scenario, and a
-     * {@link GameMap} with the tile identifiers, their expanded tile flags and the terrain borders.
+     * {@link GameMap} with the tile IDs, their expanded tile flags and the terrain borders.
      *
      * @param storage        the installed game storage that holds the tileset
      * @param replayResource the replay, one of the {@link GameTestResources} replays
@@ -32,29 +32,29 @@ final class ReplayMapScenario {
 
         ChkFile mapFile = ChkFile.parseTolerant(mapData);
         TerrainTileset terrain = TerrainTileset.load(storage, mapFile.getTileset());
-        int[] identifiers = mapFile.getTileIds(terrain.getGroupCount());
-        GameMap map = new GameMap(mapFile.getWidth(), mapFile.getHeight(), mapFile.getTileset(), identifiers, terrain.expandTileFlags(identifiers));
+        int[] ids = mapFile.getTileIds(terrain.getGroupCount());
+        GameMap map = new GameMap(mapFile.getWidth(), mapFile.getHeight(), mapFile.getTileset(), ids, terrain.expandTileFlags(ids));
 
         map.initializeTerrainBorders();
 
-        return new ReplayMapScenario(terrain, identifiers, map);
+        return new ReplayMapScenario(terrain, ids, map);
     }
 
     private final @NotNull TerrainTileset terrain;
-    private final int @NotNull [] tileIdentifiers;
+    private final int @NotNull [] tileIds;
     private final @NotNull GameMap map;
 
     /**
      * Creates a {@link ReplayMapScenario} instance.
      *
-     * @param terrain         the installed tileset of the map
-     * @param tileIdentifiers the tile identifiers of the map in row-major order
-     * @param map             the map with the expanded tile flags and the terrain borders
+     * @param terrain the installed tileset of the map
+     * @param tileIds the tile IDs of the map in row-major order
+     * @param map     the map with the expanded tile flags and the terrain borders
      */
-    private ReplayMapScenario(@NotNull TerrainTileset terrain, int @NotNull [] tileIdentifiers, @NotNull GameMap map) {
-        this.terrain         = terrain;
-        this.tileIdentifiers = tileIdentifiers;
-        this.map             = map;
+    private ReplayMapScenario(@NotNull TerrainTileset terrain, int @NotNull [] tileIds, @NotNull GameMap map) {
+        this.terrain = terrain;
+        this.tileIds = tileIds;
+        this.map     = map;
     }
 
     /**
@@ -65,10 +65,10 @@ final class ReplayMapScenario {
     }
 
     /**
-     * @return the tile identifiers of the map in row-major order
+     * @return the tile IDs of the map in row-major order
      */
-    int @NotNull [] getTileIdentifiers() {
-        return this.tileIdentifiers;
+    int @NotNull [] getTileIds() {
+        return this.tileIds;
     }
 
     /**

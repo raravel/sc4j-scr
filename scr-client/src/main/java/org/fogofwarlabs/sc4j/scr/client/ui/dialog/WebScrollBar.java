@@ -1,7 +1,8 @@
 package org.fogofwarlabs.sc4j.scr.client.ui.dialog;
 
-import org.fogofwarlabs.sc4j.engine.client.dialog.ViewScrollModel;
-import org.fogofwarlabs.sc4j.engine.resource.dialog.DialogControl;
+import org.fogofwarlabs.sc4j.engine.client.ui.definition.ControlDefinition;
+import org.fogofwarlabs.sc4j.engine.client.ui.model.ViewScrollModel;
+import org.fogofwarlabs.sc4j.scr.data.resource.dialog.ScrControlKinds;
 import org.fogofwarlabs.sc4j.scr.data.resource.dialog.ScrControlType;
 import org.fogofwarlabs.sc4j.scr.data.resource.dialog.ScrDialogControlUtils;
 import org.jetbrains.annotations.NotNull;
@@ -27,16 +28,20 @@ public final class WebScrollBar extends ScrControl {
      */
     public static final float WIDTH = 8;
     private static final float BUTTON_HEIGHT = 10;
+
     private static final int TRACK_BORDER = 0x6C0000FF;
     private static final int THUMB_BORDER = 0xD60E00FF;
     private static final float THUMB_RADIUS = 1;
+
     private static final float LINE_STEP = 18;
     private static final float WHEEL_STEP = 44;
     private static final float PAGE_SHARE = 0.875f;
+
     private static final @NotNull String UP_IMAGE = "up_arrow_nofill_32.png";
     private static final @NotNull String UP_PRESSED_IMAGE = "up_arrow_filled_32.png";
     private static final @NotNull String DOWN_IMAGE = "down_arrow_nofill_32.png";
     private static final @NotNull String DOWN_PRESSED_IMAGE = "down_arrow_filled_32.png";
+
     private static final int NONE = 0;
     private static final int UP = 1;
     private static final int DOWN = 2;
@@ -47,12 +52,12 @@ public final class WebScrollBar extends ScrControl {
      *
      * @param id    the control id, one the panel's dialog does not use
      * @param panel the panel that scrolls
-     * @return the created {@link DialogControl} instance
+     * @return the created {@link ControlDefinition} instance
      */
-    public static @NotNull DialogControl createDefinition(int id, @NotNull DialogControl panel) {
+    public static @NotNull ControlDefinition createDefinition(int id, @NotNull ControlDefinition panel) {
         int width = (int) WIDTH;
 
-        return ScrDialogControlUtils.createControl(ScrControlType.SCROLLBAR,
+        return ScrDialogControlUtils.createControl(ScrControlKinds.of(ScrControlType.SCROLLBAR),
                                                    id,
                                                    panel.getX() + panel.getWidth() - width, panel.getY(),
                                                    width, panel.getHeight(),
@@ -65,12 +70,22 @@ public final class WebScrollBar extends ScrControl {
     private final @NotNull ViewScrollModel model;
 
     /**
-     * The bar's last drawn rectangle, for the input.
+     * The left edge of the last drawn bar.
      */
     private float left;
+    /**
+     * The top edge of the last drawn bar.
+     */
     private float top;
+    /**
+     * The height of the last drawn bar.
+     */
     private float height;
+    /**
+     * Whether the last draw showed the bar.
+     */
     private boolean shown;
+
     private int pressed;
     private float dragOffset;
 
@@ -79,15 +94,16 @@ public final class WebScrollBar extends ScrControl {
      *
      * @param definition the bar's definition ({@link #createDefinition})
      */
-    public WebScrollBar(@NotNull DialogControl definition) {
+    public WebScrollBar(@NotNull ControlDefinition definition) {
         super(definition);
 
         this.model = new ViewScrollModel();
 
-        this.left       = 0;
-        this.top        = 0;
-        this.height     = 0;
-        this.shown      = false;
+        this.left   = 0;
+        this.top    = 0;
+        this.height = 0;
+        this.shown  = false;
+
         this.pressed    = NONE;
         this.dragOffset = 0;
     }
@@ -103,7 +119,7 @@ public final class WebScrollBar extends ScrControl {
     }
 
     /**
-     * @return how far the content is scrolled up, in interface pixels
+     * @return how far the content is scrolled up, in interface units
      */
     public float getOffset() {
         return this.model.getOffset();
@@ -146,8 +162,8 @@ public final class WebScrollBar extends ScrControl {
      * Draws the control natively at a position: the bar at its definition's height ({@link #draw}).
      *
      * @param canvas the SC:R dialog painter
-     * @param left   the control's left edge in interface pixels, the shift included
-     * @param top    the control's top edge in interface pixels, the vertical shift included
+     * @param left   the control's left edge in interface units, the shift included
+     * @param top    the control's top edge in interface units, the vertical shift included
      * @throws IOException if an arrow image cannot be read
      */
     @Override

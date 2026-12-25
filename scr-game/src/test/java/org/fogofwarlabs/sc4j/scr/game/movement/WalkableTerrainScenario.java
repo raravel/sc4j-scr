@@ -1,7 +1,6 @@
 package org.fogofwarlabs.sc4j.scr.game.movement;
 
 import org.fogofwarlabs.sc4j.scr.content.ScrUnitIds;
-import org.fogofwarlabs.sc4j.scr.core.LcgRandom;
 import org.fogofwarlabs.sc4j.scr.data.format.terrain.TerrainTileset;
 import org.fogofwarlabs.sc4j.scr.game.path.PathPool;
 import org.fogofwarlabs.sc4j.scr.game.path.UnitPath;
@@ -23,16 +22,15 @@ import java.io.IOException;
 import java.util.Arrays;
 
 /**
- * Creates walkable test terrain, a map whose tiles and miniatures are all walkable with its terrain contours, and the stacked-unit world on it: a
- * Drone and an Egg at one position, which the unstacking and the unit finder tests separate.
+ * Creates maps whose tiles and minitiles are all walkable, their terrain contours and a stacked-unit world of a Drone and an Egg at one position.
  */
 public final class WalkableTerrainScenario {
     /**
-     * The pool index of the stacked Drone in the stacked-unit world.
+     * The pool slot of the stacked Drone in the stacked-unit world.
      */
     public static final int UNIT_POOL_INDEX = 1;
     /**
-     * The pool index of the Egg that blocks the Drone in the stacked-unit world.
+     * The pool slot of the Egg that blocks the Drone in the stacked-unit world.
      */
     public static final int BLOCKER_POOL_INDEX = 2;
 
@@ -41,7 +39,7 @@ public final class WalkableTerrainScenario {
      */
     static final int TILESET_GROUP_COUNT = 3;
     /**
-     * The bytes of the miniature flag WORDs of one megatile.
+     * The bytes of the minitile flag WORDs of one megatile.
      */
     static final int MEGATILE_FLAGS_SIZE = TerrainTileset.MINI_TILES_PER_ROW * TerrainTileset.MINI_TILES_PER_ROW * Short.BYTES;
 
@@ -73,7 +71,7 @@ public final class WalkableTerrainScenario {
     }
 
     /**
-     * Creates a {@link TerrainContours} instance for a map whose megatiles have only walkable miniatures.
+     * Creates a {@link TerrainContours} instance for a map whose megatiles have only walkable minitiles.
      *
      * @param map the map
      * @return the created {@link TerrainContours} instance
@@ -99,7 +97,7 @@ public final class WalkableTerrainScenario {
      */
     public static @NotNull Game createStackedUnitGame(@NotNull GameData gameData) throws IOException {
         GameMap map = createWalkableMap(STACK_MAP_DIMENSION);
-        Game game = Game.create(gameData, map, new LcgRandom(0));
+        Game game = Game.create(gameData, map, 0);
 
         game.getUnitSystem().initializeUnitPool(STACK_UNIT_COUNT);
         game.initializeUnitSpatialIndex();
@@ -123,7 +121,7 @@ public final class WalkableTerrainScenario {
             unit.setPositionY(STACK_POSITION);
             unit.setMovementDestinationX(STACK_POSITION);
             unit.setMovementDestinationY(STACK_POSITION);
-            unit.setSprite(SpriteScenario.createSprite(0, STACK_POSITION, STACK_POSITION, 0));
+            unit.setSprite(SpriteScenario.createUnitSprite(game, 0, STACK_POSITION, STACK_POSITION, 0));
             unit.setPathIndex(-1);
             spatialIndex.insert(unit, gameData.getUnitTypes());
         }

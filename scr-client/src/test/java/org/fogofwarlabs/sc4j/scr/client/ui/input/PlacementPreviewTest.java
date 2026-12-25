@@ -7,6 +7,7 @@ import org.fogofwarlabs.sc4j.scr.client.world.ScrGameView;
 import org.fogofwarlabs.sc4j.scr.content.ScrUnitIds;
 import org.fogofwarlabs.sc4j.scr.core.test.ExternalInput;
 import org.fogofwarlabs.sc4j.scr.core.test.RequiresInstallation;
+import org.fogofwarlabs.sc4j.scr.core.test.TestWorkUtils;
 import org.fogofwarlabs.sc4j.scr.data.format.dat.DatTable;
 import org.fogofwarlabs.sc4j.scr.data.type.ScrUnitTypeView;
 import org.fogofwarlabs.sc4j.scr.game.frame.GameFrame;
@@ -30,35 +31,41 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Checks per-tile building placement on Bottleneck: beside the starting Command Center, on fogged tiles judged from the remembered mineral
+ * Verifies per-tile building placement on Bottleneck beside the starting Command Center, on fogged tiles judged from the remembered mineral
  * fields and geysers, and on the parent footprint of a blocked add-on site.
  */
 @RequiresInstallation
 final class PlacementPreviewTest {
+    private static final @NotNull String MAP = "(2)Bottleneck.scm";
     private static final int FASTEST_SPEED = 6;
     private static final int START_SLOT_COUNT = 2;
+    private static final int FRAMES = 2;
+
     private static final int CENTER_DIVISOR = 2;
     private static final int CENTER_ROW = 1;
-    private static final @NotNull String MAP = "(2)Bottleneck.scm";
     private static final int TILE_SIZE = 32;
     private static final int TILE_INSET = 4;
-    private static final int FRAMES = 2;
+
     /**
      * The Barracks footprint, {@code 4} by {@code 3} tiles.
      */
     private static final int COLUMNS = 4;
     private static final int ROWS = 3;
+
     private static final int MINERAL_FIELD_FIRST = ScrUnitIds.RESOURCE_MINERAL_FIELD;
     private static final int MINERAL_FIELD_LAST = ScrUnitIds.RESOURCE_MINERAL_FIELD_TYPE_3;
+
     /**
      * The Command Center footprint, {@code 4} by {@code 3} tiles.
      */
     private static final int TOWN_HALL_COLUMNS = 4;
     private static final int TOWN_HALL_ROWS = 3;
+
     /**
      * The tiles around a remembered resource's placement box that keep a resource depot away.
      */
     private static final int RESOURCE_TILE_DISTANCE = 3;
+
     private static final int LEFT_INDEX = 0;
     private static final int TOP_INDEX = 1;
     private static final int RIGHT_INDEX = 2;
@@ -126,6 +133,10 @@ final class PlacementPreviewTest {
 
     /**
      * Returns the tiles within the resource distance of a unit's placement box: left, top, right and bottom, the right and bottom exclusive.
+     *
+     * @param game the game
+     * @param unit the resource unit
+     * @return the tile range
      */
     private static int @NotNull [] findResourceRange(@NotNull Game game, @NotNull Unit unit) {
         DatTable units = game.getGameData().getUnits();
@@ -152,6 +163,14 @@ final class PlacementPreviewTest {
 
     /**
      * Updates the preview with the pointer inside a footprint tile, the camera at the map origin and the whole map in the view.
+     *
+     * @param preview the preview to update
+     * @param game    the game
+     * @param worker  the building unit
+     * @param player  the building player
+     * @param type    the building type
+     * @param tileX   the footprint's left tile
+     * @param tileY   the footprint's top tile
      */
     private static void updatePreview(@NotNull PlacementPreview preview,
                                       @NotNull Game game,
@@ -174,7 +193,7 @@ final class PlacementPreviewTest {
         Path gameDirectory = ExternalInput.INSTALLATION.getPath();
         Path map = ExternalInput.INSTALLATION.resolveFile(ExternalInput.MAPS_FOLDER, MAP);
         MeleeGameSetup setup = MeleeGameSetup.load(map, "tester", "terran", "zerg", slot, FASTEST_SPEED);
-        ClientSession session = ClientSession.startMelee(gameDirectory, map, setup, ClientSessionScenario.GAME_SEED, null);
+        ClientSession session = ClientSession.startMelee(TestWorkUtils.getScope(), gameDirectory, map, setup, ClientSessionScenario.GAME_SEED, null);
 
         session.getCamera().setViewportSize(RunningGameScenario.VIEWPORT_WIDTH, RunningGameScenario.VIEWPORT_HEIGHT);
         session.startReplay();
@@ -400,7 +419,8 @@ final class PlacementPreviewTest {
         int mapHeight = game.getMap().getHeight() * TILE_SIZE;
         PlacementPreview preview = new PlacementPreview();
 
-        preview.update(new ScrGameView(game), worker, player, type, tileX * TILE_SIZE + TILE_INSET, tileY * TILE_SIZE + TILE_INSET, 0, 0, mapWidth, mapHeight);
+        preview.update(new ScrGameView(game), worker, player, type, tileX * TILE_SIZE + TILE_INSET, tileY * TILE_SIZE + TILE_INSET, 0, 0,
+                       mapWidth, mapHeight);
 
         Assertions.assertEquals(tileX, preview.getTileX());
         Assertions.assertEquals(tileY, preview.getTileY());

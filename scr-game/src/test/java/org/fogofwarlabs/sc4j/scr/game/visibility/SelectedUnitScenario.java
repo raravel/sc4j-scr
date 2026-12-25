@@ -2,7 +2,6 @@ package org.fogofwarlabs.sc4j.scr.game.visibility;
 
 import org.fogofwarlabs.sc4j.base.exception.Exceptions;
 import org.fogofwarlabs.sc4j.scr.content.ScrOrderIds;
-import org.fogofwarlabs.sc4j.scr.core.LcgRandom;
 import org.fogofwarlabs.sc4j.scr.data.format.replay.SelectionRequest;
 import org.fogofwarlabs.sc4j.scr.game.ai.UnitStrengthTable;
 import org.fogofwarlabs.sc4j.scr.game.order.UnitSelection;
@@ -60,6 +59,7 @@ public final class SelectedUnitScenario {
      * The seed of the game random generator.
      */
     private static final int RANDOM_SEED = 1;
+
     /**
      * The capacity of the unit pool.
      */
@@ -76,6 +76,7 @@ public final class SelectedUnitScenario {
      * The capacity of the order pool.
      */
     private static final int ORDER_POOL_CAPACITY = 100;
+
     /**
      * The slot of the second player.
      */
@@ -92,6 +93,7 @@ public final class SelectedUnitScenario {
      * The horizontal and vertical WORD position of the created units.
      */
     private static final int UNIT_POSITION = 200;
+
     /**
      * The team size of the selection, which is not in a team game.
      */
@@ -118,19 +120,19 @@ public final class SelectedUnitScenario {
         GameMap map;
 
         try {
-            int[] tileIdentifiers = new int[TILE_COUNT];
+            int[] tileIds = new int[TILE_COUNT];
 
             map = new GameMap(MAP_SIZE, MAP_SIZE,
                               TILESET_INDEX,
-                              tileIdentifiers,
-                              gameData.getTerrainTileset(TILESET_INDEX).expandTileFlags(tileIdentifiers));
+                              tileIds,
+                              gameData.getTerrainTileset(TILESET_INDEX).expandTileFlags(tileIds));
         } catch (IOException exception) {
             throw Exceptions.newIllegalStateException(exception, "{0}", exception);
         }
 
         GameMapScenario.setOverlays(map, new int[TILE_COUNT]);
 
-        Game game = Game.create(gameData, map, new LcgRandom(RANDOM_SEED));
+        Game game = Game.create(gameData, map, RANDOM_SEED);
 
         try {
             game.getPathSystem().setTerrainContours(TerrainContours.create(map, gameData.getTerrainTileset(TILESET_INDEX)));

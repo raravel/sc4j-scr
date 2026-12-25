@@ -1,10 +1,11 @@
 package org.fogofwarlabs.sc4j.scr.game.map;
 
+import org.fogofwarlabs.sc4j.engine.simulation.Simulation;
 import org.fogofwarlabs.sc4j.scr.content.ScrUnitIds;
 import org.fogofwarlabs.sc4j.scr.core.GameSettings;
-import org.fogofwarlabs.sc4j.scr.core.LcgRandom;
 import org.fogofwarlabs.sc4j.scr.core.test.ExternalInput;
 import org.fogofwarlabs.sc4j.scr.core.test.RequiresInstallation;
+import org.fogofwarlabs.sc4j.scr.core.test.TestWorkUtils;
 import org.fogofwarlabs.sc4j.scr.data.format.chk.ChkFile;
 import org.fogofwarlabs.sc4j.scr.data.format.chk.ChkSection;
 import org.fogofwarlabs.sc4j.scr.data.format.chk.ChkUnit;
@@ -34,7 +35,6 @@ import org.fogofwarlabs.sc4j.scr.game.sprite.SpriteEffectPool;
 import org.fogofwarlabs.sc4j.scr.game.sprite.SpriteImage;
 import org.fogofwarlabs.sc4j.scr.game.state.Game;
 import org.fogofwarlabs.sc4j.scr.game.state.GameData;
-import org.fogofwarlabs.sc4j.scr.game.state.GameSetup;
 import org.fogofwarlabs.sc4j.scr.game.state.RuntimeRandom;
 import org.fogofwarlabs.sc4j.scr.game.terrain.GameMap;
 import org.fogofwarlabs.sc4j.scr.game.terrain.TerrainContours;
@@ -73,13 +73,14 @@ final class MapUnitLoaderTest {
      */
     private static final int INSTRUCTION_LIMIT = 4096;
     /**
+     * The CRT random state before the replay map construction.
+     */
+    private static final int RUNTIME_RANDOM_SEED = 0x5A123456;
+
+    /**
      * The iscript instruction bound of the {@code UNIT} section cases.
      */
     private static final int UNIT_SECTION_INSTRUCTION_LIMIT = 1024;
-    /**
-     * The established CRT random state before the replay map construction.
-     */
-    private static final int RUNTIME_RANDOM_SEED = 0x5A123456;
     /**
      * The size of the square map of the {@code UNIT} section cases.
      */
@@ -136,11 +137,7 @@ final class MapUnitLoaderTest {
      * The vertical camera WORD before each {@code UNIT} section case.
      */
     private static final int PREVIOUS_CAMERA_Y = 19;
-    /**
-     * The bytes of one captured unit record and of its diagnostic header.
-     */
-    private static final int UNIT_CAPTURE_SIZE = 488;
-    private static final int UNIT_SNAPSHOT_HEADER_SIZE = 24;
+
     /**
      * The bytes of the resource area table capture.
      */
@@ -150,7 +147,7 @@ final class MapUnitLoaderTest {
      */
     private static final int EXPECTED_AREA_TABLE_COUNT = 2;
     /**
-     * The unit pool indices of the larva and of the unit whose path the second frame adjusts.
+     * The unit pool slots of the larva and of the unit whose path the second frame adjusts.
      */
     private static final int LARVA_POOL_INDEX = 1572;
     private static final int ADJUSTED_UNIT_POOL_INDEX = 1566;
@@ -198,6 +195,19 @@ final class MapUnitLoaderTest {
     private static final int COLLISION_POSITION_Y = 314;
     private static final int COLLISION_DIRECTIONS = 255;
     /**
+     * The SHA-256 digest of the native local collision candidates collected in the map unit loading cases.
+     */
+    private static final @NotNull String LOCAL_COLLISION_COLLECTED_HASH = "1b9a2bfebc07715c66f9edc279ebcfef19a45b6c1cde3ae69b3dd8b57164d65e";
+    /**
+     * The SHA-256 digest of the native local collision results after the final update of the map unit loading cases.
+     */
+    private static final @NotNull String LOCAL_COLLISION_FINAL_HASH = "501aba2165541a11172b2fea0a4772fc0835e158b733306974ce6f3a84f5ee56";
+    /**
+     * The digest algorithm of the capture hashes.
+     */
+    private static final @NotNull String DIGEST_ALGORITHM = "SHA-256";
+
+    /**
      * The map units and all units the replay map initialization creates (the map units and the starting units).
      */
     private static final int MAP_UNIT_CREATION_COUNT = 122;
@@ -206,6 +216,12 @@ final class MapUnitLoaderTest {
      * The starting units of the Protoss player: the Nexus and four Probes.
      */
     private static final int PROTOSS_STARTING_UNIT_COUNT = 5;
+
+    /**
+     * The bytes of one captured unit record and of its diagnostic header.
+     */
+    private static final int UNIT_CAPTURE_SIZE = 488;
+    private static final int UNIT_SNAPSHOT_HEADER_SIZE = 24;
     /**
      * The bytes of the initialization snapshot header: the unit count, the random state and count and the creep random state.
      */
@@ -221,16 +237,18 @@ final class MapUnitLoaderTest {
      */
     private static final int CONTOUR_CONTROL_COUNT = 12;
     /**
-     * The axes of the spatial index and the bytes of one spatial entry in the failure capture (the unit index and the coordinate DWORD on both axes).
+     * The axes of the spatial index and the bytes of one spatial entry in the failure capture (the unit's pool slot and the coordinate DWORD on both
+     * axes).
      */
     private static final int AXIS_COUNT = 2;
     private static final int SPATIAL_ENTRY_SIZE = 16;
     /**
-     * The bytes of the header of one unit in the failure capture (the pool index, the sprite position and the sprite flags DWORDs) and of one unit
+     * The bytes of the header of one unit in the failure capture (the pool slot, the sprite position and the sprite flags DWORDs) and of one unit
      * extent record (four WORDs).
      */
     private static final int FAILURE_UNIT_HEADER_SIZE = 16;
     private static final int UNIT_EXTENT_RECORD_SIZE = 8;
+
     /**
      * The local vision comparison mask of the cases: the bit of player {@code 0}.
      */
@@ -248,12 +266,11 @@ final class MapUnitLoaderTest {
     private static final int PRIMARY_REDISTRIBUTION_TIMER = 10;
     private static final int SECONDARY_REDISTRIBUTION_TIMER = 150;
     /**
-     * The number of display refresh values and of map visibility controls.
+     * The number of map visibility controls.
      */
-    private static final int DISPLAY_REFRESH_VALUE_COUNT = 6;
     private static final int VISIBILITY_CONTROL_COUNT = 5;
     /**
-     * The simulation frame duration the replay owners are populated with.
+     * The frame duration in milliseconds that the replay owners are populated with.
      */
     private static final int FRAME_DURATION = 42;
     /**
@@ -261,28 +278,17 @@ final class MapUnitLoaderTest {
      */
     private static final int LOOP_START_PHASE_INDEX = 3;
     private static final int FINAL_PHASE_INDEX = 9;
+
     /**
      * The map version of an expansion map saved by the remastered editor.
      */
     private static final int REMASTERED_MAP_VERSION = 206;
-    /**
-     * The SHA-256 digest of the native local collision candidates collected in the map unit loading cases.
-     */
-    private static final @NotNull String LOCAL_COLLISION_COLLECTED_HASH = "1b9a2bfebc07715c66f9edc279ebcfef19a45b6c1cde3ae69b3dd8b57164d65e";
-    /**
-     * The SHA-256 digest of the native local collision results after the final update of the map unit loading cases.
-     */
-    private static final @NotNull String LOCAL_COLLISION_FINAL_HASH = "501aba2165541a11172b2fea0a4772fc0835e158b733306974ce6f3a84f5ee56";
-    /**
-     * The digest algorithm of the capture hashes.
-     */
-    private static final @NotNull String DIGEST_ALGORITHM = "SHA-256";
 
     private static @Nullable GameData gameData;
 
     @BeforeAll
     static void loadGameData() throws IOException {
-        gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath());
+        gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute());
     }
 
     @AfterAll
@@ -339,7 +345,7 @@ final class MapUnitLoaderTest {
                                     new GameMap(UNIT_SECTION_MAP_SIZE, UNIT_SECTION_MAP_SIZE, 0,
                                                 new int[UNIT_SECTION_MAP_SIZE * UNIT_SECTION_MAP_SIZE],
                                                 new int[UNIT_SECTION_MAP_SIZE * UNIT_SECTION_MAP_SIZE]),
-                                    new LcgRandom(0));
+                                    0);
 
             for (int playerIndex = 0; playerIndex < PlayerTable.PLAYER_SLOTS; playerIndex++) {
                 game.getPlayerTable().setPlayer(playerIndex, new Player(playerIndex, playerIndex, playerType, 0, 0));
@@ -378,7 +384,7 @@ final class MapUnitLoaderTest {
             ChkSection section = startRecords.getSections(UNIT_SECTION).getFirst();
             List<ChkUnit> occurrenceRecords = startRecords.getUnits();
 
-            Assertions.assertTrue(MapUnitLoader.load(new UnitCreationContext(false, false, false, false, true, UNIT_SECTION_LOCAL_PLAYER), game,
+            Assertions.assertTrue(MapUnitLoader.load(new UnitCreationContext(false, false, false, true, UNIT_SECTION_LOCAL_PLAYER), game,
                                                      section,
                                                      occurrenceRecords,
                                                      settings,
@@ -418,13 +424,12 @@ final class MapUnitLoaderTest {
         }
 
         GameData resources = gameData;
-        LcgRandom random = new LcgRandom(0);
-        UnitCreationContext creationContext = new UnitCreationContext(false, true, true, false, true, 0);
+        UnitCreationContext creationContext = new UnitCreationContext(false, true, true, true, 0);
 
         Game game = ReplayLoaderUtils.createInitializedReplayWorld(creationContext,
                                                                    replay, mapFile,
                                                                    resources,
-                                                                   random,
+                                                                   0,
                                                                    new RuntimeRandom(RUNTIME_RANDOM_SEED),
                                                                    sharing,
                                                                    LOCAL_PLAYER_MASK,
@@ -532,7 +537,7 @@ final class MapUnitLoaderTest {
             spriteSnapshot.append("]}");
         }
 
-        // Diagnostic snapshots for the native comparison tools go to the build directory, never into the source tree.
+        // Writes the diagnostic snapshots under the build directory.
         Path snapshotPath = Path.of("build", "test-output", "map-unit-loader", "native-initialization.bin");
 
         Files.createDirectories(snapshotPath.getParent());
@@ -559,11 +564,11 @@ final class MapUnitLoaderTest {
         }
 
         for (int tileIndex = 0; tileIndex < map.getTileCount(); tileIndex++) {
-            areaInput.putShort((short) map.getTileIdentifier(tileIndex));
+            areaInput.putShort((short) map.getTileId(tileIndex));
         }
 
         for (int tileIndex = 0; tileIndex < map.getTileCount(); tileIndex++) {
-            areaInput.putShort((short) map.getOverlayTileIdentifier(tileIndex));
+            areaInput.putShort((short) map.getOverlayTileId(tileIndex));
         }
 
         Files.write(snapshotPath.resolveSibling("native-resource-area-input.bin"), areaInput.array());
@@ -615,14 +620,13 @@ final class MapUnitLoaderTest {
         UnitPhase.Context phaseContext = new UnitPhase.Context(PRIMARY_REDISTRIBUTION_TIMER, SECONDARY_REDISTRIBUTION_TIMER);
 
         phaseContext.initializeLurkerHitHistory();
-        phaseContext.getDisplayState().initializeDisplayRefresh(new long[DISPLAY_REFRESH_VALUE_COUNT]);
 
-        UnitRegistry replayRegistry = game.getUnitSystem().getUnitRegistry();
+        UnitRegistry replayRegistry = game.getUnitRegistrySystem().getRegistry();
 
         Assertions.assertNotNull(replayRegistry);
 
         replayRegistry.populateReplayOwners(game, FRAME_DURATION);
-        game.getUnitSystem().setUnitCreationContext(new UnitCreationContext(false, true, true, false, true, 0));
+        game.getUnitSystem().setUnitCreationContext(new UnitCreationContext(false, true, true, true, 0));
 
         CreepRecession recession = new CreepRecession(0, CreepRecession.RECORD_COUNT, new int[CreepRecession.LIST_COUNT]);
 
@@ -633,8 +637,6 @@ final class MapUnitLoaderTest {
 
         projectileContext.initializeEmptyLists();
 
-        int secondarySpriteEffectLimit = replay.getLimits().getEffectiveValues()[GameSetup.SECONDARY_SPRITE_EFFECT_LIMIT];
-        SpriteEffectPool secondarySpriteEffects = new SpriteEffectPool(secondarySpriteEffectLimit);
         GameExecutionScope executionScope = game.getExecutionScope();
 
         Assertions.assertNotNull(executionScope);
@@ -647,11 +649,12 @@ final class MapUnitLoaderTest {
 
         movementSearch.initializeMovementContext(false, 0);
 
-        GameFrame frame = new GameFrame(phaseContext, new UnitMovement.Context(0, 0), projectileContext, secondarySpriteEffects, visibility);
+        GameFrame frame = new GameFrame(phaseContext, new UnitMovement.Context(0, 0), projectileContext, game.getSpriteSystem(), visibility);
+        Simulation simulation = new Simulation(game.getEngineGame());
 
         game.setFrame(frame);
-        frame.update(game, 0, false, false, new int[]{0, 0, RunningGameScenario.VIEWPORT_WIDTH, RunningGameScenario.VIEWPORT_HEIGHT},
-                     INSTRUCTION_LIMIT);
+        frame.prepare(0, new int[]{0, 0, RunningGameScenario.VIEWPORT_WIDTH, RunningGameScenario.VIEWPORT_HEIGHT}, INSTRUCTION_LIMIT);
+        simulation.setupTick();
 
         Assertions.assertEquals(1, frame.getPhaseIndex());
         ResourceAreaAssert.assertKnownFields(Arrays.copyOfRange(expectedAreas, RESOURCE_AREA_TABLE_SIZE + CREATED_UNIT_COUNT, expectedAreas.length),
@@ -724,8 +727,7 @@ final class MapUnitLoaderTest {
 
         Assertions.assertFalse(expectedCollision.hasRemaining());
 
-        frame.update(game, 0, false, false, new int[]{0, 0, RunningGameScenario.VIEWPORT_WIDTH, RunningGameScenario.VIEWPORT_HEIGHT},
-                     INSTRUCTION_LIMIT);
+        simulation.setupTick();
 
         byte[] expectedLocalCollision = GameTestResources.readNativeCapture(GameTestResources.CAPTURE_LOCAL_COLLISION_COLLECTED);
 
@@ -800,7 +802,6 @@ final class MapUnitLoaderTest {
         Assertions.assertTrue(movingUnit.getPathIndex() >= 0);
 
         byte[] initialPath = GameTestResources.readNativeCapture(GameTestResources.CAPTURE_MOVEMENT_PATH);
-
         PathPool initialPaths = game.getPathSystem().getPathPool();
 
         Assertions.assertNotNull(initialPaths);
@@ -810,7 +811,6 @@ final class MapUnitLoaderTest {
         Files.write(snapshotPath.resolveSibling("native-movement-state25-unit.bin"), UnitMemoryScenario.of(movingUnit).exportMemoryBytes());
 
         Path movingOutput = snapshotPath.resolveSibling("native-movement-state25-unit.json");
-
         String movingPrefix = "{\"scope\":\"Java explicit phase fixture before phase2, not original process\",\"poolIndex\":1572,\"pathIndex\":" +
                               movingUnit.getPathIndex() + ",\"spriteX\":";
 
@@ -823,15 +823,13 @@ final class MapUnitLoaderTest {
 
         Files.writeString(movingOutput, movingVertical + movingSprite.getFlags() + "}\n");
 
-        frame.update(game, 0, false, false, new int[]{0, 0, RunningGameScenario.VIEWPORT_WIDTH, RunningGameScenario.VIEWPORT_HEIGHT},
-                     INSTRUCTION_LIMIT);
+        simulation.setupTick();
 
         Unit adjustedUnit = units.getUnit(ADJUSTED_UNIT_POOL_INDEX);
 
         Assertions.assertTrue(adjustedUnit.getPathIndex() >= 0);
 
         byte[] adjustedPath = GameTestResources.readNativeCapture(GameTestResources.CAPTURE_ADJUSTED_MOVEMENT_PATH);
-
         PathPool adjustedPaths = game.getPathSystem().getPathPool();
 
         Assertions.assertNotNull(adjustedPaths);
@@ -842,8 +840,7 @@ final class MapUnitLoaderTest {
 
         for (int phaseIndex = LOOP_START_PHASE_INDEX; phaseIndex < FINAL_PHASE_INDEX; phaseIndex++) {
             try {
-                frame.update(game, 0, false, false, new int[]{0, 0, RunningGameScenario.VIEWPORT_WIDTH, RunningGameScenario.VIEWPORT_HEIGHT},
-                             INSTRUCTION_LIMIT);
+                simulation.setupTick();
             } catch (UnsupportedOperationException exception) {
                 Files.write(snapshotPath.resolveSibling("native-movement-failure-adjusted-unit.bin"),
                             UnitMemoryScenario.of(units.getUnit(ADJUSTED_UNIT_POOL_INDEX)).exportMemoryBytes());
@@ -933,9 +930,7 @@ final class MapUnitLoaderTest {
                 Files.write(snapshotPath.resolveSibling("native-movement-failure-unit.bin"), UnitMemoryScenario.of(larva).exportMemoryBytes());
 
                 Unit target = larva.getMovementTargetUnit();
-
                 Path failedOutput = snapshotPath.resolveSibling("native-movement-failure-unit.json");
-
                 String failedPrefix = "{\"scope\":\"Java explicit phase fixture, not original process\",\"phase\":" + phaseIndex +
                                       ",\"poolIndex\":1572,\"spriteX\":";
 
@@ -959,7 +954,6 @@ final class MapUnitLoaderTest {
     @Test
     void version_206_map_starts_with_add_ons_owned_by_their_buildings_owner() throws IOException {
         Path path = GameTestResources.getPath(GameTestResources.REPLAY_UMS_SURVIVAL);
-
         ReplayFile replay = ReplayFile.parse(Files.readAllBytes(path));
         byte[] mapData = replay.getMapData();
 
@@ -969,12 +963,12 @@ final class MapUnitLoaderTest {
 
         Assertions.assertEquals(REMASTERED_MAP_VERSION, MapSettingsLoaderUtils.readVersion(map));
 
-        try (GameData loadedData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath())) {
+        try (GameData loadedData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute())) {
             ReplayRuntime runtime = new ReplayRuntime(replay, map, loadedData,
                                                       RunningGameScenario.VIEWPORT_WIDTH, RunningGameScenario.VIEWPORT_HEIGHT,
                                                       RunningGameScenario.INSTRUCTION_LIMIT);
 
-            runtime.start(0, 0);
+            runtime.start(0);
 
             Assertions.assertNull(runtime.getFailure());
 

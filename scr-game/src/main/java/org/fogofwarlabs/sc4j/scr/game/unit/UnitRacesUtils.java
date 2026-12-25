@@ -19,7 +19,7 @@ public final class UnitRacesUtils {
      * Returns the race of supply, costs and their error texts: Zerg, then Terran, then Protoss.
      *
      * @param units the unit type table
-     * @param type  the units.dat type
+     * @param type  the {@code units.dat} type
      * @return {@code 0} Zerg, {@code 1} Terran, {@code 2} Protoss or {@link #NEUTRAL}
      */
     public static int getSupplyRace(@NotNull ScrUnitTypeView units, int type) {
@@ -40,7 +40,7 @@ public final class UnitRacesUtils {
      * Returns the race of unit sounds and messages: Zerg, then Protoss, then Terran.
      *
      * @param units the unit type table
-     * @param type  the units.dat type
+     * @param type  the {@code units.dat} type
      * @return {@code 0} Zerg, {@code 1} Terran, {@code 2} Protoss or {@link #NEUTRAL}
      */
     public static int getDisplayRace(@NotNull ScrUnitTypeView units, int type) {

@@ -1,11 +1,11 @@
 package org.fogofwarlabs.sc4j.scr.client;
 
-import org.fogofwarlabs.sc4j.engine.net.beaconlink.community.ChatLineKind;
-import org.fogofwarlabs.sc4j.engine.net.beaconlink.community.PlayerPresence;
-import org.fogofwarlabs.sc4j.engine.net.beaconlink.community.PlayerStatus;
-import org.fogofwarlabs.sc4j.engine.net.beaconlink.community.RecordingCommunitySession;
-import org.fogofwarlabs.sc4j.engine.net.beaconlink.community.chat.ChannelChat;
-import org.fogofwarlabs.sc4j.engine.net.beaconlink.community.chat.CommunityText;
+import org.fogofwarlabs.sc4j.beaconlink.api.community.ChatLineKind;
+import org.fogofwarlabs.sc4j.beaconlink.api.community.PlayerPresence;
+import org.fogofwarlabs.sc4j.beaconlink.api.community.PlayerStatus;
+import org.fogofwarlabs.sc4j.beaconlink.api.community.RecordingCommunitySession;
+import org.fogofwarlabs.sc4j.beaconlink.chat.ChannelChat;
+import org.fogofwarlabs.sc4j.beaconlink.chat.CommunityText;
 import org.fogofwarlabs.sc4j.scr.game.presentation.MessageLines;
 import org.jetbrains.annotations.NotNull;
 import org.junit.jupiter.api.Assertions;
@@ -19,12 +19,12 @@ import java.util.Map;
 import java.util.function.Consumer;
 
 /**
- * Checks the Beacon.Link community in a game's message area: whispers in the install's format, the in-game whisper commands, the answers of
+ * Checks the Beacon.Link community in a game's message area: whispers in the installed format, the in-game whisper commands, the answers of
  * the channel chat in its order and the hidden lines.
  */
 final class GameCommunityChatTest {
     /**
-     * The install's English texts of the in-game whispers.
+     * The installed English texts of the in-game whispers.
      */
     private static final @NotNull Map<String, String> TEXTS = Map.of("bnet_chat_whisperFromPrefix", "<From: %s>",
                                                                      "bnet_chat_whisperToPrefix", "<To: %s>",
@@ -125,7 +125,7 @@ final class GameCommunityChatTest {
     }
 
     /**
-     * Checks that {@code /r} to a player who went offline is answered with the install's invalid user text, that a whisper to an unknown name
+     * Checks that {@code /r} to a player who went offline is answered with the installed invalid user text, that a whisper to an unknown name
      * shows the channel chat's error, and that the departure notice stays out of the message area.
      */
     @Test

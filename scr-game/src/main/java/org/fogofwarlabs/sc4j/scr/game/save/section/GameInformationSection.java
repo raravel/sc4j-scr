@@ -14,8 +14,8 @@ import java.nio.ByteOrder;
  * <p>
  * Layout: WORD format {@link #FORMAT} ({@code 109}), WORD {@link #VERSION} ({@code 4}), DWORD the random state, four
  * zero bytes, then the {@code 0x8D}-byte game information (the replay header's game information bytes) as the writer
- * leaves it: its first DWORD zero, the save id (the Save command's time DWORD), two bytes with the number of players in
- * the session, a cleared DWORD and the number of computer records among players {@code 0}..{@code 7}; the rest of the
+ * leaves it: its first DWORD zero, the save ID (the Save Game command's time DWORD), two bytes with the number of human
+ * records, a cleared DWORD and the number of computer records, both among players {@code 0}..{@code 7}; the rest of the
  * section is zero.
  */
 public final class GameInformationSection {
@@ -59,8 +59,8 @@ public final class GameInformationSection {
      * Builds the section of a running game.
      *
      * @param game           the game
-     * @param saveGameId     the save id
-     * @param sessionPlayers the number of players in the session
+     * @param saveGameId     the save ID
+     * @param sessionPlayers the number of human records among players {@code 0}..{@code 7}
      * @param computers      the number of computer records among players {@code 0}..{@code 7}
      * @return the section bytes
      */
@@ -86,24 +86,24 @@ public final class GameInformationSection {
      * Reads the random state of a section.
      *
      * @param section the section bytes
-     * @return the random state at the save
+     * @return the random generator state when the game was saved
      */
     public static int readRandomState(byte @NotNull [] section) {
         return ByteBuffer.wrap(section).order(ByteOrder.LITTLE_ENDIAN).getInt(RANDOM_STATE);
     }
 
     /**
-     * Reads the save id of a section.
+     * Reads the save ID of a section.
      *
      * @param section the section bytes
-     * @return the save id
+     * @return the save ID
      */
     public static int readSaveGameId(byte @NotNull [] section) {
         return ByteBuffer.wrap(section).order(ByteOrder.LITTLE_ENDIAN).getInt(SAVE_GAME_ID);
     }
 
     /**
-     * Requires the supported format and exact version.
+     * Checks that a section has the format {@link #FORMAT} and the version {@link #VERSION}.
      *
      * @param section the section bytes
      * @throws UncheckedIOException if the section has another format or version

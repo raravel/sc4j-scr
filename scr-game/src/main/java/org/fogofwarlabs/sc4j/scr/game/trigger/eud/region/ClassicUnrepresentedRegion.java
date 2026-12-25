@@ -45,10 +45,10 @@ public final class ClassicUnrepresentedRegion implements ClassicRegion {
 
 
     /**
-     * Reads the unsigned byte at an offset; this region always fails.
+     * Reads the unsigned byte at an offset; this region always throws.
      *
      * @param offset the byte offset, below {@link #getSize()}
-     * @return no value; the read always fails
+     * @return no value; the read always throws
      * @throws UnsupportedOperationException if called, naming the host that is not represented
      */
     @Override
@@ -57,7 +57,7 @@ public final class ClassicUnrepresentedRegion implements ClassicRegion {
     }
 
     /**
-     * Stores one byte, changing the domain state that holds it; this region always fails.
+     * Stores one byte, changing the domain state that holds it; this region always throws.
      *
      * @param offset the byte offset, below {@link #getSize()}
      * @param value  the byte value in the low eight bits

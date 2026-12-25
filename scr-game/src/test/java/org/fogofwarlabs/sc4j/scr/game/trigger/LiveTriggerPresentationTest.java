@@ -1,6 +1,5 @@
 package org.fogofwarlabs.sc4j.scr.game.trigger;
 
-import org.fogofwarlabs.sc4j.scr.core.LcgRandom;
 import org.fogofwarlabs.sc4j.scr.data.type.constant.TriggerUnitGroups;
 import org.fogofwarlabs.sc4j.scr.game.frame.GameSpeed;
 import org.fogofwarlabs.sc4j.scr.game.map.MapStringSection;
@@ -35,11 +34,13 @@ final class LiveTriggerPresentationTest {
      * The replay mode argument while replaying.
      */
     private static final int REPLAY_GAME = 1;
+
     /**
      * The local player of a replay observer, outside the playable slots.
      */
     private static final int REPLAY_OBSERVER = 8;
     private static final int MULTIPLAYER_SESSION = 1;
+
     /**
      * The trigger update calls after which a fixture stops waiting for its result.
      */
@@ -58,6 +59,10 @@ final class LiveTriggerPresentationTest {
      * The first campaign mission WORD whose transmissions cannot be skipped.
      */
     private static final int FIRST_UNSKIPPABLE_MISSION = 0x20;
+    /**
+     * The execution flag that makes interface actions finish at once.
+     */
+    private static final int IGNORE_INTERFACE_ACTIONS_FLAG = 0x10;
 
     private static final int PORTRAIT_MILLISECONDS = 2500;
     /**
@@ -79,6 +84,7 @@ final class LiveTriggerPresentationTest {
      */
     private static final int LEADER_OPPONENTS = 1;
     private static final int RESOURCE_AMOUNT = 7;
+
     /**
      * The reload value of the trigger cycle WORD.
      */
@@ -95,10 +101,6 @@ final class LiveTriggerPresentationTest {
      * The outcome screen value of the victory screen.
      */
     private static final int VICTORY_SCREEN = 3;
-    /**
-     * The execution flag that makes interface actions finish at once.
-     */
-    private static final int IGNORE_INTERFACE_ACTIONS_FLAG = 0x10;
 
     /**
      * The event kind of a Display Text Message.
@@ -157,11 +159,11 @@ final class LiveTriggerPresentationTest {
      */
     private static final int REPLACED_CHARACTER_OFFSET = 13;
 
-    private static @NotNull TriggerEvents runUntilEvents(@NotNull TriggerContext context, int replayMode) {
+    private static @NotNull TriggerEvents runUntilEvents(@NotNull ScrTriggerContext context, int replayMode) {
         return runUntilEvents(context, replayMode, null);
     }
 
-    private static @NotNull TriggerEvents runUntilEvents(@NotNull TriggerContext context, int replayMode, @Nullable Game world) {
+    private static @NotNull TriggerEvents runUntilEvents(@NotNull ScrTriggerContext context, int replayMode, @Nullable Game world) {
         for (int call = 0; call < UPDATE_CALL_LIMIT; call++) {
             ScrTriggerSystem.update(context, FRAME_DURATION, replayMode, 0, 0, world, 0);
 
@@ -218,17 +220,17 @@ final class LiveTriggerPresentationTest {
         return players;
     }
 
-    private static @NotNull TriggerContext createContext(@NotNull Player @NotNull [] players,
-                                                         byte @NotNull [] records,
-                                                         int multiplayer,
-                                                         int localPlayer) {
+    private static @NotNull ScrTriggerContext createContext(@NotNull Player @NotNull [] players,
+                                                            byte @NotNull [] records,
+                                                            int multiplayer,
+                                                            int localPlayer) {
         int[] types = new int[PlayerTable.PLAYER_SLOTS];
 
         for (int index = 0; index < PlayerTable.PLAYABLE_PLAYER_SLOTS; index++) {
             types[index] = players[index].getType();
         }
 
-        TriggerContext context = new TriggerContext();
+        ScrTriggerContext context = new ScrTriggerContext();
         byte[] locations = new byte[SHORT_LOCATION_SECTION_SIZE];
         ByteBuffer location = ByteBuffer.wrap(locations).order(ByteOrder.LITTLE_ENDIAN);
 
@@ -247,25 +249,24 @@ final class LiveTriggerPresentationTest {
     }
 
     /**
-     * Creates a {@link TriggerContext} instance of a team network game whose leaders are set before the players are bound
-     * and the records load.
+     * Creates a {@link ScrTriggerContext} instance of a team network game whose leaders are set before the players are bound and the records load.
      *
      * @param players the players
      * @param records the record bytes
-     * @return the created {@link TriggerContext} instance
+     * @return the created {@link ScrTriggerContext} instance
      */
-    private static @NotNull TriggerContext createTeamNetworkContext(@NotNull Player @NotNull [] players, byte @NotNull [] records) {
+    private static @NotNull ScrTriggerContext createTeamNetworkContext(@NotNull Player @NotNull [] players, byte @NotNull [] records) {
         int[] types = new int[PlayerTable.PLAYER_SLOTS];
 
         for (int index = 0; index < PlayerTable.PLAYABLE_PLAYER_SLOTS; index++) {
             types[index] = players[index].getType();
         }
 
-        int[] controls = new int[TriggerContext.CONTROL_COUNT];
-        TriggerContext context = new TriggerContext();
+        int[] controls = new int[ScrTriggerContext.CONTROL_COUNT];
+        ScrTriggerContext context = new ScrTriggerContext();
 
-        controls[TriggerContext.CONTROL_MULTIPLAYER_SESSION] = MULTIPLAYER_SESSION;
-        controls[TriggerContext.CONTROL_LOCAL_PLAYER]        = FIRST_LEADER;
+        controls[ScrTriggerContext.CONTROL_MULTIPLAYER_SESSION] = MULTIPLAYER_SESSION;
+        controls[ScrTriggerContext.CONTROL_LOCAL_PLAYER]        = FIRST_LEADER;
 
         context.setTeamLeaders(TEAM_LEADERS);
         context.initializeClassicPlayerRecords(players);
@@ -323,7 +324,7 @@ final class LiveTriggerPresentationTest {
 
         Player[] players = createPlayers(new int[]{PlayerTypes.HUMAN, PlayerTypes.NONE, PlayerTypes.NONE, PlayerTypes.NONE, PlayerTypes.NONE,
                                                    PlayerTypes.NONE, PlayerTypes.NONE, PlayerTypes.NONE});
-        TriggerContext context = createContext(players, records, 0, 0);
+        ScrTriggerContext context = createContext(players, records, 0, 0);
 
         TriggerEvents events = runUntilEvents(context, LIVE_GAME);
 
@@ -370,7 +371,7 @@ final class LiveTriggerPresentationTest {
 
         Player[] players = createPlayers(new int[]{PlayerTypes.HUMAN, PlayerTypes.NONE, PlayerTypes.NONE, PlayerTypes.NONE, PlayerTypes.NONE,
                                                    PlayerTypes.NONE, PlayerTypes.NONE, PlayerTypes.NONE});
-        TriggerContext context = createContext(players, records, 0, REPLAY_OBSERVER);
+        ScrTriggerContext context = createContext(players, records, 0, REPLAY_OBSERVER);
 
         for (int call = 0; call < 3; call++) {
             ScrTriggerSystem.update(context, FRAME_DURATION, REPLAY_GAME, 0, 0);
@@ -391,11 +392,11 @@ final class LiveTriggerPresentationTest {
         writeAction(record, 1, TriggerActionIds.DISPLAY_TEXT_MESSAGE, 0, 5, 0, 0, 0, 0, 0);
         record.put(TriggerRecordCodec.OWNERS_OFFSET, (byte) 1);
 
-        TriggerContext context = createContext(createPlayers(new int[]{PlayerTypes.HUMAN, PlayerTypes.NONE, PlayerTypes.NONE, PlayerTypes.NONE,
-                                                                       PlayerTypes.NONE, PlayerTypes.NONE, PlayerTypes.NONE, PlayerTypes.NONE}),
-                                               records,
-                                               0,
-                                               0);
+        ScrTriggerContext context = createContext(createPlayers(new int[]{PlayerTypes.HUMAN, PlayerTypes.NONE, PlayerTypes.NONE, PlayerTypes.NONE,
+                                                                          PlayerTypes.NONE, PlayerTypes.NONE, PlayerTypes.NONE, PlayerTypes.NONE}),
+                                                  records,
+                                                  0,
+                                                  0);
 
         TriggerEvents events = runUntilEvents(context, REPLAY_GAME);
 
@@ -413,16 +414,17 @@ final class LiveTriggerPresentationTest {
         writeAction(record, 1, TriggerActionIds.PLAY_WAV, 0, 0, LONG_SOUND_STRING, 0, 0, 0, 0);
         record.put(TriggerRecordCodec.OWNERS_OFFSET, (byte) 1);
 
-        TriggerContext context = createContext(createPlayers(new int[]{PlayerTypes.HUMAN, PlayerTypes.NONE, PlayerTypes.NONE, PlayerTypes.NONE,
-                                                                       PlayerTypes.NONE, PlayerTypes.NONE, PlayerTypes.NONE, PlayerTypes.NONE}),
-                                               records,
-                                               0,
-                                               0);
+        ScrTriggerContext context = createContext(createPlayers(new int[]{PlayerTypes.HUMAN, PlayerTypes.NONE, PlayerTypes.NONE, PlayerTypes.NONE,
+                                                                          PlayerTypes.NONE, PlayerTypes.NONE, PlayerTypes.NONE, PlayerTypes.NONE}),
+                                                  records,
+                                                  0,
+                                                  0);
         byte[] longName = "x".repeat(LONG_SOUND_FILE_LENGTH).getBytes(StandardCharsets.US_ASCII);
         MapStringSection strings = new MapStringSection(createStringSection(SOUND_FILE.getBytes(StandardCharsets.US_ASCII), longName), false);
-        Game world = Game.create(null, new GameMap(1, 1, 0, new int[1]), new LcgRandom(0));
+        Game world = Game.create(null, new GameMap(1, 1, 0, new int[1]), 0);
 
         world.getInterfaceLink().getMessageLines().setMapStringSection(strings);
+
         // An EUD write to the string before the action runs changes the requested file; a write after it does not.
         strings.writeByte(FIRST_STRING_OFFSET + REPLACED_CHARACTER_OFFSET, 'b');
 
@@ -449,7 +451,7 @@ final class LiveTriggerPresentationTest {
 
         Player[] players = createPlayers(new int[]{PlayerTypes.HUMAN, PlayerTypes.NONE, PlayerTypes.NONE, PlayerTypes.NONE, PlayerTypes.NONE,
                                                    PlayerTypes.NONE, PlayerTypes.NONE, PlayerTypes.NONE});
-        TriggerContext context = createContext(players, records, 0, 0);
+        ScrTriggerContext context = createContext(players, records, 0, 0);
 
         Assertions.assertEquals(1, context.getVictoryCountdown());
 
@@ -464,27 +466,31 @@ final class LiveTriggerPresentationTest {
 
         while (shown == 0 && updates < UPDATE_CALL_LIMIT) {
             ScrTriggerSystem.update(context, FRAME_DURATION, LIVE_GAME, 0, 0);
-            shown = context.consumeOutcomeDisplay();
+            shown = context.getOutcomeDisplay();
             updates++;
         }
 
         Assertions.assertEquals(VICTORY_SCREEN, shown, "A draw shows the victory screen.");
         Assertions.assertEquals(VICTORY_COUNTDOWN_RELOAD, context.getVictoryCountdown());
-        Assertions.assertEquals(0, context.consumeOutcomeDisplay());
+        Assertions.assertEquals(VICTORY_SCREEN, context.getOutcomeDisplay(), "The outcome stays until the next trigger update.");
+
+        ScrTriggerSystem.update(context, FRAME_DURATION, LIVE_GAME, 0, 0);
+
+        Assertions.assertEquals(0, context.getOutcomeDisplay());
     }
 
     @Test
     void replay_mode_never_runs_victory_countdown() {
-        TriggerContext context = createContext(createPlayers(new int[]{PlayerTypes.HUMAN, PlayerTypes.NONE, PlayerTypes.NONE, PlayerTypes.NONE,
-                                                                       PlayerTypes.NONE, PlayerTypes.NONE, PlayerTypes.NONE, PlayerTypes.NONE}),
-                                               new byte[0],
-                                               0,
-                                               0);
+        ScrTriggerContext context = createContext(createPlayers(new int[]{PlayerTypes.HUMAN, PlayerTypes.NONE, PlayerTypes.NONE, PlayerTypes.NONE,
+                                                                          PlayerTypes.NONE, PlayerTypes.NONE, PlayerTypes.NONE, PlayerTypes.NONE}),
+                                                  new byte[0],
+                                                  0,
+                                                  0);
 
         for (int call = 0; call < UPDATE_CALL_LIMIT; call++) {
             ScrTriggerSystem.update(context, FRAME_DURATION, REPLAY_GAME, 0, 0);
 
-            Assertions.assertEquals(0, context.consumeOutcomeDisplay());
+            Assertions.assertEquals(0, context.getOutcomeDisplay());
         }
 
         Assertions.assertEquals(1, context.getVictoryCountdown());
@@ -499,11 +505,11 @@ final class LiveTriggerPresentationTest {
         writeAction(record, 0, TriggerActionIds.VICTORY, 0, 0, 0, 0, 0, 0, 0);
         record.put(TriggerRecordCodec.OWNERS_OFFSET, (byte) 1);
 
-        TriggerContext context = createContext(createPlayers(new int[]{PlayerTypes.HUMAN, PlayerTypes.NONE, PlayerTypes.NONE, PlayerTypes.NONE,
-                                                                       PlayerTypes.NONE, PlayerTypes.NONE, PlayerTypes.NONE, PlayerTypes.NONE}),
-                                               records,
-                                               MULTIPLAYER_SESSION,
-                                               0);
+        ScrTriggerContext context = createContext(createPlayers(new int[]{PlayerTypes.HUMAN, PlayerTypes.NONE, PlayerTypes.NONE, PlayerTypes.NONE,
+                                                                          PlayerTypes.NONE, PlayerTypes.NONE, PlayerTypes.NONE, PlayerTypes.NONE}),
+                                                  records,
+                                                  MULTIPLAYER_SESSION,
+                                                  0);
 
         ScrTriggerSystem.update(context, FRAME_DURATION, REPLAY_GAME, 0, 0);
         ScrTriggerSystem.update(context, FRAME_DURATION, REPLAY_GAME, 0, 0);
@@ -534,7 +540,7 @@ final class LiveTriggerPresentationTest {
 
         Player[] players = createPlayers(new int[]{PlayerTypes.HUMAN, PlayerTypes.HUMAN, PlayerTypes.NONE, PlayerTypes.NONE, PlayerTypes.NONE,
                                                    PlayerTypes.NONE, PlayerTypes.NONE, PlayerTypes.NONE});
-        TriggerContext context = createContext(players, records, 0, REPLAY_OBSERVER);
+        ScrTriggerContext context = createContext(players, records, 0, REPLAY_OBSERVER);
 
         ScrTriggerSystem.update(context, FRAME_DURATION, REPLAY_GAME, 0, 0);
         ScrTriggerSystem.update(context, FRAME_DURATION, REPLAY_GAME, 0, 0);
@@ -553,7 +559,7 @@ final class LiveTriggerPresentationTest {
         record.put(TriggerRecordCodec.OWNERS_OFFSET + FIRST_LEADER, (byte) 1);
 
         Player[] players = createTeamPlayers();
-        TriggerContext context = createTeamNetworkContext(players, records);
+        ScrTriggerContext context = createTeamNetworkContext(players, records);
 
         ScrTriggerSystem.update(context, FRAME_DURATION, LIVE_GAME, 0, 0);
         ScrTriggerSystem.update(context, FRAME_DURATION, LIVE_GAME, 0, 0);
@@ -571,7 +577,7 @@ final class LiveTriggerPresentationTest {
         record.put(TriggerRecordCodec.OWNERS_OFFSET + FIRST_LEADER, (byte) 1);
 
         Player[] players = createTeamPlayers();
-        TriggerContext context = createTeamNetworkContext(players, records);
+        ScrTriggerContext context = createTeamNetworkContext(players, records);
 
         ScrTriggerSystem.update(context, FRAME_DURATION, LIVE_GAME, 0, 0);
         ScrTriggerSystem.update(context, FRAME_DURATION, LIVE_GAME, 0, 0);
@@ -583,7 +589,7 @@ final class LiveTriggerPresentationTest {
 
     @Test
     void is_owner_selected_should_take_only_the_units_of_team_leaders_for_player_groups() {
-        TriggerContext context = createTeamNetworkContext(createTeamPlayers(), new byte[TriggerRecordCodec.RECORD_SIZE]);
+        ScrTriggerContext context = createTeamNetworkContext(createTeamPlayers(), new byte[TriggerRecordCodec.RECORD_SIZE]);
 
         context.writeCurrentPlayerDword(FIRST_LEADER);
 
@@ -608,7 +614,7 @@ final class LiveTriggerPresentationTest {
 
         Player[] players = createPlayers(new int[]{PlayerTypes.HUMAN, PlayerTypes.NONE, PlayerTypes.NONE, PlayerTypes.NONE, PlayerTypes.NONE,
                                                    PlayerTypes.NONE, PlayerTypes.NONE, PlayerTypes.NONE});
-        TriggerContext context = createContext(players, records, MULTIPLAYER_SESSION, 0);
+        ScrTriggerContext context = createContext(players, records, MULTIPLAYER_SESSION, 0);
 
         ScrTriggerSystem.update(context, FRAME_DURATION, REPLAY_GAME, 0, 0);
         ScrTriggerSystem.update(context, FRAME_DURATION, REPLAY_GAME, 0, 0);
@@ -632,7 +638,7 @@ final class LiveTriggerPresentationTest {
 
         Player[] players = createPlayers(new int[]{PlayerTypes.HUMAN, PlayerTypes.NONE, PlayerTypes.NONE, PlayerTypes.NONE, PlayerTypes.NONE,
                                                    PlayerTypes.NONE, PlayerTypes.NONE, PlayerTypes.NONE});
-        TriggerContext context = createContext(players, records, 0, 0);
+        ScrTriggerContext context = createContext(players, records, 0, 0);
 
         ScrTriggerSystem.update(context, FRAME_DURATION, LIVE_GAME, 0, 0);
         ScrTriggerSystem.update(context, FRAME_DURATION, LIVE_GAME, 0, 0);
@@ -666,7 +672,7 @@ final class LiveTriggerPresentationTest {
 
         Player[] players = createPlayers(new int[]{PlayerTypes.HUMAN, PlayerTypes.NONE, PlayerTypes.NONE, PlayerTypes.NONE, PlayerTypes.NONE,
                                                    PlayerTypes.NONE, PlayerTypes.NONE, PlayerTypes.NONE});
-        TriggerContext context = createContext(players, records, 0, 0);
+        ScrTriggerContext context = createContext(players, records, 0, 0);
 
         context.requestPauseGame();
         ScrTriggerSystem.update(context, FRAME_DURATION, LIVE_GAME, 0, 0);
@@ -695,7 +701,7 @@ final class LiveTriggerPresentationTest {
 
         Assertions.assertEquals(0, context.getPhaseGate(), "A step the Pause command keeps from running drops the request.");
 
-        TriggerContext multiplayer = createContext(players, records, MULTIPLAYER_SESSION, 0);
+        ScrTriggerContext multiplayer = createContext(players, records, MULTIPLAYER_SESSION, 0);
 
         multiplayer.requestPauseGame();
         ScrTriggerSystem.update(multiplayer, FRAME_DURATION, LIVE_GAME, 0, 0);
@@ -716,7 +722,7 @@ final class LiveTriggerPresentationTest {
 
         Player[] players = createPlayers(new int[]{PlayerTypes.HUMAN, PlayerTypes.NONE, PlayerTypes.NONE, PlayerTypes.NONE, PlayerTypes.NONE,
                                                    PlayerTypes.NONE, PlayerTypes.NONE, PlayerTypes.NONE});
-        TriggerContext context = createContext(players, records, 0, 0);
+        ScrTriggerContext context = createContext(players, records, 0, 0);
 
         for (int call = 0; call < 10 && !context.isWaiting(0); call++) {
             ScrTriggerSystem.update(context, FRAME_DURATION, REPLAY_GAME, 0, 0);
@@ -754,7 +760,7 @@ final class LiveTriggerPresentationTest {
 
         Player[] players = createPlayers(new int[]{PlayerTypes.HUMAN, PlayerTypes.NONE, PlayerTypes.NONE, PlayerTypes.NONE, PlayerTypes.NONE,
                                                    PlayerTypes.NONE, PlayerTypes.NONE, PlayerTypes.NONE});
-        TriggerContext context = createContext(players, records, 0, 0);
+        ScrTriggerContext context = createContext(players, records, 0, 0);
 
         for (int call = 0; call < 10 && players[0].getMinerals() == 0; call++) {
             ScrTriggerSystem.update(context, FRAME_DURATION, REPLAY_GAME, 0, 0);
@@ -775,7 +781,7 @@ final class LiveTriggerPresentationTest {
 
         Player[] players = createPlayers(new int[]{PlayerTypes.HUMAN, PlayerTypes.NONE, PlayerTypes.NONE, PlayerTypes.NONE, PlayerTypes.NONE,
                                                    PlayerTypes.NONE, PlayerTypes.NONE, PlayerTypes.NONE});
-        TriggerContext context = createContext(players, records, MULTIPLAYER_SESSION, 0);
+        ScrTriggerContext context = createContext(players, records, MULTIPLAYER_SESSION, 0);
 
         for (int call = 0; call < 10 && !context.isWaiting(0); call++) {
             ScrTriggerSystem.update(context, FRAME_DURATION, REPLAY_GAME, 0, 0);
@@ -798,11 +804,11 @@ final class LiveTriggerPresentationTest {
         record.putShort(TriggerRecordCodec.ACTIONS_OFFSET + TriggerRecordCodec.ACTION_UNIT_FIELD, (short) PORTRAIT_UNIT_TYPE);
         record.put(TriggerRecordCodec.OWNERS_OFFSET, (byte) 1);
 
-        TriggerContext context = createContext(createPlayers(new int[]{PlayerTypes.HUMAN, PlayerTypes.NONE, PlayerTypes.NONE, PlayerTypes.NONE,
-                                                                       PlayerTypes.NONE, PlayerTypes.NONE, PlayerTypes.NONE, PlayerTypes.NONE}),
-                                               records,
-                                               0,
-                                               0);
+        ScrTriggerContext context = createContext(createPlayers(new int[]{PlayerTypes.HUMAN, PlayerTypes.NONE, PlayerTypes.NONE, PlayerTypes.NONE,
+                                                                          PlayerTypes.NONE, PlayerTypes.NONE, PlayerTypes.NONE, PlayerTypes.NONE}),
+                                                  records,
+                                                  0,
+                                                  0);
 
         TriggerEvents events = runUntilEvents(context, LIVE_GAME);
 
@@ -825,7 +831,7 @@ final class LiveTriggerPresentationTest {
 
         Player[] players = createPlayers(new int[]{PlayerTypes.HUMAN, PlayerTypes.HUMAN, PlayerTypes.NONE, PlayerTypes.NONE, PlayerTypes.NONE,
                                                    PlayerTypes.NONE, PlayerTypes.NONE, PlayerTypes.NONE});
-        TriggerContext context = createContext(players, records, 0, 1);
+        ScrTriggerContext context = createContext(players, records, 0, 1);
 
         for (int call = 0; call < UPDATE_CALL_LIMIT && players[0].getMinerals() == 0; call++) {
             ScrTriggerSystem.update(context, FRAME_DURATION, LIVE_GAME, 0, 0);

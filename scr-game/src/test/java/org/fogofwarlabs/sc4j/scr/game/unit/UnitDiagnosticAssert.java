@@ -4,10 +4,11 @@ import org.jetbrains.annotations.NotNull;
 import org.junit.jupiter.api.Assertions;
 
 /**
- * Compares modeled scalar state independently of opaque image bytes.
+ * Compares the modeled scalar fields of a unit with a unit memory image, skipping opaque bytes.
  */
 public final class UnitDiagnosticAssert {
     private static final int SPIDER_MINE_COUNT_OFFSET = 0x108;
+
     private static final int BYTE_MASK = 0xFF;
 
     /**

@@ -13,8 +13,8 @@ import java.util.List;
  */
 final class MulticastDnsResponseTest {
     /**
-     * {@code 07:48:24.913}, {@code 192.168.0.88}: the browse query of the presence subtype (header, question) with the known
-     * answers {@code PNM:A} and {@code PNM:B}.
+     * The browse query of the presence subtype by {@code 192.168.0.88} (header, question) with the known answers {@code PNM:A} and
+     * {@code PNM:B}.
      */
     private static final @NotNull String PRESENCE_BROWSE_QUERY = "000000000001000200000000" +
                                                                  "045f706e6d045f737562095f626c697a7a617264045f756470056c6f63616c00" + "000c0001" +

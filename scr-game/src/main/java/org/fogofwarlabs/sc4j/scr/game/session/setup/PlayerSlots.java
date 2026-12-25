@@ -7,25 +7,25 @@ import org.jetbrains.annotations.NotNull;
 import java.util.Arrays;
 
 /**
- * Maps every player id to the slot of the record the player holds. The map is rebuilt from a record table after the
- * records changed ({@link #update}): a record holds the player its id names when it is a human's or an observer's
- * ({@link #isPlayerRecord}), and a later record wins over an earlier one; an open record that keeps the id of the player
+ * Maps every network player ID to the slot of the record the player holds. The map is rebuilt from a record table after the
+ * records changed ({@link #update}): a record holds the player its ID names when it is a human's or an observer's
+ * ({@link #isPlayerRecord}), and a later record wins over an earlier one; an open record that keeps the ID of the player
  * who released it maps no one. A player who left maps no slot until the next rebuild ({@link #remove}).
  * <p>
- * The lobby keeps one map through the players' joins and moves; a live game builds its own from the records of the game
- * start, and its commands and other player lookups resolve a player id through it. The game's waiting list only tests its
- * records with {@link #isPlayerRecord}.
+ * A room keeps one map through the players' joins and moves; a live game builds its own from the records of the game
+ * start, and its commands and other player lookups resolve a network player ID through it. The game's waiting list only tests
+ * its records with {@link #isPlayerRecord}.
  * <p>
- * Every table kept per player, and the lobby's records by slot identifier, use one index ({@link #getPlayerIndex}).
+ * Every table kept per player, and the room's records by room slot ID, use one index ({@link #getPlayerIndex}).
  */
 public final class PlayerSlots {
     /**
-     * The slot of a player id that holds no record.
+     * The slot of a network player ID that holds no record.
      */
     public static final int NO_SLOT = -1;
 
     /**
-     * The player indexes: the eight player ids, then the four observer ids from {@link PlayerTable#FIRST_OBSERVER_SLOT}.
+     * The number of player indexes: the player IDs {@code 0..7}, then the four observer IDs from {@link PlayerTable#FIRST_OBSERVER_SLOT}.
      */
     public static final int PLAYER_INDEXES = PlayerTable.PLAYABLE_PLAYER_SLOTS + PlayerTable.OBSERVER_SLOTS;
 
@@ -41,23 +41,23 @@ public final class PlayerSlots {
     }
 
     /**
-     * Tells whether a value names a player: a player id {@code 0..7} or an observer id {@code 0x80..0x83}. A lobby slot
-     * identifier is valid by the same test.
+     * Tells whether a value names a player: a player ID {@code 0..7} or an observer ID {@code 0x80..0x83}. A room slot
+     * ID is valid by the same test.
      *
-     * @param playerId the provider player id, or a lobby slot identifier
-     * @return {@code true} if the value is a player or an observer id, {@code false} otherwise
+     * @param playerId the network player ID, or a room slot ID
+     * @return {@code true} if the value is a player or an observer ID, {@code false} otherwise
      */
-    public static boolean isPlayerIdentifier(int playerId) {
+    public static boolean isPlayerId(int playerId) {
         return (playerId >= 0 && playerId < PlayerTable.PLAYABLE_PLAYER_SLOTS) || PlayerTable.isObserverSlot(playerId);
     }
 
     /**
-     * Reads the index of a player id's entries: a player id takes its own value, an observer id {@code 0x80..0x83}
-     * takes {@code 8..11}. A lobby slot identifier takes the same index, which is its record's: the player slots
+     * Reads the index of a network player ID's entries: a player ID takes its own value, an observer ID {@code 0x80..0x83}
+     * takes {@code 8..11}. A room slot ID takes the same index, which is its record's: the player slots
      * {@code 0..7}, then the observer slots {@code 0x80..0x83}. The index is computed without a validity test
-     * ({@link #isPlayerIdentifier}), so a value {@code 8..11} takes its own value too.
+     * ({@link #isPlayerId}), so a value {@code 8..11} takes its own value too.
      *
-     * @param playerId the provider player id, or a lobby slot identifier
+     * @param playerId the network player ID, or a room slot ID
      * @return the player index {@code 0..11}, or {@code -1} for a value outside them
      */
     public static int getPlayerIndex(int playerId) {
@@ -82,7 +82,7 @@ public final class PlayerSlots {
     }
 
     /**
-     * @param playerId the provider player id
+     * @param playerId the network player ID
      * @return the record index of the slot the player holds, {@link #NO_SLOT} when it holds none
      */
     public int getSlot(int playerId) {
@@ -93,13 +93,12 @@ public final class PlayerSlots {
 
     /**
      * Rebuilds the slot of every player from the records that can hold a player, in record order: each record a player
-     * holds ({@link #isPlayerRecord}) maps the player its id names to the record's index, over an earlier record of that
-     * id. A lobby's records are the eight player slots and then the observer slots; a game's records hold no observer, so
+     * holds ({@link #isPlayerRecord}) maps the player its ID names to the record's index, over an earlier record of that
+     * ID. A room's records are the eight player slots and then the observer slots; a game's records hold no observer, so
      * only its eight player slots are scanned and the records after them are not.
      *
      * @param records     the record table
-     * @param recordCount the number of records from the first that can hold a player: {@link #PLAYER_INDEXES} for a lobby's
-     *                    records, {@link PlayerTable#PLAYABLE_PLAYER_SLOTS} for a game's
+     * @param recordCount the number of records from the first that can hold a player: {@link #PLAYER_INDEXES} for a room's records, {@link PlayerTable#PLAYABLE_PLAYER_SLOTS} for a game's
      */
     public void update(MeleeGameSetup.@NotNull PlayerRecord @NotNull [] records, int recordCount) {
         Arrays.fill(this.slots, NO_SLOT);
@@ -117,7 +116,7 @@ public final class PlayerSlots {
     /**
      * Removes the slot of a player who left; the records keep naming the player.
      *
-     * @param playerId the provider player id
+     * @param playerId the network player ID
      */
     public void remove(int playerId) {
         int index = getPlayerIndex(playerId);

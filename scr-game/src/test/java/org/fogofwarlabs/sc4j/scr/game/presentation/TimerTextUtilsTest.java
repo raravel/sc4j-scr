@@ -17,9 +17,10 @@ final class TimerTextUtilsTest {
      */
     private static final int ONE_HOUR_FRAMES = 85715;
     /**
-     * Frames of {@code 42} ms past one day and one hour ({@code 90000006} ms).
+     * Frames of {@code 42} ms past one day and one hour ({@code 90000036} ms).
      */
     private static final int DAY_AND_HOUR_FRAMES = 2142858;
+
     /**
      * Frames of {@code 42} ms whose millisecond product {@code 4294967334} wraps to {@code 38} in {@code 32} bits.
      */
@@ -36,6 +37,7 @@ final class TimerTextUtilsTest {
      * The seconds of that sign-bit millisecond product.
      */
     private static final int SIGN_BIT_SECONDS = 3000000;
+
     /**
      * The largest unsigned {@code 32}-bit second count: {@code 1193046} hours, {@code 28} minutes and {@code 15} seconds.
      */

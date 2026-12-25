@@ -19,6 +19,14 @@ public final class ScrGameExtensionUtils {
                                                                                             .toList();
 
     /**
+     * @return the extensions in the order of the service file
+     */
+    static @NotNull List<@NotNull ScrGameExtension> getExtensions() {
+        return EXTENSIONS;
+    }
+
+
+    /**
      * Lets every extension create its plugin of a game ({@link ScrGameExtension#createPlugin}).
      *
      * @param game the game, when its SC:R system attaches

@@ -7,7 +7,9 @@ import org.jetbrains.annotations.NotNull;
 import java.io.IOException;
 
 /**
- * Reads DDS frame container metadata and parses embedded textures on demand while borrowing the source array.
+ * Represents a parsed DDS frame container: the frame sizes and the embedded DDS texture of each frame.
+ * <p>
+ * The container reads from the source array without copying it and parses a frame's texture on request.
  */
 public final class DdsGrpFile {
     private static final int HEADER_SIZE = 8;
@@ -24,7 +26,7 @@ public final class DdsGrpFile {
      *
      * @param data the container content
      * @return the created {@link DdsGrpFile} instance
-     * @throws IOException if the header or a frame record exceeds the content
+     * @throws IOException if the declared size differs from the content length or the header or a frame record exceeds the content
      */
     public static @NotNull DdsGrpFile parse(byte @NotNull [] data) throws IOException {
         if (data.length < HEADER_SIZE) {
@@ -68,6 +70,7 @@ public final class DdsGrpFile {
 
 
     private final byte @NotNull [] data;
+
     private final int version;
 
     private final int @NotNull [] offsets;
@@ -79,7 +82,8 @@ public final class DdsGrpFile {
     private DdsGrpFile(byte @NotNull [] data, int version,
                        int @NotNull [] offsets, int @NotNull [] sizes,
                        int @NotNull [] widths, int @NotNull [] heights) {
-        this.data    = data;
+        this.data = data;
+
         this.version = version;
 
         this.offsets = offsets;
@@ -123,7 +127,7 @@ public final class DdsGrpFile {
      * Parses one frame's DDS texture.
      *
      * @param frameIndex the frame index
-     * @return the parsed {@link DdsFile} instance borrowing this container's content
+     * @return the parsed {@link DdsFile} instance, which reads from this container's content
      * @throws IOException               if the embedded DDS file is invalid
      * @throws IndexOutOfBoundsException if the frame index is outside the container
      */

@@ -1,9 +1,10 @@
 package org.fogofwarlabs.sc4j.scr.client.ui.dialog;
 
 import org.fogofwarlabs.sc4j.base.exception.Exceptions;
-import org.fogofwarlabs.sc4j.engine.resource.dialog.DialogControl;
+import org.fogofwarlabs.sc4j.engine.client.ui.definition.ControlDefinition;
 import org.fogofwarlabs.sc4j.scr.render.ui.InterfaceImage;
 import org.fogofwarlabs.sc4j.scr.render.ui.InterfaceText;
+import org.fogofwarlabs.sc4j.scr.render.ui.LineMeasure;
 import org.jetbrains.annotations.NotNull;
 
 import java.io.IOException;
@@ -14,11 +15,11 @@ import java.io.IOException;
  */
 public interface DialogPainter {
     /**
-     * The channels per decoded color pixel.
+     * The channels per decoded colour pixel.
      */
     int COLOR_CHANNELS = 4;
     /**
-     * The mask for reading an unsigned color channel byte.
+     * The mask for reading an unsigned colour channel byte.
      */
     int BYTE_MASK = 0xFF;
     /**
@@ -34,7 +35,7 @@ public interface DialogPainter {
      */
     float SEGMENT_ROUNDING_EPSILON = 1e-4f;
     /**
-     * The blend weight from which the default blended text takes the second color code.
+     * The blend weight from which the default blended text takes the second colour code.
      */
     float BLEND_MIDPOINT = 0.5f;
 
@@ -64,11 +65,11 @@ public interface DialogPainter {
      */
     @NotNull String POPUP_TILES = "dlgs/tile.dds.grp";
     /**
-     * The progress image end-cap width in interface pixels.
+     * The progress image end-cap width in interface units.
      */
     float PROGRESS_BAR_CAP = 5;
     /**
-     * The maximum color-channel difference accepted for repeating bar segments.
+     * The maximum colour-channel difference accepted for repeating bar segments.
      */
     int SEGMENT_TOLERANCE = 24;
     /**
@@ -85,29 +86,28 @@ public interface DialogPainter {
     int POPUP_FRAME_COLOR = 0xFFFFFFBF;
 
     /**
-     * One frame of a sheet, sized in interface pixels.
+     * One frame of a sheet, sized in interface units.
      */
     interface Frame {
         /**
-         * @return the width in interface pixels
+         * @return the width in interface units
          */
         float getWidth();
 
         /**
-         * @return the height in interface pixels
+         * @return the height in interface units
          */
         float getHeight();
 
         /**
-         * @return the frame width of the sheet's classic {@code .grp} header, which the dialog metric words are copied from; the drawn width when
-         * there is no classic header
+         * @return the frame width of the sheet's classic {@code .grp} header, the source of the dialog metric words, or the drawn width without one
          */
         default float getClassicWidth() {
             return this.getWidth();
         }
 
         /**
-         * @return the frame height of the sheet's classic {@code .grp} header; the drawn height when there is none
+         * @return the frame height of the sheet's classic {@code .grp} header, or the drawn height without one
          */
         default float getClassicHeight() {
             return this.getHeight();
@@ -118,7 +118,7 @@ public interface DialogPainter {
      * Returns the bar width nearest above a wanted width at which the repeated segments end at the right cap in the same place as in the art: the
      * image width plus a whole number of segment periods.
      *
-     * @param imageWidth the bar image width in interface pixels
+     * @param imageWidth the bar image width in interface units
      * @param width      the wanted width
      * @param period     the segment period ({@link #detectSegmentPeriod}), or {@code 0} for any width
      * @return the fitted width
@@ -135,9 +135,9 @@ public interface DialogPainter {
      * Finds the segment period of bar art: the smallest column step at which the columns between the end caps repeat in every given image (a few
      * differing texels are allowed for the block compression).
      *
-     * @param scale  the texture pixels per interface pixel
+     * @param scale  the texture pixels per interface unit
      * @param images the bar images of one set, for example {@code pbrempt} and {@code pbrfull}
-     * @return the period in interface pixels, or {@code 0} when the columns do not repeat
+     * @return the period in interface units, or {@code 0} when the columns do not repeat
      */
     static float detectSegmentPeriod(int scale, @NotNull InterfaceImage @NotNull ... images) {
         int capWidth = Math.round(PROGRESS_BAR_CAP * scale);
@@ -215,17 +215,22 @@ public interface DialogPainter {
     }
 
     /**
-     * Returns the classic frame width as an integer dialog metric.
+     * Returns the classic frame width as an integer dialog metric, as the dialog setup copies it for the controls (for example frame {@code 103}
+     * into the push button tile).
      *
      * @param sheet the sheet path
      * @param frame the frame index
-     * @return a dialog metric word: the frame width of the sheet's classic {@code .grp} header, as the dialog setup copies it for the controls (for
-     * example frame {@code 103} into the push button tile)
+     * @return a dialog metric word: the frame width of the sheet's classic {@code .grp} header
      * @throws IOException if the sheet cannot be read
      */
     default int getMetricWidth(@NotNull String sheet, int frame) throws IOException {
         return (int) this.getSheetFrame(sheet, frame).getClassicWidth();
     }
+
+    /**
+     * @return the screen pixels per interface unit
+     */
+    float getScale();
 
     /**
      * @param slot the font slot
@@ -239,19 +244,19 @@ public interface DialogPainter {
      *
      * @param slot the font slot
      * @param text the line
-     * @return the height in interface pixels
+     * @return the height in interface units
      */
     default float getLineHeight(int slot, @NotNull String text) {
         return this.getLineHeight(slot);
     }
 
     /**
-     * Returns where the baseline of a line of text lies below the line's top: in a web text slot the baseline of the line box the text takes, so that
-     * spans of one line that take different faces share it.
+     * Returns where the baseline of a line of text lies below the line's top: in a web text slot the baseline of the line box the text takes,
+     * which every span of the line shares.
      *
      * @param slot the font slot
      * @param text the line
-     * @return the baseline in interface pixels, {@code 0} where the painter does not know it
+     * @return the baseline in interface units, {@code 0} where the painter does not know it
      */
     default float getBaseline(int slot, @NotNull String text) {
         return 0;
@@ -262,9 +267,32 @@ public interface DialogPainter {
      *
      * @param slot the font slot
      * @param text one line
-     * @return its width in interface pixels
+     * @return its width in interface units
      */
-    float measure(int slot, @NotNull String text);
+    default float measure(int slot, @NotNull String text) {
+        return this.measure(slot, text, text.length());
+    }
+
+    /**
+     * Measures the first characters of a line as the line is drawn: the whole line selects the glyph path and face, and the last measured
+     * glyph is kerned with the glyph after it in the line. Text ranges, pointer indexes and edit scrolling measure through it.
+     *
+     * @param slot the font slot
+     * @param line one line
+     * @param end  the UTF-16 index after the measured characters
+     * @return the advance of the characters in interface units
+     */
+    float measure(int slot, @NotNull String line, int end);
+
+    /**
+     * Returns the line measure of a font slot, which measures through {@link #measure(int, String, int)}.
+     *
+     * @param slot the font slot
+     * @return the line measure of the slot
+     */
+    default @NotNull LineMeasure getLineMeasure(int slot) {
+        return (line, end) -> this.measure(slot, line, end);
+    }
 
     /**
      * Selects the font slot of a control.
@@ -272,7 +300,7 @@ public interface DialogPainter {
      * @param control a control
      * @return its font slot by its {@code RC_*TEXT} flags
      */
-    default int getControlFontSlot(@NotNull DialogControl control) {
+    default int getControlFontSlot(@NotNull ControlDefinition control) {
         return ControlPainterUtils.getFontSlot(control);
     }
 
@@ -299,7 +327,7 @@ public interface DialogPainter {
     void drawFrame(@NotNull Frame frame, float positionX, float positionY, float width, float height);
 
     /**
-     * Draws a frame into a rectangle, moved by its classic offset, in a color multiplied with the texture. The default ignores the color; painters
+     * Draws a frame into a rectangle, moved by its classic offset, in a colour multiplied with the texture. The default ignores the colour; painters
      * that can tint override it.
      *
      * @param frame     a frame of {@link #getSheetFrame}
@@ -307,7 +335,7 @@ public interface DialogPainter {
      * @param positionY the interface top
      * @param width     the interface width
      * @param height    the interface height
-     * @param color     the packed {@code 0xRRGGBBAA} color
+     * @param color     the packed {@code 0xRRGGBBAA} colour
      */
     default void drawFrame(@NotNull Frame frame, float positionX, float positionY, float width, float height, int color) {
         this.drawFrame(frame, positionX, positionY, width, height);
@@ -315,7 +343,7 @@ public interface DialogPainter {
 
     /**
      * Draws a frame at its size exactly at a position, without the classic frame offset: the plain image draw that the list item painters use for
-     * their icons (the file list painter places an {@code glue\create\iCreate} icon from the frame height alone).
+     * their icons.
      *
      * @param frame     a frame of {@link #getSheetFrame}
      * @param positionX the interface left
@@ -393,8 +421,7 @@ public interface DialogPainter {
 
 
     /**
-     * Draws the empty progress image, followed by the full image clipped to the clamped percentage. The width overload repeats middle columns between
-     * the end caps at the supplied segment period.
+     * Draws the empty progress image at its size, followed by the full image clipped to the clamped percentage.
      *
      * @param empty     the empty bar image ({@code pbrempt})
      * @param full      the full bar image ({@code pbrfull})
@@ -413,16 +440,16 @@ public interface DialogPainter {
     }
 
     /**
-     * Draws the empty progress image, followed by the full image clipped to the clamped percentage. The width overload repeats middle columns between
-     * the end caps at the supplied segment period.
+     * Draws the empty progress image stretched to a width, followed by the full image clipped to the clamped percentage. The middle columns
+     * between the end caps repeat at the segment period.
      *
      * @param empty     the empty bar image ({@code pbrempt})
      * @param full      the full bar image ({@code pbrfull})
      * @param positionX the interface left
      * @param positionY the interface top
      * @param percent   the value from {@code 0} through {@code 100}
-     * @param width     the bar width in interface pixels
-     * @param period    the segment period of the art in interface pixels ({@link #detectSegmentPeriod}), or {@code 0} to repeat the whole middle
+     * @param width     the bar width in interface units
+     * @param period    the segment period of the art in interface units ({@link #detectSegmentPeriod}), or {@code 0} to repeat the whole middle
      */
     default void drawProgressBar(@NotNull Frame empty, @NotNull Frame full,
                                  float positionX, float positionY,
@@ -490,7 +517,7 @@ public interface DialogPainter {
      * @param pieces  the nine pieces, row by row: top left, top, top right, left, inside, right, bottom left, bottom, bottom right
      * @param columns the four column edges, left to right
      * @param rows    the four row edges, top to bottom
-     * @param color   the packed {@code 0xRRGGBBAA} color
+     * @param color   the packed {@code 0xRRGGBBAA} colour
      */
     default void drawNineSlice(@NotNull Frame @NotNull [] pieces, float @NotNull [] columns, float @NotNull [] rows, int color) {
         for (int row = 0; row < SLICE_COLUMNS; row++) {
@@ -512,7 +539,7 @@ public interface DialogPainter {
 
 
     /**
-     * Draws text through the shared layout in a color code of the current palette.
+     * Draws text through the shared layout in a colour code of the current palette.
      *
      * @param slot   the font slot
      * @param text   the text
@@ -521,12 +548,13 @@ public interface DialogPainter {
      * @param width  the rectangle width
      * @param height the rectangle height
      * @param format the {@link InterfaceText} format
-     * @param code   the color code, for example {@link #CODE_BUTTON}
+     * @param code   the colour code, for example {@link #CODE_BUTTON}
      */
     void drawCodeText(int slot, @NotNull String text, float left, float top, float width, float height, int format, int code);
 
     /**
-     * Draws the nearer of two palette codes by default; painters can override this method to blend them.
+     * Draws text in a blend of two colour codes. The default draws {@code to} from weight {@code 0.5} and {@code from} below it; painters that
+     * can blend override it.
      *
      * @param slot   the font slot
      * @param text   the text
@@ -535,8 +563,8 @@ public interface DialogPainter {
      * @param width  the rectangle width
      * @param height the rectangle height
      * @param format the {@link InterfaceText} format
-     * @param from   the color code at weight {@code 0}
-     * @param to     the color code at weight {@code 1}
+     * @param from   the colour code at weight {@code 0}
+     * @param to     the colour code at weight {@code 1}
      * @param weight the blend weight from {@code 0} through {@code 1}
      */
     default void drawBlendedCodeText(int slot,
@@ -550,8 +578,8 @@ public interface DialogPainter {
     }
 
     /**
-     * Draws text in a color of its own rather than a color code (the web panels' named colors, such as the lobby's color picker). Painters without
-     * free colors draw it in the button code.
+     * Draws text in a colour of its own rather than a colour code (the web panels' named colours, such as the lobby's colour picker). Painters
+     * without free colours draw it in the button code.
      *
      * @param slot   the font slot
      * @param text   the text
@@ -559,21 +587,21 @@ public interface DialogPainter {
      * @param top    the rectangle top
      * @param width  the rectangle width
      * @param height the rectangle height
-     * @param format the text format bits
-     * @param color  the packed {@code 0xRRGGBBAA} color
+     * @param format the {@link InterfaceText} format
+     * @param color  the packed {@code 0xRRGGBBAA} colour
      */
     default void drawColorText(int slot, @NotNull String text, float left, float top, float width, float height, int format, int color) {
         this.drawCodeText(slot, text, left, top, width, height, format, CODE_BUTTON);
     }
 
     /**
-     * Fills an interface rectangle with a color.
+     * Fills an interface rectangle with a colour.
      *
      * @param positionX the interface left
      * @param positionY the interface top
      * @param width     the interface width
      * @param height    the interface height
-     * @param color     the packed {@code 0xRRGGBBAA} color
+     * @param color     the packed {@code 0xRRGGBBAA} colour
      */
     void fillRectangle(float positionX, float positionY, float width, float height, int color);
 }

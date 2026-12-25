@@ -7,8 +7,7 @@ import org.jetbrains.annotations.NotNull;
 /**
  * Observes recorded commands immediately before and after their execution for diagnostics.
  * <p>
- * Observers must not change game state or consume random numbers; they exist to report divergence evidence such as
- * commands the simulation rejects although the original game accepted them.
+ * Observers must not change game state or consume random numbers.
  */
 public interface ReplayCommandObserver {
     /**

@@ -353,8 +353,10 @@ public final class DebugCommands {
                .section("Panel sections (/debug page shows one at a time):")
                .item("Performance", "frame rate, frame and update times, graphics, lighting view, pacing, HD texture memory, errors")
                .item("Camera / map", "map name, size and tileset, camera position and zoom, view size")
-               .item("Selection", "selected count; the first unit's type, owner, position, hit points, shields, energy")
-               .item("Orders / paths", "its orders, order target and path slot; the enabled layers")
+               .item("Selection", "selected count; the active unit's index, type, owner, position, heading, hit points, shields, energy " +
+                                  "(whole and raw 1/256), status bits")
+               .item("Orders / paths", "the enabled layers; the active unit's orders, order target position and unit, move target unit, " +
+                                       "movement flags, speed, top speed, velocity, direction, path slot")
                .item("Game state", "frame and game time, random state, seed, speed, unit count, playback status, the next replay command")
                .item("Progress strip", "in a replay, a strip across the top; clicking it seeks")
                .section("Lighting views (HD graphics with HD lighting on):");

@@ -123,135 +123,135 @@ public final class ScrTechTypeView {
     }
 
     /**
-     * @param technologyIdentifier the techdata.dat entry
+     * @param technologyId the techdata.dat entry
      * @return the mineral cost of the research
      */
-    public int getMineralCost(int technologyIdentifier) {
+    public int getMineralCost(int technologyId) {
         DatColumn values = this.mineralCost;
 
-        return technologyIdentifier >= 0 && technologyIdentifier < values.getLength()
-               ? values.get(technologyIdentifier)
-               : this.overrunReader.read(Column.MINERAL_COST, technologyIdentifier);
+        return technologyId >= 0 && technologyId < values.getLength()
+               ? values.get(technologyId)
+               : this.overrunReader.read(Column.MINERAL_COST, technologyId);
     }
 
     /**
-     * @param technologyIdentifier the techdata.dat entry
+     * @param technologyId the techdata.dat entry
      * @return the vespene gas cost of the research
      */
-    public int getGasCost(int technologyIdentifier) {
+    public int getGasCost(int technologyId) {
         DatColumn values = this.gasCost;
 
-        return technologyIdentifier >= 0 && technologyIdentifier < values.getLength()
-               ? values.get(technologyIdentifier)
-               : this.overrunReader.read(Column.GAS_COST, technologyIdentifier);
+        return technologyId >= 0 && technologyId < values.getLength()
+               ? values.get(technologyId)
+               : this.overrunReader.read(Column.GAS_COST, technologyId);
     }
 
     /**
-     * @param technologyIdentifier the techdata.dat entry
+     * @param technologyId the techdata.dat entry
      * @return the research time in frames
      */
-    public int getResearchTime(int technologyIdentifier) {
+    public int getResearchTime(int technologyId) {
         DatColumn values = this.researchTime;
 
-        return technologyIdentifier >= 0 && technologyIdentifier < values.getLength()
-               ? values.get(technologyIdentifier)
-               : this.overrunReader.read(Column.RESEARCH_TIME, technologyIdentifier);
+        return technologyId >= 0 && technologyId < values.getLength()
+               ? values.get(technologyId)
+               : this.overrunReader.read(Column.RESEARCH_TIME, technologyId);
     }
 
     /**
-     * @param technologyIdentifier the techdata.dat entry
+     * @param technologyId the techdata.dat entry
      * @return the energy cost of a use in whole points
      */
-    public int getEnergyCost(int technologyIdentifier) {
+    public int getEnergyCost(int technologyId) {
         DatColumn values = this.energyCost;
 
-        return technologyIdentifier >= 0 && technologyIdentifier < values.getLength()
-               ? values.get(technologyIdentifier)
-               : this.overrunReader.read(Column.ENERGY_COST, technologyIdentifier);
+        return technologyId >= 0 && technologyId < values.getLength()
+               ? values.get(technologyId)
+               : this.overrunReader.read(Column.ENERGY_COST, technologyId);
     }
 
     /**
-     * @param technologyIdentifier the techdata.dat entry
+     * @param technologyId the techdata.dat entry
      * @return the position of the technology in the research requirement script, {@code 0xFFFF} until built
      */
-    public int getResearchRequirementIndex(int technologyIdentifier) {
+    public int getResearchRequirementIndex(int technologyId) {
         DatColumn values = this.researchRequirementIndex;
 
-        return technologyIdentifier >= 0 && technologyIdentifier < values.getLength()
-               ? values.get(technologyIdentifier)
-               : this.overrunReader.read(Column.RESEARCH_REQUIREMENT_INDEX, technologyIdentifier);
+        return technologyId >= 0 && technologyId < values.getLength()
+               ? values.get(technologyId)
+               : this.overrunReader.read(Column.RESEARCH_REQUIREMENT_INDEX, technologyId);
     }
 
     /**
-     * @param technologyIdentifier the techdata.dat entry
+     * @param technologyId the techdata.dat entry
      * @return the position of the technology in the use requirement script, {@code 0xFFFF} until built
      */
-    public int getUseRequirementIndex(int technologyIdentifier) {
+    public int getUseRequirementIndex(int technologyId) {
         DatColumn values = this.useRequirementIndex;
 
-        return technologyIdentifier >= 0 && technologyIdentifier < values.getLength()
-               ? values.get(technologyIdentifier)
-               : this.overrunReader.read(Column.USE_REQUIREMENT_INDEX, technologyIdentifier);
+        return technologyId >= 0 && technologyId < values.getLength()
+               ? values.get(technologyId)
+               : this.overrunReader.read(Column.USE_REQUIREMENT_INDEX, technologyId);
     }
 
     /**
-     * @param technologyIdentifier the techdata.dat entry
+     * @param technologyId the techdata.dat entry
      * @return the icon frame
      */
-    public int getIcon(int technologyIdentifier) {
+    public int getIcon(int technologyId) {
         DatColumn values = this.icon;
 
-        return technologyIdentifier >= 0 && technologyIdentifier < values.getLength()
-               ? values.get(technologyIdentifier)
-               : this.overrunReader.read(Column.ICON, technologyIdentifier);
+        return technologyId >= 0 && technologyId < values.getLength()
+               ? values.get(technologyId)
+               : this.overrunReader.read(Column.ICON, technologyId);
     }
 
     /**
-     * @param technologyIdentifier the techdata.dat entry
+     * @param technologyId the techdata.dat entry
      * @return the stat_txt.tbl string of the technology name
      */
-    public int getLabel(int technologyIdentifier) {
+    public int getLabel(int technologyId) {
         DatColumn values = this.label;
 
-        return technologyIdentifier >= 0 && technologyIdentifier < values.getLength()
-               ? values.get(technologyIdentifier)
-               : this.overrunReader.read(Column.LABEL, technologyIdentifier);
+        return technologyId >= 0 && technologyId < values.getLength()
+               ? values.get(technologyId)
+               : this.overrunReader.read(Column.LABEL, technologyId);
     }
 
     /**
-     * @param technologyIdentifier the techdata.dat entry
+     * @param technologyId the techdata.dat entry
      * @return the race
      */
-    public int getRace(int technologyIdentifier) {
+    public int getRace(int technologyId) {
         DatColumn values = this.race;
 
-        return technologyIdentifier >= 0 && technologyIdentifier < values.getLength()
-               ? values.get(technologyIdentifier)
-               : this.overrunReader.read(Column.RACE, technologyIdentifier);
+        return technologyId >= 0 && technologyId < values.getLength()
+               ? values.get(technologyId)
+               : this.overrunReader.read(Column.RACE, technologyId);
     }
 
     /**
-     * @param technologyIdentifier the techdata.dat entry
+     * @param technologyId the techdata.dat entry
      * @return the {@code Researched} byte
      */
-    public int getResearchedFlag(int technologyIdentifier) {
+    public int getResearchedFlag(int technologyId) {
         DatColumn values = this.researchedFlag;
 
-        return technologyIdentifier >= 0 && technologyIdentifier < values.getLength()
-               ? values.get(technologyIdentifier)
-               : this.overrunReader.read(Column.RESEARCHED_FLAG, technologyIdentifier);
+        return technologyId >= 0 && technologyId < values.getLength()
+               ? values.get(technologyId)
+               : this.overrunReader.read(Column.RESEARCHED_FLAG, technologyId);
     }
 
     /**
-     * @param technologyIdentifier the techdata.dat entry
+     * @param technologyId the techdata.dat entry
      * @return non-zero if the technology belongs to Brood War
      */
-    public int getBroodWarFlag(int technologyIdentifier) {
+    public int getBroodWarFlag(int technologyId) {
         DatColumn values = this.broodWarFlag;
 
-        return technologyIdentifier >= 0 && technologyIdentifier < values.getLength()
-               ? values.get(technologyIdentifier)
-               : this.overrunReader.read(Column.BROOD_WAR_FLAG, technologyIdentifier);
+        return technologyId >= 0 && technologyId < values.getLength()
+               ? values.get(technologyId)
+               : this.overrunReader.read(Column.BROOD_WAR_FLAG, technologyId);
     }
 
     /**

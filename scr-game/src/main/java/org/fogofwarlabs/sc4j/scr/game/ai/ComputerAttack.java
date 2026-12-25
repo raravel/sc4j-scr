@@ -1,10 +1,7 @@
 package org.fogofwarlabs.sc4j.scr.game.ai;
 
 import org.fogofwarlabs.sc4j.base.exception.Exceptions;
-import org.fogofwarlabs.sc4j.scr.content.ScrOrderIds;
-import org.fogofwarlabs.sc4j.scr.content.ScrUnitIds;
-import org.fogofwarlabs.sc4j.scr.content.ScrUpgradeIds;
-import org.fogofwarlabs.sc4j.scr.content.ScrWeaponIds;
+import org.fogofwarlabs.sc4j.scr.content.*;
 import org.fogofwarlabs.sc4j.scr.data.type.ScrOrderTypeView;
 import org.fogofwarlabs.sc4j.scr.data.type.ScrUnitTypeView;
 import org.fogofwarlabs.sc4j.scr.data.type.constant.UnitComputerFlags;
@@ -293,7 +290,7 @@ public final class ComputerAttack {
      */
     private static final int DEFENDED_START_STRENGTH = 1000;
     /**
-     * The last clock tick of the early-game rule of the expansion target.
+     * The last elapsed clock tick of the early-game rule of the expansion target.
      */
     private static final int EARLY_ATTACK_CLOCK = 0x5DB;
 
@@ -449,8 +446,7 @@ public final class ComputerAttack {
     /**
      * @param phase the owning phase
      * @param index the region record
-     * @return {@code true} if the region has ground units, the owner has no transports and the first unit cannot reach
-     * the region center, {@code false} otherwise
+     * @return {@code true} if the region has ground units, the owner has no transports and the first unit cannot reach the region center, {@code false} otherwise
      * @throws IllegalStateException if a military record of the region holds no unit
      */
     boolean isUnreachable(@NotNull ComputerPlayerPhase phase, int index) {
@@ -608,7 +604,6 @@ public final class ComputerAttack {
         ComputerUnits computerUnits = this.game.getComputerUnits();
         int enemy = chosen;
 
-        // The unit-count limits for each rush kind.
         return switch (kind) {
             case RUSH_NO_PRODUCTION -> computerUnits.getTypeCount(ScrUnitIds.TERRAN_BARRACKS, enemy) == 0 &&
                                        computerUnits.getTypeCount(ScrUnitIds.ZERG_SPAWNING_POOL, enemy) == 0 &&
@@ -870,7 +865,7 @@ public final class ComputerAttack {
         int chosen = 0;
 
         if (found != 1) {
-            // Campaign owners draw a random proposal instead of comparing the enemy strength.
+            // Campaign owners draw a random proposal; other owners compare the enemy strength.
             if (phase.getPlayer(owner).isCampaign()) {
                 chosen = Integer.remainderUnsigned(this.game.getRandom().next(STAGING_RANDOM_SOURCE), found);
             } else {
@@ -1700,13 +1695,9 @@ public final class ComputerAttack {
         } else {
             Sprite target = best.requireSprite();
 
-            this.game.getOrders().issue(unit,
-                                        ScrOrderIds.MOVE,
-                                        null,
-                                        (short) target.getX(), (short) target.getY(),
-                                        ScrUnitIds.NONE,
-                                        false,
-                                        phase.getInstructionLimit());
+            this.game.getComputerOrders().assignOrder(unit, ScrOrders.MOVE,
+                                                      null, (short) target.getX(), (short) target.getY(),
+                                                      phase.getInstructionLimit());
         }
 
         phase.removeUnit(unit, false);

@@ -4,6 +4,7 @@ import org.fogofwarlabs.sc4j.scr.content.ScrOrderIds;
 import org.fogofwarlabs.sc4j.scr.content.ScrUnitIds;
 import org.fogofwarlabs.sc4j.scr.core.test.ExternalInput;
 import org.fogofwarlabs.sc4j.scr.core.test.RequiresInstallation;
+import org.fogofwarlabs.sc4j.scr.core.test.TestWorkUtils;
 import org.fogofwarlabs.sc4j.scr.data.format.dat.DatTable;
 import org.fogofwarlabs.sc4j.scr.data.format.dat.UnitsDat;
 import org.fogofwarlabs.sc4j.scr.data.format.terrain.TerrainTileset;
@@ -12,6 +13,7 @@ import org.fogofwarlabs.sc4j.scr.data.type.constant.UnitGroupFlags;
 import org.fogofwarlabs.sc4j.scr.data.type.constant.UnitTypeFlags;
 import org.fogofwarlabs.sc4j.scr.game.ai.ComputerRegionScenario;
 import org.fogofwarlabs.sc4j.scr.game.ai.ComputerUnitRecord;
+import org.fogofwarlabs.sc4j.scr.game.ai.ComputerUnitRecordScenario;
 import org.fogofwarlabs.sc4j.scr.game.order.OrderPool;
 import org.fogofwarlabs.sc4j.scr.game.player.Player;
 import org.fogofwarlabs.sc4j.scr.game.presentation.CommandErrorEvents;
@@ -31,24 +33,24 @@ import org.junit.jupiter.api.*;
 import java.io.IOException;
 
 /**
- * Checks repair startup affordability, charging, the worker's WORD timer and the approach of a computer SCV through completed units in a fresh
- * running game.
+ * Checks repair startup affordability, charging, the WORD repair timer and the transport approach of a computer SCV in a running game.
  */
 @RequiresInstallation
 final class RepairTest {
     /**
-     * The genuine-map creation point, checked by public creation and completion in each case.
+     * The creation point of the test units on the running game's map.
      */
     private static final int CREATION_POSITION_X = 3560;
     private static final int CREATION_POSITION_Y = 2160;
     /**
-     * The tiles the worker is parked away before the target is created at the same creation point.
+     * The tiles the worker moves away from the creation point.
      */
     private static final int PARKING_DISTANCE_TILES = 2;
     /**
      * The tiles between a computer SCV and its distant repair target, which lies beyond the regions next to the SCV.
      */
     private static final int DISTANT_TARGET_TILES = 14;
+
     /**
      * The divisor of the maximum hit points that leaves a target damaged.
      */
@@ -57,6 +59,7 @@ final class RepairTest {
      * The minerals or gas of an owner that can afford a repair charge.
      */
     private static final int AVAILABLE_RESOURCES = 1000;
+
     /**
      * The order states of {@link ScrOrderIds#REPAIR}: started, deciding, following, repairing.
      */
@@ -65,10 +68,11 @@ final class RepairTest {
     private static final int REPAIR_STATE_FOLLOWING = 6;
     private static final int REPAIR_STATE_REPAIRING = 8;
     /**
-     * The order identifiers of the repair and of the transport pickup the SCV waits in.
+     * The order IDs of the repair and of the transport pickup the SCV waits in.
      */
     private static final int REPAIR_ORDER = 34;
     private static final int PICKUP4_ORDER = 96;
+
     /**
      * The low WORD mask of the unsigned repair timer, its largest value, and the first value above a WORD.
      */
@@ -79,7 +83,7 @@ final class RepairTest {
 
     @BeforeAll
     static void loadGameData() throws IOException {
-        gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath());
+        gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute());
     }
 
     @AfterAll
@@ -181,7 +185,7 @@ final class RepairTest {
      * @throws NullPointerException if the world was built without game data
      */
     private void setGasOnlyCost(@NotNull Game game, @NotNull Unit target) {
-        // The game works on its own copy of the tables, so the class-level game data keeps the installed costs.
+        // Changes the game's own copy of the tables; the class-level game data keeps the installed costs.
         DatTable units = game.requireGameData().getUnits();
         int type = target.getUnitId();
         int mineralCost = units.get(UnitsDat.MINERAL_COST, type);
@@ -221,6 +225,7 @@ final class RepairTest {
             Assertions.assertEquals(0, player.getGas());
         });
     }
+
 
     @Test
     void update_repair_should_check_unaffordable_startup_without_charging_or_finishing() {
@@ -427,8 +432,7 @@ final class RepairTest {
     }
 
     /**
-     * Places an enemy ground target in every region next to the SCV, so the route to the distant target is unsafe and the SCV waits for its own
-     * Dropship instead of following the target.
+     * Places an enemy ground target in every region next to the SCV; the SCV then waits for its own Dropship instead of following the target.
      */
     @Test
     void update_repair_should_face_the_target_and_keep_the_pickup_order_when_a_transport_pickup_starts() {
@@ -478,7 +482,7 @@ final class RepairTest {
             }
 
             if (worker.getComputerRecord() == null) {
-                worker.setComputerRecord(new ComputerUnitRecord(ComputerUnitRecord.KIND_GUARD, worker.getIndex()));
+                worker.setComputerRecord(ComputerUnitRecordScenario.takeFreeRecord(game.requireComputerPlayerPhase(), ComputerUnitRecord.KIND_GUARD));
             }
 
             target.setHitPoints(units.getHitPoints(target.getUnitId()) / DAMAGED_HIT_POINT_DIVISOR);

@@ -1,24 +1,28 @@
 package org.fogofwarlabs.sc4j.scr.net.discovery;
 
 import org.fogofwarlabs.sc4j.base.log.Logger;
-import org.fogofwarlabs.sc4j.base.text.AsciiCaseUtils;
+import org.fogofwarlabs.sc4j.base.work.WorkScope;
+import org.fogofwarlabs.sc4j.scr.core.AsciiCaseUtils;
 import org.fogofwarlabs.sc4j.scr.net.proxy.GameProxySocket;
+import org.fogofwarlabs.sc4j.scr.net.room.GameInformation;
+import org.fogofwarlabs.sc4j.scr.net.room.ListedGame;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
+import java.io.Closeable;
 import java.io.IOException;
 import java.net.*;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.util.*;
-import java.util.concurrent.Executors;
-import java.util.concurrent.ScheduledExecutorService;
-import java.util.concurrent.TimeUnit;
 
 /**
  * Publishes and discovers LAN game and presence instances using multicast DNS on IPv4 interfaces.
  * Advertisements include ordered service, data and address records with byte-swapped service ports.
  * Cached records expire by their advertised lifetime; goodbye records are removed immediately.
- * A dedicated receiver and scheduled query timer share synchronized discovery state.
+ * <p>
+ * The receive loop, the query ticks and the repeated announces run on the blocking lane of the discovery's own work scope, a child of the
+ * scope it is opened in, and share synchronized discovery state. Closing the discovery closes the scope.
  */
 public final class LanDiscovery implements AutoCloseable {
     /**
@@ -57,61 +61,27 @@ public final class LanDiscovery implements AutoCloseable {
     private static final int UNIQUE = MulticastDnsMessage.CLASS_INTERNET | MulticastDnsMessage.CLASS_FLAG;
     private static final int SHARED = MulticastDnsMessage.CLASS_INTERNET;
     private static final byte @NotNull [] EMPTY_TEXT = {0};
+
     private static final int MAXIMUM_DATAGRAM = 9000;
 
-    private static final int TICK_INTERVAL_MILLISECONDS = 250;
+    private static final @NotNull Duration TICK_INTERVAL = Duration.ofMillis(250);
     private static final int FIRST_QUERY_INTERVAL_MILLISECONDS = 1000;
     private static final int MAXIMUM_QUERY_INTERVAL_MILLISECONDS = 30000;
-    private static final int ANNOUNCE_INTERVAL_MILLISECONDS = 1000;
-    private static final long MILLISECONDS_PER_SECOND = 1000;
-
     /**
      * The factor the browse query interval grows by after each query.
      */
     private static final int QUERY_INTERVAL_GROWTH = 2;
+    private static final @NotNull Duration ANNOUNCE_INTERVAL = Duration.ofMillis(1000);
 
     /**
-     * A game found on the LAN, or on another network of the client ({@code lan.NetworkProvider}).
+     * The name of the discovery's work scope and the labels of its receive loop, query ticks and repeated announces.
      */
-    public static final class Game {
-        private final @NotNull LanGameInformation information;
-        private final @NotNull InetSocketAddress address;
-        private final long revision;
+    private static final @NotNull String WORK_SCOPE_NAME = "lan-discovery";
+    private static final @NotNull String RECEIVER_LABEL = "lan-discovery";
+    private static final @NotNull String TICK_LABEL = "lan-discovery-tick";
+    private static final @NotNull String ANNOUNCE_LABEL = "lan-discovery-announce";
 
-        /**
-         * Creates a {@link Game} instance.
-         *
-         * @param information the game's attributes
-         * @param address     the host's game socket address
-         * @param revision    the revision of the game's record
-         */
-        public Game(@NotNull LanGameInformation information, @NotNull InetSocketAddress address, long revision) {
-            this.information = information;
-            this.address     = address;
-            this.revision    = revision;
-        }
-
-        /**
-         * @return the game's attributes
-         */
-        public @NotNull LanGameInformation getInformation() {
-            return this.information;
-        }
-
-        /**
-         * @return the host's game protocol address
-         */
-        public @NotNull InetSocketAddress getAddress() {
-            return this.address;
-        }
-
-        /**
-         * @return the record revision
-         */
-        public long getRevision() {
-            return this.revision;
-        }
-    }
+    private static final long MILLISECONDS_PER_SECOND = 1000;
 
     /**
      * A cached record of another responder.
@@ -148,12 +118,14 @@ public final class LanDiscovery implements AutoCloseable {
     }
 
     /**
-     * Creates a {@link LanDiscovery} instance listening on every IPv4 multicast interface.
+     * Creates a {@link LanDiscovery} instance listening on every IPv4 multicast interface, whose work scope is opened in the given scope.
      *
+     * @param work the scope the discovery's work scope is opened in, such as the client's scope
      * @return the created {@link LanDiscovery} instance
-     * @throws IOException if the multicast socket cannot be opened
+     * @throws IOException           if the multicast socket cannot be opened
+     * @throws IllegalStateException if the scope is closed
      */
-    public static @NotNull LanDiscovery open() throws IOException {
+    public static @NotNull LanDiscovery open(@NotNull WorkScope work) throws IOException {
         List<NetworkInterface> interfaces = new ArrayList<>();
 
         for (NetworkInterface candidate : Collections.list(NetworkInterface.getNetworkInterfaces())) {
@@ -187,7 +159,7 @@ public final class LanDiscovery implements AutoCloseable {
             int dotIndex = computerName.indexOf('.');
             String hostName = (dotIndex < 0 ? computerName : computerName.substring(0, dotIndex)) + HOST_NAME_SUFFIX;
 
-            return new LanDiscovery(socket, group, joined, hostName);
+            return new LanDiscovery(work, socket, group, joined, hostName);
         } catch (IOException | RuntimeException exception) {
             socket.close();
 
@@ -243,44 +215,40 @@ public final class LanDiscovery implements AutoCloseable {
     private final @NotNull MulticastSocket socket;
     private final @NotNull InetAddress group;
     private final @NotNull List<NetworkInterface> interfaces;
+
     private final @NotNull String hostName;
 
     private final @NotNull Map<String, CachedRecord> cache;
     private final @NotNull Map<String, Published> published;
+
     private int queryInterval;
     private long nextQueryTime;
 
-    private final @NotNull ScheduledExecutorService scheduler;
+    private final @NotNull WorkScope work;
     private volatile boolean closed;
 
-    private LanDiscovery(@NotNull MulticastSocket socket,
+    private LanDiscovery(@NotNull WorkScope work,
+                         @NotNull MulticastSocket socket,
                          @NotNull InetAddress group,
                          @NotNull List<NetworkInterface> interfaces,
                          @NotNull String hostName) {
         this.socket     = socket;
         this.group      = group;
         this.interfaces = interfaces;
-        this.hostName   = hostName;
 
-        this.cache         = new HashMap<>();
-        this.published     = new HashMap<>();
+        this.hostName = hostName;
+
+        this.cache     = new HashMap<>();
+        this.published = new HashMap<>();
+
         this.queryInterval = FIRST_QUERY_INTERVAL_MILLISECONDS;
         this.nextQueryTime = 0;
 
-        Thread receiver = new Thread(this::receiveDatagrams, "lan-discovery");
+        this.work   = work.openChild(WORK_SCOPE_NAME);
+        this.closed = false;
 
-        this.scheduler = Executors.newSingleThreadScheduledExecutor(task -> {
-            Thread thread = new Thread(task, "lan-discovery-timer");
-
-            thread.setDaemon(true);
-
-            return thread;
-        });
-        this.closed    = false;
-
-        receiver.setDaemon(true);
-        receiver.start();
-        this.scheduler.scheduleWithFixedDelay(this::onTick, 0, TICK_INTERVAL_MILLISECONDS, TimeUnit.MILLISECONDS);
+        this.work.getBlocking().execute(RECEIVER_LABEL, this::receiveDatagrams);
+        this.work.getBlocking().scheduleRepeating(TICK_LABEL, Duration.ZERO, TICK_INTERVAL, this::onTick);
     }
 
     /**
@@ -295,9 +263,9 @@ public final class LanDiscovery implements AutoCloseable {
      *
      * @return the games, ordered by name
      */
-    public synchronized @NotNull List<Game> getGames() {
+    public synchronized @NotNull List<ListedGame> getGames() {
         long now = System.currentTimeMillis();
-        List<Game> games = new ArrayList<>();
+        List<ListedGame> games = new ArrayList<>();
 
         this.cache.values().removeIf(cached -> cached.expiresAt <= now);
 
@@ -328,16 +296,16 @@ public final class LanDiscovery implements AutoCloseable {
                 continue;
             }
 
-            LanGameInformation information = LanGameInformation.of(lanRecord);
+            GameInformation information = GameInformation.of(lanRecord);
 
             if (information == null) {
                 continue;
             }
 
-            games.add(new Game(information, this.resolveGameAddress(instance, data.source), lanRecord.getRevision()));
+            games.add(new ListedGame(information, this.resolveGameAddress(instance, data.source), lanRecord.getRevision()));
         }
 
-        games.sort((first, second) -> first.information.getName().compareToIgnoreCase(second.information.getName()));
+        games.sort((first, second) -> first.getInformation().getName().compareToIgnoreCase(second.getInformation().getName()));
 
         return games;
     }
@@ -384,12 +352,9 @@ public final class LanDiscovery implements AutoCloseable {
 
 
     /**
-     * Resolves an instance's game address: the address the SRV record came from, else the address the instance's data
-     * record came from; the SRV port swapped back, else {@link GameProxySocket#GAME_PORT}.
-     * <p>
-     * The SRV host's address record is not used: a responder with several interfaces sends one per interface, each with
-     * that interface's address, and a receiver on the same computer gets all of them. The sender address of the SRV is the
-     * one on the receiving network.
+     * Resolves an instance's game address: the sender address of the instance's SRV record with the SRV port swapped back, or without an SRV
+     * record the sender address of the instance's data record with {@link GameProxySocket#GAME_PORT}. The address records of the SRV host are
+     * not used.
      *
      * @param instance the full instance name
      * @param source   the address the instance's data record came from
@@ -406,7 +371,7 @@ public final class LanDiscovery implements AutoCloseable {
     }
 
     /**
-     * Restarts the browse queries at their shortest interval, as a list screen does when it opens or refreshes.
+     * Restarts the browse queries at their shortest interval.
      */
     public synchronized void refresh() {
         this.queryInterval = FIRST_QUERY_INTERVAL_MILLISECONDS;
@@ -426,7 +391,7 @@ public final class LanDiscovery implements AutoCloseable {
     /**
      * Sets the hosted game's instance, publishing it or updating its record.
      *
-     * @param record the game record ({@link LanGameInformation#toRecord})
+     * @param record the game record ({@link GameInformation#toRecord})
      */
     public void setGame(@NotNull LanRecord record) {
         this.setGame(record, GameProxySocket.GAME_PORT);
@@ -435,7 +400,7 @@ public final class LanDiscovery implements AutoCloseable {
     /**
      * Sets the hosted game's instance with another game port in its SRV record, publishing it or updating its record.
      *
-     * @param record the game record ({@link LanGameInformation#toRecord})
+     * @param record the game record ({@link GameInformation#toRecord})
      * @param port   the game port
      */
     public void setGame(@NotNull LanRecord record, int port) {
@@ -461,7 +426,8 @@ public final class LanDiscovery implements AutoCloseable {
     }
 
     /**
-     * Publishes or updates an instance; an instance name longer than one label cannot be registered and is not published.
+     * Publishes or updates an instance. An instance name longer than {@link MulticastDnsMessage#MAXIMUM_LABEL_LENGTH} UTF-8 bytes does not fit
+     * one label and is not published.
      *
      * @param instanceName the instance name
      * @param subtype      the subtype the instance is browsed under
@@ -497,7 +463,7 @@ public final class LanDiscovery implements AutoCloseable {
         Runnable announce = added ? () -> this.announce(announced) : () -> this.announceData(announced);
 
         announce.run();
-        this.scheduler.schedule(announce, ANNOUNCE_INTERVAL_MILLISECONDS, TimeUnit.MILLISECONDS);
+        this.work.getBlocking().schedule(ANNOUNCE_LABEL, ANNOUNCE_INTERVAL, announce);
     }
 
 
@@ -552,6 +518,7 @@ public final class LanDiscovery implements AutoCloseable {
         answers.add(MulticastDnsMessage.Record.createPointer(SERVICES, SHARED, SERVICE_TIME_TO_LIVE, SERVICE));
         answers.addAll(this.createPointerRecords(instance, SERVICE_TIME_TO_LIVE));
         answers.addAll(records.subList(1, records.size()));
+
         this.sendAll(MulticastDnsMessage.RESPONSE_FLAGS, List.of(), answers, List.of(this.createInstanceNextSecureRecord(instance)), false);
     }
 
@@ -606,8 +573,7 @@ public final class LanDiscovery implements AutoCloseable {
      * @param questions   the questions
      * @param answers     the answer records
      * @param additionals the additional records
-     * @param hostAnswer  {@code true} to send the host's address record as an answer, {@code false} to add it to the additional
-     *                    records of a message that announces a service record
+     * @param hostAnswer  {@code true} to send the host's address record as an answer, {@code false} to add it to the additional records of a message that announces a service record
      */
     private void sendAll(int flags,
                          @NotNull List<MulticastDnsMessage.Question> questions,
@@ -696,7 +662,7 @@ public final class LanDiscovery implements AutoCloseable {
                               : createRecordKey(record.getName(), record.getType());
 
             if (record.getTimeToLive() == 0) {
-                // A goodbye: the list drops it at once instead of keeping it one more second.
+                // A goodbye record removes the cached record at once.
                 this.cache.remove(cacheKey);
 
                 continue;
@@ -776,47 +742,47 @@ public final class LanDiscovery implements AutoCloseable {
      * {@code try}-with-resources statement.
      *
      * @apiNote While this interface method is declared to throw {@code
-     * Exception}, implementers are <em>strongly</em> encouraged to
-     * declare concrete implementations of the {@code close} method to
-     * throw more specific exceptions, or to throw no exception at all
-     * if the close operation cannot fail.
+     *         Exception}, implementers are <em>strongly</em> encouraged to
+     *         declare concrete implementations of the {@code close} method to
+     *         throw more specific exceptions, or to throw no exception at all
+     *         if the close operation cannot fail.
      *
-     * <p>
-     * Cases where the close operation may fail require careful
-     * attention by implementers. It is strongly advised to relinquish
-     * the underlying resources and to internally <em>mark</em> the
-     * resource as closed, prior to throwing the exception. The {@code
-     * close} method is unlikely to be invoked more than once and so
-     * this ensures that the resources are released in a timely manner.
-     * Furthermore it reduces problems that could arise when the resource
-     * wraps, or is wrapped, by another resource.
+     *         <p>
+     *         Cases where the close operation may fail require careful
+     *         attention by implementers. It is strongly advised to relinquish
+     *         the underlying resources and to internally <em>mark</em> the
+     *         resource as closed, prior to throwing the exception. The {@code
+     *         close} method is unlikely to be invoked more than once and so
+     *         this ensures that the resources are released in a timely manner.
+     *         Furthermore it reduces problems that could arise when the resource
+     *         wraps, or is wrapped, by another resource.
      *
-     * <p>
-     * <em>Implementers of this interface are also strongly advised
-     * to not have the {@code close} method throw {@link
-     * InterruptedException}.</em>
-     * <p>
-     * This exception interacts with a thread's interrupted status,
-     * and runtime misbehavior is likely to occur if an {@code
-     * InterruptedException} is {@linkplain Throwable#addSuppressed
-     * suppressed}.
-     * <p>
-     * More generally, if it would cause problems for an
-     * exception to be suppressed, the {@code AutoCloseable.close}
-     * method should not throw it.
+     *         <p>
+     *         <em>Implementers of this interface are also strongly advised
+     *         to not have the {@code close} method throw {@link
+     *         InterruptedException}.</em>
+     *         <p>
+     *         This exception interacts with a thread's interrupted status,
+     *         and runtime misbehavior is likely to occur if an {@code
+     *         InterruptedException} is {@linkplain Throwable#addSuppressed
+     *         suppressed}.
+     *         <p>
+     *         More generally, if it would cause problems for an
+     *         exception to be suppressed, the {@code AutoCloseable.close}
+     *         method should not throw it.
      *
-     * <p>
-     * Note that unlike the {@link java.io.Closeable#close close}
-     * method of {@link java.io.Closeable}, this {@code close} method
-     * is <em>not</em> required to be idempotent.  In other words,
-     * calling this {@code close} method more than once may have some
-     * visible side effect, unlike {@code Closeable.close} which is
-     * required to have no effect if called more than once.
-     * <p>
-     * However, implementers of this interface are strongly encouraged
-     * to make their {@code close} methods idempotent.
-     * @implSpec Withdraws every published instance with goodbye records, stops the timer and closes the socket, which ends the
-     * receiver thread.
+     *         <p>
+     *         Note that unlike the {@link Closeable#close close}
+     *         method of {@link Closeable}, this {@code close} method
+     *         is <em>not</em> required to be idempotent.  In other words,
+     *         calling this {@code close} method more than once may have some
+     *         visible side effect, unlike {@code Closeable.close} which is
+     *         required to have no effect if called more than once.
+     *         <p>
+     *         However, implementers of this interface are strongly encouraged
+     *         to make their {@code close} methods idempotent.
+     * @implSpec Withdraws every published instance with goodbye records, closes the socket, which ends the receive loop, and closes the
+     *         discovery's work scope, which cancels the query ticks and the repeated announces.
      */
     @Override
     public void close() {
@@ -832,7 +798,7 @@ public final class LanDiscovery implements AutoCloseable {
         }
 
         this.closed = true;
-        this.scheduler.shutdownNow();
         this.socket.close();
+        this.work.close();
     }
 }

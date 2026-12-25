@@ -19,6 +19,7 @@ public final class ReplayGameVersion {
     static final int FLAGS_SIZE = Long.BYTES;
 
     private static final int BYTE_MASK = 0xFF;
+
     private static final int BUILD_OFFSET = 4;
     private static final int KIND_OFFSET = 0x10;
 

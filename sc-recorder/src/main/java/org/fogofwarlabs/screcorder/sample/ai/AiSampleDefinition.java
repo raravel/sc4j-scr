@@ -22,7 +22,7 @@ import java.util.List;
  * process-specific.
  */
 public final class AiSampleDefinition extends SampleDefinition<AiSample> {
-    private static final int SAMPLE_IDENTIFIER = 12;
+    private static final int SAMPLE_ID = 12;
     private static final int OWNER_COUNT = 8;
     private static final int MAXIMUM_REGIONS = 5000;
 
@@ -124,11 +124,11 @@ public final class AiSampleDefinition extends SampleDefinition<AiSample> {
             List<AiRegionState> regions = new ArrayList<>(sampledRegions);
 
             for (int regionIndex = 0; regionIndex < sampledRegions; regionIndex++) {
-                int identifier = input.getInt();
+                int id = input.getInt();
                 byte[] memory = new byte[AiRegionState.MEMORY_BYTES];
 
                 input.get(memory);
-                regions.add(new AiRegionState(identifier, memory));
+                regions.add(new AiRegionState(id, memory));
             }
 
             players.add(new AiPlayerState(owner, routeClock, routeSource, routeMarks, regionTablePresence, playerMemory, regions));
@@ -175,18 +175,18 @@ public final class AiSampleDefinition extends SampleDefinition<AiSample> {
             output.putLong(player.getRegionTablePresence()).put(player.getPlayerMemory()).putInt(player.getRegions().size());
 
             for (AiRegionState region : player.getRegions()) {
-                output.putInt(region.getIdentifier()).put(region.getMemory());
+                output.putInt(region.getId()).put(region.getMemory());
             }
         }
 
         output.putInt(sample.getUnits().size());
 
         for (AiUnitState unit : sample.getUnits()) {
-            output.putInt(unit.getIdentifier());
+            output.putInt(unit.getId());
             output.putInt(unit.getType());
             output.putInt(unit.getOwner());
             output.putLong(unit.getStatus());
-            output.putInt(unit.getAutoTargetIdentifier());
+            output.putInt(unit.getAutoTargetId());
             output.putLong(unit.getRecordAddress());
             output.putInt(unit.getKind());
             output.putInt(unit.getKindWord());
@@ -194,7 +194,7 @@ public final class AiSampleDefinition extends SampleDefinition<AiSample> {
             output.putInt(unit.getGroundStrength());
             output.putInt(unit.getOrder());
             output.putInt(unit.getOrderState());
-            output.putInt(unit.getOrderTargetIdentifier());
+            output.putInt(unit.getOrderTargetId());
             output.putInt(unit.getTargetX());
             output.putInt(unit.getTargetY());
             output.putInt(unit.getPositionX());
@@ -225,11 +225,11 @@ public final class AiSampleDefinition extends SampleDefinition<AiSample> {
             int regionLimit = Math.clamp(sample.getRegionCount(), 0, MAXIMUM_REGIONS);
 
             for (AiRegionState region : player.getRegions()) {
-                if (region.getIdentifier() <= previousRegion || region.getIdentifier() >= regionLimit) {
+                if (region.getId() <= previousRegion || region.getId() >= regionLimit) {
                     throw Exceptions.newIOException("Invalid or unordered AI region identity");
                 }
 
-                previousRegion = region.getIdentifier();
+                previousRegion = region.getId();
             }
 
             encodedSize += PLAYER_PREFIX_BYTES + player.getRegions().size() * REGION_ROW_BYTES;
@@ -239,10 +239,10 @@ public final class AiSampleDefinition extends SampleDefinition<AiSample> {
         int previousUnit = 0;
 
         for (AiUnitState unit : sample.getUnits()) {
-            if (unit.getIdentifier() <= previousUnit || unit.getIdentifier() > StarCraftLayout.MAXIMUM_UNITS ||
+            if (unit.getId() <= previousUnit || unit.getId() > StarCraftLayout.MAXIMUM_UNITS ||
                 unit.getType() < 0 || unit.getType() > MAXIMUM_UNSIGNED_SHORT || unit.getOwner() < 0 || unit.getOwner() > MAXIMUM_UNSIGNED_BYTE ||
                 unit.getStatus() < 0 || unit.getStatus() > MAXIMUM_UNSIGNED_INTEGER ||
-                unit.getAutoTargetIdentifier() < 0 || unit.getAutoTargetIdentifier() > StarCraftLayout.MAXIMUM_UNITS ||
+                unit.getAutoTargetId() < 0 || unit.getAutoTargetId() > StarCraftLayout.MAXIMUM_UNITS ||
                 unit.getRecordAddress() < 0 || unit.getKind() < -1 || unit.getKind() > MAXIMUM_UNSIGNED_BYTE ||
                 (unit.getRecordAddress() == 0 && unit.getKind() != -1) ||
                 (unit.getRecordAddress() != 0 && unit.getKind() == -1) ||
@@ -252,7 +252,7 @@ public final class AiSampleDefinition extends SampleDefinition<AiSample> {
                 unit.getGroundStrength() < 0 || unit.getGroundStrength() > MAXIMUM_UNSIGNED_SHORT ||
                 unit.getOrder() < 0 || unit.getOrder() > MAXIMUM_UNSIGNED_BYTE ||
                 unit.getOrderState() < 0 || unit.getOrderState() > MAXIMUM_UNSIGNED_BYTE ||
-                unit.getOrderTargetIdentifier() < 0 || unit.getOrderTargetIdentifier() > StarCraftLayout.MAXIMUM_UNITS ||
+                unit.getOrderTargetId() < 0 || unit.getOrderTargetId() > StarCraftLayout.MAXIMUM_UNITS ||
                 unit.getTargetX() < Short.MIN_VALUE || unit.getTargetX() > Short.MAX_VALUE ||
                 unit.getTargetY() < Short.MIN_VALUE || unit.getTargetY() > Short.MAX_VALUE ||
                 unit.getPositionX() < 0 || unit.getPositionX() > MAXIMUM_UNSIGNED_SHORT ||
@@ -261,13 +261,13 @@ public final class AiSampleDefinition extends SampleDefinition<AiSample> {
                 throw Exceptions.newIOException("Invalid or unordered AI unit state");
             }
 
-            previousUnit = unit.getIdentifier();
+            previousUnit = unit.getId();
         }
 
         return encodedSize;
     }
 
-    private static int resolveUnitIdentifier(long address, long poolAddress, int poolSlots) throws IOException {
+    private static int resolveUnitId(long address, long poolAddress, int poolSlots) throws IOException {
         if (address == 0) {
             return 0;
         }
@@ -286,7 +286,7 @@ public final class AiSampleDefinition extends SampleDefinition<AiSample> {
      * Creates a {@link AiSampleDefinition} instance.
      */
     public AiSampleDefinition() {
-        super(SAMPLE_IDENTIFIER, "ai", AiSample.class, MAXIMUM_PAYLOAD_BYTES);
+        super(SAMPLE_ID, "ai", AiSample.class, MAXIMUM_PAYLOAD_BYTES);
     }
 
 
@@ -365,10 +365,13 @@ public final class AiSampleDefinition extends SampleDefinition<AiSample> {
             for (int owner = 0; owner < OWNER_COUNT; owner++) {
                 memory.read(moduleBase + ROUTE_CLOCK_OFFSET + (long) owner * Integer.BYTES, scalarStorage, 0, Integer.BYTES);
                 long routeClock = Integer.toUnsignedLong(scalars.getInt(0));
+
                 memory.read(moduleBase + ROUTE_SOURCE_OFFSET + (long) owner * Integer.BYTES, scalarStorage, 0, Integer.BYTES);
                 int routeSource = scalars.getInt(0);
+
                 memory.read(moduleBase + ROUTE_MARKS_OFFSET + (long) owner * routeMarks.length, routeMarks, 0, routeMarks.length);
                 memory.read(moduleBase + PLAYER_RECORD_OFFSET + (long) owner * PLAYER_RECORD_STRIDE, playerMemory, 0, playerMemory.length);
+
                 memory.read(moduleBase + REGION_TABLE_OFFSET + (long) owner * Long.BYTES, scalarStorage, 0, Long.BYTES);
                 long regionAddress = scalars.getLong(0);
 
@@ -448,13 +451,13 @@ public final class AiSampleDefinition extends SampleDefinition<AiSample> {
                             Short.toUnsignedInt(units.getShort(start + StarCraftLayout.UNIT_TYPE_OFFSET)),
                             Byte.toUnsignedInt(units.get(start + StarCraftLayout.UNIT_OWNER_OFFSET)),
                             Integer.toUnsignedLong(units.getInt(start + StarCraftLayout.UNIT_STATUS_OFFSET)),
-                            resolveUnitIdentifier(units.getLong(start + StarCraftLayout.UNIT_AUTO_TARGET_OFFSET), poolAddress, poolSlots),
+                            resolveUnitId(units.getLong(start + StarCraftLayout.UNIT_AUTO_TARGET_OFFSET), poolAddress, poolSlots),
                             recordAddress == 0 ? 0 : recordAddress - moduleBase, kind, kindWord,
                             Short.toUnsignedInt(units.getShort(start + StarCraftLayout.UNIT_AIR_STRENGTH_OFFSET)),
                             Short.toUnsignedInt(units.getShort(start + StarCraftLayout.UNIT_GROUND_STRENGTH_OFFSET)),
                             Byte.toUnsignedInt(units.get(start + StarCraftLayout.UNIT_ORDER_OFFSET)),
                             Byte.toUnsignedInt(units.get(start + StarCraftLayout.UNIT_ORDER_STATE_OFFSET)),
-                            resolveUnitIdentifier(units.getLong(start + StarCraftLayout.UNIT_ORDER_TARGET_IDENTIFIER_OFFSET), poolAddress, poolSlots),
+                            resolveUnitId(units.getLong(start + StarCraftLayout.UNIT_ORDER_TARGET_ID_OFFSET), poolAddress, poolSlots),
                             units.getShort(start + StarCraftLayout.UNIT_ORDER_TARGET_X_OFFSET),
                             units.getShort(start + StarCraftLayout.UNIT_ORDER_TARGET_Y_OFFSET),
                             Short.toUnsignedInt(units.getShort(start + StarCraftLayout.UNIT_POSITION_X_OFFSET)),

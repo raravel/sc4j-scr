@@ -9,10 +9,10 @@ import java.lang.foreign.ValueLayout;
 import java.util.Locale;
 
 /**
- * Reads absolute Windows host ticks (the engine host clock, {@link HostTickClock}) and the separate unit-phase timing diagnostic from the Windows
- * shared user data.
+ * Reads the host clock of a game's frames on Windows x64: the elapsed tick difference of the host uptime clock ({@link HostTickClock}) against
+ * the tick count of the Windows shared user data.
  */
-public final class WindowsHostTiming {
+public final class WindowsHostTiming implements HostTiming {
     private static final @NotNull String OPERATING_SYSTEM_PROPERTY = "os.name";
     private static final @NotNull String ARCHITECTURE_PROPERTY = "os.arch";
     private static final @NotNull String WINDOWS_PREFIX = "Windows";
@@ -33,6 +33,15 @@ public final class WindowsHostTiming {
     private static final int TRANSITION_MINOR_VERSION = 2;
     private static final int TICK_MULTIPLIER_SHIFT = 24;
 
+    /**
+     * @return {@code true} if the host is Windows x64, {@code false} otherwise
+     */
+    public static boolean isSupported() {
+        String architecture = System.getProperty(ARCHITECTURE_PROPERTY).toLowerCase(Locale.ROOT);
+
+        return System.getProperty(OPERATING_SYSTEM_PROPERTY).startsWith(WINDOWS_PREFIX) &&
+               (architecture.equals(AMD64_ARCHITECTURE) || architecture.equals(X86_64_ARCHITECTURE));
+    }
 
     private final @NotNull MemorySegment sharedUserData;
     private final @NotNull HostTickClock clock;
@@ -41,26 +50,27 @@ public final class WindowsHostTiming {
      * Creates a {@link WindowsHostTiming} instance bound to the Windows x64 uptime clock.
      * Native access must be enabled for this module to bind the shared memory.
      *
+     * @param clock the host uptime clock of the client platform
      * @throws UnsupportedOperationException if the current host is not Windows x64
      */
     @SuppressWarnings("restricted")
-    public WindowsHostTiming() {
-        String architecture = System.getProperty(ARCHITECTURE_PROPERTY).toLowerCase(Locale.ROOT);
-
-        if (!System.getProperty(OPERATING_SYSTEM_PROPERTY).startsWith(WINDOWS_PREFIX) ||
-            !(architecture.equals(AMD64_ARCHITECTURE) || architecture.equals(X86_64_ARCHITECTURE))) {
+    public WindowsHostTiming(@NotNull HostTickClock clock) {
+        if (!isSupported()) {
             throw Exceptions.newUnsupportedOperationException("The native shared-data timing layout requires Windows x64.");
         }
 
         this.sharedUserData = MemorySegment.ofAddress(SHARED_USER_DATA_ADDRESS).reinterpret(SHARED_USER_DATA_BYTE_SIZE).asReadOnly();
-        this.clock          = HostTickClock.getDefault();
+        this.clock          = clock;
     }
 
     /**
-     * Converts shared ticks and subtracts them from the host uptime clock.
+     * Reads the elapsed tick difference that the unit phase compares with its host-timing diagnostic range: the host uptime clock minus the
+     * converted tick count of the shared user data, read just before it.
      *
-     * @return the wrapped 32-bit difference used by unsigned diagnostic comparisons
+     * @return the wrapped 32-bit difference of the host uptime clock and an earlier reading of the same clock
+     * @throws IllegalStateException if the platform call fails
      */
+    @Override
     public int readElapsedTicks() {
         int multiplier = this.sharedUserData.get(ValueLayout.JAVA_INT, TICK_MULTIPLIER_OFFSET);
         int majorVersion = this.sharedUserData.get(ValueLayout.JAVA_INT, MAJOR_VERSION_OFFSET);
@@ -71,16 +81,6 @@ public final class WindowsHostTiming {
                            : Integer.toUnsignedLong(this.sharedUserData.get(ValueLayout.JAVA_INT, LEGACY_TICKS_OFFSET));
         int convertedTicks = (int) ((sharedTicks * Integer.toUnsignedLong(multiplier)) >>> TICK_MULTIPLIER_SHIFT);
 
-        return this.readHostTicks() - convertedTicks;
-    }
-
-    /**
-     * Reads the system uptime clock used by host display scheduling.
-     *
-     * @return the current {@code GetTickCount} DWORD, wrapping every {@code 49.7} days
-     * @throws IllegalStateException if the {@code GetTickCount} call fails
-     */
-    public int readHostTicks() {
-        return this.clock.readTicks();
+        return this.clock.readTicks() - convertedTicks;
     }
 }

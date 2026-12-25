@@ -2,9 +2,9 @@ package org.fogofwarlabs.sc4j.scr.game.resource;
 
 import org.fogofwarlabs.sc4j.base.exception.Exceptions;
 import org.fogofwarlabs.sc4j.engine.game.system.GameSystem;
-import org.fogofwarlabs.sc4j.engine.lifecycle.UnitRemainsHook;
 import org.fogofwarlabs.sc4j.scr.content.ScrUnitIds;
 import org.fogofwarlabs.sc4j.scr.data.type.ScrUnitTypeView;
+import org.fogofwarlabs.sc4j.scr.game.hook.UnitRemainsHook;
 import org.fogofwarlabs.sc4j.scr.game.player.PlayerTable;
 import org.fogofwarlabs.sc4j.scr.game.player.UnitAccounting;
 import org.fogofwarlabs.sc4j.scr.game.state.Game;
@@ -30,14 +30,12 @@ public final class GeyserRestoreHook implements UnitRemainsHook, GameSystem {
 
     /**
      * Resolves what this system uses from the game. Called once, after every system exists.
-     * <p>
-     * Binds the SC:R game system of the game.
      *
      * @param game the game
      */
     @Override
     public void attach(org.fogofwarlabs.sc4j.engine.game.@NotNull Game game) {
-        this.game = game.getModSystem(Game.SYSTEM_KEY);
+        this.game = game.getSystem(Game.SYSTEM_KEY);
     }
 
     /**
@@ -49,39 +47,39 @@ public final class GeyserRestoreHook implements UnitRemainsHook, GameSystem {
      * @param unit             the dying unit
      * @param instructionLimit the instruction limit of each animation program run the hook starts
      * @return {@code true} if the unit was a gas structure and is a geyser now, {@code false} for no answer
-     * @throws IllegalArgumentException      if the unit is not an SC:R unit
      * @throws IllegalStateException         if the hook is not attached or the unit has no sprite
      * @throws NullPointerException          if the world was built without game data
      * @throws UnsupportedOperationException if the unit accounting is not initialized
      */
     @Override
-    public boolean keepsUnit(org.fogofwarlabs.sc4j.engine.entity.@NotNull Unit unit, int instructionLimit) {
-        Unit scrUnit = Unit.of(unit);
+    public boolean keepsUnit(@NotNull Unit unit, int instructionLimit) {
         Game attached = this.requireGame();
         ScrUnitTypeView units = attached.requireGameData().getUnitTypes();
 
-        if (!units.isGasStructure(scrUnit.getUnitId())) {
+        if (!units.isGasStructure(unit.getUnitId())) {
             return false;
         }
 
         UnitAccounting accounting = attached.getPlayerTable().requireUnitAccounting();
 
-        if ((scrUnit.getStatus() & UnitStatusFlags.COMPLETED) != 0) {
-            accounting.updateCompleted(scrUnit, units, -1, false, attached.getPlayerTable().getProductionStatistics());
+        if ((unit.getStatus() & UnitStatusFlags.COMPLETED) != 0) {
+            accounting.updateCompleted(unit, units, -1, false, attached.getPlayerTable().getProductionStatistics());
         }
 
-        scrUnit.setStatus(scrUnit.getStatus() & ~UnitStatusFlags.COMPLETED);
-        attached.getUnitMorphing().morph(scrUnit, ScrUnitIds.RESOURCE_VESPENE_GEYSER, instructionLimit);
-        scrUnit.setPrimaryOrder(units.getHumanIdleOrder(ScrUnitIds.RESOURCE_VESPENE_GEYSER));
-        scrUnit.setOrderTargetUnit(null);
-        scrUnit.setOrderTargetX(0);
-        scrUnit.setOrderTargetY(0);
-        scrUnit.setPrimaryOrderState(0);
-        scrUnit.setOrderTargetUnitType(ScrUnitIds.NONE);
-        scrUnit.setHitPoints(units.getHitPoints(ScrUnitIds.RESOURCE_VESPENE_GEYSER));
-        attached.getUnitOwnership().changeOwner(scrUnit, PlayerTable.NEUTRAL_PLAYER_ID, false, instructionLimit);
-        scrUnit.setStatus(scrUnit.getStatus() | UnitStatusFlags.COMPLETED);
-        accounting.updateCompleted(scrUnit, units, 1, true, attached.getPlayerTable().getProductionStatistics());
+        unit.setStatus(unit.getStatus() & ~UnitStatusFlags.COMPLETED);
+        attached.getUnitMorphing().morph(unit, ScrUnitIds.RESOURCE_VESPENE_GEYSER, instructionLimit);
+
+        unit.setPrimaryOrder(units.getHumanIdleOrder(ScrUnitIds.RESOURCE_VESPENE_GEYSER));
+        unit.setOrderTargetUnit(null);
+        unit.setOrderTargetX(0);
+        unit.setOrderTargetY(0);
+        unit.setPrimaryOrderState(0);
+        unit.setOrderTargetUnitType(ScrUnitIds.NONE);
+        unit.setHitPoints(attached.getUnitHealth().getMaximumHitPoints(unit));
+
+        attached.getUnitOwnership().changeOwner(unit, PlayerTable.NEUTRAL_PLAYER_ID, false, instructionLimit);
+        unit.setStatus(unit.getStatus() | UnitStatusFlags.COMPLETED);
+        accounting.updateCompleted(unit, units, 1, true, attached.getPlayerTable().getProductionStatistics());
 
         return true;
     }

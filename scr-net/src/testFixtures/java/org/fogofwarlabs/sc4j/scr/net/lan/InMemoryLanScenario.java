@@ -1,11 +1,12 @@
 package org.fogofwarlabs.sc4j.scr.net.lan;
 
-import org.fogofwarlabs.sc4j.engine.net.lobby.MapFolders;
+import org.fogofwarlabs.sc4j.engine.map.storage.MapFolders;
 import org.fogofwarlabs.sc4j.scr.game.player.PlayerTable;
 import org.fogofwarlabs.sc4j.scr.game.save.SaveGameInformation;
 import org.fogofwarlabs.sc4j.scr.net.provider.ProviderPacket;
 import org.fogofwarlabs.sc4j.scr.net.provider.ProviderSession;
 import org.fogofwarlabs.sc4j.scr.net.proxy.GameProxySocket;
+import org.fogofwarlabs.sc4j.scr.net.room.ScrGameRoom;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 import org.junit.jupiter.api.Assertions;
@@ -16,16 +17,18 @@ import java.util.*;
 import java.util.function.Predicate;
 
 /**
- * Provider sessions and their lobbies over in-memory datagrams routed by address, on one millisecond clock: client {@code 0}
- * hosts, the others join it one after another. A client can be silenced (its datagrams vanish both ways, as a player whose
- * network went away) or leave. A datagram arrives {@link #latency} milliseconds after it was sent, up to {@link #jitter}
- * milliseconds later at random, and {@link #lossPercent} percent of them are lost; every client's packets are recorded ({@link #sentPackets}).
+ * Runs provider sessions and their lobbies over in-memory datagrams routed by address, on one millisecond clock: client {@code 0} hosts, the
+ * others join it one after another. A client can be silenced (its datagrams vanish both ways) or leave.
+ * <p>
+ * A datagram arrives {@link #latency} milliseconds after it was sent, up to {@link #jitter} milliseconds later at random, and
+ * {@link #lossPercent} percent of them are lost. Every client's packets are recorded ({@link #sentPackets}).
  */
 final class InMemoryLanScenario {
     private static final int CLOCK_BASE = 10_000_000;
 
     private static final @NotNull String ADDRESS_PREFIX = "192.168.0.";
     private static final int FIRST_HOST_NUMBER = 10;
+
     /**
      * The name of the host's game unless a test names it ({@link #gameName}).
      */
@@ -44,29 +47,34 @@ final class InMemoryLanScenario {
     private static final class Datagram {
         private final @NotNull InetSocketAddress source;
         private final byte @NotNull [] packet;
+
         private final int due;
         private final long order;
 
         private Datagram(@NotNull InetSocketAddress source, byte @NotNull [] packet, int due, long order) {
             this.source = source;
             this.packet = packet;
-            this.due    = due;
-            this.order  = order;
+
+            this.due   = due;
+            this.order = order;
         }
     }
 
     final @NotNull InetSocketAddress @NotNull [] addresses;
     final @NotNull ProviderSession @NotNull [] sessions;
     final @Nullable LanLobby @NotNull [] lobbies;
+
     /**
      * The packets each client sent, in order, a silenced client's too.
      */
     final @NotNull List<List<ProviderPacket>> sentPackets;
+
     private final @NotNull Map<InetSocketAddress, PriorityQueue<Datagram>> queues;
     private final boolean @NotNull [] silent;
     private long sentDatagrams;
 
     int now;
+
     /**
      * The one-way delay of every datagram in milliseconds.
      */
@@ -83,10 +91,12 @@ final class InMemoryLanScenario {
      * The random source of the losses and the jitter.
      */
     @NotNull Random random;
+
     /**
      * The name of the game the host creates ({@link #host}).
      */
     @NotNull String gameName;
+
     /**
      * Runs after every {@link #step()}.
      */
@@ -98,20 +108,26 @@ final class InMemoryLanScenario {
      * @param clients the number of clients, the host first
      */
     InMemoryLanScenario(int clients) {
-        this.addresses   = new InetSocketAddress[clients];
-        this.sessions    = new ProviderSession[clients];
-        this.lobbies     = new LanLobby[clients];
-        this.sentPackets = new ArrayList<>();
-        this.queues      = new HashMap<>();
-        this.silent      = new boolean[clients];
+        this.addresses = new InetSocketAddress[clients];
+        this.sessions  = new ProviderSession[clients];
+        this.lobbies   = new LanLobby[clients];
 
-        this.now         = CLOCK_BASE;
+        this.sentPackets = new ArrayList<>();
+
+        this.queues        = new HashMap<>();
+        this.silent        = new boolean[clients];
+        this.sentDatagrams = 0L;
+
+        this.now = CLOCK_BASE;
+
         this.latency     = 0;
         this.jitter      = 0;
         this.lossPercent = 0;
         this.random      = new Random(0);
-        this.gameName    = DEFAULT_GAME_NAME;
-        this.afterStep   = () -> {
+
+        this.gameName = DEFAULT_GAME_NAME;
+
+        this.afterStep = () -> {
         };
 
         for (int index = 0; index < clients; index++) {
@@ -177,7 +193,7 @@ final class InMemoryLanScenario {
         for (int index = 0; index < this.lobbies.length; index++) {
             LanLobby lobby = this.lobbies[index];
 
-            if (lobby != null && !this.silent[index] && lobby.getState() != LanLobby.STATE_GAME) {
+            if (lobby != null && !this.silent[index] && lobby.getState() != ScrGameRoom.State.GAME) {
                 lobby.update();
             }
         }
@@ -321,7 +337,7 @@ final class InMemoryLanScenario {
      * @param index the client
      */
     void waitForSlot(int index) {
-        int player = this.sessions[index].getLocalIdentifier();
+        int player = this.sessions[index].getLocalId();
 
         Assertions.assertNotNull(this.lobbies[index]);
 
@@ -331,10 +347,10 @@ final class InMemoryLanScenario {
     }
 
     /**
-     * Tells whether a client's lobby shows the client's player in a slot.
+     * Checks whether a client's lobby shows the client in a slot.
      *
      * @param index  the client
-     * @param player the client's player identifier
+     * @param player the client's network player ID
      * @return {@code true} if the client's lobby exists and shows the player in a slot, {@code false} otherwise
      */
     private boolean hasSlot(int index, int player) {

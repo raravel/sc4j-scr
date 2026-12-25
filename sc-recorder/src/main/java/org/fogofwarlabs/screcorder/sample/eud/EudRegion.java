@@ -1,12 +1,13 @@
 package org.fogofwarlabs.screcorder.sample.eud;
 
 /**
- * Contains one emulator region descriptor, including native process addresses.
+ * Contains one emulator region descriptor with normalized pointers.
  */
 public final class EudRegion {
     private final long key;
     private final long base;
     private final long size;
+
     private final long type;
     private final long virtualTable;
     private final long host;
@@ -24,9 +25,10 @@ public final class EudRegion {
      * @param bound        the unsigned native bound
      */
     public EudRegion(long key, long base, long size, long type, long virtualTable, long host, long bound) {
-        this.key          = key;
-        this.base         = base;
-        this.size         = size;
+        this.key  = key;
+        this.base = base;
+        this.size = size;
+
         this.type         = type;
         this.virtualTable = virtualTable;
         this.host         = host;

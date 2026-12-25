@@ -6,6 +6,7 @@ import org.fogofwarlabs.sc4j.scr.game.unit.Unit;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
+import java.io.UncheckedIOException;
 import java.nio.ByteBuffer;
 import java.util.Arrays;
 
@@ -97,7 +98,7 @@ final class ComputerTown {
     private static final int SAVED_REQUEST_PRIORITY = 1;
     private static final int SAVED_REQUEST_TYPE = Short.BYTES;
     /**
-     * Clearing a free town before saving stops one entry short, so the last request stays; reproduced on purpose.
+     * The requests that clearing a free town before saving resets: every entry but the last.
      */
     private static final int CLEARED_REQUEST_COUNT = REQUEST_COUNT - 1;
 
@@ -115,7 +116,7 @@ final class ComputerTown {
      * @param towns the town pool
      * @param value a saved one-based pool index
      * @return the town, or {@code null} for {@code 0}
-     * @throws java.io.UncheckedIOException if the value names no town
+     * @throws UncheckedIOException if the value names no town
      */
     static @Nullable ComputerTown decodeSaveLink(@NotNull ComputerTown @NotNull [] towns, int value) {
         if (value == 0) {
@@ -157,7 +158,7 @@ final class ComputerTown {
     boolean resourceAreaPending;
     /**
      * While nonzero the town's unit requests wait; decremented by the town update. Town initialization leaves it
-     * unchanged, so a reused town keeps the previous value; reproduced on purpose.
+     * unchanged.
      */
     int requestDelay;
 
@@ -180,10 +181,11 @@ final class ComputerTown {
     ComputerTown(int poolIndex) {
         this.poolIndex = poolIndex;
 
-        this.previous            = null;
-        this.next                = null;
-        this.firstWorker         = null;
-        this.firstBuilding       = null;
+        this.previous      = null;
+        this.next          = null;
+        this.firstWorker   = null;
+        this.firstBuilding = null;
+
         this.owner               = 0;
         this.buildingsLinked     = false;
         this.workerCount         = 0;
@@ -191,12 +193,13 @@ final class ComputerTown {
         this.resourceArea        = 0;
         this.resourceAreaPending = false;
         this.requestDelay        = 0;
-        this.positionX           = 0;
-        this.positionY           = 0;
-        this.resourceDepot       = null;
-        this.reservedWorker      = null;
-        this.mineralTarget       = null;
-        this.gasBuildings        = new Unit[GAS_BUILDING_COUNT];
+
+        this.positionX      = 0;
+        this.positionY      = 0;
+        this.resourceDepot  = null;
+        this.reservedWorker = null;
+        this.mineralTarget  = null;
+        this.gasBuildings   = new Unit[GAS_BUILDING_COUNT];
 
         this.requestFlags      = new byte[REQUEST_COUNT];
         this.requestPriorities = new byte[REQUEST_COUNT];

@@ -1,12 +1,14 @@
 package org.fogofwarlabs.sc4j.scr.net.lan;
 
-import org.fogofwarlabs.sc4j.engine.net.lobby.MapFolders;
+import org.fogofwarlabs.sc4j.engine.map.storage.MapFolders;
 import org.fogofwarlabs.sc4j.scr.core.test.ExternalInput;
 import org.fogofwarlabs.sc4j.scr.core.test.RequiresInstallation;
 import org.fogofwarlabs.sc4j.scr.game.player.PlayerTable;
 import org.fogofwarlabs.sc4j.scr.game.player.PlayerTypes;
 import org.fogofwarlabs.sc4j.scr.game.session.setup.MeleeGameSetup;
+import org.fogofwarlabs.sc4j.scr.game.test.GameTestResources;
 import org.fogofwarlabs.sc4j.scr.net.provider.ProviderSession;
+import org.fogofwarlabs.sc4j.scr.net.room.RoomGameOptions;
 import org.jetbrains.annotations.NotNull;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
@@ -24,14 +26,11 @@ import java.util.Random;
 import java.util.stream.Stream;
 
 /**
- * Verifies the lobby's map transfer ({@link LanMapTransfer}, messages {@code 0x4f}) between sc4j clients in memory: a
- * joiner without the map downloads it from the host into its download folder byte for byte, with the download percent
- * ({@code 0x3d}) rising to {@code 100} on every client, the host's start check ({@code chatFILETRANSFERRING}) passing
- * only then; a joiner that has the map feeds another joiner (the owner pairs the first needer with the first holder),
- * and the download resumes from the host when that holder leaves.
+ * Verifies the lobby's map transfer ({@link LanMapTransfer}, messages {@code 0x4f}) between in-memory clients: downloads and their
+ * percents, chunk sizes and acknowledgements, received file names, map copies, joiner feeding, cancels and mod downloaders.
  */
 final class LanMapTransferTest {
-    private static final byte @NotNull [] GAME_DATA = LanGameOptions.MELEE.encode();
+    private static final byte @NotNull [] GAME_DATA = RoomGameOptions.MELEE.encode();
 
     private static final int HOST_PLAYER = 0;
     private static final int JOINER_PLAYER = 1;
@@ -104,7 +103,7 @@ final class LanMapTransferTest {
      */
     private static final long FED_MAP_SEED = 11;
     /**
-     * The fewest percent values the zergling.scm download reports.
+     * The fewest percent values the zergling-blood.scm download reports.
      */
     private static final int MINIMUM_ZERGLING_PERCENT_VALUES = 3;
     /**
@@ -160,30 +159,30 @@ final class LanMapTransferTest {
      * @return the created {@link LanLobby.Setup} instance
      */
     static @NotNull LanLobby.Setup createOpenLobbySetup(int players, @NotNull String mapName, int mapSize, int mapChecksum) {
-        MeleeGameSetup.PlayerRecord[] records = new MeleeGameSetup.PlayerRecord[LanLobby.RECORDS];
-        byte[] types = new byte[LanLobby.RECORDS];
-        byte[] lobbyData = new byte[LanLobby.LOBBY_DATA_SIZE];
+        MeleeGameSetup.PlayerRecord[] records = new MeleeGameSetup.PlayerRecord[LobbyTable.RECORDS];
+        byte[] types = new byte[LobbyTable.RECORDS];
+        byte[] lobbyData = new byte[LobbyTable.LOBBY_DATA_SIZE];
 
         for (int slot = 0; slot < PlayerTable.PLAYABLE_PLAYER_SLOTS; slot++) {
             boolean open = slot < players;
 
-            types[slot]   = (byte) (open ? LanLobby.TYPE_OPEN : PlayerTypes.NONE);
+            types[slot]   = (byte) (open ? LobbyTable.TYPE_OPEN : PlayerTypes.NONE);
             records[slot] = slot == 0 ? new MeleeGameSetup.PlayerRecord(HOST_PLAYER, PlayerTypes.HUMAN, 0, 0, "host")
-                                      : new MeleeGameSetup.PlayerRecord(NO_PLAYER, open ? LanLobby.TYPE_OPEN : PlayerTypes.NONE, 0, 0, "");
+                                      : new MeleeGameSetup.PlayerRecord(NO_PLAYER, open ? LobbyTable.TYPE_OPEN : PlayerTypes.NONE, 0, 0, "");
         }
 
-        for (int slot = PlayerTable.PLAYABLE_PLAYER_SLOTS; slot < LanLobby.RECORDS; slot++) {
+        for (int slot = PlayerTable.PLAYABLE_PLAYER_SLOTS; slot < LobbyTable.RECORDS; slot++) {
             records[slot] = new MeleeGameSetup.PlayerRecord(NO_PLAYER, PlayerTypes.CLOSED, 0, 0, "");
         }
 
-        for (int index = LanLobby.LOBBY_DATA_COLORS; index < LanLobby.LOBBY_DATA_COLORS + PlayerTable.PLAYABLE_PLAYER_SLOTS; index++) {
-            lobbyData[index] = (byte) LanLobby.COLOR_DEFAULT;
+        for (int index = LobbyTable.LOBBY_DATA_COLORS; index < LobbyTable.LOBBY_DATA_COLORS + PlayerTable.PLAYABLE_PLAYER_SLOTS; index++) {
+            lobbyData[index] = (byte) LobbyTable.COLOR_DEFAULT;
         }
 
         return new LanLobby.Setup(TILESET,
                                   MAP_SIZE, MAP_SIZE,
-                                  types, new byte[LanLobby.RECORDS], types.clone(),
-                                  new byte[LanLobby.RECORDS], new byte[FORCE_FLAGS_SIZE],
+                                  types, new byte[LobbyTable.RECORDS], types.clone(),
+                                  new byte[LobbyTable.RECORDS], new byte[FORCE_FLAGS_SIZE],
                                   lobbyData,
                                   records,
                                   mapName, mapSize, mapChecksum);
@@ -312,15 +311,13 @@ final class LanMapTransferTest {
     @RequiresInstallation
     @Test
     void joiner_without_the_map_downloads_zergling_and_bottleneck_byte_for_byte(@TempDir @NotNull Path folder) throws Exception {
-        Path zergling = ExternalInput.INSTALLATION.resolveFile(ExternalInput.MAPS_FOLDER, "zergling.scm");
+        Path zergling = GameTestResources.getPath(GameTestResources.MAP_ZERGLING_BLOOD);
         Path bottleneck = ExternalInput.INSTALLATION.resolveFile(ExternalInput.MAPS_FOLDER, LanTestResources.CAPTURED_MAP_FILE_NAME);
 
         List<Integer> zerglingPercents = downloadAndVerifyMap(zergling, folder.resolve("zergling"));
         List<Integer> bottleneckPercents = downloadAndVerifyMap(bottleneck, folder.resolve("bottleneck"));
 
-        System.out.println("LAN MAP TRANSFER PERCENTS: zergling.scm " + zerglingPercents + ", (2)Bottleneck.scm " + bottleneckPercents);
-
-        // Bottleneck (68376 bytes) passes through more percent values than zergling.scm (35255 bytes).
+        // Bottleneck (68376 bytes) passes through more percent values than zergling-blood.scm (35255 bytes).
         Assertions.assertTrue(zerglingPercents.size() > MINIMUM_ZERGLING_PERCENT_VALUES, zerglingPercents.toString());
         Assertions.assertTrue(bottleneckPercents.size() > zerglingPercents.size(), bottleneckPercents + " / " + zerglingPercents);
     }
@@ -470,9 +467,8 @@ final class LanMapTransferTest {
     }
 
     /**
-     * Checks that a download never replaces another file of its name (another run of the install or the host may have it open): the existing
-     * file keeps its bytes and the download takes the next free name; a file of the download's name and contents is taken as it is, nothing is
-     * written, and no temporary file stays.
+     * Checks that a download never replaces another file of its name: the existing file keeps its bytes and the download takes the next free
+     * name; a file of the download's name and contents is taken as it is, nothing is written, and no temporary file stays.
      *
      * @param folder the temporary folder of the download folder
      */
@@ -711,20 +707,39 @@ final class LanMapTransferTest {
 
             transfers[player] = new LanMapTransfer(player, (target, data) -> queue.add(new Object[]{sender, target, data}), MESSAGE_LIMIT);
             transfers[player].setDownloader(new LanMapDownloader() {
+                /**
+                 * Shares a map the local player shares through message {@code 0x4f} with the downloaders of the other players.
+                 *
+                 * @param map the shared map
+                 */
                 @Override
                 public void share(LanMapTransfer.@NotNull SharedFile map) {
                     shared.add(map);
                 }
 
+                /**
+                 * Takes over the download of a map the local player lacks, right after its information arrived and before its first status goes
+                 * to the owner.
+                 *
+                 * @param transfer the transfer of the map
+                 * @return {@code true} if the downloader downloads the map, {@code false} to leave it to message {@code 0x4f}
+                 */
                 @Override
                 public boolean download(LanMapTransfer.@NotNull Transfer transfer) {
                     return taken.add(transfer);
                 }
 
+                /**
+                 * Runs the due work of the downloads and shares; the lobby calls it with every update.
+                 */
                 @Override
                 public void update() {
                 }
 
+
+                /**
+                 * Ends the downloads and shares. Calling it again does nothing.
+                 */
                 @Override
                 public void close() {
                     closed[0] = true;
@@ -765,6 +780,7 @@ final class LanMapTransferTest {
         other[0] ^= 1;
 
         Assertions.assertFalse(transfers[JOINER_PLAYER].completeDownload(taken.getFirst(), other));
+
         deliver.run();
 
         Assertions.assertTrue(transfers[HOST_PLAYER].isComplete(map), "the chunks carried the map");
@@ -783,6 +799,7 @@ final class LanMapTransferTest {
 
         Assertions.assertEquals(2, taken.size());
         Assertions.assertTrue(transfers[JOINER_PLAYER].completeDownload(taken.getLast(), contents));
+
         deliver.run();
 
         Assertions.assertTrue(transfers[HOST_PLAYER].isComplete(second), "the downloaded map completes the host's map");

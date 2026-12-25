@@ -1,9 +1,12 @@
 package org.fogofwarlabs.sc4j.scr.game.player;
 
 import org.fogofwarlabs.sc4j.base.exception.Exceptions;
+import org.fogofwarlabs.sc4j.engine.state.snapshot.StateSnapshotReader;
+import org.fogofwarlabs.sc4j.engine.state.snapshot.StateSnapshotWriter;
 import org.fogofwarlabs.sc4j.scr.game.frame.GameSpeed;
 import org.jetbrains.annotations.NotNull;
 
+import java.io.IOException;
 import java.util.Arrays;
 import java.util.Objects;
 
@@ -127,6 +130,7 @@ public final class ProductionStatistics {
         return samples;
     }
 
+
     private boolean samplePresent;
     private final int @NotNull [] sampleValues;
     private final float @NotNull [] accumulatedValues;
@@ -136,12 +140,12 @@ public final class ProductionStatistics {
     private int sampleCount;
 
     /**
-     * Creates a {@link ProductionStatistics} instance from explicitly established native storage.
+     * Creates a {@link ProductionStatistics} instance with the given sample values and accumulators and no retained samples.
      *
-     * @param samplePresent     whether the original sample count QWORD is nonzero
+     * @param samplePresent     whether a sample is present; without one {@link #record} records nothing
      * @param sampleValues      the first sample's values, one group of categories per player slot
      * @param accumulatedValues the float accumulators, one group of categories per player slot
-     * @throws IllegalArgumentException if either snapshot has the wrong size
+     * @throws IllegalArgumentException if either array does not hold {@link #VALUE_COUNT} values
      */
     public ProductionStatistics(boolean samplePresent, int @NotNull [] sampleValues, float @NotNull [] accumulatedValues) {
         if (sampleValues.length != VALUE_COUNT || accumulatedValues.length != VALUE_COUNT) {
@@ -158,13 +162,15 @@ public final class ProductionStatistics {
     }
 
     /**
-     * @return the retained native accounting sample count
+     * @return the number of retained samples
      */
     public int getSampleCount() {
         return this.sampleCount;
     }
 
     /**
+     * Returns a DWORD field of a retained sample. The values of the newest retained sample are the current sample values.
+     *
      * @param position the chronological retained sample position
      * @param field    the DWORD field: frame, elapsed time, then the values
      * @return the stored DWORD bits
@@ -205,9 +211,9 @@ public final class ProductionStatistics {
 
 
     /**
-     * Applies the fresh accounting reset and the first sample insertion.
+     * Clears the sample values, the accumulators and the retained samples, then retains one sample at the frame.
      *
-     * @param frame the native main-context frame DWORD
+     * @param frame the frame of the first sample
      */
     public void initializeSample(int frame) {
         Arrays.fill(this.sampleValues, 0);
@@ -229,8 +235,7 @@ public final class ProductionStatistics {
     /**
      * Advances the replay accounting window and the float decay.
      * <p>
-     * A replay reads the unscaled duration of its recorded speed. The decay factors keep the original float results for those exact inputs; the
-     * configuration-dependent publication is skipped in a replay.
+     * A replay reads the unscaled duration of its recorded speed, which selects the decay factor.
      *
      * @param duration the recorded replay speed's unscaled duration
      * @throws UnsupportedOperationException if the duration is not an unscaled game speed duration or the first sample is not initialized
@@ -300,7 +305,7 @@ public final class ProductionStatistics {
      * @param owner    the unsigned DWORD player index
      * @param category the signed DWORD category
      * @param change   the increment DWORD bits
-     * @throws UnsupportedOperationException if a negative category addresses unrepresented memory
+     * @throws UnsupportedOperationException if the category is negative for an owner in the player slots and a present sample
      */
     public void record(int owner, int category, int change) {
         if (Integer.compareUnsigned(owner, PlayerTable.PLAYER_SLOTS) >= 0 || category >= CATEGORY_COUNT || !this.samplePresent) {
@@ -329,10 +334,76 @@ public final class ProductionStatistics {
     }
 
     /**
-     * Folds the sample presence, both established statistics snapshots and the retained samples into a diagnostic hash.
+     * Writes whether a sample is present, the sample values, the accumulated values and the retained samples from the oldest on.
+     *
+     * @param writer the writer of the snapshot
+     */
+    public void writeSnapshot(@NotNull StateSnapshotWriter writer) {
+        writer.writeBoolean(this.samplePresent);
+        writer.writeInts(this.sampleValues);
+
+        for (float value : this.accumulatedValues) {
+            writer.writeInt(Float.floatToRawIntBits(value));
+        }
+
+        writer.writeInt(this.sampleCount);
+
+        for (int sampleIndex = 0; sampleIndex < this.sampleCount; sampleIndex++) {
+            Sample sample = this.samples[(this.firstSample + sampleIndex) % this.samples.length];
+
+            writer.writeInt(sample.frame);
+            writer.writeInt(sample.elapsed);
+            writer.writeInts(sample.values);
+        }
+    }
+
+    /**
+     * Reads the values written by {@link #writeSnapshot} back, replacing the current values; the retained samples start at the first record.
+     *
+     * @param reader the reader of the snapshot
+     * @throws IOException if the snapshot ends early, holds tables of another size or a sample count the window cannot hold
+     */
+    public void readSnapshot(@NotNull StateSnapshotReader reader) throws IOException {
+        this.samplePresent = reader.readBoolean();
+        reader.readInts(this.sampleValues);
+
+        for (int valueIndex = 0; valueIndex < VALUE_COUNT; valueIndex++) {
+            this.accumulatedValues[valueIndex] = Float.intBitsToFloat(reader.readInt());
+        }
+
+        int count = reader.readInt();
+
+        if (count < 0 || count > SAMPLE_WINDOW + 1) {
+            throw Exceptions.newIOException("Invalid sample count {0} in the state snapshot.", count);
+        }
+
+        int capacity = this.samples.length;
+
+        while (capacity <= count) {
+            capacity *= SAMPLE_CAPACITY_GROWTH;
+        }
+
+        if (capacity != this.samples.length) {
+            this.samples = createSamples(capacity);
+        }
+
+        for (int sampleIndex = 0; sampleIndex < count; sampleIndex++) {
+            Sample sample = this.samples[sampleIndex];
+
+            sample.frame   = reader.readInt();
+            sample.elapsed = reader.readInt();
+            reader.readInts(sample.values);
+        }
+
+        this.firstSample = 0;
+        this.sampleCount = count;
+    }
+
+    /**
+     * Folds the sample presence, the sample values, the accumulators and the retained samples into a diagnostic hash.
      *
      * @param hash the preceding diagnostic hash
-     * @return the hash including the sample presence, both established statistics snapshots and the retained samples
+     * @return the hash including the sample presence, the sample values, the accumulators and the retained samples
      */
     public int computeStateHash(int hash) {
         hash = HASH_MULTIPLIER * hash + (this.samplePresent ? 1 : 0);

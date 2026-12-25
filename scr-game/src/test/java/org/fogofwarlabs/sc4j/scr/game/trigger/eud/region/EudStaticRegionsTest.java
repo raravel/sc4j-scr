@@ -28,6 +28,7 @@ final class EudStaticRegionsTest {
      * The turn budget a game loop takes.
      */
     private static final int FRAME_BUDGET = 1000;
+
     private static final int BYTE_MASK = 0xFF;
 
     @Test
@@ -61,6 +62,25 @@ final class EudStaticRegionsTest {
         space.writeDword(ClassicDynamicRegionsUtils.STRING_SECTION_BASE - 4, 5);
 
         Assertions.assertEquals(5, space.readDword(ClassicDynamicRegionsUtils.STRING_SECTION_BASE - 4));
+    }
+
+    @Test
+    void string_section_state_hash_follows_the_section_bytes() {
+        ClassicAddressSpace space = new ClassicAddressSpace();
+
+        space.addAll(ClassicDynamicRegionsUtils.create(new MapStringSection(new byte[0x40], false)));
+
+        int created = space.computeStateHash(0);
+
+        space.writeDword(ClassicDynamicRegionsUtils.STRING_SECTION_BASE + 0x10, 0x78);
+
+        int written = space.computeStateHash(0);
+
+        Assertions.assertNotEquals(created, written, "A write of the string section changes the state hash.");
+
+        space.writeDword(ClassicDynamicRegionsUtils.STRING_SECTION_BASE + 0x10, 0);
+
+        Assertions.assertEquals(created, space.computeStateHash(0), "The state hash follows the bytes, not the writes.");
     }
 
     @Test
@@ -123,7 +143,7 @@ final class EudStaticRegionsTest {
         ClassicAddressSpace space = new ClassicAddressSpace();
 
         space.add(new ClassicHostValueRegion(LocalInterfaceState.GLUE_PALETTE_ADDRESS, state::getGluePalette, state::writeGluePalette));
-        space.add(new ClassicStorageRegion(LocalInterfaceState.SCROLL_STEPS_ADDRESS, state.getScrollStepBytes()));
+        space.add(ClassicStorageRegion.createHostRegion(LocalInterfaceState.SCROLL_STEPS_ADDRESS, state.getScrollStepBytes()));
         space.add(ClassicHostValueRegion.createSinglePlayerTurnBudgetRegion());
 
         Assertions.assertThrows(UnsupportedOperationException.class, () -> space.readDword(0x50E064), "The glue palette is a local input.");

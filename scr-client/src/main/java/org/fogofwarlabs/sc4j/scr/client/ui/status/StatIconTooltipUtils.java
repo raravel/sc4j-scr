@@ -15,7 +15,7 @@ import java.util.Locale;
 
 /**
  * Builds weapon, armor, shield and ammunition tooltips from the active unit and displayed icon.
- * Weapon damage uses the DAT damage factor and upgrade level. Armor includes the represented Ultralisk plating bonus.
+ * Weapon damage uses the DAT damage factor and upgrade level. Armor includes the Chitinous Plating bonus of Ultralisks.
  */
 public final class StatIconTooltipUtils {
     private static final int DAMAGE_LABEL = 777;

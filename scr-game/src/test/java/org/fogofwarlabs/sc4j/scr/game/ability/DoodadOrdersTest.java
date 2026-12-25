@@ -58,7 +58,7 @@ final class DoodadOrdersTest {
             for (; frame < START_FRAMES; frame++) {
                 game.exchangeTurn(state.getCurrentFrame());
 
-                Assertions.assertTrue(live.step(GameSpeed.FASTEST_DURATION, frame * GameSpeed.FASTEST_DURATION));
+                Assertions.assertTrue(live.step(GameSpeed.FASTEST_DURATION));
             }
 
             UnitPool trapPool = state.getUnitSystem().getUnitPool();
@@ -105,7 +105,7 @@ final class DoodadOrdersTest {
             for (; frame < FRAME_LIMIT && !(attacked && trap.getPrimaryOrder() == ScrOrderIds.HIDDEN_GUN); frame++) {
                 game.exchangeTurn(state.getCurrentFrame());
 
-                Assertions.assertTrue(live.step(GameSpeed.FASTEST_DURATION, frame * GameSpeed.FASTEST_DURATION));
+                Assertions.assertTrue(live.step(GameSpeed.FASTEST_DURATION));
 
                 if (trap.getPrimaryOrder() == ScrOrderIds.REVEAL_TRAP) {
                     revealed = true;

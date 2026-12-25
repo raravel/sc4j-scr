@@ -10,12 +10,12 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Checks the draw list: each space keeps its commands with their values in the order they were added, a picture its source rectangle (the whole
- * picture by default), clearing keeps nothing, and a list that grows past its first storage keeps every command.
+ * Checks that the draw list keeps the commands of each space with their values in order, removes them on clear and keeps every command as it grows.
  */
 final class ScrDrawListTest {
     private static final int RED = 0xFFFF0000;
     private static final int TRANSLUCENT_BLUE = 0x800000FF;
+
     private static final int MANY_COMMANDS = 100;
 
     /**
@@ -81,6 +81,7 @@ final class ScrDrawListTest {
 
         return painter.commands;
     }
+
 
     @Test
     void spaces_keep_their_commands_in_order() {

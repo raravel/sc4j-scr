@@ -28,18 +28,20 @@ final class MpqDecompressorUtils {
     private static final int METHOD_SPARSE = 0x20;
     private static final int METHOD_ADPCM_MONO = 0x40;
     private static final int METHOD_ADPCM_STEREO = 0x80;
+    /**
+     * The unsupported mask bits rejected before running any method.
+     */
+    private static final int UNKNOWN_METHOD_BITS = 0x04;
 
     private static final int SPARSE_MINIMUM_SIZE = 5;
     private static final int SPARSE_HEADER_SIZE = 4;
     private static final int SPARSE_CHUNK_BASE = 0x20;
     private static final int SPARSE_COPY_FLAG = 0x80;
     private static final int SPARSE_LENGTH_MASK = 0x7F;
-    /**
-     * The unsupported mask bits rejected before running any method.
-     */
-    private static final int UNKNOWN_METHOD_BITS = 0x04;
+
     private static final int STEREO_CHANNELS = 2;
     private static final int MONO_CHANNELS = 1;
+
     private static final int BYTE_MASK = 0xFF;
 
     private static final @NotNull Logger LOGGER = Logger.of(MpqDecompressorUtils.class);
@@ -53,6 +55,8 @@ final class MpqDecompressorUtils {
 
     /**
      * Decompresses one sector.
+     * <p>
+     * A sector as long as its capacity is stored uncompressed and copied as it is.
      *
      * @param input    the stored sector, starting at the method mask byte
      * @param output   the destination buffer
@@ -61,7 +65,6 @@ final class MpqDecompressorUtils {
      * @throws IllegalStateException if the method order holds a method without a decoder
      */
     static int decompress(byte @NotNull [] input, byte @NotNull [] output, int capacity) {
-        // Empty input produces an empty output.
         if (input.length == 0) {
             return 0;
         }
@@ -113,7 +116,7 @@ final class MpqDecompressorUtils {
     }
 
     private static byte @Nullable [] explode(byte @NotNull [] data, int capacity) {
-        // The mask-byte path uses a bounded output callback that silently drops bytes past the capacity.
+        // Drops the output bytes past the capacity.
         byte[] output = new byte[capacity];
 
         try {
@@ -153,9 +156,8 @@ final class MpqDecompressorUtils {
     }
 
     private static byte @Nullable [] expandSparse(byte @NotNull [] data, int capacity) {
-        // A big-endian output size, then chunks of the low seven control bits plus 32 bytes, copied when the control's
-        // high bit is set and zero otherwise. Output is capped by the declared size and destination capacity;
-        // capacity and missing input bytes read as zero.
+        // A big-endian output size, then chunks of the low seven control bits plus 32 bytes, copied when the control's high bit is
+        // set and zero otherwise. The output stops at the declared size and the capacity; missing input bytes read as zero.
         if (data.length < SPARSE_MINIMUM_SIZE) {
             return null;
         }

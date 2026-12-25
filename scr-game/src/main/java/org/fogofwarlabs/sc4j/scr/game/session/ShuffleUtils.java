@@ -1,5 +1,6 @@
 package org.fogofwarlabs.sc4j.scr.game.session;
 
+import org.fogofwarlabs.sc4j.scr.game.state.Game;
 import org.fogofwarlabs.sc4j.scr.game.state.RuntimeRandom;
 import org.jetbrains.annotations.NotNull;
 
@@ -8,7 +9,7 @@ import java.util.List;
 
 /**
  * Orders the player lists of the game's dialogs (the waiting-for-players list, the replay vision, alliance and messaging
- * dialogs) by the game seed: the game's C runtime generator ({@link org.fogofwarlabs.sc4j.scr.game.state.Game#getRuntimeRandom})
+ * dialogs) by the game seed: the game's C runtime generator ({@link Game#getRuntimeRandom})
  * is reseeded with the game seed and draws one remaining entry at a time. The generator keeps the state the draws leave,
  * so a shuffle changes what its other users draw next; the game's random generator does not advance.
  */
@@ -37,6 +38,7 @@ public final class ShuffleUtils {
 
         return shuffled;
     }
+
 
     private ShuffleUtils() {
     }

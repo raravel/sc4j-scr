@@ -8,7 +8,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 
 /**
- * Checks the path bytes the file a game is loaded from gives the game context.
+ * Verifies the path bytes of a {@link GameSourceFile}.
  */
 final class GameSourceFileTest {
     /**

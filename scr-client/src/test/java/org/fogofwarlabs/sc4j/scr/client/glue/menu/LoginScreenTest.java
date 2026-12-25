@@ -1,12 +1,12 @@
 package org.fogofwarlabs.sc4j.scr.client.glue.menu;
 
+import org.fogofwarlabs.sc4j.beaconlink.api.community.PlayerStatus;
+import org.fogofwarlabs.sc4j.beaconlink.api.community.RecordingCommunitySession;
 import org.fogofwarlabs.sc4j.engine.client.input.Key;
-import org.fogofwarlabs.sc4j.engine.net.beaconlink.LatencyEstimate;
-import org.fogofwarlabs.sc4j.engine.net.beaconlink.community.PlayerStatus;
-import org.fogofwarlabs.sc4j.engine.net.beaconlink.community.RecordingCommunitySession;
+import org.fogofwarlabs.sc4j.net.LatencyEstimate;
 import org.fogofwarlabs.sc4j.scr.client.ClientPlayer;
 import org.fogofwarlabs.sc4j.scr.client.TextTables;
-import org.fogofwarlabs.sc4j.scr.client.configuration.InstallLayout;
+import org.fogofwarlabs.sc4j.scr.client.configuration.ClientLaunchScenario;
 import org.fogofwarlabs.sc4j.scr.client.glue.CharacterFile;
 import org.fogofwarlabs.sc4j.scr.client.glue.GlueCanvas;
 import org.fogofwarlabs.sc4j.scr.client.glue.lobby.BeaconLinkGlueScenario;
@@ -28,11 +28,10 @@ import java.util.List;
 import java.util.Locale;
 
 /**
- * Checks the ID screen of a run without an account: the title screen leads to it and opens New ID for an empty list, New ID creates and
- * selects an ID in the local ID folder and refuses an existing or invalid name, Delete removes an ID with its saved games and keeps another
- * player's saved games of the same name, and Ok makes the selected ID the run's player; after Cancel the main menu's login button and Single
- * Player lead to the ID screen; an account run goes from the title screen to the main menu. SD at 640x480 in English and HD at 1920x1080 in
- * Korean.
+ * Checks the ID screen of a run without an account, SD at 640x480 in English and HD at 1920x1080 in Korean: the title screen leads to it and
+ * opens New ID for an empty list, New ID creates and selects an ID in the local ID folder and refuses an existing or invalid name, Delete removes
+ * an ID with its saved games and keeps another player's saved games of the same name, Ok makes the selected ID the run's player, after Cancel the
+ * main menu's login button and Single Player lead to the ID screen, and an account run goes from the title screen to the main menu.
  */
 @RequiresInstallation
 final class LoginScreenTest {
@@ -72,6 +71,7 @@ final class LoginScreenTest {
      */
     private static final @NotNull String RESERVED_NAME = "con";
     private static final @NotNull String SAVED_GAME = "mission.snx";
+    private static final @NotNull String NETWORK_SAVED_GAME = "melee.mlx";
 
     private static @NotNull RecordingCommunitySession createCommunity() {
         return new RecordingCommunitySession(RecordingCommunitySession.createPresence(SELF_KEY, BeaconLinkGlueScenario.ACCOUNT_NAME,
@@ -120,10 +120,10 @@ final class LoginScreenTest {
                               @NotNull String firstName, @NotNull String secondName) throws IOException {
         String size = width + "x" + height + "-" + locale;
         Path install = this.createInstall(size);
-        Path characters = InstallLayout.of(install).getCharacterDirectory().resolve(ClientPlayer.LOCAL_ID_FOLDER);
+        Path characters = ClientLaunchScenario.createLayout(install).getCharacterDirectory().resolve(ClientPlayer.LOCAL_ID_FOLDER);
 
-        try (BeaconLinkGlueScenario scenario = BeaconLinkGlueScenario.open(install, locale, width, height, qualityPrefix, createCommunity(),
-                                                                           List.of(), null)) {
+        try (BeaconLinkGlueScenario scenario = BeaconLinkGlueScenario.open(install, locale, width, height, qualityPrefix,
+                                                                           createCommunity(), List.of(), null)) {
             TextTables texts = scenario.getClient().getTextTables(locale);
 
             scenario.settle();
@@ -144,6 +144,7 @@ final class LoginScreenTest {
             scenario.press(Key.ENTER);
 
             Assertions.assertEquals(texts.getGluText().get(NAME_EXISTS_KEY), getMessage(scenario));
+
             scenario.press(Key.ENTER);
 
             scenario.type(NEW_ID_HOTKEY);
@@ -151,6 +152,7 @@ final class LoginScreenTest {
             scenario.press(Key.ENTER);
 
             Assertions.assertEquals(texts.getNetwork().get(RESERVED_NAME_KEY), getMessage(scenario));
+
             scenario.press(Key.ENTER);
 
             scenario.type(NEW_ID_HOTKEY);
@@ -162,7 +164,7 @@ final class LoginScreenTest {
             Assertions.assertEquals(2, names.size(), names.toString());
             Assertions.assertEquals(names.indexOf(secondName), requireList(scenario).getSelection(), "the created ID is selected");
 
-            Path saveFolder = InstallLayout.of(install).getSaveDirectory();
+            Path saveFolder = ClientLaunchScenario.createLayout(install).getSaveDirectory();
             Path savedGames = saveFolder.resolve(ClientPlayer.LOCAL_ID_FOLDER).resolve(secondName);
             // The saved-game folder of another player of the same name, which the ID's deletion keeps.
             Path otherSavedGames = saveFolder.resolve(secondName);
@@ -171,15 +173,18 @@ final class LoginScreenTest {
             Files.write(savedGames.resolve(SAVED_GAME), new byte[]{0});
             Files.createDirectories(otherSavedGames);
             Files.write(otherSavedGames.resolve(SAVED_GAME), new byte[]{0});
+            Files.write(saveFolder.resolve(NETWORK_SAVED_GAME), new byte[]{0});
 
             scenario.type(DELETE_HOTKEY);
 
             Assertions.assertEquals(texts.getGluText().get(CONFIRM_DELETE_KEY), getMessage(scenario));
+
             scenario.press(Key.ENTER);
 
             Assertions.assertEquals(List.of(firstName), listNames(characters));
             Assertions.assertFalse(Files.exists(savedGames), "the deleted ID's saved games are deleted");
             Assertions.assertTrue(Files.exists(otherSavedGames.resolve(SAVED_GAME)), "another player's saved games are kept");
+            Assertions.assertTrue(Files.exists(saveFolder.resolve(NETWORK_SAVED_GAME)), "the saved games of network games are kept");
             Assertions.assertEquals(0, requireList(scenario).getSelection(), "the selection moves to the last row");
 
             scenario.press(Key.ENTER);
@@ -243,7 +248,7 @@ final class LoginScreenTest {
             Assertions.assertFalse(scenario.getScreenDialog().findControl(LIST) instanceof ListBox, "no ID screen");
             Assertions.assertFalse(scenario.isPopupOpen(), "no New ID");
             Assertions.assertEquals(BeaconLinkGlueScenario.ACCOUNT_NAME, scenario.getClient().getPlayer().getName());
-            Assertions.assertFalse(Files.exists(InstallLayout.of(install).getCharacterDirectory()), "no ID is created");
+            Assertions.assertFalse(Files.exists(ClientLaunchScenario.createLayout(install).getCharacterDirectory()), "no ID is created");
         }
     }
 }

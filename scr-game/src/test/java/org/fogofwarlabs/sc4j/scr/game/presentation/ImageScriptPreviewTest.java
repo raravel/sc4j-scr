@@ -1,8 +1,8 @@
 package org.fogofwarlabs.sc4j.scr.game.presentation;
 
-import org.fogofwarlabs.sc4j.scr.core.LcgRandom;
 import org.fogofwarlabs.sc4j.scr.core.test.ExternalInput;
 import org.fogofwarlabs.sc4j.scr.core.test.RequiresInstallation;
+import org.fogofwarlabs.sc4j.scr.core.test.TestWorkUtils;
 import org.fogofwarlabs.sc4j.scr.data.format.chk.ChkUnit;
 import org.fogofwarlabs.sc4j.scr.game.state.Game;
 import org.fogofwarlabs.sc4j.scr.game.state.GameData;
@@ -14,7 +14,7 @@ import org.junit.jupiter.api.Test;
 import java.io.IOException;
 
 /**
- * Checks that the image script preview runs a placement's image script in an isolated world and leaves the source game unchanged.
+ * Checks that {@link ImageScriptPreview} runs a placement's iscript in an isolated world and leaves the source game unchanged.
  */
 @RequiresInstallation
 final class ImageScriptPreviewTest {
@@ -49,7 +49,7 @@ final class ImageScriptPreviewTest {
      * @return the created {@link Game} instance
      */
     private static @NotNull Game createGame(@NotNull GameData gameData) {
-        return Game.create(gameData, new GameMap(MAP_WIDTH, MAP_HEIGHT, TILESET, new int[MAP_WIDTH * MAP_HEIGHT]), new LcgRandom(RANDOM_SEED));
+        return Game.create(gameData, new GameMap(MAP_WIDTH, MAP_HEIGHT, TILESET, new int[MAP_WIDTH * MAP_HEIGHT]), RANDOM_SEED);
     }
 
     /**
@@ -62,15 +62,16 @@ final class ImageScriptPreviewTest {
         return new ChkUnit(UNIT_SERIAL, UNIT_POSITION, UNIT_POSITION, unitType, 0, 0, 0, 0, FULL_HIT_POINTS_PERCENT, 0, 0, 0, 0, 0, 0);
     }
 
+
     @Test
     void preview_steps_attack_animation_without_changing_world_state() throws IOException {
-        try (GameData gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath())) {
+        try (GameData gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute())) {
             Game game = createGame(gameData);
             ChkUnit unit = createUnit(MARINE);
 
             game.getRandom().setEnabled(0);
 
-            long initialHash = game.computeStateHash();
+            long initialHash = game.getEngineGame().computeStateHash();
             ImageScriptPreview preview = new ImageScriptPreview(game, unit);
 
             Assertions.assertEquals(1, preview.getInvocationCount());
@@ -92,7 +93,7 @@ final class ImageScriptPreviewTest {
             Assertions.assertEquals(ATTACK_FRAME_INDEX, preview.getImage().getDrawnFrameIndex());
             Assertions.assertEquals(0, preview.getImage().getWait());
             Assertions.assertEquals(INVOCATIONS_AFTER_STEP, preview.getInvocationCount());
-            Assertions.assertEquals(initialHash, game.computeStateHash());
+            Assertions.assertEquals(initialHash, game.getEngineGame().computeStateHash());
             Assertions.assertEquals(0, game.getCurrentFrame());
             Assertions.assertEquals(0, game.getRandom().getTotalRandomCounts());
         }
@@ -100,10 +101,10 @@ final class ImageScriptPreviewTest {
 
     @Test
     void preview_passes_sound_and_stops_at_missing_effect_storage_without_mutating_world() throws IOException {
-        try (GameData gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath())) {
+        try (GameData gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute())) {
             Game game = createGame(gameData);
             ChkUnit unit = createUnit(BROODLING);
-            long initialHash = game.computeStateHash();
+            long initialHash = game.getEngineGame().computeStateHash();
             ImageScriptPreview preview = new ImageScriptPreview(game, unit);
 
             Assertions.assertEquals(1, preview.getInvocationCount());
@@ -113,7 +114,7 @@ final class ImageScriptPreviewTest {
             Assertions.assertNotNull(preview.getStopReason());
             Assertions.assertTrue(preview.getStopReason().contains("initialized primary thingy pool"));
 
-            int entryOffset = gameData.getIscript().getAnimationOffset(preview.getScriptIdentifier(), DEATH_ANIMATION);
+            int entryOffset = gameData.getIscript().getAnimationOffset(preview.getScriptId(), DEATH_ANIMATION);
 
             Assertions.assertTrue(gameData.getIscript().decodeInstruction(entryOffset).getName().startsWith("playsnd"));
             Assertions.assertNotEquals(entryOffset, preview.getImage().getProgramCounter());
@@ -125,14 +126,14 @@ final class ImageScriptPreviewTest {
 
             Assertions.assertEquals(INVOCATIONS_AFTER_REQUEST, preview.getInvocationCount());
             Assertions.assertEquals(stoppedOffset, preview.getImage().getProgramCounter());
-            Assertions.assertEquals(0, game.getInterfaceLink().getSoundEvents().getCount());
-            Assertions.assertEquals(initialHash, game.computeStateHash());
+            Assertions.assertEquals(0, game.getUnitSounds().getCount());
+            Assertions.assertEquals(initialHash, game.getEngineGame().computeStateHash());
         }
     }
 
     @Test
     void preview_keeps_initialized_program_after_ignored_animation_request() throws IOException {
-        try (GameData gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath())) {
+        try (GameData gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute())) {
             Game game = createGame(gameData);
             ImageScriptPreview preview = new ImageScriptPreview(game, createUnit(MARINE));
             int initializedOffset = preview.getImage().getProgramCounter();
@@ -156,10 +157,10 @@ final class ImageScriptPreviewTest {
 
     @Test
     void preview_initializes_and_steps_marine_and_shadow_in_isolated_sprite() throws IOException {
-        try (GameData gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath())) {
+        try (GameData gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute())) {
             Game game = createGame(gameData);
             ChkUnit unit = createUnit(MARINE);
-            long initialHash = game.computeStateHash();
+            long initialHash = game.getEngineGame().computeStateHash();
             ImageScriptPreview preview = new ImageScriptPreview(game, unit);
 
             Assertions.assertNull(preview.getStopReason());
@@ -175,7 +176,7 @@ final class ImageScriptPreviewTest {
             Assertions.assertNull(preview.getStopReason());
             Assertions.assertEquals(previousWait - 1, preview.getImage().getWait());
             Assertions.assertEquals(MARINE_INITIAL_FRAME_INDEX, preview.getSprite().getImages().get(SHADOW_IMAGE_INDEX).getDrawnFrameIndex());
-            Assertions.assertEquals(initialHash, game.computeStateHash());
+            Assertions.assertEquals(initialHash, game.getEngineGame().computeStateHash());
         }
     }
 }

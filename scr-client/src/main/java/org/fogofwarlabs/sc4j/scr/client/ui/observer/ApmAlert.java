@@ -3,20 +3,20 @@ package org.fogofwarlabs.sc4j.scr.client.ui.observer;
 import org.jetbrains.annotations.NotNull;
 
 /**
- * Selects the APM display color and emits delayed low-APM warnings for the supplied local clock.
- * The caller chooses when live-game alerts are enabled; color lookup remains available independently.
+ * Selects the colour code of the shown APM and decides when the low-APM alert sound plays.
+ * The caller passes the game time and the alert settings on every frame.
  */
 public final class ApmAlert {
     /**
-     * The color code of the APM number ({@code 0x0714}: code {@code 7}).
+     * The colour code of the APM while the colour alert is off, and of an APM at or above the near band.
      */
     public static final int NORMAL_CODE = 7;
     /**
-     * The color code below the threshold.
+     * The colour code below the threshold.
      */
     public static final int LOW_CODE = 6;
     /**
-     * The color code below {@code 110} % of the threshold.
+     * The colour code below {@code 110} % of the threshold.
      */
     public static final int NEAR_CODE = 3;
     /**
@@ -24,20 +24,20 @@ public final class ApmAlert {
      */
     public static final @NotNull String SOUND = "SND_TERRAN_RESCUE";
     /**
-     * The threshold's default ({@code apm_AlertValue}, {@code 0x3c}).
+     * The default threshold ({@code apm_AlertValue}).
      */
     public static final int DEFAULT_THRESHOLD = 60;
 
     /**
-     * The game time the alert arms at by default (reset value).
+     * The game time in milliseconds at which the alert arms unless an early APM in the near band arms it earlier.
      */
     private static final long DEFAULT_ARM_TIME = 90000;
     /**
-     * The delay after the first time the APM reached {@code 110} % of the threshold.
+     * The delay in milliseconds after the first time the APM reached {@code 110} % of the threshold.
      */
     private static final long EARLY_ARM_DELAY = 20000;
     /**
-     * The least game time between two alerts.
+     * The least game time in milliseconds between two alerts.
      */
     private static final long REPEAT_MILLISECONDS = 2000;
     /**
@@ -47,7 +47,7 @@ public final class ApmAlert {
     private static final int PERCENT = 100;
 
     /**
-     * Returns the color code of the shown APM.
+     * Returns the colour code of the shown APM.
      *
      * @param apm       the shown APM
      * @param alertUser whether "Alert when APM falls below" is on ({@code apm_AlertUser})

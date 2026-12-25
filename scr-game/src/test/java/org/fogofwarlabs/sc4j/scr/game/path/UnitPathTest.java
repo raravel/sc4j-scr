@@ -1,13 +1,13 @@
 package org.fogofwarlabs.sc4j.scr.game.path;
 
-import org.fogofwarlabs.sc4j.engine.movement.MovementFlags;
-import org.fogofwarlabs.sc4j.scr.core.LcgRandom;
 import org.fogofwarlabs.sc4j.scr.core.test.ExternalInput;
 import org.fogofwarlabs.sc4j.scr.core.test.RequiresInstallation;
+import org.fogofwarlabs.sc4j.scr.core.test.TestWorkUtils;
 import org.fogofwarlabs.sc4j.scr.data.format.dat.DatSchema;
 import org.fogofwarlabs.sc4j.scr.data.format.dat.DatTable;
 import org.fogofwarlabs.sc4j.scr.data.format.dat.FlingyDat;
 import org.fogofwarlabs.sc4j.scr.game.movement.FlingyMotionUtils;
+import org.fogofwarlabs.sc4j.scr.game.movement.FlingyMovementFlags;
 import org.fogofwarlabs.sc4j.scr.game.movement.ScrFlingyProperties;
 import org.fogofwarlabs.sc4j.scr.game.sprite.Sprite;
 import org.fogofwarlabs.sc4j.scr.game.sprite.SpriteScenario;
@@ -18,6 +18,7 @@ import org.fogofwarlabs.sc4j.scr.game.test.GameTestResources;
 import org.fogofwarlabs.sc4j.scr.game.test.UnitTestUtils;
 import org.fogofwarlabs.sc4j.scr.game.unit.Unit;
 import org.fogofwarlabs.sc4j.scr.game.unit.UnitMemoryScenario;
+import org.fogofwarlabs.sc4j.scr.game.unit.UnitPool;
 import org.jetbrains.annotations.NotNull;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
@@ -78,6 +79,10 @@ final class UnitPathTest {
      */
     private static final int NO_TARGET_KIND = 0;
     private static final int ACCELERATING_TARGET_KIND = 2;
+    /**
+     * The pool slot of the movement target; the pool holds the moving unit in slot {@code 1} and the target.
+     */
+    private static final int TARGET_POOL_INDEX = 2;
     /**
      * The mask of a position WORD and the shift of the vertical WORD in a packed position.
      */
@@ -150,9 +155,10 @@ final class UnitPathTest {
         ByteBuffer records = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN);
         DatSchema schema = createFlingySchema();
         ByteBuffer table = ByteBuffer.allocate(FLINGY_RECORD_SIZE).order(ByteOrder.LITTLE_ENDIAN);
-        Unit unit = UnitTestUtils.createUnit(1);
-        Unit target = UnitTestUtils.createUnit(2);
-        Sprite sprite = SpriteScenario.createSprite(0, 0, 0, 0);
+        UnitPool units = new UnitPool(TARGET_POOL_INDEX);
+        Unit unit = units.getUnit(1);
+        Unit target = units.getUnit(TARGET_POOL_INDEX);
+        Sprite sprite = SpriteScenario.createSprite(SpriteScenario.createBoundPool(units, 1), 0, 0, 0, 0);
 
         target.setSprite(sprite);
 
@@ -166,7 +172,7 @@ final class UnitPathTest {
             UnitMemoryScenario.of(target).writeMemoryByte(TARGET_HEADING_OFFSET, records.getInt());
 
             int targetKind = records.getInt();
-            int targetFlags = targetKind == ACCELERATING_TARGET_KIND ? MovementFlags.ACCELERATING : 0;
+            int targetFlags = targetKind == ACCELERATING_TARGET_KIND ? FlingyMovementFlags.ACCELERATING : 0;
 
             UnitMemoryScenario.of(target).writeMemoryByte(MOVEMENT_FLAGS_OFFSET, targetFlags);
             unit.setMovementTargetUnit(targetKind == NO_TARGET_KIND ? null : target);
@@ -224,13 +230,12 @@ final class UnitPathTest {
 
         ByteBuffer expected = ByteBuffer.wrap(fixture).order(ByteOrder.LITTLE_ENDIAN);
 
-        try (GameData data = GameData.loadFrom(ExternalInput.INSTALLATION.getPath())) {
-            Game game = Game.create(data, new GameMap(1, 1, 0, new int[1]), new LcgRandom(0));
+        try (GameData data = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute())) {
+            Game game = Game.create(data, new GameMap(1, 1, 0, new int[1]), 0);
 
             for (int caseIndex = 0; caseIndex < MOVEMENT_GUARD_CASE_COUNT; caseIndex++) {
-                Unit unit = UnitTestUtils.createUnit(1);
+                Unit unit = SpriteScenario.createUnitWithSprite(1, 0, expected.getInt(), expected.getInt(), 0);
 
-                unit.setSprite(SpriteScenario.createSprite(0, expected.getInt(), expected.getInt(), 0));
                 UnitMemoryScenario.of(unit).writeMemoryWord(MOVEMENT_DESTINATION_OFFSET, expected.getInt());
                 UnitMemoryScenario.of(unit).writeMemoryWord(MOVEMENT_DESTINATION_Y_OFFSET, expected.getInt());
                 UnitMemoryScenario.of(unit).writeMemoryByte(MOVEMENT_FLAGS_OFFSET, expected.getInt());

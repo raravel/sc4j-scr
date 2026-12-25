@@ -18,19 +18,20 @@ import org.junit.jupiter.api.Test;
 import java.io.IOException;
 
 /**
- * Covers the native command types of a dispatcher: one type per type byte with a dispatcher case, payload codecs that write back the bytes
- * they read, and the mod command's case, which hands the data to the simulation plugins with the issuing record.
+ * Verifies the command types of {@link NativeCommandTable}: their type bytes, dispatch kinds, payload codecs and the mod command.
  */
 final class NativeCommandTableTest {
     private static final int INSTRUCTION_LIMIT = 1000;
+
     /**
-     * The network ids of a team's leader in record 0 and of its member in record 1, whose commands act for the leader.
+     * The network player IDs of a team's leader in record 0 and of its member in record 1, whose commands act for the leader.
      */
     private static final int LEADER_ISSUER = 7;
     private static final int MEMBER_ISSUER = 8;
     private static final int LEADER_RECORD = 0;
     private static final int MEMBER_RECORD = 1;
     private static final int TEAM = 1;
+
     /**
      * The payload of a mod command: the length byte and two data bytes.
      */
@@ -46,6 +47,7 @@ final class NativeCommandTableTest {
         CommandOutput output = new CommandOutput();
 
         Assertions.assertEquals(0, input.getRemaining(), "the read takes the whole payload");
+
         type.write(command, output);
 
         return output.toByteArray();

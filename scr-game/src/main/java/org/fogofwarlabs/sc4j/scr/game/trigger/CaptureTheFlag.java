@@ -15,7 +15,8 @@ import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
 /**
- * Creates Capture the Flag beacons before the victory-condition triggers are loaded and tracks unrepresented Flag notices.
+ * Creates the Capture the Flag beacons before the victory condition's triggers load. Marks the message line content unknown for the Flag
+ * notices, which it does not write.
  * <p>
  * Players or teams are visited in descending order. Each owner uses its first worker to find a site near its start
  * location, then constructs and completes the race's beacon. Missing workers or sites leave that owner without a beacon;
@@ -43,7 +44,7 @@ public final class CaptureTheFlag {
      */
     private static final int CREATION_TAG_SHIFT = 8;
     /**
-     * The lobby record type of a computer that the team owner test also counts.
+     * The player type {@code 5}, a room slot open to a computer, that the team owner test also counts.
      */
     private static final int LOBBY_COMPUTER = 5;
 
@@ -105,20 +106,24 @@ public final class CaptureTheFlag {
     }
 
     /**
-     * Marks a Flag score notice as unrepresented under the Capture the Flag victory condition.
+     * Marks the message line content unknown for the Flag score notice, which is not written.
+     * <p>
+     * Does nothing outside the Capture the Flag victory condition.
      *
      * @param flagOwner the owner of the scored Flag
-     * @throws UnsupportedOperationException if the game settings are not established
+     * @throws UnsupportedOperationException if the game has no game options
      */
     public void markFlagScoredUnrepresented(int flagOwner) {
         this.markFlagNoticeUnrepresented(flagOwner, SCORED_FLAG_MESSAGE_KEY);
     }
 
     /**
-     * Marks a taken Flag notice as unrepresented under the Capture the Flag victory condition.
+     * Marks the message line content unknown for the taken Flag notice, which is not written.
+     * <p>
+     * Does nothing outside the Capture the Flag victory condition.
      *
      * @param flagOwner the owner of the taken Flag
-     * @throws UnsupportedOperationException if the game settings are not established
+     * @throws UnsupportedOperationException if the game has no game options
      */
     public void markFlagTakenUnrepresented(int flagOwner) {
         this.markFlagNoticeUnrepresented(flagOwner, TAKEN_FLAG_MESSAGE_KEY);
@@ -146,7 +151,7 @@ public final class CaptureTheFlag {
      * @param owner            the beacon owner
      * @param instructionLimit the order and script budget
      * @throws IllegalStateException         if the owner's slot is empty
-     * @throws UnsupportedOperationException if the creation inputs are not established or the unit pool is not initialized
+     * @throws UnsupportedOperationException if the computer placement, the unit accounting or the unit creation context is missing, or the unit pool is not initialized
      */
     private void createFlag(int owner, int instructionLimit) {
         UnitPool pool = this.game.getUnitSystem().requireUnitPool();

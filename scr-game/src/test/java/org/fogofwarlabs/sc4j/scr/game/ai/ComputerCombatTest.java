@@ -5,7 +5,9 @@ import org.fogofwarlabs.sc4j.scr.content.ScrTechIds;
 import org.fogofwarlabs.sc4j.scr.content.ScrUnitIds;
 import org.fogofwarlabs.sc4j.scr.core.test.ExternalInput;
 import org.fogofwarlabs.sc4j.scr.core.test.RequiresInstallation;
+import org.fogofwarlabs.sc4j.scr.core.test.TestWorkUtils;
 import org.fogofwarlabs.sc4j.scr.data.format.dat.DatTable;
+import org.fogofwarlabs.sc4j.scr.game.ability.UnitHangar;
 import org.fogofwarlabs.sc4j.scr.game.player.PlayerTechnology;
 import org.fogofwarlabs.sc4j.scr.game.replay.ReplayRuntime;
 import org.fogofwarlabs.sc4j.scr.game.sprite.Sprite;
@@ -58,6 +60,18 @@ final class ComputerCombatTest {
     private static final int ACQUIRE_POSITION_Y = 2400;
     private static final int LOCKDOWN_TIMER = 130;
 
+    private static final int INTERCEPTOR_BUNKER_POSITION_X = 640;
+    private static final int INTERCEPTOR_BUNKER_POSITION_Y = 640;
+    /**
+     * The distance from the Bunker of the Interceptor, in range of the Marine inside.
+     */
+    private static final int INTERCEPTOR_DISTANCE = 64;
+    /**
+     * The distance from the Bunker of the Carrier, out of range of the Marine inside.
+     */
+    private static final int CARRIER_DISTANCE = 480;
+    private static final int GOLIATH_POSITION_Y = 740;
+
     private static final int ATTACK_MARINE_POSITION_X = 3300;
     private static final int ATTACK_ZEALOT_POSITION_X = 3340;
     private static final int ATTACK_MOVE_DESTINATION_X = 3700;
@@ -77,7 +91,7 @@ final class ComputerCombatTest {
 
     @BeforeAll
     static void startGame() throws IOException {
-        gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath());
+        gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute());
         runtime  = RunningGameScenario.start(gameData);
     }
 
@@ -109,32 +123,32 @@ final class ComputerCombatTest {
             Unit marine = RunningGameScenario.createUnit(game, ScrUnitIds.TERRAN_MARINE, STIM_MARINE_POSITION_X, STIM_MARINE_POSITION_Y, COMPUTER);
             Unit goliath = RunningGameScenario.createUnit(game, ScrUnitIds.TERRAN_GOLIATH, STIM_ATTACKER_POSITION_X, STIM_MARINE_POSITION_Y, HUMAN);
 
-            ComputerUnitRecordScenario.ensureMilitaryRecord(marine);
+            ComputerUnitRecordScenario.ensureMilitaryRecord(game, marine);
             marine.setOrderTargetUnit(goliath);
 
             int hitPoints = marine.getHitPoints();
 
-            game.getInterfaceLink().getSoundEvents().clear();
+            game.getUnitSounds().clear();
 
             Assertions.assertTrue(game.getComputerCombat().useStimPack(marine, RunningGameScenario.INSTRUCTION_LIMIT));
             Assertions.assertEquals(hitPoints - STIM_PACK_HIT_POINT_COST, marine.getHitPoints());
 
-            Assertions.assertEquals(1, game.getInterfaceLink().getSoundEvents().getCount());
-            Assertions.assertTrue(game.getInterfaceLink().getSoundEvents().getSoundId(0) == FIRST_STIM_PACK_SOUND ||
-                                  game.getInterfaceLink().getSoundEvents().getSoundId(0) == SECOND_STIM_PACK_SOUND);
+            Assertions.assertEquals(1, game.getUnitSounds().getCount());
+            Assertions.assertTrue(game.getUnitSounds().getValues(0).getSoundId() == FIRST_STIM_PACK_SOUND ||
+                                  game.getUnitSounds().getValues(0).getSoundId() == SECOND_STIM_PACK_SOUND);
 
             Sprite stimSprite = marine.getSpriteOrNull();
 
             Assertions.assertNotNull(stimSprite);
 
-            Assertions.assertEquals(stimSprite.getX(), game.getInterfaceLink().getSoundEvents().getPositionX(0));
+            Assertions.assertEquals(stimSprite.getX(), game.getUnitSounds().getX(0));
             Assertions.assertEquals(STIMMED_SPEED_INCREASE, marine.getSpeedIncreaseByte());
             Assertions.assertFalse(game.getComputerCombat().useStimPack(marine, RunningGameScenario.INSTRUCTION_LIMIT),
                                    "A stimmed Marine does not stim again.");
 
             Unit weak = RunningGameScenario.createUnit(game, ScrUnitIds.TERRAN_MARINE, STIM_MARINE_POSITION_X, WEAK_MARINE_POSITION_Y, COMPUTER);
 
-            ComputerUnitRecordScenario.ensureMilitaryRecord(weak);
+            ComputerUnitRecordScenario.ensureMilitaryRecord(game, weak);
             weak.setOrderTargetUnit(goliath);
             weak.setHitPoints(WEAK_MARINE_HIT_POINTS);
 
@@ -143,7 +157,7 @@ final class ComputerCombatTest {
 
             Unit zealot = RunningGameScenario.createUnit(game, ScrUnitIds.PROTOSS_ZEALOT, STIM_ZEALOT_POSITION_X, WEAK_MARINE_POSITION_Y, COMPUTER);
 
-            ComputerUnitRecordScenario.ensureMilitaryRecord(zealot);
+            ComputerUnitRecordScenario.ensureMilitaryRecord(game, zealot);
             zealot.setOrderTargetUnit(goliath);
 
             Assertions.assertFalse(game.getComputerCombat().useStimPack(zealot, RunningGameScenario.INSTRUCTION_LIMIT),
@@ -159,7 +173,7 @@ final class ComputerCombatTest {
             Game game = runtime.getGame();
             Unit tank = RunningGameScenario.createUnit(game, ScrUnitIds.TERRAN_SIEGE_TANK_SIEGE_MODE, TANK_POSITION_X, TANK_POSITION_Y, COMPUTER);
 
-            ComputerUnitRecordScenario.ensureMilitaryRecord(tank);
+            ComputerUnitRecordScenario.ensureMilitaryRecord(game, tank);
 
             Unit goliath = RunningGameScenario.createUnit(game, ScrUnitIds.TERRAN_GOLIATH, TANK_POSITION_X, SIEGE_ENEMY_POSITION_Y, HUMAN);
 
@@ -169,7 +183,6 @@ final class ComputerCombatTest {
             goliath.setDetectionFlags(0);
 
             boolean others = false;
-
             UnitPool ownerPool = game.getUnitSystem().getUnitPool();
 
             Assertions.assertNotNull(ownerPool);
@@ -196,7 +209,7 @@ final class ComputerCombatTest {
             Game game = runtime.getGame();
             Unit zealot = RunningGameScenario.createUnit(game, ScrUnitIds.PROTOSS_ZEALOT, PICKUP_ZEALOT_POSITION_X, PICKUP_POSITION_Y, COMPUTER);
 
-            ComputerUnitRecordScenario.ensureMilitaryRecord(zealot);
+            ComputerUnitRecordScenario.ensureMilitaryRecord(game, zealot);
             zealot.setPrimaryOrder(ScrOrderIds.PICKUP4);
 
             int destinationX = zealot.getMovementDestinationX();
@@ -219,13 +232,60 @@ final class ComputerCombatTest {
             Unit zealot = RunningGameScenario.createUnit(game, ScrUnitIds.PROTOSS_ZEALOT, ACQUIRE_ZEALOT_POSITION_X, ACQUIRE_POSITION_Y, COMPUTER);
             Unit worker = RunningGameScenario.createUnit(game, ScrUnitIds.TERRAN_SCV, ACQUIRE_WORKER_POSITION_X, ACQUIRE_POSITION_Y, HUMAN);
 
-            ComputerUnitRecordScenario.ensureMilitaryRecord(zealot);
+            ComputerUnitRecordScenario.ensureMilitaryRecord(game, zealot);
             worker.setLockdownTimer(LOCKDOWN_TIMER);
             zealot.setAutomaticTargetUnit(worker);
 
             Assertions.assertTrue(game.getComputerCombat().acquireTarget(zealot, 0, true, false, RunningGameScenario.INSTRUCTION_LIMIT));
             Assertions.assertSame(worker, zealot.getAutomaticTargetUnit(), "A disabled target skips the attacked-owner test.");
             Assertions.assertSame(worker, zealot.getOrderTargetUnit());
+        });
+    }
+
+    @Test
+    void acquire_target_should_keep_interceptor_whose_carrier_is_out_of_range_of_unit_that_cannot_move() {
+        RunningGameScenario.runInCommandDispatch(runtime, () -> {
+            Assertions.assertNotNull(runtime);
+
+            Game game = runtime.getGame();
+            Unit bunker = RunningGameScenario.createUnit(game,
+                                                         ScrUnitIds.TERRAN_BUNKER,
+                                                         INTERCEPTOR_BUNKER_POSITION_X, INTERCEPTOR_BUNKER_POSITION_Y,
+                                                         COMPUTER);
+            Unit marine = RunningGameScenario.createUnit(game,
+                                                         ScrUnitIds.TERRAN_MARINE,
+                                                         INTERCEPTOR_BUNKER_POSITION_X, INTERCEPTOR_BUNKER_POSITION_Y,
+                                                         COMPUTER);
+            Unit carrier = RunningGameScenario.createUnit(game,
+                                                          ScrUnitIds.PROTOSS_CARRIER,
+                                                          INTERCEPTOR_BUNKER_POSITION_X + CARRIER_DISTANCE, INTERCEPTOR_BUNKER_POSITION_Y,
+                                                          HUMAN);
+            Unit interceptor = RunningGameScenario.createUnit(game,
+                                                              ScrUnitIds.PROTOSS_INTERCEPTOR,
+                                                              INTERCEPTOR_BUNKER_POSITION_X + INTERCEPTOR_DISTANCE, INTERCEPTOR_BUNKER_POSITION_Y,
+                                                              HUMAN);
+            Unit goliath = RunningGameScenario.createUnit(game,
+                                                          ScrUnitIds.TERRAN_GOLIATH,
+                                                          INTERCEPTOR_BUNKER_POSITION_X, GOLIATH_POSITION_Y,
+                                                          COMPUTER);
+
+            interceptor.setHangarParent(carrier);
+            UnitHangar.pushFront(carrier, interceptor, true);
+            interceptor.setHangarOutside(true);
+            game.getUnitVisibility().show(interceptor, game.getUnitSystem().requireUnitCreationContext().isFoliageEnabled());
+            game.getUnitTransport().load(bunker, marine, RunningGameScenario.INSTRUCTION_LIMIT);
+            ComputerUnitRecordScenario.ensureMilitaryRecord(game, marine);
+            marine.setPrimaryOrder(ScrOrderIds.BUNKER_GUARD);
+            marine.setOrderTargetUnit(interceptor);
+
+            Assertions.assertFalse(game.getUnitTargeting().isInWeaponMovementRange(marine, carrier));
+            Assertions.assertTrue(game.getComputerCombat().acquireTarget(marine, 0, true, false, RunningGameScenario.INSTRUCTION_LIMIT));
+            Assertions.assertSame(interceptor,
+                                  marine.getOrderTargetUnit(),
+                                  "A Marine in a Bunker keeps the Interceptor of a Carrier out of its range.");
+            Assertions.assertSame(carrier,
+                                  game.getComputerCombat().resolveCarrier(goliath, interceptor),
+                                  "An Interceptor stands for its Carrier to a unit that can move.");
         });
     }
 

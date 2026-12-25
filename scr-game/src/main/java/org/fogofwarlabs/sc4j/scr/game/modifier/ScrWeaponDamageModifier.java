@@ -1,7 +1,8 @@
 package org.fogofwarlabs.sc4j.scr.game.modifier;
 
 import org.fogofwarlabs.sc4j.base.exception.Exceptions;
-import org.fogofwarlabs.sc4j.engine.content.modifier.Stat;
+import org.fogofwarlabs.sc4j.engine.content.type.Stat;
+import org.fogofwarlabs.sc4j.engine.content.type.TypeRegistry;
 import org.fogofwarlabs.sc4j.scr.data.type.ScrWeaponTypeView;
 import org.fogofwarlabs.sc4j.scr.game.player.PlayerUpgrades;
 import org.fogofwarlabs.sc4j.scr.game.state.Game;
@@ -27,9 +28,9 @@ public final class ScrWeaponDamageModifier extends ScrStatModifier {
     /**
      * Applies this modifier to a value, on the native values.
      *
-     * @param player          the player slot index of the attacking player
-     * @param unitTypeIndex   unused, {@link org.fogofwarlabs.sc4j.engine.content.type.ContentType#NO_INDEX}
-     * @param weaponTypeIndex the index of the weapon type, its weapons.dat entry
+     * @param player          the player DWORD of the owner, its slot index or any value EUD wrote
+     * @param unitTypeIndex   unused, the units.dat entry of the unit type or {@link TypeRegistry#NO_INDEX}
+     * @param weaponTypeIndex the weapons.dat entry of the weapon
      * @param value           the damage amount of the weapon type
      * @return the damage with the upgrade bonus
      * @throws NullPointerException          if the world was built without game data

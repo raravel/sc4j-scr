@@ -79,7 +79,7 @@ public final class MapUnitLoader {
     private static final int KEPT_CRITTER_BIT = 1;
 
     /**
-     * Retains a constructor request and its actual allocation and random call outcome.
+     * Holds the outcome of one {@code UNIT} record that requests creation: the requested unit, the created pool slot and the random calls around it.
      */
     public static final class Creation {
         private final int unitType;
@@ -117,28 +117,28 @@ public final class MapUnitLoader {
         }
 
         /**
-         * @return the allocated unit pool index, or {@code 0} for a rejected request
+         * @return the unit pool slot of the created unit, or {@code 0} if no unit was created
          */
         public int getPoolIndex() {
             return this.poolIndex;
         }
 
         /**
-         * @return the generation at construction, or {@code 0} for a rejected request
+         * @return the generation of the created unit's pool slot, or {@code 0} if no unit was created
          */
         public int getGeneration() {
             return this.generation;
         }
 
         /**
-         * @return the game random call count before construction
+         * @return the game random call count before the unit was created
          */
         public int getRandomCallsBefore() {
             return this.randomCallsBefore;
         }
 
         /**
-         * @return the game random call count after construction and properties
+         * @return the game random call count after the unit was created and the record's properties applied
          */
         public int getRandomCallsAfter() {
             return this.randomCallsAfter;
@@ -146,7 +146,7 @@ public final class MapUnitLoader {
     }
 
     /**
-     * Retains a node of the {@code UNIT} link lists: the record serial, its related serial and the created unit.
+     * Holds a node of the {@code UNIT} link lists: the record serial, its related serial and the created unit.
      */
     private static final class SerialLink {
         private final int serial;
@@ -173,27 +173,28 @@ public final class MapUnitLoader {
     }
 
     /**
-     * Executes one {@code UNIT} occurrence, preserving its independent zeroed start-location buffer.
+     * Loads the records of one {@code UNIT} section in record order, then connects the Nydus Canals and the add-ons of the section.
      * <p>
-     * The caller supplies established creation flags, camera state and normal player records. The supplied start-position buffer is replaced only
-     * after the Nydus and add-on link passes return.
+     * The start locations of the section replace the given start positions after the Nydus Canals and add-ons are connected; a playable slot
+     * without a start location gets {@code 0}. The local player's start location, or with a replay camera the first start location while the
+     * horizontal camera coordinate is unset, sets the camera position so that the start location is in the middle of the viewport. After the
+     * records, the sprite visibility of the units is updated and a building power refresh is requested.
      *
      * @param creation               the unit creation inputs
-     * @param game                   the initialized game state
-     * @param section                the original section descriptor
-     * @param records                the decoded records belonging only to this occurrence
-     * @param settings               the established game settings
-     * @param startPositions         the sixteen WORD outputs replaced by this occurrence
-     * @param cameraPosition         the retained two WORD camera coordinates
-     * @param viewportWidth          the viewport width
-     * @param viewportHeight         the viewport height
-     * @param replayCamera           whether start locations use the first unset camera coordinate
-     * @param restrictPreplacedUnits the preplaced-unit filter BYTE
-     * @param expansionEnabled       the expansion mode
-     * @param instructionLimit       the iscript execution bound
-     * @return the constructor outcomes in record order
-     * @throws IllegalArgumentException      if the section is not a complete {@code UNIT} section, the records are not the complete records of the
-     *                                       section or the coordinate arrays have another size
+     * @param game                   the initialized game
+     * @param section                the {@code UNIT} section
+     * @param records                the decoded records of this section only
+     * @param settings               the game settings
+     * @param startPositions         the start positions, a horizontal and a vertical WORD per playable slot, replaced by those of the section
+     * @param cameraPosition         the camera position in tiles, a horizontal and a vertical WORD
+     * @param viewportWidth          the viewport width in pixels
+     * @param viewportHeight         the viewport height in pixels
+     * @param replayCamera           whether the first start location sets an unset camera instead of the local player's start location
+     * @param restrictPreplacedUnits whether the preplaced units are restricted to neutral resources and critters
+     * @param expansionEnabled       whether the expansion is enabled
+     * @param instructionLimit       the instruction limit of each animation program run
+     * @return the outcome of every record that requests creation, in record order; the list cannot be modified
+     * @throws IllegalArgumentException      if the section is not a complete {@code UNIT} section, the records are not the complete records of the section or the position arrays have another size
      * @throws NullPointerException          if the world was built without game data
      * @throws UnsupportedOperationException if a unit owner has no player record
      * @throws IllegalStateException         if the unit pool is missing
@@ -308,10 +309,10 @@ public final class MapUnitLoader {
      * neutral player, a restricted preplacement keeps only neutral resources and critters, and the melee units of a map-settings owner need the
      * neutral group flag.
      *
-     * @param game                   the game state with decoded player records
+     * @param game                   the game, with decoded player records
      * @param record                 the {@code UNIT} record
      * @param settings               the game settings
-     * @param restrictPreplacedUnits the preplaced-unit filter BYTE
+     * @param restrictPreplacedUnits whether the preplaced units are restricted to neutral resources and critters
      * @return {@code true} if the record requests creation, {@code false} otherwise
      * @throws NullPointerException          if the world was built without game data
      * @throws UnsupportedOperationException if a playable owner has no player record
@@ -346,7 +347,7 @@ public final class MapUnitLoader {
             return false;
         }
 
-        // The group-flag byte is read only for map-settings owners with melee units.
+        // The group-flag BYTE is read only for map-settings owners with melee units.
         if (!settings.usesMapSettings() || !settings.createsMeleeUnitsForPlayer(owner)) {
             return true;
         }
@@ -382,9 +383,9 @@ public final class MapUnitLoader {
      * Connects the add-on pairs after the {@code UNIT} loop. Pairs are found as for Nydus Canals; an add-on connects to the other building when
      * {@link UnitAddons#canAttach(int, int)} accepts their types.
      *
-     * @param game             the game state
+     * @param game             the game
      * @param links            the add-on link list, emptied
-     * @param instructionLimit the iscript execution bound
+     * @param instructionLimit the instruction limit of each animation program run
      * @throws NullPointerException if the world was built without game data
      */
     private static void linkAddons(@NotNull Game game, @NotNull LinkedList<SerialLink> links, int instructionLimit) {

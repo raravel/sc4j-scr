@@ -10,7 +10,7 @@ import org.jetbrains.annotations.NotNull;
  */
 public final class ObserverConsoleUtils {
     /**
-     * The right margin {@code M}.
+     * The right margin of the replay control frame.
      */
     public static final int MARGIN = 30;
     /**
@@ -39,23 +39,23 @@ public final class ObserverConsoleUtils {
     public static final @NotNull String SQUARE_FULL = "game/observer/UIObserverSquareFull.DDS";
 
     /**
-     * The widest page of the observer page's smallest media block ({@code @media (max-width: 640px)}).
+     * The widest page width that uses {@link #SMALL_PAGE_SCALE}.
      */
     private static final float SMALL_PAGE_WIDTH = 640;
     /**
-     * The narrowest page of its largest media block ({@code @media (min-width: 2560px)}).
+     * The narrowest page width that uses {@link #LARGE_PAGE_SCALE}.
      */
     private static final float LARGE_PAGE_WIDTH = 2560;
     /**
-     * The CSS scale of the smallest block.
+     * The scale of the narrowest pages.
      */
     private static final float SMALL_PAGE_SCALE = 1;
     /**
-     * The CSS scale of the middle block, which doubles every size.
+     * The scale of the middle page widths, which doubles every size.
      */
     private static final float MIDDLE_PAGE_SCALE = 2;
     /**
-     * The CSS scale of the largest block, which quadruples every size.
+     * The scale of the widest pages, which quadruples every size.
      */
     private static final float LARGE_PAGE_SCALE = 4;
 
@@ -95,10 +95,10 @@ public final class ObserverConsoleUtils {
      * Creates a {@link ConsoleLayout} instance with observer dialog positions.
      *
      * @param replay            the replay console layout ({@code statbtnn})
-     * @param width             the interface width {@code W}
-     * @param squareRightHeight {@code h(SquareRight)}, the frame with the timer band, whether or not the game time is shown
-     * @param squareFullWidth   {@code w(SquareFull)}
-     * @param squareFullHeight  {@code h(SquareFull)}
+     * @param width             the interface width
+     * @param squareRightHeight the height of {@link #SQUARE_RIGHT}, the frame with the timer band, whether or not the game time is shown
+     * @param squareFullWidth   the width of {@link #SQUARE_FULL}
+     * @param squareFullHeight  the height of {@link #SQUARE_FULL}
      * @return the created {@link ConsoleLayout} instance
      */
     public static @NotNull ConsoleLayout createLayout(@NotNull ConsoleLayout replay,
@@ -111,7 +111,7 @@ public final class ObserverConsoleUtils {
         DialogLayout buttons = replay.getCommandButtons();
         float buttonsX = width + BUTTONS_RIGHT_OFFSET - MARGIN - squareFullWidth - buttons.getX();
         float buttonsY = height + BUTTONS_BOTTOM_OFFSET - squareFullHeight - buttons.getY();
-        // The stored dialog height is (bottom - top), one less than the rect height (inclusive rects, uncertain for dialogs).
+        // The stored dialog height is (bottom - top), one less than the rect height (inclusive rects).
         float panelX = width / 2 - PANEL_CENTER_OFFSET - panel.getX();
         float panelY = height - PANEL_BOTTOM_MARGIN - (panel.getHeight() - 1) - panel.getY();
         float minimapX = -minimap.getX();

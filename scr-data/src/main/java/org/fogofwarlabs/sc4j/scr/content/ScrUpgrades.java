@@ -1,7 +1,7 @@
 package org.fogofwarlabs.sc4j.scr.content;
 
 import org.fogofwarlabs.sc4j.base.exception.Exceptions;
-import org.fogofwarlabs.sc4j.engine.content.type.ContentType;
+import org.fogofwarlabs.sc4j.engine.content.type.TypeRegistry;
 import org.fogofwarlabs.sc4j.engine.content.type.UpgradeType;
 import org.jetbrains.annotations.NotNull;
 
@@ -17,11 +17,12 @@ public final class ScrUpgrades {
      */
     public static final int COUNT = 61;
     /**
-     * The upgrades.dat entry that names no upgrade type, stored as {@link ContentType#NO_INDEX} in the engine tables.
+     * The upgrades.dat entry that names no upgrade type, stored as {@link TypeRegistry#NO_INDEX} in the engine reference columns.
      */
     public static final int NATIVE_NONE = 61;
 
     private static final @NotNull UpgradeType @NotNull [] TYPES = new UpgradeType[COUNT];
+    private static final @NotNull String @NotNull [] NAMES = new String[COUNT];
 
     /**
      * Terran Infantry Armor (upgrades.dat entry {@code 0}).
@@ -275,7 +276,7 @@ public final class ScrUpgrades {
     }
 
     /**
-     * Returns the identity of a upgrades.dat entry.
+     * Returns the identity of an upgrades.dat entry.
      *
      * @param nativeId the upgrades.dat entry, from {@code 0} to {@code COUNT - 1}
      * @return the identity
@@ -290,16 +291,33 @@ public final class ScrUpgrades {
     }
 
     /**
+     * Returns the identity name of an upgrades.dat entry: the name its content id is made from ({@link ScrContentIds#of}), such as
+     * {@code "Terran Infantry Armor"} of {@code scr:terran-infantry-armor}. It is not the name the interface shows.
+     *
+     * @param nativeId the upgrades.dat entry, from {@code 0} to {@code COUNT - 1}
+     * @return the identity name
+     * @throws IllegalArgumentException if the entry is outside the table
+     */
+    public static @NotNull String getIdentityName(int nativeId) {
+        if (nativeId < 0 || nativeId >= COUNT) {
+            throw Exceptions.newIllegalArgumentException("Invalid upgrades.dat entry: {0}", nativeId);
+        }
+
+        return NAMES[nativeId];
+    }
+
+    /**
      * @return every identity in upgrades.dat order, as the mod registers them
      */
     public static @NotNull List<@NotNull UpgradeType> getTypes() {
         return TYPE_LIST;
     }
 
-    private static @NotNull UpgradeType create(int nativeId, @NotNull String debugName) {
-        UpgradeType type = new UpgradeType(debugName);
+    private static @NotNull UpgradeType create(int nativeId, @NotNull String identityName) {
+        UpgradeType type = new UpgradeType(ScrContentIds.of(identityName));
 
         TYPES[nativeId] = type;
+        NAMES[nativeId] = identityName;
 
         return type;
     }

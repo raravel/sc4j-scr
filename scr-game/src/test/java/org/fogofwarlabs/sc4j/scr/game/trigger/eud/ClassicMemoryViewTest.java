@@ -14,8 +14,8 @@ import java.util.Arrays;
 import java.util.List;
 
 /**
- * Checks that the read-only memory view hears the DWORD writes of its observed ranges, write-ignored regions included, without changing what the
- * address space stores or reads, and that its byte reads give what the DWORD reads give and stop where no region serves the address.
+ * Verifies that {@link ClassicMemoryView} observers hear DWORD writes without changing the stored bytes and that its byte reads match the DWORD
+ * reads.
  */
 final class ClassicMemoryViewTest {
     /**
@@ -51,6 +51,7 @@ final class ClassicMemoryViewTest {
     private static int getDeathsOperand(int address) {
         return (address - ClassicAddressSpace.DEATH_TABLE_ADDRESS) / Integer.BYTES;
     }
+
 
     @Test
     void observers_hear_writes_of_their_ranges_and_leave_the_stored_bytes_unchanged() {

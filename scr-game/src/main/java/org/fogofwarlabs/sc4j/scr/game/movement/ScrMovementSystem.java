@@ -1,6 +1,9 @@
 package org.fogofwarlabs.sc4j.scr.game.movement;
 
 import org.fogofwarlabs.sc4j.base.exception.Exceptions;
+import org.fogofwarlabs.sc4j.engine.movement.Direction;
+import org.fogofwarlabs.sc4j.engine.movement.DirectionResolution;
+import org.fogofwarlabs.sc4j.engine.movement.MotionState;
 import org.fogofwarlabs.sc4j.engine.movement.MovementSystem;
 import org.fogofwarlabs.sc4j.scr.game.state.Game;
 import org.fogofwarlabs.sc4j.scr.game.unit.Unit;
@@ -14,9 +17,16 @@ import org.jetbrains.annotations.Nullable;
  * ({@link UnitTargetMovement#isAtMovementTarget}) and the speed recalculation ({@link UnitSpeed#recalculate}). The view holds no state and is
  * no state hash contributor.
  * <p>
- * The motion step of a frame is {@link UnitMovement#update}, which the SC:R unit phase runs with its movement context.
+ * The motion step of a frame is {@link UnitMovement#update}, which the SC:R unit phase runs with its movement context; this system is no tick
+ * phase of its own. The motion of the SC:R units is their native flingy state ({@link FlingyEntity}), not the engine motion state columns
+ * ({@link #getMotionState} is {@code null}). Directions have {@link FlingyMotionUtils#DIRECTION_FULL_TURN} steps.
  */
 public final class ScrMovementSystem implements MovementSystem {
+    /**
+     * The direction resolution of the SC:R units: {@link FlingyMotionUtils#DIRECTION_FULL_TURN} steps, clockwise from up.
+     */
+    private static final @NotNull DirectionResolution DIRECTIONS = new DirectionResolution(FlingyMotionUtils.DIRECTION_FULL_TURN);
+
     private @Nullable Game game;
 
     /**
@@ -28,21 +38,48 @@ public final class ScrMovementSystem implements MovementSystem {
 
     /**
      * Resolves what this system uses from the game. Called once, after every system exists.
-     * <p>
-     * Binds the SC:R game system of the game.
      *
      * @param game the game
      */
     @Override
     public void attach(org.fogofwarlabs.sc4j.engine.game.@NotNull Game game) {
-        this.game = game.getModSystem(Game.SYSTEM_KEY);
+        this.game = game.getSystem(Game.SYSTEM_KEY);
     }
+
+    /**
+     * @return the motion state of the units, with this system's direction resolution, or {@code null} if the system keeps its own motion model
+     * @implSpec Returns {@code null}: the SC:R units keep their native flingy state.
+     */
+    @Override
+    public @Nullable MotionState getMotionState() {
+        return null;
+    }
+
+
+    /**
+     * Puts a unit at a position without a motion step: its position, its place in the spatial index and its exact position in the motion state
+     * change together. The destination, the speed and the heading stay.
+     * <p>
+     * The position is clamped to the map, and the destination of a unit that is not dying becomes the position.
+     *
+     * @param unit the unit in the game
+     * @param x    the x coordinate in world units
+     * @param y    the y coordinate in world units
+     * @throws IllegalArgumentException      if the unit is not an SC:R unit
+     * @throws UnsupportedOperationException if the unit has no sprite storage
+     * @throws IllegalStateException         if the system is not attached
+     * @throws NullPointerException          if the world was built without game data
+     */
+    @Override
+    public void place(org.fogofwarlabs.sc4j.engine.entity.@NotNull Unit unit, int x, int y) {
+        this.requireGame().getUnitPositioning().move(Unit.of(unit), x, y);
+    }
+
 
     /**
      * Sets the point a unit moves to; the motion starts in its next update.
      * <p>
-     * The SC:R destination is {@link UnitPositioning#setMovementDestination}: clamped to the map, the path invalidated, unless the unit already
-     * heads there or the computer controller picks it up by transport.
+     * The destination is clamped to the map.
      *
      * @param unit the unit
      * @param x    the x coordinate of the destination
@@ -59,8 +96,6 @@ public final class ScrMovementSystem implements MovementSystem {
 
     /**
      * Makes a unit follow another unit: the destination follows the target's position in each update.
-     * <p>
-     * The SC:R follow is {@link UnitTargetMovement#moveToTarget}.
      *
      * @param unit       the unit
      * @param targetUnit the unit to follow
@@ -77,7 +112,7 @@ public final class ScrMovementSystem implements MovementSystem {
     /**
      * Stops a unit where it is: the destination becomes its position and its speed becomes {@code 0}.
      * <p>
-     * The SC:R stop is {@link UnitPointMovement#stop}: the unit brakes at its fixed-point braking destination, clamped to the map.
+     * The unit brakes to a stop: its destination becomes its braking point, clamped to the map.
      *
      * @param unit the unit
      * @throws IllegalArgumentException if the unit is not an SC:R unit
@@ -90,31 +125,21 @@ public final class ScrMovementSystem implements MovementSystem {
     }
 
     /**
-     * @return the number of direction steps of a full turn of the directions and headings of this system's units, clockwise from up
-     */
-    @Override
-    public int getDirectionCount() {
-        return FlingyMotionUtils.DIRECTION_FULL_TURN;
-    }
-
-    /**
      * Turns a unit towards a direction without moving it.
      * <p>
-     * The direction becomes the target heading of the SC:R unit, truncated to a BYTE; its movement turns it at its turn rate.
+     * The direction becomes the target heading of the unit, which turns at its turn rate.
      *
      * @param unit      the unit
-     * @param direction the direction, {@code 0} up to the direction count less one ({@link #getDirectionCount})
+     * @param direction the direction, of the resolution of the motion state ({@link MotionState#getDirectionResolution()})
      * @throws IllegalArgumentException if the unit is not an SC:R unit
      */
     @Override
-    public void turnTo(org.fogofwarlabs.sc4j.engine.entity.@NotNull Unit unit, int direction) {
-        Unit.of(unit).setTargetHeading(direction);
+    public void turnTo(org.fogofwarlabs.sc4j.engine.entity.@NotNull Unit unit, @NotNull Direction direction) {
+        Unit.of(unit).setTargetHeading(direction.toResolution(DIRECTIONS).getStep());
     }
 
     /**
      * Checks whether a unit stands at its destination.
-     * <p>
-     * The SC:R test is {@link UnitTargetMovement#isAtMovementTarget}: the sprite stands exactly at the movement destination.
      *
      * @param unit the unit
      * @return {@code true} if the unit reached its destination and does not move, {@code false} otherwise
@@ -126,22 +151,20 @@ public final class ScrMovementSystem implements MovementSystem {
     }
 
     /**
-     * Recalculates the speed, acceleration and turn rate of a unit after its type or its stat modifiers changed. A
-     * movement whose speed comes from the unit's walking animation runs that program to measure it.
-     * <p>
-     * The SC:R recalculation is {@link UnitSpeed#recalculate}: an iscript-controlled unit runs its Walking script, any other unit takes the
-     * {@code flingy.dat} values with its speed modifiers.
+     * Recalculates the speed, acceleration and turn rate of a unit after its type or its stat modifiers changed. A movement whose speed comes
+     * from the unit's walking animation runs that program to measure it.
      *
-     * @param unit             the unit
-     * @param instructionLimit the instruction limit of each animation program run the recalculation starts
+     * @param unit the unit
      * @throws IllegalArgumentException      if the unit is not an SC:R unit
      * @throws IllegalStateException         if the system is not attached
      * @throws UnsupportedOperationException if a flingy-controlled unit has no initialized execution scope
      * @throws NullPointerException          if the world was built without game data
      */
     @Override
-    public void recalculateSpeed(org.fogofwarlabs.sc4j.engine.entity.@NotNull Unit unit, int instructionLimit) {
-        this.requireGame().getUnitSpeed().recalculate(Unit.of(unit), instructionLimit);
+    public void recalculateSpeed(org.fogofwarlabs.sc4j.engine.entity.@NotNull Unit unit) {
+        Game attached = this.requireGame();
+
+        attached.getUnitSpeed().recalculate(Unit.of(unit), attached.requireFrame().getInstructionLimit());
     }
 
     private @NotNull Game requireGame() {

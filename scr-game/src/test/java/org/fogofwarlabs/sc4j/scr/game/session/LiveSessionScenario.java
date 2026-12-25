@@ -16,8 +16,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Plays the live sessions of the session tests: reads the installed melee map they play, and runs one-player sessions over a loopback network whose
- * sent turns come back as the local player's own.
+ * Reads the installed melee map of the session tests and runs one-player live sessions over a loopback network.
  */
 final class LiveSessionScenario {
     /**
@@ -25,7 +24,7 @@ final class LiveSessionScenario {
      */
     private static final @NotNull String MAP_NAME = "(2)Bottleneck.scm";
     /**
-     * The scenario file of a map archive.
+     * The path of the scenario inside a map file.
      */
     private static final @NotNull String SCENARIO_FILE = "staredit\\scenario.chk";
 
@@ -56,7 +55,7 @@ final class LiveSessionScenario {
 
 
         /**
-         * Sends the local player's next turn.
+         * Sends the local participant's next turn. The transport copies the bytes; the caller may reuse the array.
          *
          * @param turn the turn bytes
          */
@@ -66,7 +65,7 @@ final class LiveSessionScenario {
         }
 
         /**
-         * Takes the next turn of every participant once all of them arrived.
+         * Takes the next turn of every participant once all of them arrived. The list and its turns stay valid until the next receive.
          * <p>
          * This fixture takes the oldest local turn not yet received.
          *
@@ -105,22 +104,21 @@ final class LiveSessionScenario {
      */
     static int runIterations(@NotNull LiveGame game, @NotNull ReplayRuntime live, int first, int iterations) {
         for (int iteration = first; iteration < first + iterations; iteration++) {
-            exchangeTurnAndStep(game, live, iteration);
+            exchangeTurnAndStep(game, live);
         }
 
         return first + iterations;
     }
 
     /**
-     * Exchanges a turn before stepping the runtime at the fixture host clock.
+     * Exchanges a turn before stepping the runtime.
      *
-     * @param game      the live command-stream session
-     * @param live      the shared game runtime
-     * @param iteration the host iteration
+     * @param game the live command-stream session
+     * @param live the shared game runtime
      */
-    static void exchangeTurnAndStep(@NotNull LiveGame game, @NotNull ReplayRuntime live, int iteration) {
+    static void exchangeTurnAndStep(@NotNull LiveGame game, @NotNull ReplayRuntime live) {
         Assertions.assertTrue(game.exchangeTurn(live.getGame().getCurrentFrame()));
-        Assertions.assertTrue(live.step(GameSpeed.FASTEST_DURATION, iteration * GameSpeed.FASTEST_DURATION));
+        Assertions.assertTrue(live.step(GameSpeed.FASTEST_DURATION));
     }
 
 

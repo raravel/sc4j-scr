@@ -1,7 +1,8 @@
 package org.fogofwarlabs.sc4j.scr.game.modifier;
 
 import org.fogofwarlabs.sc4j.base.exception.Exceptions;
-import org.fogofwarlabs.sc4j.engine.content.modifier.Stat;
+import org.fogofwarlabs.sc4j.engine.content.type.Stat;
+import org.fogofwarlabs.sc4j.engine.content.type.TypeRegistry;
 import org.fogofwarlabs.sc4j.scr.content.ScrUnitIds;
 import org.fogofwarlabs.sc4j.scr.content.ScrUpgradeIds;
 import org.fogofwarlabs.sc4j.scr.game.player.PlayerUpgrades;
@@ -41,9 +42,9 @@ public final class ScrTargetAcquisitionRangeModifier extends ScrStatModifier {
     /**
      * Applies this modifier to a value, on the native values.
      *
-     * @param player          the player slot index of the owner
-     * @param unitTypeIndex   the index of the unit type, its units.dat entry
-     * @param weaponTypeIndex unused, {@link org.fogofwarlabs.sc4j.engine.content.type.ContentType#NO_INDEX}
+     * @param player          the player DWORD of the owner, its slot index or any value EUD wrote
+     * @param unitTypeIndex   the units.dat entry of the unit type
+     * @param weaponTypeIndex unused, {@link TypeRegistry#NO_INDEX}
      * @param value           the target acquisition range of the unit type, in tiles
      * @return the range with the upgrade bonus
      * @throws UnsupportedOperationException if a range upgrade applies and the player upgrade levels are missing

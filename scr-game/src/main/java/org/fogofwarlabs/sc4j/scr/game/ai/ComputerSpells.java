@@ -1,17 +1,14 @@
 package org.fogofwarlabs.sc4j.scr.game.ai;
 
 import org.fogofwarlabs.sc4j.base.exception.Exceptions;
-import org.fogofwarlabs.sc4j.engine.movement.MovementFlags;
-import org.fogofwarlabs.sc4j.scr.content.ScrOrderIds;
-import org.fogofwarlabs.sc4j.scr.content.ScrTechIds;
-import org.fogofwarlabs.sc4j.scr.content.ScrUnitIds;
-import org.fogofwarlabs.sc4j.scr.content.ScrWeaponIds;
+import org.fogofwarlabs.sc4j.scr.content.*;
 import org.fogofwarlabs.sc4j.scr.data.type.ScrUnitTypeView;
 import org.fogofwarlabs.sc4j.scr.data.type.ScrWeaponTypeView;
 import org.fogofwarlabs.sc4j.scr.data.type.constant.UnitTypeFlags;
 import org.fogofwarlabs.sc4j.scr.data.type.constant.WeaponBehaviors;
 import org.fogofwarlabs.sc4j.scr.data.type.constant.WeaponTargetFlags;
 import org.fogofwarlabs.sc4j.scr.game.combat.UnitTargeting;
+import org.fogofwarlabs.sc4j.scr.game.movement.FlingyMovementFlags;
 import org.fogofwarlabs.sc4j.scr.game.order.UnitOrderEligibility;
 import org.fogofwarlabs.sc4j.scr.game.player.PlayerTable;
 import org.fogofwarlabs.sc4j.scr.game.sprite.Sprite;
@@ -197,11 +194,13 @@ public final class ComputerSpells {
         return switch (ScrUnitIds.requireValid(game.requireGameData().getBaseType(unit.getUnitId()))) {
             case ScrUnitIds.TERRAN_GHOST -> spells.castGhost();
             case ScrUnitIds.TERRAN_SCIENCE_VESSEL -> spells.castScienceVessel();
-            case ScrUnitIds.TERRAN_BATTLECRUISER -> spells.attempt(ScrOrderIds.FIRE_YAMATO_GUN, ScrTechIds.YAMATO_GUN, spells::findYamatoTarget, true) == CAST;
+            case ScrUnitIds.TERRAN_BATTLECRUISER -> spells.attempt(ScrOrderIds.FIRE_YAMATO_GUN, ScrTechIds.YAMATO_GUN,
+                                                                   spells::findYamatoTarget, true) == CAST;
             case ScrUnitIds.TERRAN_MEDIC -> spells.castMedic();
             case ScrUnitIds.ZERG_QUEEN -> spells.castQueen();
             case ScrUnitIds.ZERG_DEFILER -> spells.castDefiler();
-            case ScrUnitIds.PROTOSS_CORSAIR -> spells.attempt(ScrOrderIds.CAST_DISRUPTION_WEB, ScrTechIds.DISRUPTION_WEB, spells::findDisruptionWebTarget, true) == CAST;
+            case ScrUnitIds.PROTOSS_CORSAIR -> spells.attempt(ScrOrderIds.CAST_DISRUPTION_WEB, ScrTechIds.DISRUPTION_WEB,
+                                                              spells::findDisruptionWebTarget, true) == CAST;
             case ScrUnitIds.PROTOSS_DARK_ARCHON -> spells.castDarkArchon();
             case ScrUnitIds.PROTOSS_HIGH_TEMPLAR -> spells.castHighTemplar();
             case ScrUnitIds.PROTOSS_ARBITER -> spells.castArbiter();
@@ -308,6 +307,7 @@ public final class ComputerSpells {
 
     private final @NotNull ComputerPlayerPhase phase;
     private final @NotNull Game game;
+
     private final @NotNull Unit caster;
     private final boolean forced;
 
@@ -320,8 +320,9 @@ public final class ComputerSpells {
     private int splashWeapon;
 
     private ComputerSpells(@NotNull ComputerPlayerPhase phase, @NotNull Game game, @NotNull Unit caster, boolean forced) {
-        this.phase  = phase;
-        this.game   = game;
+        this.phase = phase;
+        this.game  = game;
+
         this.caster = caster;
         this.forced = forced;
 
@@ -343,7 +344,7 @@ public final class ComputerSpells {
     }
 
     /**
-     * Returns whether the primary order already is the spell order with this target, the stop after every search.
+     * Returns whether the primary order already is the spell order with this target.
      */
     private boolean isRepeated(int order, @Nullable Unit target) {
         return this.caster.getPrimaryOrder() == order && this.caster.getOrderTargetUnit() == target;
@@ -360,7 +361,7 @@ public final class ComputerSpells {
         }
 
         if (this.caster.getPrimaryOrder() != order) {
-            this.issueTargetOrder(order, target);
+            this.assignTargetOrder(order, target);
             target.setSpellTargetFlags(target.getSpellTargetFlags() | bit);
         }
 
@@ -368,20 +369,16 @@ public final class ComputerSpells {
     }
 
     /**
-     * Issues the interrupting order with the unit target and no target type.
+     * Gives the caster the interrupting order with the unit target and no target type.
      *
      * @throws IllegalStateException if the target has no sprite
      */
-    private void issueTargetOrder(int order, @NotNull Unit target) {
+    private void assignTargetOrder(int order, @NotNull Unit target) {
         Sprite sprite = target.requireSprite();
 
-        this.game.getOrders().issue(this.caster,
-                                    order,
-                                    target,
-                                    sprite.getX(), sprite.getY(),
-                                    ScrUnitIds.NONE,
-                                    false,
-                                    this.phase.getInstructionLimit());
+        this.game.getComputerOrders().assignOrder(this.caster, ScrOrders.get(order),
+                                                  target, sprite.getX(), sprite.getY(),
+                                                  this.phase.getInstructionLimit());
     }
 
     /**
@@ -404,7 +401,6 @@ public final class ComputerSpells {
         return this.campaign ? LONG_RADIUS : SHORT_RADIUS;
     }
 
-    // Acceptance tests
 
     /**
      * Returns whether the target is a visible, detected enemy that is not an Interceptor, Spider Mine or Scarab and not
@@ -456,8 +452,6 @@ public final class ComputerSpells {
         return sum > NUKE_SUM_LIMIT;
     }
 
-    // Splash sums
-
     /**
      * Returns whether a splash is worthwhile, the tail of the splash tests: the enemy sum within {@code 96} pixels of the target
      * must exceed {@code 249} unless the forced flag is set, and twice the allied sum must stay below it.
@@ -500,8 +494,6 @@ public final class ComputerSpells {
 
         return Integer.compareUnsigned(own * OWN_STRENGTH_FACTOR, enemy) < 0;
     }
-
-    // Unit helpers
 
     /**
      * Returns whether the target's order target is owned by a playable player and is not an enemy.
@@ -555,8 +547,6 @@ public final class ComputerSpells {
         return this.units.hasEntry(type) && (this.units.getFlags(type) & UnitTypeFlags.ORGANIC) != 0;
     }
 
-
-    // Caster branches
 
     /**
      * Casts Lockdown, then a nuclear strike through a ready Nuclear Silo when the owner's nuke rate allows one.
@@ -621,7 +611,7 @@ public final class ComputerSpells {
     }
 
     /**
-     * Casts Restoration (the owner's tracked Medic also searches the whole map for a parasited or maelstromed unit),
+     * Casts Restoration (the owner's tracked Medic, when not forced, also searches the whole map for a parasited or maelstromed unit),
      * then Optical Flare at full energy.
      */
     private boolean castMedic() {
@@ -645,7 +635,7 @@ public final class ComputerSpells {
                         return true;
                     }
 
-                    this.issueTargetOrder(ScrOrderIds.CAST_RESTORATION, patient);
+                    this.assignTargetOrder(ScrOrderIds.CAST_RESTORATION, patient);
                     patient.setSpellTargetFlags(patient.getSpellTargetFlags() | SPELL_TARGET_BIT);
 
                     return true;
@@ -799,7 +789,6 @@ public final class ComputerSpells {
         return this.attempt(ScrOrderIds.CAST_RECALL, ScrTechIds.RECALL, this::findRecallTarget, true) == CAST;
     }
 
-    // Common steps
 
     /**
      * Runs one spell attempt: {@link #canCast}, the search, the repeated-order stop and {@link #issueSpell}.
@@ -825,7 +814,6 @@ public final class ComputerSpells {
         return last ? STOP : NEXT;
     }
 
-    // Searches
 
     private @Nullable Unit findLockdownTarget() {
         return this.game.getComputerResources().findAround(this.caster, this.getCampaignRadius(), this::acceptLockdown);
@@ -979,7 +967,7 @@ public final class ComputerSpells {
         int type = this.game.requireGameData().getBaseType(target);
 
         if ((type == ScrUnitIds.PROTOSS_SHUTTLE || type == ScrUnitIds.TERRAN_DROPSHIP) &&
-            (target.getMovementFlags() & MovementFlags.ACCELERATING) != 0 &&
+            (target.getMovementFlags() & FlingyMovementFlags.ACCELERATING) != 0 &&
             this.game.getUnitTransport().hasLoadedUnits(target)) {
             return true;
         }
@@ -1060,7 +1048,7 @@ public final class ComputerSpells {
             return false;
         }
 
-        if (UnitQueries.getMaximumHitPoints(this.units, target) <= MATRIX_MAXIMUM_HIT_POINTS_LIMIT ||
+        if (this.game.getUnitQueries().getMaximumHitPoints(target) <= MATRIX_MAXIMUM_HIT_POINTS_LIMIT ||
             UnitQueries.getHitPoints(target) >= MATRIX_HIT_POINTS_LIMIT) {
             return false;
         }
@@ -1369,7 +1357,7 @@ public final class ComputerSpells {
         int type = this.game.requireGameData().getBaseType(target);
 
         if (type == ScrUnitIds.ZERG_OVERLORD &&
-            (target.getMovementFlags() & MovementFlags.ACCELERATING) != 0 &&
+            (target.getMovementFlags() & FlingyMovementFlags.ACCELERATING) != 0 &&
             this.game.getUnitTransport().hasLoadedUnits(target)) {
             return true;
         }

@@ -1,5 +1,7 @@
 package org.fogofwarlabs.sc4j.scr.game.player;
 
+import org.fogofwarlabs.sc4j.engine.state.StateHash;
+import org.fogofwarlabs.sc4j.engine.state.StateScope;
 import org.fogofwarlabs.sc4j.scr.content.ScrRaceIds;
 import org.fogofwarlabs.sc4j.scr.content.ScrUnitIds;
 import org.fogofwarlabs.sc4j.scr.data.format.dat.DatTable;
@@ -21,12 +23,11 @@ import java.nio.ByteOrder;
 import java.util.Arrays;
 
 /**
- * Checks that unit accounting updates, initializes and imports the counters of complete game-context counter snapshots, which the tests address by
- * game-context offset because the counter layout is EUD-visible game-context state.
+ * Verifies that unit accounting updates, initializes and imports the counters of complete game-context counter snapshots.
  */
 final class UnitAccountingTest {
     /**
-     * The DWORD count of an original accounting snapshot.
+     * The DWORD count of a captured accounting snapshot.
      */
     private static final int CONTEXT_WORD_COUNT = UnitAccountingAssert.CONTEXT_BYTE_COUNT / Integer.BYTES;
     /**
@@ -119,7 +120,7 @@ final class UnitAccountingTest {
     private static final int BUILD_SCORE_COLUMN_OFFSET = 17824;
 
     /**
-     * The pool index of the accounted unit.
+     * The pool slot of the accounted unit.
      */
     private static final int UNIT_POOL_INDEX = 1;
     /**
@@ -220,6 +221,7 @@ final class UnitAccountingTest {
      * The owner of the accounted units and counters.
      */
     private static final int OWNER = 2;
+
     /**
      * The ordinary supply cap of a player.
      */
@@ -248,6 +250,7 @@ final class UnitAccountingTest {
      * The leader slot of a force without players.
      */
     private static final int NO_FORCE_OWNER = -1;
+
     /**
      * The Supply Required of the accounted unit types.
      */
@@ -310,6 +313,14 @@ final class UnitAccountingTest {
 
     private static int getTypeCountIndex(int tableOffset, int unitType, int player) {
         return getCounterIndex(tableOffset, unitType * PLAYER_SLOTS + player);
+    }
+
+    private static long computeStateHash(@NotNull UnitAccounting accounting, @NotNull StateScope scope) {
+        StateHash hash = new StateHash();
+
+        accounting.contributeStateHash(hash, scope);
+
+        return hash.getValue();
     }
 
 
@@ -415,7 +426,7 @@ final class UnitAccountingTest {
 
     /**
      * Checks the captured queued supply cases, whose {@code units.dat} images and units are written by their {@code units.dat} file and unit record
-     * offsets because the captures hold them in the game's layouts.
+     * offsets.
      */
     @Test
     void matches_native_queued_supply_accounting_cases() throws IOException {
@@ -439,6 +450,7 @@ final class UnitAccountingTest {
 
             bytes.putInt(FLAGS_COLUMN_OFFSET + fixture[CASE_UNIT_TYPE] * Integer.BYTES, fixture[CASE_FLAGS]);
             bytes.putInt(FLAGS_COLUMN_OFFSET + fixture[CASE_QUEUED_TYPE] * Integer.BYTES, fixture[CASE_QUEUED_FLAGS]);
+
             data[GROUP_FLAGS_COLUMN_OFFSET + fixture[CASE_UNIT_TYPE]]       = (byte) fixture[CASE_GROUP_FLAGS];
             data[SUPPLY_REQUIRED_COLUMN_OFFSET + fixture[CASE_UNIT_TYPE]]   = (byte) fixture[CASE_SUPPLY_REQUIRED];
             data[SUPPLY_REQUIRED_COLUMN_OFFSET + fixture[CASE_QUEUED_TYPE]] = (byte) fixture[CASE_QUEUED_SUPPLY_REQUIRED];
@@ -520,6 +532,29 @@ final class UnitAccountingTest {
     }
 
     @Test
+    void contribute_state_hash_should_leave_the_counts_and_production_scores_out_of_the_shared_pass() {
+        int[] offsets = {COMPLETED_UNIT_COUNTS_OFFSET, PRODUCED_UNIT_COUNTS_OFFSET, UNIT_PRODUCTION_SCORES_OFFSET, BUILDING_COUNTS_OFFSET};
+
+        for (int offset : offsets) {
+            UnitAccounting accounting = PlayerProgressTestUtils.createUnitAccounting();
+            long sharedHash = computeStateHash(accounting, StateScope.SHARED);
+            long hash = computeStateHash(accounting, StateScope.MACHINE);
+
+            accounting.writeContextDword(offset, 1);
+
+            Assertions.assertEquals(sharedHash, computeStateHash(accounting, StateScope.SHARED), "counter " + Integer.toHexString(offset));
+            Assertions.assertNotEquals(hash, computeStateHash(accounting, StateScope.MACHINE), "counter " + Integer.toHexString(offset));
+        }
+
+        UnitAccounting accounting = PlayerProgressTestUtils.createUnitAccounting();
+        long sharedHash = computeStateHash(accounting, StateScope.SHARED);
+
+        accounting.writeContextDword(ZERG_SUPPLY_PROVIDED_OFFSET, 1);
+
+        Assertions.assertNotEquals(sharedHash, computeStateHash(accounting, StateScope.SHARED), "the supply counters are in the shared pass");
+    }
+
+    @Test
     void get_supply_available_should_take_the_unsigned_minimum_of_provided_supply_and_cap() {
         UnitAccounting accounting = PlayerProgressTestUtils.createUnitAccounting();
         int counterIndex = ScrRaceIds.ZERG * PLAYER_SLOTS + OWNER;
@@ -549,6 +584,7 @@ final class UnitAccountingTest {
 
         data[GROUP_FLAGS_COLUMN_OFFSET + unitType]     = UnitGroupFlags.ZERG | UnitGroupFlags.MEN;
         data[SUPPLY_PROVIDED_COLUMN_OFFSET + unitType] = SUPPLY_PROVIDED;
+
         ByteBuffer.wrap(data).order(ByteOrder.LITTLE_ENDIAN).putShort(BUILD_SCORE_COLUMN_OFFSET + unitType * Short.BYTES, (short) BUILD_SCORE);
 
         DatTable units = UnitsDat.createSchema().parse(data);

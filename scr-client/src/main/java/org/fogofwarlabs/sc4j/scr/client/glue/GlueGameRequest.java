@@ -2,14 +2,16 @@ package org.fogofwarlabs.sc4j.scr.client.glue;
 
 import org.fogofwarlabs.sc4j.scr.client.GameCommunityChat;
 import org.fogofwarlabs.sc4j.scr.game.session.setup.GameTemplate;
+import org.fogofwarlabs.sc4j.scr.game.session.setup.MeleeGameSetup;
 import org.fogofwarlabs.sc4j.scr.net.lan.LanClient;
+import org.fogofwarlabs.sc4j.scr.net.room.ScrRoomClient;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
 import java.nio.file.Path;
 
 /**
- * A game the glue asks the window to start, and the glue screen to return to after it.
+ * Describes a game the glue asks the window to start, and the glue screen to return to after it.
  */
 public final class GlueGameRequest {
     /**
@@ -33,7 +35,7 @@ public final class GlueGameRequest {
          */
         USE_MAP_SETTINGS,
         /**
-         * A LAN game whose lobby counted down ({@link GlueGameRequest#getLanClient()}).
+         * A network game whose room counted down ({@link GlueGameRequest#getRoomClient()}).
          */
         NETWORK,
         /**
@@ -45,7 +47,7 @@ public final class GlueGameRequest {
     /**
      * Creates a {@link GlueGameRequest} instance for a campaign mission.
      *
-     * @param playerName the single player ID
+     * @param playerName the name of the single-player ID
      * @param expansion  whether the game is Brood War
      * @param mission    the mission index of {@code arr\mapdata.dat}
      * @return the created {@link GlueGameRequest} instance
@@ -58,7 +60,7 @@ public final class GlueGameRequest {
      * Creates a {@link GlueGameRequest} instance for a replay.
      *
      * @param replay     the replay file
-     * @param playerName the single player ID
+     * @param playerName the name of the single-player ID
      * @param expansion  whether Brood War was chosen
      * @return the created {@link GlueGameRequest} instance
      */
@@ -70,7 +72,7 @@ public final class GlueGameRequest {
      * Creates a {@link GlueGameRequest} instance to watch the completed game's replay and then continue at the score screen's return destination.
      *
      * @param replay            the game's replay file
-     * @param playerName        the single player ID
+     * @param playerName        the name of the single-player ID
      * @param expansion         whether Brood War was chosen
      * @param returnDestination the screen to continue at after the replay
      * @return the created {@link GlueGameRequest} instance
@@ -90,11 +92,11 @@ public final class GlueGameRequest {
      * Creates a {@link GlueGameRequest} instance for a custom game.
      *
      * @param map           the map file
-     * @param playerName    the single player ID
+     * @param playerName    the name of the single-player ID
      * @param expansion     whether Brood War was chosen
      * @param template      the game type template of the create screen
      * @param race          the player's race byte
-     * @param computerRaces the computer race bytes in slot order (melee)
+     * @param computerRaces the computer race bytes: melee in slot order, Use Map Settings by the map's human slots ({@link MeleeGameSetup#setHumanSlotComputers})
      * @return the created {@link GlueGameRequest} instance
      */
     public static @NotNull GlueGameRequest createCustom(@NotNull Path map,
@@ -114,12 +116,12 @@ public final class GlueGameRequest {
     }
 
     /**
-     * Creates a {@link GlueGameRequest} instance for a LAN game whose lobby reached the game start.
+     * Creates a {@link GlueGameRequest} instance for a network game whose room reached the game start.
      *
      * @param map               the local copy of the lobby's map
      * @param playerName        the local player's name
      * @param expansion         whether Brood War was chosen
-     * @param lanClient         the LAN client with the lobby and the session
+     * @param roomClient        the room client with the room and the session
      * @param communityChat     the Beacon.Link community part of the game, or {@code null} for a game without the channel chat
      * @param speed             the game speed, {@code 0..6}
      * @param returnDestination the screen to continue at after the game: the multiplayer screens' home
@@ -128,15 +130,16 @@ public final class GlueGameRequest {
     public static @NotNull GlueGameRequest createNetwork(@NotNull Path map,
                                                          @NotNull String playerName,
                                                          boolean expansion,
-                                                         @NotNull LanClient lanClient,
+                                                         @NotNull ScrRoomClient roomClient,
                                                          @Nullable GameCommunityChat communityChat,
                                                          int speed,
                                                          GlueNavigator.@NotNull Destination returnDestination) {
         GlueGameRequest request = new GlueGameRequest(Kind.NETWORK, map, playerName, expansion, 0, null, 0, new int[0]);
 
-        request.lanClient         = lanClient;
-        request.communityChat     = communityChat;
-        request.speed             = speed;
+        request.roomClient    = roomClient;
+        request.communityChat = communityChat;
+        request.speed         = speed;
+
         request.returnDestination = returnDestination;
 
         return request;
@@ -146,7 +149,7 @@ public final class GlueGameRequest {
      * Creates a {@link GlueGameRequest} instance to restore a saved game's setup and state, keeping its campaign mission for the later campaign walk.
      *
      * @param file            the saved game file
-     * @param playerName      the single player ID
+     * @param playerName      the name of the single-player ID
      * @param expansion       whether the saved game is Brood War
      * @param campaignMission the saved game's campaign mission index, {@code 0} for none
      * @return the created {@link GlueGameRequest} instance
@@ -171,9 +174,10 @@ public final class GlueGameRequest {
     private final int race;
     private final int @NotNull [] computerRaces;
 
-    private @Nullable LanClient lanClient;
+    private @Nullable ScrRoomClient roomClient;
     private @Nullable GameCommunityChat communityChat;
     private int speed;
+
     private GlueNavigator.@Nullable Destination returnDestination;
 
     private GlueGameRequest(@NotNull Kind kind,
@@ -196,9 +200,10 @@ public final class GlueGameRequest {
         this.race          = race;
         this.computerRaces = computerRaces.clone();
 
-        this.lanClient         = null;
-        this.communityChat     = null;
-        this.speed             = 0;
+        this.roomClient    = null;
+        this.communityChat = null;
+        this.speed         = 0;
+
         this.returnDestination = null;
     }
 
@@ -224,7 +229,7 @@ public final class GlueGameRequest {
     }
 
     /**
-     * @return {@code true} if the game is Brood War instead of the original game, {@code false} otherwise
+     * @return {@code true} if the game is Brood War, {@code false} for StarCraft
      */
     public boolean isExpansion() {
         return this.expansion;
@@ -252,17 +257,24 @@ public final class GlueGameRequest {
     }
 
     /**
-     * @return the computer race bytes in slot order ({@link Kind#MELEE})
+     * @return the computer race bytes: in slot order ({@link Kind#MELEE}), or by the map's human slots ({@link Kind#USE_MAP_SETTINGS})
      */
     public int @NotNull [] getComputerRaces() {
         return this.computerRaces.clone();
     }
 
     /**
-     * @return the LAN client of a {@link Kind#NETWORK} game, or {@code null} for another kind
+     * @return the room client of a {@link Kind#NETWORK} game, or {@code null} for another kind
+     */
+    public @Nullable ScrRoomClient getRoomClient() {
+        return this.roomClient;
+    }
+
+    /**
+     * @return the room client of a {@link Kind#NETWORK} game when it is a {@link LanClient}, or {@code null} otherwise
      */
     public @Nullable LanClient getLanClient() {
-        return this.lanClient;
+        return this.roomClient instanceof LanClient lanClient ? lanClient : null;
     }
 
     /**
@@ -280,8 +292,7 @@ public final class GlueGameRequest {
     }
 
     /**
-     * @return the screen to continue at after a watched replay ({@link #createReplayWithReturnDestination}), or {@code null} for the screen of
-     * the request's kind
+     * @return the screen to continue at after the game, or {@code null} for the screen of the request's kind
      */
     public GlueNavigator.@Nullable Destination getReturnDestination() {
         return this.returnDestination;

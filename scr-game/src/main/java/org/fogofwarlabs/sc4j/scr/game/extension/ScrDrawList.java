@@ -8,13 +8,40 @@ import org.jetbrains.annotations.Nullable;
 import java.util.Arrays;
 
 /**
- * The shapes, texts and pictures a plugin draws over the game ({@link ScrGamePlugin#findDrawList()}), in three spaces: the game screen above the
- * console, the map above the units and below the console, and the map on the minimap. Each space keeps its commands in the order they were added,
- * which is the order they are drawn. Coordinates are floats; colours are packed {@code 0xAARRGGBB} with straight alpha.
+ * The shapes, texts and pictures a plugin draws over the game ({@link ScrGamePlugin#findDrawList()}), in four spaces: the game screen above the
+ * console, the map above the units and below the console, the map above the terrain and below the units, and the map on the minimap. Each space
+ * keeps its commands in the order they were added, which is the order they are drawn. Coordinates are floats; colours are packed
+ * {@code 0xAARRGGBB} with straight alpha.
  * <p>
  * A list is reused: {@link #clear()} keeps its storage, so a list that is refilled every frame allocates only while it grows.
  */
 public final class ScrDrawList {
+    private static final int FILL_RECTANGLE = 0;
+    private static final int DRAW_RECTANGLE = 1;
+    private static final int FILL_CIRCLE = 2;
+    private static final int DRAW_CIRCLE = 3;
+    private static final int DRAW_LINE = 4;
+    private static final int DRAW_POINT = 5;
+    private static final int DRAW_TEXT = 6;
+    private static final int DRAW_PICTURE = 7;
+
+    /**
+     * The float values of one command: five, and the four of a picture's source rectangle after them.
+     */
+    private static final int VALUE_STRIDE = 9;
+    /**
+     * The offset of the source rectangle in the values of a picture command.
+     */
+    private static final int SOURCE_OFFSET = 5;
+
+    private static final int INITIAL_CAPACITY = 16;
+    private static final int GROWTH_FACTOR = 2;
+
+    private static final int ALIGN_SHIFT = 8;
+    private static final int OPTION_MASK = 0xFF;
+    private static final @NotNull Font @NotNull [] FONTS = Font.values();
+    private static final @NotNull Align @NotNull [] ALIGNS = Align.values();
+
     /**
      * Where the commands of a space are drawn and what their coordinates mean.
      */
@@ -30,7 +57,14 @@ public final class ScrDrawList {
          */
         WORLD,
         /**
-         * The map in map pixels mapped onto the minimap, drawn above it. Positions and sizes are in map pixels; line thicknesses, point sizes and
+         * The map in map pixels, following the camera: drawn into the world view above the terrain and its creep and below the units, their
+         * shadows and the HD foliage, at the resolution of the world view, which the SD graphics draw at their {@code 480} lines. Sizes, line
+         * thicknesses and texts are in map pixels. The fog of war and the HD lighting apply to it as to the terrain.
+         */
+        GROUND,
+        /**
+         * The map in map pixels mapped onto the minimap, drawn above it while the console draws the minimap, and so not while the placement
+         * hides or covers it ({@link ScrConsolePlacement#coverDialog}). Positions and sizes are in map pixels; line thicknesses, point sizes and
          * texts are in interface units.
          */
         MINIMAP
@@ -178,35 +212,12 @@ public final class ScrDrawList {
                          float opacity);
     }
 
-    private static final int FILL_RECTANGLE = 0;
-    private static final int DRAW_RECTANGLE = 1;
-    private static final int FILL_CIRCLE = 2;
-    private static final int DRAW_CIRCLE = 3;
-    private static final int DRAW_LINE = 4;
-    private static final int DRAW_POINT = 5;
-    private static final int DRAW_TEXT = 6;
-    private static final int DRAW_PICTURE = 7;
-
-    /**
-     * The float values of one command: five, and the four of a picture's source rectangle after them.
-     */
-    private static final int VALUE_STRIDE = 9;
-    /**
-     * The offset of the source rectangle in the values of a picture command.
-     */
-    private static final int SOURCE_OFFSET = 5;
-    private static final int INITIAL_CAPACITY = 16;
-    private static final int GROWTH_FACTOR = 2;
-    private static final int ALIGN_SHIFT = 8;
-    private static final int OPTION_MASK = 0xFF;
-    private static final @NotNull Font @NotNull [] FONTS = Font.values();
-    private static final @NotNull Align @NotNull [] ALIGNS = Align.values();
-
     /**
      * The commands of one space, in struct-of-arrays form.
      */
     private static final class Commands {
         private int count;
+
         private int @NotNull [] kinds;
         private float @NotNull [] values;
         private int @NotNull [] colors;
@@ -217,7 +228,8 @@ public final class ScrDrawList {
          * Creates a {@link Commands} instance without commands.
          */
         private Commands() {
-            this.count   = 0;
+            this.count = 0;
+
             this.kinds   = new int[INITIAL_CAPACITY];
             this.values  = new float[INITIAL_CAPACITY * VALUE_STRIDE];
             this.colors  = new int[INITIAL_CAPACITY];
@@ -474,8 +486,8 @@ public final class ScrDrawList {
                                                              values[offset + 4], color);
                 case FILL_CIRCLE -> painter.fillCircle(values[offset], values[offset + 1], values[offset + 2], color);
                 case DRAW_CIRCLE -> painter.drawCircle(values[offset], values[offset + 1], values[offset + 2], values[offset + 3], color);
-                case DRAW_LINE -> painter.drawLine(values[offset], values[offset + 1], values[offset + 2], values[offset + 3], values[offset + 4],
-                                                   color);
+                case DRAW_LINE -> painter.drawLine(values[offset], values[offset + 1], values[offset + 2], values[offset + 3],
+                                                   values[offset + 4], color);
                 case DRAW_POINT -> painter.drawPoint(values[offset], values[offset + 1], color);
                 case DRAW_TEXT -> {
                     int option = commands.options[index];

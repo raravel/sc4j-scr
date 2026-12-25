@@ -4,7 +4,9 @@ import org.fogofwarlabs.sc4j.scr.client.ui.text.GluText;
 import org.fogofwarlabs.sc4j.scr.client.ui.text.StatText;
 import org.fogofwarlabs.sc4j.scr.core.test.ExternalInput;
 import org.fogofwarlabs.sc4j.scr.core.test.RequiresInstallation;
+import org.fogofwarlabs.sc4j.scr.core.test.TestWorkUtils;
 import org.fogofwarlabs.sc4j.scr.data.format.casc.CascStorage;
+import org.fogofwarlabs.sc4j.scr.data.resource.ScrResourceProvider;
 import org.fogofwarlabs.sc4j.scr.game.frame.GameSpeed;
 import org.jetbrains.annotations.NotNull;
 import org.junit.jupiter.api.Assertions;
@@ -32,8 +34,9 @@ final class ReplayPanelTest {
 
     @Test
     void update_should_wrap_the_elapsed_milliseconds_as_an_unsigned_32_bit_value() throws IOException {
-        try (CascStorage storage = CascStorage.open(ExternalInput.INSTALLATION.getPath())) {
-            ReplayPanel panel = new ReplayPanel(StatText.load(storage, LOCALE), GluText.load(storage, LOCALE));
+        try (CascStorage storage = CascStorage.open(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute())) {
+            ScrResourceProvider resources = ScrResourceProvider.borrow(storage);
+            ReplayPanel panel = new ReplayPanel(StatText.load(resources, LOCALE), GluText.load(resources, LOCALE));
 
             panel.update(WRAPPING_FRAMES, WRAPPING_FRAMES, GameSpeed.FASTEST, GameSpeed.FASTEST, NO_MULTIPLIER, false, false, NO_SEEK_TARGET);
 

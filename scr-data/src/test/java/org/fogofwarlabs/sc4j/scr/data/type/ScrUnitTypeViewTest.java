@@ -55,6 +55,17 @@ final class ScrUnitTypeViewTest {
      */
     private static final int TABLE_WRITE_UNIT_TYPE = 10;
 
+    /**
+     * The zero-filled {@code units.dat} table of the test, with the values the test sets.
+     */
+    private final @NotNull DatTable data;
+    private final @NotNull ScrUnitTypeView units;
+
+    ScrUnitTypeViewTest() throws IOException {
+        this.data  = UnitsDat.createSchema().parse(new byte[UnitsDat.createSchema().getExpectedSize()]);
+        this.units = UnitsDat.createTypeTable(this.data);
+    }
+
     private static int findFirstShieldBlock(@NotNull DatTable table) {
         int saved = table.get(UnitsDat.SHIELD_AMOUNT, 0);
 
@@ -71,17 +82,6 @@ final class ScrUnitTypeViewTest {
         }
 
         return Assertions.fail("No block holds " + UnitsDat.SHIELD_AMOUNT);
-    }
-
-    /**
-     * The zero-filled {@code units.dat} table of the test, with the values the test sets.
-     */
-    private final @NotNull DatTable data;
-    private final @NotNull ScrUnitTypeView units;
-
-    ScrUnitTypeViewTest() throws IOException {
-        this.data  = UnitsDat.createSchema().parse(new byte[UnitsDat.createSchema().getExpectedSize()]);
-        this.units = UnitsDat.createTypeTable(this.data);
     }
 
 

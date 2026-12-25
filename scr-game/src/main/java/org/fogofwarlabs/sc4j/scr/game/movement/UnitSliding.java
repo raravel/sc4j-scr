@@ -1,6 +1,5 @@
 package org.fogofwarlabs.sc4j.scr.game.movement;
 
-import org.fogofwarlabs.sc4j.engine.movement.MovementFlags;
 import org.fogofwarlabs.sc4j.scr.data.type.ScrFlingyTypeView;
 import org.fogofwarlabs.sc4j.scr.game.path.PathPool;
 import org.fogofwarlabs.sc4j.scr.game.path.UnitPath;
@@ -25,10 +24,12 @@ public final class UnitSliding {
      * The divisor of the saved speed of a flingy-controlled unit that prepares its slide at {@link #SLIDE_HALVING_SPEED} or faster.
      */
     private static final int SLIDE_SPEED_DIVISOR = 2;
+
     /**
      * A slide that ends free within this many frames of the path creation continues on the path.
      */
     private static final int SLIDE_PATH_AGE = 150;
+
     /**
      * The slide direction of a terrain collision without a slide.
      */
@@ -61,7 +62,7 @@ public final class UnitSliding {
         if (unit.getMovementState() == MovementStates.FORCE_MOVE_FREE) {
             UnitMovement.increasePathRecalculationCountdown(unit);
 
-            if (UnitTargetMovement.isAtMovementTarget(unit) || (unit.getMovementFlags() & MovementFlags.BRAKING) != 0) {
+            if (UnitTargetMovement.isAtMovementTarget(unit) || (unit.getMovementFlags() & FlingyMovementFlags.BRAKING) != 0) {
                 unit.setMovementState(MovementStates.AT_MOVE_TARGET);
 
                 return false;
@@ -118,7 +119,7 @@ public final class UnitSliding {
             return true;
         }
 
-        unit.setMovementFlags(unit.getMovementFlags() | MovementFlags.ORDERED);
+        unit.setMovementFlags(unit.getMovementFlags() | FlingyMovementFlags.ORDERED);
 
         int slideDirection = paths.getSlideDirection(pathIndex);
 
@@ -140,7 +141,7 @@ public final class UnitSliding {
         boolean forced = false;
 
         for (int speed = originalSpeed; speed > 0; speed -= SLIDE_STEP_SPEED) {
-            unit.setMovementFlags(unit.getMovementFlags() & ~MovementFlags.ORDERED);
+            unit.setMovementFlags(unit.getMovementFlags() & ~FlingyMovementFlags.ORDERED);
             FlingyMotionUtils.setDirection(unit, slideDirection);
             unit.setNextSpeed(Math.min(speed, SLIDE_STEP_SPEED));
             FlingyMotionUtils.setSpeed(unit, unit.getNextSpeed());
@@ -175,7 +176,7 @@ public final class UnitSliding {
         if (forced) {
             unit.setMovementState(MovementStates.FORCE_MOVE_FREE);
         } else if (nextCollision == null) {
-            unit.setMovementFlags(unit.getMovementFlags() | MovementFlags.ORDERED);
+            unit.setMovementFlags(unit.getMovementFlags() | FlingyMovementFlags.ORDERED);
             unit.setMovementState(this.game.getCurrentFrame() - paths.getCreationFrame(pathIndex) < SLIDE_PATH_AGE
                                   ? MovementStates.FOLLOW_PATH
                                   : MovementStates.TURN_AND_START);
@@ -258,14 +259,14 @@ public final class UnitSliding {
                 }
             } else {
                 this.game.getUnitMovement().commitMotion(context, unit, instructionLimit);
-                unit.setMovementFlags(unit.getMovementFlags() | MovementFlags.ORDERED);
+                unit.setMovementFlags(unit.getMovementFlags() | FlingyMovementFlags.ORDERED);
                 unit.setMovementState(MovementStates.FOLLOW_PATH);
             }
 
             return false;
         }
 
-        unit.setMovementFlags(unit.getMovementFlags() & ~MovementFlags.ORDERED);
+        unit.setMovementFlags(unit.getMovementFlags() & ~FlingyMovementFlags.ORDERED);
 
         int originalDirection = unit.getTargetHeading();
         int slideDirection = paths.getSlideDirection(pathIndex);
@@ -274,7 +275,7 @@ public final class UnitSliding {
         FlingyMotionUtils.setDirection(unit, slideDirection);
         FlingyMotionUtils.updateSpeed(unit, this.game.requireGameData().getFlingyProperties());
         FlingyMotionUtils.updateValues(context, unit, flags);
-        unit.setMovementFlags(unit.getMovementFlags() | MovementFlags.ORDERED);
+        unit.setMovementFlags(unit.getMovementFlags() | FlingyMovementFlags.ORDERED);
         unit.setTargetHeading(originalDirection);
         FlingyMotionUtils.setDesiredDirection(unit, slideDirection);
 
@@ -300,7 +301,7 @@ public final class UnitSliding {
             FlingyMotionUtils.setSpeed(unit, nextSpeed);
 
             if (!this.game.getMovementCollision().isBlockedByTerrain(unit, context.getPositionX(), context.getPositionY())) {
-                unit.setMovementFlags(unit.getMovementFlags() | MovementFlags.ORDERED);
+                unit.setMovementFlags(unit.getMovementFlags() | FlingyMovementFlags.ORDERED);
                 unit.setMovementState(MovementStates.FOLLOW_PATH);
             }
         }

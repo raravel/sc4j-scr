@@ -3,6 +3,7 @@ package org.fogofwarlabs.sc4j.scr.game.presentation;
 import org.fogofwarlabs.sc4j.scr.content.ScrUnitIds;
 import org.fogofwarlabs.sc4j.scr.core.test.ExternalInput;
 import org.fogofwarlabs.sc4j.scr.core.test.RequiresInstallation;
+import org.fogofwarlabs.sc4j.scr.core.test.TestWorkUtils;
 import org.fogofwarlabs.sc4j.scr.data.format.replay.ReplayFile;
 import org.fogofwarlabs.sc4j.scr.game.frame.GameSpeed;
 import org.fogofwarlabs.sc4j.scr.game.player.Player;
@@ -22,8 +23,8 @@ import org.junit.jupiter.api.Test;
 import java.nio.file.Files;
 
 /**
- * Checks command-error text and sound routing for cost, supply, unit, energy and build-site failures, nuclear launch detection, gas depletion and the
- * pending unit creation failure message.
+ * Checks the command error texts and sounds of cost, supply, unit, energy and build site failures, nuclear launch detection, gas depletion
+ * and the pending unit creation failure message.
  */
 @RequiresInstallation
 final class CommandErrorEventsTest {
@@ -33,7 +34,7 @@ final class CommandErrorEventsTest {
     private static final int INITIAL_FRAME_COUNT = 10;
 
     /**
-     * The minerals and gas a test gives the player so that the cost test passes.
+     * The minerals and gas a test gives the player to pass the cost test.
      */
     private static final int FIXTURE_RESOURCES = 10000;
     /**
@@ -46,7 +47,7 @@ final class CommandErrorEventsTest {
     private static final int NO_UNIT_INDEX = 0;
 
     /**
-     * The EUD address of the game data.
+     * The classic address of the game data.
      */
     private static final int GAME_DATA_ADDRESS = 0x57F0F0;
     /**
@@ -132,14 +133,12 @@ final class CommandErrorEventsTest {
         ReplayFile replay = ReplayFile.parse(Files.readAllBytes(GameTestResources.getPath(GameTestResources.REPLAY_TVT_BAEKDUDAEGAN)));
         ReplayRuntime runtime = RunningGameScenario.createRuntime(replay, gameData);
 
-        runtime.start(0, 0);
+        runtime.start(0);
 
         Assertions.assertNull(runtime.getFailure());
 
-        int hostTicks = 0;
-
         while (runtime.getGame().getCurrentFrame() < INITIAL_FRAME_COUNT) {
-            Assertions.assertTrue(runtime.step(GameSpeed.FASTEST_DURATION, hostTicks += GameSpeed.FASTEST_DURATION));
+            Assertions.assertTrue(runtime.step(GameSpeed.FASTEST_DURATION));
         }
 
         return runtime.getGame();
@@ -169,7 +168,7 @@ final class CommandErrorEventsTest {
 
     @Test
     void failing_cost_tests_record_mineral_then_gas_error_text_and_sound() throws Exception {
-        try (GameData gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath())) {
+        try (GameData gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute())) {
             Game game = startTerranGame(gameData);
 
             Unit commandCenter = findUnit(game, ScrUnitIds.TERRAN_COMMAND_CENTER);
@@ -190,7 +189,7 @@ final class CommandErrorEventsTest {
             CommandErrorEvents.Event event = events.get(FIRST_EVENT);
 
             Assertions.assertEquals(owner, event.getPlayer());
-            Assertions.assertEquals(INSUFFICIENT_MINERALS_TEXT, event.getTextIdentifier());
+            Assertions.assertEquals(INSUFFICIENT_MINERALS_TEXT, event.getTextId());
             Assertions.assertEquals(CommandErrorEvents.Sound.INSUFFICIENT_MINERALS, event.getSound());
             Assertions.assertEquals(CONSOLE_RACE, event.getRace());
 
@@ -199,7 +198,7 @@ final class CommandErrorEventsTest {
             events.clear();
 
             Assertions.assertFalse(game.getCostTests().testUnit(game, owner, ScrUnitIds.TERRAN_SIEGE_TANK_TANK_MODE, false, true));
-            Assertions.assertEquals(INSUFFICIENT_GAS_TEXT, events.get(FIRST_EVENT).getTextIdentifier(), "Gas is tested after minerals.");
+            Assertions.assertEquals(INSUFFICIENT_GAS_TEXT, events.get(FIRST_EVENT).getTextId(), "Gas is tested after minerals.");
 
             player.setGas(FIXTURE_RESOURCES);
 
@@ -212,7 +211,7 @@ final class CommandErrorEventsTest {
 
     @Test
     void supply_blocked_queue_head_shows_error_only_on_first_attempt() throws Exception {
-        try (GameData gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath())) {
+        try (GameData gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute())) {
             Game game = startTerranGame(gameData);
 
             Unit commandCenter = findUnit(game, ScrUnitIds.TERRAN_COMMAND_CENTER);
@@ -238,7 +237,7 @@ final class CommandErrorEventsTest {
 
             Assertions.assertEquals(ONE_EVENT, events.getCount(), "The supply error shows in state 0.");
             Assertions.assertEquals(CommandErrorEvents.Sound.SUPPLY_LIMIT, events.get(FIRST_EVENT).getSound());
-            Assertions.assertEquals(SUPPLY_LIMIT_TEXT + TERRAN_RACE, events.get(FIRST_EVENT).getTextIdentifier());
+            Assertions.assertEquals(SUPPLY_LIMIT_TEXT + TERRAN_RACE, events.get(FIRST_EVENT).getTextId());
             Assertions.assertEquals(WAITING_STATE, commandCenter.getSecondaryOrderState());
 
             events.clear();
@@ -251,7 +250,7 @@ final class CommandErrorEventsTest {
 
     @Test
     void unit_error_energy_and_nuclear_launch_events_record_race_sound_and_audience() throws Exception {
-        try (GameData gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath())) {
+        try (GameData gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute())) {
             Game game = startTerranGame(gameData);
 
             Unit commandCenter = findUnit(game, ScrUnitIds.TERRAN_COMMAND_CENTER);
@@ -266,8 +265,7 @@ final class CommandErrorEventsTest {
 
             events.raiseNotEnoughEnergy(game, commandCenter);
 
-            Assertions.assertEquals(NOT_ENOUGH_ENERGY_TEXT + TERRAN_RACE, events.get(SECOND_EVENT).getTextIdentifier(),
-                                    "0x360 plus the Terran race.");
+            Assertions.assertEquals(NOT_ENOUGH_ENERGY_TEXT + TERRAN_RACE, events.get(SECOND_EVENT).getTextId(), "0x360 plus the Terran race.");
             Assertions.assertEquals(CommandErrorEvents.Sound.NONE, events.get(SECOND_EVENT).getSound());
 
             events.raiseNuclearLaunchDetected();
@@ -278,7 +276,7 @@ final class CommandErrorEventsTest {
 
     @Test
     void blocked_sites_and_gas_depletion_raise_their_own_texts_and_sounds() throws Exception {
-        try (GameData gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath())) {
+        try (GameData gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute())) {
             Game game = startTerranGame(gameData);
 
             Unit commandCenter = findUnit(game, ScrUnitIds.TERRAN_COMMAND_CENTER);
@@ -290,25 +288,25 @@ final class CommandErrorEventsTest {
 
             CommandErrorEvents.Event blocked = events.get(FIRST_EVENT);
 
-            Assertions.assertEquals(CANNOT_BUILD_THERE_TEXT, blocked.getTextIdentifier());
+            Assertions.assertEquals(CANNOT_BUILD_THERE_TEXT, blocked.getTextId());
             Assertions.assertEquals(CommandErrorEvents.Sound.BLOCKED_BUILD_LOCATION, blocked.getSound());
             Assertions.assertEquals(TERRAN_RACE, blocked.getRace(), "Terran is race 1.");
             Assertions.assertEquals(commandCenter.getIndex(), blocked.getPoolIndex());
 
             events.raiseInvalidBuildLocation(game, commandCenter, PlacementResult.BLOCKED);
 
-            Assertions.assertEquals(CANNOT_BUILD_THERE_TEXT, events.get(SECOND_EVENT).getTextIdentifier());
+            Assertions.assertEquals(CANNOT_BUILD_THERE_TEXT, events.get(SECOND_EVENT).getTextId());
 
             events.raiseGasDepleted(commandCenter);
 
-            Assertions.assertEquals(GAS_DEPLETED_TEXT, events.get(THIRD_EVENT).getTextIdentifier());
+            Assertions.assertEquals(GAS_DEPLETED_TEXT, events.get(THIRD_EVENT).getTextId());
             Assertions.assertEquals(NO_RACE, events.get(THIRD_EVENT).getRace());
         }
     }
 
     @Test
     void pending_creation_failure_message_is_shown_once_for_its_player() throws Exception {
-        try (GameData gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath())) {
+        try (GameData gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute())) {
             Game game = startTerranGame(gameData);
 
             CommandErrorEvents events = game.getInterfaceLink().getCommandErrorEvents();

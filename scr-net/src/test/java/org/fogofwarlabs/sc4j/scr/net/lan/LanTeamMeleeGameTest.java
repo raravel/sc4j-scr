@@ -3,6 +3,7 @@ package org.fogofwarlabs.sc4j.scr.net.lan;
 import org.fogofwarlabs.sc4j.scr.content.ScrUnitIds;
 import org.fogofwarlabs.sc4j.scr.core.test.ExternalInput;
 import org.fogofwarlabs.sc4j.scr.core.test.RequiresInstallation;
+import org.fogofwarlabs.sc4j.scr.core.test.TestWorkUtils;
 import org.fogofwarlabs.sc4j.scr.data.format.chk.ChkFile;
 import org.fogofwarlabs.sc4j.scr.data.format.mpq.MpqArchive;
 import org.fogofwarlabs.sc4j.scr.data.format.replay.ReplayCommand;
@@ -25,6 +26,8 @@ import org.fogofwarlabs.sc4j.scr.game.state.Game;
 import org.fogofwarlabs.sc4j.scr.game.state.GameData;
 import org.fogofwarlabs.sc4j.scr.game.unit.Unit;
 import org.fogofwarlabs.sc4j.scr.game.unit.UnitPool;
+import org.fogofwarlabs.sc4j.scr.net.room.RoomGameOptions;
+import org.fogofwarlabs.sc4j.scr.net.room.ScrGameRoom;
 import org.jetbrains.annotations.NotNull;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
@@ -38,9 +41,8 @@ import java.util.HexFormat;
 import java.util.List;
 
 /**
- * Verifies a Team Melee game of four sc4j clients in memory ({@code Templates/Team Melee(1).got}: two teams): each
- * team's leader takes a start slot and its teammate commands the leader's units (shared control), so both teammates play
- * the same player; every client runs the same commands and hashes alike.
+ * Verifies a Team Melee game of four SC4J clients in memory ({@code Templates/Team Melee(1).got}: two teams): each team's leader takes a
+ * start slot and its teammate commands the leader's units (shared control), and every client runs the same commands and hashes alike.
  */
 @RequiresInstallation
 final class LanTeamMeleeGameTest {
@@ -51,14 +53,17 @@ final class LanTeamMeleeGameTest {
     private static final byte @NotNull [] TEAM_MELEE_2 = HexFormat.of().parseHex(
             "0b0001000200000001010102020001010201000000000032000000" + "0000000000"
     );
+
     private static final @NotNull String MAP_NAME = "(4)Blood Bath.scm";
 
     private static final int FRAMES = 300;
     private static final int LATENCY = 2;
     private static final int TURNS_IN_TRANSIT = 3;
     private static final int FRAME_MILLISECONDS = 42;
+
     private static final int VIEWPORT_WIDTH = 640;
     private static final int VIEWPORT_HEIGHT = 480;
+
     private static final int INSTRUCTION_LIMIT = 100_000;
     private static final int ITERATION_LIMIT = 300_000;
 
@@ -88,7 +93,7 @@ final class LanTeamMeleeGameTest {
     private static final int TEAM_SLOTS = 4;
     private static final int TERRAN_RACE = 1;
     /**
-     * The supply cap a leader has per Terran slot of its force, and at least.
+     * The supply cap a leader has per Terran slot of its force. A leader has at least this supply cap.
      */
     private static final int TERRAN_SUPPLY_CAP = 400;
 
@@ -104,6 +109,7 @@ final class LanTeamMeleeGameTest {
      * The select command's unit count byte, ahead of the units' handles.
      */
     private static final int SELECT_COUNT_SIZE = 1;
+
     private static final int FIRST_MOVE_FRAME = 40;
     private static final int MOVE_FRAME_SPACING = 20;
     private static final int MOVE_ORIGIN = 1200;
@@ -118,6 +124,7 @@ final class LanTeamMeleeGameTest {
      * The sprite flags of the dashed team selection circle.
      */
     private static final int TEAM_SELECTION_CIRCLE = 0x06;
+
     /**
      * The commands each client sends: one select and one order.
      */
@@ -189,7 +196,7 @@ final class LanTeamMeleeGameTest {
         byte[] mapFile = Files.readAllBytes(mapPath);
         byte[] mapData = MpqArchive.open(mapPath).readFile("staredit\\scenario.chk");
         ChkFile scenario = ChkFile.parseTolerant(mapData);
-        LanGameOptions options = LanGameOptions.parse(TEAM_MELEE_2);
+        RoomGameOptions options = RoomGameOptions.parse(TEAM_MELEE_2);
 
         Assertions.assertTrue(options.isTeamGame());
 
@@ -234,7 +241,7 @@ final class LanTeamMeleeGameTest {
             for (LanLobby lobby : lan.lobbies) {
                 Assertions.assertNotNull(lobby);
 
-                if (lobby.getState() != LanLobby.STATE_GAME) {
+                if (lobby.getState() != ScrGameRoom.State.GAME) {
                     return false;
                 }
             }
@@ -242,7 +249,7 @@ final class LanTeamMeleeGameTest {
             return true;
         });
 
-        try (GameData data = GameData.loadFrom(ExternalInput.INSTALLATION.getPath())) {
+        try (GameData data = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute())) {
             List<LiveGame> games = new ArrayList<>();
             List<ReplayRuntime> runtimes = new ArrayList<>();
 
@@ -252,9 +259,9 @@ final class LanTeamMeleeGameTest {
                 Assertions.assertNotNull(lobby);
 
                 MeleeGameSetup gameSetup = lobby.createGameSetup(mapData, GameSpeed.FASTEST, true);
-                LiveGame live = new LiveGame(gameSetup, lobby.getSeed(), network.sessions[index].getLocalIdentifier());
+                LiveGame live = new LiveGame(gameSetup, lobby.getSeed(), network.sessions[index].getLocalId());
 
-                live.attachNetwork(new LanTurnTransport(network.sessions[index], network::deliver), TURNS_IN_TRANSIT, false);
+                live.attachNetwork(new LanTurnTransport(network.sessions[index], network::deliver), TURNS_IN_TRANSIT);
 
                 ReplayRuntime runtime = ReplayRuntime.createLiveGame(live.getReplay(), scenario,
                                                                      data,
@@ -265,7 +272,7 @@ final class LanTeamMeleeGameTest {
 
                 runtime.setSourceFile(GameSourceFile.create(mapPath, mapFile));
                 live.setSyncSource(runtime.getGame(), () -> 0);
-                runtime.start(0, network.now);
+                runtime.start(0);
 
                 Assertions.assertNull(runtime.getFailure());
 
@@ -369,7 +376,7 @@ final class LanTeamMeleeGameTest {
 
                     ReplayRuntime runtime = runtimes.get(index);
 
-                    runtime.step(FRAME_MILLISECONDS, network.now);
+                    runtime.step(FRAME_MILLISECONDS);
 
                     Assertions.assertNull(runtime.getFailure(), () -> "frame " + game.getCurrentFrame() + ": " + runtime.getFailure());
                 }
@@ -464,16 +471,13 @@ final class LanTeamMeleeGameTest {
                                                        VIEWPORT_WIDTH, VIEWPORT_HEIGHT,
                                                        INSTRUCTION_LIMIT);
 
-            playback.start(0, 0);
+            playback.start(0);
 
             Assertions.assertNull(playback.getFailure());
 
             for (int frame = 0; frame < FRAMES; frame++) {
-                Assertions.assertTrue(playback.step(FRAME_MILLISECONDS, frame * FRAME_MILLISECONDS),
-                                      () -> "replay frame failed: " + playback.getFailure());
+                Assertions.assertTrue(playback.step(FRAME_MILLISECONDS), () -> "replay frame failed: " + playback.getFailure());
             }
-
-            // Replay and live team-base worker races are excluded from this comparison.
         }
     }
 }

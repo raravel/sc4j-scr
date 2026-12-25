@@ -32,6 +32,7 @@ final class AiRegionNormalizationTest {
             row.putLong(THIRD_ARENA_POINTER_OFFSET, arenaAddress + 0x1234);
             row.putLong(FIRST_IMAGE_POINTER_OFFSET, moduleBase + 0x4E31E0);
             row.putLong(SECOND_IMAGE_POINTER_OFFSET, moduleBase + 0x10);
+
             rows[run] = row.array();
             AiSampleDefinition.normalizeRegion(rows[run], 0, arenaAddress, moduleBase);
         }

@@ -63,7 +63,7 @@ public final class UnitMorphing {
     private static final int FLYING_BIRTH_LIFT = 42;
 
     /**
-     * Applies the button set write: writes the unit's button set unless the unit is disabled, is not a building and the set is not the empty set
+     * Writes the button set of a unit. A disabled unit that is no building keeps its button set unless the new set is the empty set
      * {@link ButtonSetIds#EMPTY}.
      *
      * @param units     the unit type table
@@ -219,8 +219,7 @@ public final class UnitMorphing {
      * @param unit             the emerging unit
      * @param instructionLimit the creation, completion, status overlay, construction image, speed and order budget
      * @throws UnsupportedOperationException if the creation context is missing or the unit accounting or the unit pool is not initialized
-     * @throws IllegalStateException         if the landing-dust overlay coordinates cannot be read or the unit has no sprite, or the sprite has no
-     *                                       main image
+     * @throws IllegalStateException         if the landing-dust overlay coordinates cannot be read or the unit has no sprite, or the sprite has no main image
      * @throws NullPointerException          if the world was built without game data
      */
     public void birth(@NotNull Unit unit, int instructionLimit) {
@@ -314,7 +313,7 @@ public final class UnitMorphing {
                 secondUnit.setAcidSporeTimer(timerIndex, unit.getAcidSporeTimer(timerIndex));
             }
 
-            // Transfer the remaining status timers and recreate their overlays.
+            // Copies the remaining status timers and recreates their overlays.
             secondUnit.setDefensiveMatrixTimer(unit.getDefensiveMatrixTimer());
             secondUnit.setSpeedDecreaseByte(unit.getSpeedDecreaseByte());
             secondUnit.setLockdownTimer(unit.getLockdownTimer());
@@ -326,7 +325,7 @@ public final class UnitMorphing {
             secondUnit.setMaelstromTimer(unit.getMaelstromTimer());
             secondUnit.setAcidSporeCount(unit.getAcidSporeCount());
             this.game.getUnitStatusEffects().apply(secondUnit, instructionLimit);
-            this.game.getEngineGame().getMovement().recalculateSpeed(secondUnit, instructionLimit);
+            this.game.getUnitSpeed().recalculate(secondUnit, instructionLimit);
             this.game.getComputerUnits().notifyCompleted(unit, secondUnit, instructionLimit);
         }
 
@@ -343,8 +342,7 @@ public final class UnitMorphing {
 
         int previousBaseType = this.game.getBaseType(unit.getPreviousUnitType());
 
-        if (!paired && previousBaseType != ScrUnitIds.ZERG_COCOON &&
-            units.getUnknownByte(unit.getUnitId()) == UnitSpells.HOVERING_UNKNOWN_BYTE) {
+        if (!paired && previousBaseType != ScrUnitIds.ZERG_COCOON && units.getUnknownByte(unit.getUnitId()) == UnitSpells.HOVERING_UNKNOWN_BYTE) {
             positionY -= HOVERING_BIRTH_LIFT;
         } else if (!paired && previousBaseType != ScrUnitIds.ZERG_COCOON && (unit.getStatus() & UnitStatusFlags.FLYING) != 0) {
             positionY -= FLYING_BIRTH_LIFT;
@@ -432,7 +430,7 @@ public final class UnitMorphing {
             retainedCloakData = mainImage.getModifierData1();
         }
 
-        // Leave spatial state alone while the sprite is hidden, for example a removed refinery restored to a geyser inside order Die.
+        // Removes the spatial state only while the sprite is not hidden.
         if ((sprite.getFlags() & Sprite.FLAG_HIDDEN) == 0) {
             spatialIndex.remove(unit);
 
@@ -502,7 +500,7 @@ public final class UnitMorphing {
             unit.setStatus(unit.getStatus() & ~(UnitStatusFlags.REQUIRES_DETECTOR | UnitStatusFlags.CLOAKED));
         }
 
-        // Move inside the new type's valid bounds before spatial registration.
+        // Moves the unit inside the new type's valid bounds before spatial registration.
         Sprite morphedSprite = unit.requireSprite();
         int boundedX = UnitPositioning.clampCoordinate((short) morphedSprite.getX(),
                                                        units.getDimensionLeft(replacementType), units.getDimensionRight(replacementType),
@@ -525,7 +523,7 @@ public final class UnitMorphing {
         Unit turret = unit.getSubunit();
 
         if (turret != null) {
-            // Reinitialize the turret as the new type's first subunit while retaining cloak data.
+            // Reinitializes the turret as the new type's first subunit and keeps its cloak data.
             int turretType = units.getFirstSubunit(replacementType);
             boolean turretRequiresDetector = (turret.getStatus() & UnitStatusFlags.REQUIRES_DETECTOR) != 0;
             boolean turretCloaked = (turret.getStatus() & UnitStatusFlags.CLOAKED) != 0;

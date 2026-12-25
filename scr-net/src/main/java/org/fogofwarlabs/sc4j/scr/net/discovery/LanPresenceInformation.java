@@ -11,8 +11,9 @@ import java.nio.charset.StandardCharsets;
 import java.util.Base64;
 
 /**
- * A LAN player advertisement with optional nested attributes and hosted-lobby information. Parsing preserves the last recognized attribute value
- * and decodes the advertised GUID. Encoding keeps the field insertion order and omits optional values that are absent.
+ * Holds a LAN player advertisement with optional nested attributes and hosted-lobby information. Parsing keeps the last value of a recognized
+ * attribute and decodes the advertised GUID; a missing or malformed GUID decodes to no bytes. Encoding keeps the field insertion order and omits
+ * optional values that are absent.
  */
 public final class LanPresenceInformation {
     /**
@@ -20,9 +21,9 @@ public final class LanPresenceInformation {
      */
     public static final @NotNull String PREFIX = "PNM:";
     /**
-     * {@code 'SEXP'}, the program identifier of StarCraft.
+     * {@code 'SEXP'}, the program ID of StarCraft.
      */
-    public static final long STARCRAFT_PROGRAM_IDENTIFIER = 0x53455850L;
+    public static final long STARCRAFT_PROGRAM_ID = 0x53455850L;
     /**
      * The region attribute value of a LAN player.
      */
@@ -33,7 +34,7 @@ public final class LanPresenceInformation {
     public static final @NotNull String LOBBY_ADDRESS = "0.0.0.0:6112";
 
     private static final @NotNull String ATTRIBUTES = "attributes";
-    private static final @NotNull String PROGRAM_IDENTIFIER = "program_id";
+    private static final @NotNull String PROGRAM_ID = "program_id";
     private static final @NotNull String TOON_NAME = "toon_name";
     private static final @NotNull String LOBBY_INFORMATION = "lobby_info";
     private static final @NotNull String GUID = "guid";
@@ -52,7 +53,7 @@ public final class LanPresenceInformation {
     /**
      * The fields of the {@code LobbyInfo} message; fields {@code 2} and {@code 4} are unnamed and always hold {@code 0} and {@code 1}.
      */
-    private static final int LOBBY_PROGRAM_IDENTIFIER_FIELD = 1;
+    private static final int LOBBY_PROGRAM_ID_FIELD = 1;
     private static final int LOBBY_SECOND_FIELD = 2;
     private static final int LOBBY_NAME_FIELD = 3;
     private static final int LOBBY_FOURTH_FIELD = 4;
@@ -144,7 +145,7 @@ public final class LanPresenceInformation {
     }
 
     /**
-     * Creates a {@link LanPresenceInformation} instance of a sc4j player: region {@link #UNKNOWN_REGION}, the toon name as
+     * Creates a {@link LanPresenceInformation} instance of an SC4J player: region {@link #UNKNOWN_REGION}, the toon name as
      * {@code LanToonName}, no BattleTag.
      *
      * @param toonName  the toon name
@@ -226,7 +227,7 @@ public final class LanPresenceInformation {
     }
 
     /**
-     * @return a copy of the guid bytes
+     * @return a copy of the guid bytes, empty if the record has no valid guid
      */
     public byte @NotNull [] getGuid() {
         return this.guid.clone();
@@ -234,7 +235,7 @@ public final class LanPresenceInformation {
 
 
     /**
-     * Creates a {@link LanRecord} instance in the SDK's attribute order.
+     * Creates a {@link LanRecord} instance in the attribute order of the native presence record.
      *
      * @param revision the record revision
      * @return the created {@link LanRecord} instance
@@ -262,16 +263,17 @@ public final class LanPresenceInformation {
             builder.add(ATTRIBUTES, attributes.toByteArray());
         }
 
-        builder.add(PROGRAM_IDENTIFIER, Long.toString(STARCRAFT_PROGRAM_IDENTIFIER)).add(TOON_NAME, this.toonName);
+        builder.add(PROGRAM_ID, Long.toString(STARCRAFT_PROGRAM_ID)).add(TOON_NAME, this.toonName);
 
         if (this.lobbyName != null) {
             ByteArrayOutputStream lobby = new ByteArrayOutputStream(LOBBY_CAPACITY);
 
-            ProtobufUtils.writeVariableInteger(lobby, LOBBY_PROGRAM_IDENTIFIER_FIELD, STARCRAFT_PROGRAM_IDENTIFIER);
+            ProtobufUtils.writeVariableInteger(lobby, LOBBY_PROGRAM_ID_FIELD, STARCRAFT_PROGRAM_ID);
             ProtobufUtils.writeVariableInteger(lobby, LOBBY_SECOND_FIELD, LOBBY_SECOND_VALUE);
             ProtobufUtils.writeBytes(lobby, LOBBY_NAME_FIELD, this.lobbyName.getBytes(StandardCharsets.UTF_8));
             ProtobufUtils.writeVariableInteger(lobby, LOBBY_FOURTH_FIELD, LOBBY_FOURTH_VALUE);
             ProtobufUtils.writeBytes(lobby, LOBBY_ADDRESS_FIELD, LOBBY_ADDRESS.getBytes(StandardCharsets.UTF_8));
+
             builder.add(LOBBY_INFORMATION, lobby.toByteArray());
         }
 

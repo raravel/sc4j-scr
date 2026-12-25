@@ -79,7 +79,7 @@ public final class TriggerScoreActionsUtils {
      * @param resourceType the resource type operand
      * @param amount       the amount
      */
-    static void setResources(@NotNull TriggerContext context, int player, int modifier, int resourceType, int amount) {
+    static void setResources(@NotNull ScrTriggerContext context, int player, int modifier, int resourceType, int amount) {
         if (player >= PlayerTable.PLAYABLE_PLAYER_SLOTS || resourceType > RESOURCE_BOTH) {
             return;
         }

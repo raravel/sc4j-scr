@@ -451,7 +451,7 @@ final class ScriptUnitCore {
             unit.setSpeedIncreaseByte(timer);
 
             if ((previous == 0) != (timer == 0)) {
-                this.getGame().getEngineGame().getMovement().recalculateSpeed(unit, this.scriptGame.getInstructionLimit());
+                this.getGame().getEngineGame().getSystem(org.fogofwarlabs.sc4j.engine.movement.MovementSystem.KEY).recalculateSpeed(unit);
             }
 
             return Context.getUndefinedValue();
@@ -908,14 +908,14 @@ final class ScriptUnitCore {
             int player = ScriptCoreUtils.requireId("player", ScriptCoreUtils.readInteger(arguments, 1), PlayerTable.PLAYER_SLOTS);
             org.fogofwarlabs.sc4j.engine.game.Game engine = this.getGame().getEngineGame();
 
-            return engine.getVisibility().isUnitVisible(engine.getPlayer(player), unit);
+            return engine.getSystem(org.fogofwarlabs.sc4j.engine.visibility.VisibilitySystem.KEY).isUnitVisible(engine.getPlayer(player), unit);
         });
         ScriptCoreUtils.defineFunction(global, namespace, "isDetectedBy", 2, (context, scope, thisObject, arguments) -> {
             Unit unit = this.readUnit(arguments, 0);
             int player = ScriptCoreUtils.requireId("player", ScriptCoreUtils.readInteger(arguments, 1), PlayerTable.PLAYER_SLOTS);
             org.fogofwarlabs.sc4j.engine.game.Game engine = this.getGame().getEngineGame();
 
-            return engine.getVisibility().isDetected(engine.getPlayer(player), unit);
+            return engine.getSystem(org.fogofwarlabs.sc4j.engine.visibility.VisibilitySystem.KEY).isDetected(engine.getPlayer(player), unit);
         });
         this.defineRead(namespace, global, "getAirStrength", Unit::getAirStrength);
         this.defineRead(namespace, global, "getGroundStrength", Unit::getGroundStrength);

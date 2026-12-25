@@ -1,15 +1,16 @@
 package org.fogofwarlabs.sc4j.scr.client;
 
+import org.fogofwarlabs.sc4j.base.exception.IgnoreException;
 import org.fogofwarlabs.sc4j.scr.game.presentation.ImageScriptPreview;
 import org.jetbrains.annotations.Nullable;
 
 /**
- * Stores the inspected map placement frame, mirroring and manual image-script preview state.
- * The preview uses {@link ImageScriptPreview} with the requested animation.
+ * Holds the inspection of the selected map placement: its shown GRP frame, its mirroring and its iscript preview
+ * ({@link ImageScriptPreview}) with the requested iscript animation.
  */
 final class UnitInspection {
     /**
-     * The highest animation identifier the preview can request.
+     * The highest iscript animation the preview can request.
      */
     private static final int MAXIMUM_ANIMATION = 255;
 
@@ -54,7 +55,7 @@ final class UnitInspection {
     }
 
     /**
-     * @return the image script preview, or {@code null} when no preview is open
+     * @return the iscript preview, or {@code null} when no preview is open
      */
     @Nullable ImageScriptPreview getPreview() {
         return this.preview;
@@ -85,7 +86,7 @@ final class UnitInspection {
         this.frameCount = 0;
         this.flipped    = false;
 
-        this.preview = null;
+        this.closePreview();
     }
 
     /**
@@ -101,7 +102,7 @@ final class UnitInspection {
         this.frameCount = frameCount;
         this.flipped    = flipped;
 
-        this.preview            = null;
+        this.closePreview();
         this.requestedAnimation = Math.max(0, requestedAnimation);
     }
 
@@ -116,12 +117,12 @@ final class UnitInspection {
             return;
         }
 
-        this.preview = null;
-        this.frame   = Math.clamp(this.frame + direction, 0, this.frameCount - 1);
+        this.closePreview();
+        this.frame = Math.clamp(this.frame + direction, 0, this.frameCount - 1);
     }
 
     /**
-     * Starts the image script preview of the selected placement.
+     * Starts the iscript preview of the selected placement.
      *
      * @param session the session, or {@code null}
      * @return {@code true} if a placement was selected and its preview started, {@code false} otherwise
@@ -137,6 +138,7 @@ final class UnitInspection {
             started.requestAnimation(this.requestedAnimation);
         }
 
+        this.closePreview();
         this.preview = started;
 
         return true;
@@ -146,7 +148,7 @@ final class UnitInspection {
      * Mirrors the shown GRP frame and closes the preview.
      */
     void toggleMirror() {
-        this.preview = null;
+        this.closePreview();
         this.flipped = !this.flipped;
     }
 
@@ -160,9 +162,17 @@ final class UnitInspection {
     }
 
     /**
-     * Closes the preview; the GRP frame shows again.
+     * Closes the preview ({@link ImageScriptPreview#close()}); the GRP frame shows again. A failing close is logged.
      */
     void closePreview() {
+        ImageScriptPreview closed = this.preview;
+
         this.preview = null;
+
+        if (closed != null) {
+            IgnoreException.execute(
+                    closed::close
+            );
+        }
     }
 }

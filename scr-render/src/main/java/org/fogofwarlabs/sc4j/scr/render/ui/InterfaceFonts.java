@@ -7,7 +7,6 @@ import org.fogofwarlabs.sc4j.scr.render.WorldRenderer;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
-import java.io.Closeable;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.util.HashMap;
@@ -16,9 +15,11 @@ import java.util.Locale;
 import java.util.Map;
 
 /**
- * Holds the four interface font slots (small, normal, big, bigger) of the game or the glue set, loaded once with one shared TrueType face chain, and
- * applies the text-mode rule: HD output draws TrueType when {@code k = clamp(ceil(outputHeight / 480), 1, 4) > 1}; SD draws the {@code .fnt} bitmaps
- * unless the locale's text is not mapped onto them (Korean, Chinese, Japanese).
+ * Holds the four interface font slots (small, normal, big, bigger) of the game or the glue set, loaded once with one shared TrueType face
+ * chain.
+ * <p>
+ * Text mode: HD output draws TrueType when {@code k = clamp(ceil(outputHeight / 480), 1, 4) > 1}; SD draws the {@code .fnt} bitmaps unless the
+ * locale's text is not mapped onto them (Korean, Chinese, Japanese).
  */
 public final class InterfaceFonts implements AutoCloseable {
     /**
@@ -53,8 +54,9 @@ public final class InterfaceFonts implements AutoCloseable {
     private static final int WEB_FAMILY_MASK = 3;
     private static final int WEB_LINE_SHIFT = 11;
     private static final int WEB_FIELD = (1 << WEB_LINE_SHIFT) - 1;
+
     /**
-     * Web sizes are kept in quarter pixels.
+     * The web size units per pixel: web sizes are kept in quarter pixels.
      */
     private static final float WEB_UNITS = 4;
     /**
@@ -65,6 +67,10 @@ public final class InterfaceFonts implements AutoCloseable {
      * The zoom of the web pages before the first viewport.
      */
     private static final float DEFAULT_WEB_ZOOM = 1;
+
+    /**
+     * The TrueType slot of each font slot.
+     */
     private static final int @NotNull [] TRUE_TYPE_SLOTS = {TrueTypeText.SMALL, TrueTypeText.MEDIUM, TrueTypeText.BIG, TrueTypeText.BIGGER};
     /**
      * The locales whose text is not mapped onto the {@code .fnt} bitmaps.
@@ -95,9 +101,7 @@ public final class InterfaceFonts implements AutoCloseable {
      * Returns the slot of a web text style using its face family, CSS size and line height ({@link TrueTypeText#getWebSlot}). The slot can be passed
      * wherever a font slot is taken.
      *
-     * @param family     the page's {@code font-family}: {@link TrueTypeText#WEB_REGULAR_FAMILY} ({@code eurostile-reg}),
-     *                   {@link TrueTypeText#WEB_EXTENDED_FAMILY} ({@code eurostileext-reg}) or {@link TrueTypeText#WEB_ARIAL_FAMILY} ({@code Arial}),
-     *                   each followed by the Hangul face
+     * @param family     the page's {@code font-family}: {@link TrueTypeText#WEB_REGULAR_FAMILY} ({@code eurostile-reg}), {@link TrueTypeText#WEB_EXTENDED_FAMILY} ({@code eurostileext-reg}) or {@link TrueTypeText#WEB_ARIAL_FAMILY} ({@code Arial}), each followed by the Hangul face
      * @param size       the CSS font size in interface pixels (the page's {@code 640}-wide stylesheet)
      * @param lineHeight the CSS line height in interface pixels, or {@code 0} for {@code line-height: normal}
      * @return the slot
@@ -108,10 +112,9 @@ public final class InterfaceFonts implements AutoCloseable {
     }
 
     /**
-     * Returns the slot of a web text style as a page's text field ({@code <input>}) lays it out: one line box from the family's face, the baseline
-     * fixed whatever face a glyph comes from, so that Latin and Hangul text sit on one baseline and the text stays centered as the Latin line is. A
-     * {@code line-height: normal} paragraph instead grows its line box for a line that falls back to the Hangul face
-     * ({@link TrueTypeText#getWebSlot}). Other slots are returned unchanged.
+     * Returns the slot of a web text style laid out as a page's text field ({@code <input>}): one line box from the family's face with one
+     * baseline for every face a glyph comes from. A {@code line-height: normal} slot of {@link #getWebSlot} instead grows its line box for a line
+     * that falls back to the Hangul face. Other slots are returned unchanged.
      *
      * @param slot a font slot
      * @return the slot with the single line box
@@ -214,7 +217,7 @@ public final class InterfaceFonts implements AutoCloseable {
     /**
      * Creates an {@link InterfaceFonts} instance with the four fonts and the TrueType chain of the game set.
      *
-     * @param resources the resource provider of the installation
+     * @param resources the resource provider of the installation, which the fonts and the faces of the TrueType chain are read from
      * @param renderer  the interface renderer that owns the glyph textures
      * @param locale    the text locale, for example {@code koKR}
      * @throws IOException if a font is missing or malformed
@@ -226,7 +229,7 @@ public final class InterfaceFonts implements AutoCloseable {
     /**
      * Creates an {@link InterfaceFonts} instance with the four fonts and the TrueType chain of a font set.
      *
-     * @param resources       the resource provider of the installation; the TrueType chain reads its faces from the provider's storage
+     * @param resources       the resource provider of the installation, which the fonts and the faces of the TrueType chain are read from
      * @param renderer        the interface renderer that owns the glyph textures
      * @param locale          the text locale, for example {@code koKR}
      * @param set             the game or glue set
@@ -237,7 +240,7 @@ public final class InterfaceFonts implements AutoCloseable {
                           @NotNull String locale, @NotNull Set set, @NotNull List<Path> fontDirectories) throws IOException {
         this.renderer = renderer;
 
-        this.trueType = new TrueTypeText(resources.getStorage(), renderer, set == Set.GLUE, fontDirectories);
+        this.trueType = new TrueTypeText(resources, renderer, set == Set.GLUE, fontDirectories);
         this.fonts    = loadFonts(resources, renderer, set, this.trueType);
         this.webFonts = new HashMap<>();
 
@@ -348,54 +351,7 @@ public final class InterfaceFonts implements AutoCloseable {
 
 
     /**
-     * Closes this resource, relinquishing any underlying resources.
-     * This method is invoked automatically on objects managed by the
-     * {@code try}-with-resources statement.
-     *
-     * @apiNote While this interface method is declared to throw {@code
-     * Exception}, implementers are <em>strongly</em> encouraged to
-     * declare concrete implementations of the {@code close} method to
-     * throw more specific exceptions, or to throw no exception at all
-     * if the close operation cannot fail.
-     *
-     * <p>
-     * Cases where the close operation may fail require careful
-     * attention by implementers. It is strongly advised to relinquish
-     * the underlying resources and to internally <em>mark</em> the
-     * resource as closed, prior to throwing the exception. The {@code
-     * close} method is unlikely to be invoked more than once and so
-     * this ensures that the resources are released in a timely manner.
-     * Furthermore it reduces problems that could arise when the resource
-     * wraps, or is wrapped, by another resource.
-     *
-     * <p>
-     * <em>Implementers of this interface are also strongly advised
-     * to not have the {@code close} method throw {@link
-     * InterruptedException}.</em>
-     *
-     * <p>
-     * This exception interacts with a thread's interrupted status,
-     * and runtime misbehavior is likely to occur if an {@code
-     * InterruptedException} is {@linkplain Throwable#addSuppressed
-     * suppressed}.
-     *
-     * <p>
-     * More generally, if it would cause problems for an
-     * exception to be suppressed, the {@code AutoCloseable.close}
-     * method should not throw it.
-     *
-     * <p>
-     * Note that unlike the {@link Closeable#close close}
-     * method of {@link Closeable}, this {@code close} method
-     * is <em>not</em> required to be idempotent.  In other words,
-     * calling this {@code close} method more than once may have some
-     * visible side effect, unlike {@code Closeable.close} which is
-     * required to have no effect if called more than once.
-     *
-     * <p>
-     * However, implementers of this interface are strongly encouraged
-     * to make their {@code close} methods idempotent.
-     * @implSpec Releases the fonts' atlas textures and the TrueType chain.
+     * Disposes resources: releases the fonts' atlas textures and the TrueType chain.
      */
     @Override
     public void close() {

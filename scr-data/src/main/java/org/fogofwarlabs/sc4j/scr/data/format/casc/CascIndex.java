@@ -23,6 +23,7 @@ import java.util.Map;
  */
 public final class CascIndex {
     private static final int BYTE_MASK = 0xFF;
+
     /**
      * The length of an index file name {@code BBVVVVVVVV.idx}: bucket, version and extension.
      */
@@ -98,7 +99,7 @@ public final class CascIndex {
      * Loads the newest index file of every bucket from the given directory.
      *
      * @param indexDirectory the directory that holds the {@code .idx} files
-     * @return the loaded {@link CascIndex} instance
+     * @return the created {@link CascIndex} instance
      * @throws IOException if an index file cannot be read
      */
     public static @NotNull CascIndex loadFrom(@NotNull Path indexDirectory) throws IOException {

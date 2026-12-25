@@ -1,9 +1,9 @@
 package org.fogofwarlabs.sc4j.scr.game.combat;
 
 import org.fogofwarlabs.sc4j.base.exception.Exceptions;
-import org.fogofwarlabs.sc4j.engine.content.combat.DamageHit;
-import org.fogofwarlabs.sc4j.engine.content.modifier.Stat;
-import org.fogofwarlabs.sc4j.engine.content.type.ContentType;
+import org.fogofwarlabs.sc4j.engine.content.type.Stat;
+import org.fogofwarlabs.sc4j.engine.content.type.TypeRegistry;
+import org.fogofwarlabs.sc4j.engine.rules.combat.DamageHit;
 import org.fogofwarlabs.sc4j.scr.content.ScrDamageKinds;
 import org.fogofwarlabs.sc4j.scr.content.ScrOrderIds;
 import org.fogofwarlabs.sc4j.scr.content.ScrUnitIds;
@@ -39,7 +39,7 @@ import org.jetbrains.annotations.Nullable;
 import java.io.IOException;
 
 /**
- * Applies weapon damage, shields (the game's {@link ScrShieldLayer}), armor, target retaliation and death requests.
+ * Applies weapon damage, shields ({@link ScrShieldLayer}), armor, target retaliation and death requests.
  * <p>
  * Damage values carry eight fractional bits.
  */
@@ -181,7 +181,6 @@ public final class UnitDamage {
 
 
     private final @NotNull Game game;
-    private final @NotNull ScrShieldLayer shieldLayer;
     private final @NotNull DamageHit hit;
 
     /**
@@ -200,9 +199,8 @@ public final class UnitDamage {
      * @param game the game this system belongs to
      */
     public UnitDamage(@NotNull Game game) {
-        this.game        = game;
-        this.shieldLayer = new ScrShieldLayer(game);
-        this.hit         = new DamageHit();
+        this.game = game;
+        this.hit  = new DamageHit();
 
         this.fleeDistances     = new int[]{192, 128, 64, 32, 16};
         this.damageMultipliers = new int[]{
@@ -213,13 +211,6 @@ public final class UnitDamage {
                 3, 0, 256, 256, 256,
                 4, 0, 256, 256, 256
         };
-    }
-
-    /**
-     * @return the shield damage layer of this game, which the game registers on every unit type
-     */
-    public @NotNull ScrShieldLayer getShieldLayer() {
-        return this.shieldLayer;
     }
 
     /**
@@ -247,7 +238,7 @@ public final class UnitDamage {
      */
     public int getWeaponDamage(int weapon, int owner) {
         ScrWeaponTypeView weapons = this.game.requireGameData().getWeaponTypes();
-        int damage = this.game.applyModifiers(Stat.WEAPON_DAMAGE, owner, ContentType.NO_INDEX, weapon, weapons.getDamageAmount(weapon));
+        int damage = this.game.applyModifiers(Stat.WEAPON_DAMAGE, owner, TypeRegistry.NO_INDEX, weapon, weapons.getDamageAmount(weapon));
 
         return damage << FIXED_POINT_FRACTION_BITS;
     }
@@ -264,7 +255,7 @@ public final class UnitDamage {
         ScrUnitTypeView unitTypes = this.game.requireGameData().getUnitTypes();
         int unitType = unit.getUnitId();
 
-        return this.game.applyModifiers(Stat.ARMOR, unit.getOwnerIndex(), unitType, ContentType.NO_INDEX,
+        return this.game.applyModifiers(Stat.ARMOR, unit.getOwnerIndex(), unitType, TypeRegistry.NO_INDEX,
                                         unitTypes.getArmor(unitType) << FIXED_POINT_FRACTION_BITS);
     }
 
@@ -299,8 +290,7 @@ public final class UnitDamage {
      * @param target           the hit unit
      * @param instructionLimit the image and order instruction budget
      * @throws NullPointerException          if the world was built without game data
-     * @throws UnsupportedOperationException if the player upgrade levels are missing, or the damage type and size read past the damage
-     *                                       multiplier table
+     * @throws UnsupportedOperationException if the player upgrade levels are missing, or the damage type and size read past the damage multiplier table
      */
     public void dealWeaponHit(int weapon, @NotNull Unit source, @NotNull Unit target, int instructionLimit) {
         this.dealWeaponDamage(weapon,
@@ -323,10 +313,36 @@ public final class UnitDamage {
      * @param heading          the hit direction used for shield overlays
      * @param instructionLimit the image and order instruction budget
      * @throws NullPointerException          if the world was built without game data
-     * @throws UnsupportedOperationException if the player upgrade levels are missing, or the damage type and size read past the damage
-     *                                       multiplier table
+     * @throws UnsupportedOperationException if the player upgrade levels are missing, or the damage type and size read past the damage multiplier table
      */
     public void dealWeaponDamage(int weapon,
+                                 int damage,
+                                 int divisor,
+                                 @Nullable Unit source, int sourceOwner,
+                                 @NotNull Unit target, int heading,
+                                 int instructionLimit) {
+        this.dealWeaponDamage(weapon, this.game.requireGameData().getWeaponTypes().getDamageType(weapon), damage, divisor, source, sourceOwner,
+                              target, heading, instructionLimit);
+    }
+
+    /**
+     * Applies hallucination, divisor, acid spores, shields, armor and size factors to damage of a damage type, as weapon damage of a weapon with
+     * that damage type.
+     *
+     * @param weapon           the weapon, or {@code -1} for damage without a weapon
+     * @param damageType       the {@code weapons.dat} damage type
+     * @param damage           the base damage with eight fractional bits
+     * @param divisor          the positive damage divisor
+     * @param source           the attacking unit, or {@code null}
+     * @param sourceOwner      the attacking player
+     * @param target           the damaged unit
+     * @param heading          the hit direction used for shield overlays
+     * @param instructionLimit the image and order instruction budget
+     * @throws NullPointerException          if the world was built without game data
+     * @throws UnsupportedOperationException if the player upgrade levels are missing, or the damage type and size read past the damage multiplier table
+     */
+    public void dealWeaponDamage(int weapon,
+                                 int damageType,
                                  int damage,
                                  int divisor,
                                  @Nullable Unit source, int sourceOwner,
@@ -353,7 +369,6 @@ public final class UnitDamage {
         }
 
         ScrUnitTypeView unitTypes = this.game.requireGameData().getUnitTypes();
-        ScrWeaponTypeView weapons = this.game.requireGameData().getWeaponTypes();
 
         if (this.game.getGameCheats().suppressesDamage(sourceOwner, false)) {
             damage = 0;
@@ -378,12 +393,11 @@ public final class UnitDamage {
             damage -= absorbed;
         }
 
-        int damageType = weapons.getDamageType(weapon);
         int targetType = target.getUnitId();
 
         this.hit.set(target, source, ScrDamageKinds.find(damageType), damage);
 
-        int shieldDamage = this.shieldLayer.absorbDamage(this.hit);
+        int shieldDamage = ScrShieldLayer.INSTANCE.absorbDamage(this.game, this.hit);
 
         damage = this.hit.getDamage();
 
@@ -415,7 +429,7 @@ public final class UnitDamage {
         this.dealUnitDamage(target, damage, source, sourceOwner, weapon, weapon != ScrWeaponIds.IRRADIATE, instructionLimit);
 
         if (shieldDamage != 0) {
-            this.shieldLayer.setPoints(target, target.getShieldPoints() - shieldDamage);
+            target.setShieldPoints(target.getShieldPoints() - shieldDamage);
 
             if (damageType != DAMAGE_TYPE_NONE && target.getShieldPoints() != 0) {
                 this.createShieldHitOverlay(target, heading, instructionLimit);
@@ -492,7 +506,7 @@ public final class UnitDamage {
      * @param damage           the damage with eight fractional bits
      * @param source           the attacking unit, or {@code null}
      * @param sourceOwner      the attacking player, or {@code -1} for none
-     * @param weapon           the weapons.dat entry of the damage, or {@code -1} for damage without a weapon
+     * @param weapon           the {@code weapons.dat} entry of the damage, or {@code -1} for damage without a weapon
      * @param revealSource     whether the source position is revealed to the target owner
      * @param instructionLimit the image and order instruction budget
      * @throws NullPointerException if the world was built without game data
@@ -550,7 +564,7 @@ public final class UnitDamage {
             this.game.getUnitLifecycle().recordDeath(target, sourceOwner);
 
             // An attacking unit whose owner is not allied with the killed unit's owner gains the kill.
-            if (source != null && this.game.getEngineGame().getCombat().isEnemy(source, target)) {
+            if (source != null && this.game.getUnitTargeting().isEnemy(source, target)) {
                 creditKill(this.game, source);
             }
         }
@@ -827,7 +841,7 @@ public final class UnitDamage {
         }
 
         ScrUnitTypeView unitTypes = this.game.requireGameData().getUnitTypes();
-        int maximumHitPoints = UnitQueries.getMaximumHitPoints(unitTypes, target);
+        int maximumHitPoints = this.game.getUnitQueries().getMaximumHitPoints(target);
 
         if (unitTypes.getShieldEnabled(target.getUnitId()) != 0) {
             maximumHitPoints += unitTypes.getShieldAmount(target.getUnitId());
@@ -843,8 +857,7 @@ public final class UnitDamage {
      * @param source           the attacking unit, or {@code null}
      * @param revealSource     whether the attacker's position is revealed
      * @param instructionLimit the order instruction budget
-     * @throws IllegalStateException         if a unit damaged by another player's unit has no computer record and no sprite, or an attacker in
-     *                                       a Bunker has no Bunker
+     * @throws IllegalStateException         if a unit damaged by another player's unit has no computer record and no sprite, or an attacker in a Bunker has no Bunker
      * @throws UnsupportedOperationException if the unit finder is missing
      */
     public void onDamage(@NotNull Unit unit, @Nullable Unit source, boolean revealSource, int instructionLimit) {
@@ -963,7 +976,7 @@ public final class UnitDamage {
             return false;
         }
 
-        if (!this.game.getEngineGame().getCombat().isEnemy(unit, candidate)) {
+        if (!this.game.getUnitTargeting().isEnemy(unit, candidate)) {
             return false;
         }
 
@@ -975,7 +988,7 @@ public final class UnitDamage {
             return true;
         }
 
-        if (!this.game.getEngineGame().getCombat().isEnemy(unit, previous)) {
+        if (!this.game.getUnitTargeting().isEnemy(unit, previous)) {
             return true;
         }
 

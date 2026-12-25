@@ -1,5 +1,8 @@
 package org.fogofwarlabs.sc4j.scr.data.format.casc;
 
+import org.fogofwarlabs.sc4j.base.work.DirectWorkService;
+import org.fogofwarlabs.sc4j.base.work.WorkService;
+import org.fogofwarlabs.sc4j.scr.core.test.TestWorkUtils;
 import org.jetbrains.annotations.NotNull;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
@@ -11,14 +14,14 @@ import java.util.Random;
 import java.util.zip.Deflater;
 
 /**
- * Checks chunk-table decoding, embedded containers and malformed decoded sizes.
+ * Checks chunk-table decoding, embedded containers, the same content on the compute lane and on the caller alone, and malformed decoded sizes.
  */
 final class BlteUtilsTest {
-    private static final int STORED_MODE_PERIOD = 2;
     private static final int CONTENT_PATTERN_PERIOD = 97;
     private static final int RANDOM_CONTENT_LENGTH = 40;
     private static final int UNSIGNED_BYTE_VALUE_COUNT = 256;
     private static final int CONTENT_RUN_DIVISOR = 3;
+
     private static final int SMALL_CONTENT_SIZE = 100_000;
     private static final int SMALL_CHUNK_SIZE = 16_384;
     private static final int LARGE_CONTENT_SIZE = 9 << 20;
@@ -37,9 +40,10 @@ final class BlteUtilsTest {
     private static final byte @NotNull [] MAGIC = {'B', 'L', 'T', 'E'};
     private static final char ZLIB_MODE = 'Z';
     private static final char STORED_MODE = 'N';
+    private static final int STORED_MODE_PERIOD = 2;
 
     /**
-     * Builds a BLTE container with a chunk table: chunks alternate zlib ({@code Z}) and stored ({@code N}).
+     * Creates a BLTE container with a chunk table: chunks alternate zlib ({@code Z}) and stored ({@code N}).
      */
     private static byte @NotNull [] createContainer(byte @NotNull [] content, int chunkSize) {
         int chunkCount = (content.length + chunkSize - 1) / chunkSize;
@@ -110,15 +114,26 @@ final class BlteUtilsTest {
     void decode_should_restore_content_of_small_chunk_table() throws IOException {
         byte[] content = createContent(SMALL_CONTENT_SIZE);
 
-        Assertions.assertArrayEquals(content, BlteUtils.decode(createContainer(content, SMALL_CHUNK_SIZE)));
+        Assertions.assertArrayEquals(content, BlteUtils.decode(createContainer(content, SMALL_CHUNK_SIZE), TestWorkUtils.getCompute()));
     }
 
     @Test
     void decode_should_restore_content_of_large_chunk_table_above_parallel_threshold() throws IOException {
-        // Above the parallel threshold: the chunks inflate on the common pool into one array.
+        // Above the parallel threshold: the chunks inflate on the compute lane into one array.
         byte[] content = createContent(LARGE_CONTENT_SIZE);
 
-        Assertions.assertArrayEquals(content, BlteUtils.decode(createContainer(content, LARGE_CHUNK_SIZE)));
+        Assertions.assertArrayEquals(content, BlteUtils.decode(createContainer(content, LARGE_CHUNK_SIZE), TestWorkUtils.getCompute()));
+    }
+
+    @Test
+    void decode_should_give_the_same_content_on_the_caller_alone() throws IOException {
+        byte[] content = createContent(LARGE_CONTENT_SIZE);
+        byte[] container = createContainer(content, LARGE_CHUNK_SIZE);
+
+        try (WorkService direct = new DirectWorkService()) {
+            Assertions.assertArrayEquals(BlteUtils.decode(container, TestWorkUtils.getCompute()),
+                                         BlteUtils.decode(container, direct.getRoot().getCompute()));
+        }
     }
 
     @Test
@@ -129,7 +144,7 @@ final class BlteUtilsTest {
 
         System.arraycopy(container, 0, record, RECORD_HEADER_SIZE, container.length);
 
-        Assertions.assertArrayEquals(content, BlteUtils.decode(record, RECORD_HEADER_SIZE, container.length));
+        Assertions.assertArrayEquals(content, BlteUtils.decode(record, RECORD_HEADER_SIZE, container.length, TestWorkUtils.getCompute()));
     }
 
     @Test
@@ -140,6 +155,6 @@ final class BlteUtilsTest {
         // The first chunk declares more decoded bytes than its zlib stream holds.
         ByteBuffer.wrap(container).putInt(HEADER_FIXED_SIZE + CHUNK_DECODED_SIZE_FIELD, LARGE_CHUNK_SIZE + 1);
 
-        Assertions.assertThrows(IOException.class, () -> BlteUtils.decode(container));
+        Assertions.assertThrows(IOException.class, () -> BlteUtils.decode(container, TestWorkUtils.getCompute()));
     }
 }

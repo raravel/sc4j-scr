@@ -214,8 +214,7 @@ public final class PlacementResult {
     }
 
     /**
-     * @return the parent building's footprint result of an add-on check, or {@code null} when the add-on footprint was invalid outside remembered
-     * state or the check was not an add-on check
+     * @return the parent building's footprint result of an add-on check, or {@code null} when the add-on footprint was invalid outside remembered state or the check was not an add-on check
      */
     public @Nullable PlacementResult getParent() {
         return this.parent;
@@ -228,8 +227,8 @@ public final class PlacementResult {
      * Satisfying this method's contract implies a non-{@code null} result must be returned.
      *
      * @apiNote In general, the {@code toString} method returns a string that "textually represents" this object. The result should be a concise but
-     * informative representation that is easy for a person to read. It is recommended that all subclasses override this method. The string
-     * output is not necessarily stable over time or across JVM invocations.
+     *         informative representation that is easy for a person to read. It is recommended that all subclasses override this method. The string
+     *         output is not necessarily stable over time or across JVM invocations.
      * @implSpec Returns the result code, tile coordinates and dimensions, tile codes and optional parent result.
      */
     @Override

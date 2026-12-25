@@ -17,30 +17,31 @@ import java.util.Map;
  * The encoding file maps content keys to encoding keys. The layout follows the TACT
  * encoding table: a fixed header, an encoding specification string block, an array of
  * page headers, then the content key pages with variable-length entries. Only the
- * content key page table is loaded because the encoding key page table is not needed
- * for file extraction.
+ * content key page table is loaded.
  */
 public final class EncodingFile {
     private static final int BYTE_MASK = 0xFF;
-    private static final int MAGIC_EN = 0x454E;
-    private static final int KEY_SIZE = 16;
-    private static final int HEADER_SIZE = 22;
-    private static final int PAGE_HEADER_SIZE = 32;
-    private static final int ENTRY_HEADER_SIZE = 6;
 
+    private static final int MAGIC_EN = 0x454E;
+    private static final int VERSION = 1;
+    private static final int KEY_SIZE = 16;
+
+    private static final int HEADER_SIZE = 22;
     private static final int HEADER_VERSION_OFFSET = 2;
     private static final int HEADER_CONTENT_KEY_SIZE_OFFSET = 3;
     private static final int HEADER_ENCODING_KEY_SIZE_OFFSET = 4;
     private static final int HEADER_CONTENT_PAGE_SIZE_OFFSET = 5;
     private static final int HEADER_CONTENT_PAGE_COUNT_OFFSET = 9;
     private static final int HEADER_SPECIFICATION_SIZE_OFFSET = 18;
+
+    private static final int PAGE_HEADER_SIZE = 32;
     /**
      * The unit of the page size field: kilobytes.
      */
     private static final int PAGE_SIZE_UNIT = 1024;
-    private static final int ENTRY_CONTENT_SIZE_OFFSET = 2;
 
-    private static final int VERSION = 1;
+    private static final int ENTRY_HEADER_SIZE = 6;
+    private static final int ENTRY_CONTENT_SIZE_OFFSET = 2;
 
     /**
      * Represents a single content key entry.
@@ -79,7 +80,7 @@ public final class EncodingFile {
      * Parses the given encoding file content.
      *
      * @param content the BLTE-decoded encoding file content
-     * @return the parsed {@link EncodingFile} instance
+     * @return the created {@link EncodingFile} instance
      * @throws IOException if the content is not a valid encoding file
      */
     public static @NotNull EncodingFile parse(byte @NotNull [] content) throws IOException {

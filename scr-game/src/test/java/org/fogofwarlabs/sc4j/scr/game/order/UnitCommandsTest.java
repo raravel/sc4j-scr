@@ -1,20 +1,34 @@
 package org.fogofwarlabs.sc4j.scr.game.order;
 
+import org.fogofwarlabs.sc4j.engine.action.ActionRequest;
+import org.fogofwarlabs.sc4j.engine.command.CommandRegistry;
 import org.fogofwarlabs.sc4j.scr.content.ScrOrderIds;
+import org.fogofwarlabs.sc4j.scr.content.ScrTechIds;
 import org.fogofwarlabs.sc4j.scr.content.ScrUnitIds;
 import org.fogofwarlabs.sc4j.scr.core.test.ExternalInput;
 import org.fogofwarlabs.sc4j.scr.core.test.RequiresInstallation;
+import org.fogofwarlabs.sc4j.scr.core.test.TestWorkUtils;
+import org.fogofwarlabs.sc4j.scr.data.format.replay.ReplayCommandIds;
 import org.fogofwarlabs.sc4j.scr.data.format.replay.SelectionRequest;
+import org.fogofwarlabs.sc4j.scr.data.format.terrain.TerrainTileset;
+import org.fogofwarlabs.sc4j.scr.data.type.ScrUnitTypeView;
+import org.fogofwarlabs.sc4j.scr.game.ai.ComputerPickupScenario;
 import org.fogofwarlabs.sc4j.scr.game.combat.CombatGameScenario;
 import org.fogofwarlabs.sc4j.scr.game.order.OrderPool.Order;
+import org.fogofwarlabs.sc4j.scr.game.player.PlayerTechnology;
 import org.fogofwarlabs.sc4j.scr.game.player.PlayerTypes;
+import org.fogofwarlabs.sc4j.scr.game.presentation.CommandErrorEvents;
+import org.fogofwarlabs.sc4j.scr.game.production.PlacementResult;
+import org.fogofwarlabs.sc4j.scr.game.replay.ReplayRuntime;
+import org.fogofwarlabs.sc4j.scr.game.replay.ScrCommandType;
 import org.fogofwarlabs.sc4j.scr.game.resource.CarryingFlags;
 import org.fogofwarlabs.sc4j.scr.game.sprite.Sprite;
 import org.fogofwarlabs.sc4j.scr.game.state.Game;
 import org.fogofwarlabs.sc4j.scr.game.state.GameData;
-import org.fogofwarlabs.sc4j.scr.game.unit.Unit;
-import org.fogofwarlabs.sc4j.scr.game.unit.UnitPool;
-import org.fogofwarlabs.sc4j.scr.game.unit.UnitStatusFlags;
+import org.fogofwarlabs.sc4j.scr.game.test.PlayerProgressTestUtils;
+import org.fogofwarlabs.sc4j.scr.game.test.RunningGameScenario;
+import org.fogofwarlabs.sc4j.scr.game.unit.*;
+import org.fogofwarlabs.sc4j.scr.game.visibility.SelectedUnitScenario;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 import org.junit.jupiter.api.AfterAll;
@@ -25,8 +39,8 @@ import org.junit.jupiter.api.Test;
 import java.io.IOException;
 
 /**
- * Checks how the order, right-click, rally, stop, return cargo and hold position commands change the orders and rally targets of the selected
- * units, including a selected enemy turret of a Siege Tank.
+ * Checks how the order, right-click, rally, stop, return cargo, hold position, siege and build commands change the orders and rally targets of
+ * the selected units.
  */
 @RequiresInstallation
 final class UnitCommandsTest {
@@ -38,7 +52,7 @@ final class UnitCommandsTest {
      */
     private static final int WORKER_POSITION = WorkerCommandScenario.WORKER_POSITION;
     /**
-     * The pool indices of the worker and of the second unit of {@link WorkerCommandScenario}, a Mineral Field unless a test changes its type.
+     * The pool slots of the worker and of the second unit of {@link WorkerCommandScenario}, a Mineral Field unless a test changes its type.
      */
     private static final int WORKER_INDEX = WorkerCommandScenario.WORKER_POOL_INDEX;
     private static final int RESOURCE_INDEX = WorkerCommandScenario.RESOURCE_POOL_INDEX;
@@ -52,7 +66,7 @@ final class UnitCommandsTest {
     private static final int PAST_UNITS_DAT_TYPE = 230;
 
     /**
-     * The horizontal position past the map, whose width is {@code 1024} pixels.
+     * The horizontal position past the map, whose width is {@code 1024} map pixels.
      */
     private static final int OUT_OF_MAP_X = 1024;
     /**
@@ -69,10 +83,14 @@ final class UnitCommandsTest {
     private static final int RALLY_X = 400;
     private static final int RALLY_Y = 500;
     /**
-     * The point of a right click without a target.
+     * The point of a right click without a target and of a move order.
      */
     private static final int MOVE_TARGET_X = 500;
     private static final int MOVE_TARGET_Y = 600;
+    /**
+     * The number of selected units of the group formation test, which divides the sum of their positions into the center of the group.
+     */
+    private static final int GROUP_UNIT_COUNT = 2;
     /**
      * The movement destination of a moving unit that is stopped.
      */
@@ -110,7 +128,7 @@ final class UnitCommandsTest {
     private static final int TANK_POSITION_X = 200;
     private static final int MARINE_POSITION_X = 300;
     /**
-     * The pool indices of the siege tank, of its turret and of the enemy marine.
+     * The pool slots of the siege tank, of its turret and of the enemy marine.
      */
     private static final int TANK_INDEX = 1;
     private static final int TURRET_INDEX = 2;
@@ -145,6 +163,7 @@ final class UnitCommandsTest {
      * The unit type id that names no unit type.
      */
     private static final int NO_UNIT_TYPE = 228;
+
     /**
      * The user action flag of a commanded unit.
      */
@@ -154,11 +173,36 @@ final class UnitCommandsTest {
      */
     private static final int CARRIED_POWERUP_FLAGS = 0x4;
 
+    /**
+     * The first tile of a free Supply Depot site that the human player of the running game explored, and the first column of a site whose
+     * footprint leaves the map.
+     */
+    private static final int BUILD_TILE_X = 8;
+    private static final int BUILD_TILE_Y = 64;
+    private static final int EDGE_TILE_X = 127;
+    /**
+     * Minerals enough for a Supply Depot.
+     */
+    private static final int BUILD_MINERALS = 1000;
+    /**
+     * The divisor of a placement box size that gives the distance from the box's center to its first edge.
+     */
+    private static final int CENTER_DIVISOR = 2;
+
+    /**
+     * The slot of the first player, who owns and selects the unit of the selected-unit game.
+     */
+    private static final int SELECTED_UNIT_PLAYER = SelectedUnitScenario.FIRST_PLAYER;
+    /**
+     * The pool slot of the unit of the selected-unit game.
+     */
+    private static final int SELECTED_UNIT_INDEX = SelectedUnitScenario.UNIT_POOL_INDEX;
+
     private static @Nullable GameData gameData;
 
     @BeforeAll
     static void loadGameData() throws IOException {
-        gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath());
+        gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute());
     }
 
     @AfterAll
@@ -168,16 +212,42 @@ final class UnitCommandsTest {
         }
     }
 
+
     private static @NotNull Game createState(int workerType) {
         Assertions.assertNotNull(gameData);
 
-        return WorkerCommandScenario.createGame(gameData, workerType);
+        Game game = WorkerCommandScenario.createGame(gameData, workerType);
+
+        UnitPoolScenario.commitInitializedUnits(game.getUnitSystem().requireUnitPool(), WorkerCommandScenario.RESOURCE_POOL_INDEX);
+
+        return game;
     }
 
     private static @NotNull Game createDuelGame(int firstUnitType, int secondUnitType) {
         Assertions.assertNotNull(gameData);
 
-        return CombatGameScenario.createDuelGame(gameData, firstUnitType, secondUnitType);
+        Game game = CombatGameScenario.createDuelGame(gameData, firstUnitType, secondUnitType);
+
+        UnitPoolScenario.commitInitializedUnits(game.getUnitSystem().requireUnitPool(), CombatGameScenario.SECOND_UNIT_INDEX);
+
+        return game;
+    }
+
+    /**
+     * Creates a {@link Game} instance on a small installed-tileset map with one completed unit of the given type, owned and selected by the first
+     * player ({@link SelectedUnitScenario#createGame}).
+     *
+     * @param unitType the unit type
+     * @return the created {@link Game} instance
+     */
+    private static @NotNull Game createSelectedUnitGame(int unitType) {
+        Assertions.assertNotNull(gameData);
+
+        return SelectedUnitScenario.createGame(gameData, unitType);
+    }
+
+    private static @NotNull ActionRequest requestOf(@NotNull Game game, int player) {
+        return ActionRequest.of(game.getEngineGame().getPlayer(player));
     }
 
 
@@ -279,13 +349,13 @@ final class UnitCommandsTest {
 
         int randomCount = game.getRandom().getTotalRandomCounts();
 
-        Assertions.assertTrue(commands.rally(0, ScrOrderIds.RALLY_POINT_UNIT, UNIT_RALLY_POSITION, UNIT_RALLY_POSITION, resource));
+        Assertions.assertTrue(commands.rally(requestOf(game, 0), ScrOrderIds.RALLY_POINT_UNIT, UNIT_RALLY_POSITION, UNIT_RALLY_POSITION, resource));
 
         Assertions.assertSame(resource, factory.getRallyTargetUnit());
         Assertions.assertEquals(RESOURCE_POSITION, factory.getRallyPositionX());
         Assertions.assertEquals(RESOURCE_POSITION, factory.getRallyPositionY());
 
-        Assertions.assertTrue(commands.rally(0, ScrOrderIds.RALLY_POINT_TILE, RALLY_X, RALLY_Y, resource));
+        Assertions.assertTrue(commands.rally(requestOf(game, 0), ScrOrderIds.RALLY_POINT_TILE, RALLY_X, RALLY_Y, resource));
 
         Assertions.assertNull(factory.getRallyTargetUnit());
         Assertions.assertEquals(RALLY_X, factory.getRallyPositionX());
@@ -313,7 +383,8 @@ final class UnitCommandsTest {
         factory.setUnitId(ScrUnitIds.ZERG_HATCHERY);
         factory.setStatus(UnitStatusFlags.GROUNDED_BUILDING);
 
-        Assertions.assertTrue(game.getUnitCommands().rally(0, ScrOrderIds.RALLY_POINT_UNIT, UNIT_RALLY_POSITION, UNIT_RALLY_POSITION, null));
+        Assertions.assertTrue(game.getUnitCommands()
+                                  .rally(requestOf(game, 0), ScrOrderIds.RALLY_POINT_UNIT, UNIT_RALLY_POSITION, UNIT_RALLY_POSITION, null));
 
         Assertions.assertSame(factory, factory.getRallyTargetUnit());
 
@@ -331,7 +402,7 @@ final class UnitCommandsTest {
 
         factory.setStasisTimer(1);
 
-        Assertions.assertFalse(game.getUnitCommands().rally(0, ScrOrderIds.RALLY_POINT_TILE, RALLY_X, RALLY_Y, null));
+        Assertions.assertFalse(game.getUnitCommands().rally(requestOf(game, 0), ScrOrderIds.RALLY_POINT_TILE, RALLY_X, RALLY_Y, null));
 
         Assertions.assertSame(factory, factory.getRallyTargetUnit());
     }
@@ -351,7 +422,7 @@ final class UnitCommandsTest {
         int rallyX = building.getRallyPositionX();
         int rallyY = building.getRallyPositionY();
 
-        Assertions.assertFalse(game.getUnitCommands().rally(0, ScrOrderIds.RALLY_POINT_TILE, RALLY_X, RALLY_Y, null));
+        Assertions.assertFalse(game.getUnitCommands().rally(requestOf(game, 0), ScrOrderIds.RALLY_POINT_TILE, RALLY_X, RALLY_Y, null));
 
         Assertions.assertEquals(rallyX, building.getRallyPositionX());
         Assertions.assertEquals(rallyY, building.getRallyPositionY());
@@ -433,7 +504,7 @@ final class UnitCommandsTest {
 
         int randomCount = game.getRandom().getTotalRandomCounts();
 
-        Assertions.assertTrue(game.getUnitCommands().stop(0, false, INSTRUCTION_LIMIT));
+        Assertions.assertTrue(game.getUnitCommands().stop(requestOf(game, 0), false, INSTRUCTION_LIMIT));
 
         Assertions.assertEquals(STOP_ORDER, unit.getPrimaryOrder());
 
@@ -452,6 +523,26 @@ final class UnitCommandsTest {
     }
 
     @Test
+    void selection_commands_should_refuse_a_preview_request_and_keep_the_orders() {
+        Game game = createState(ScrUnitIds.ZERG_DRONE);
+        UnitCommands commands = game.getUnitCommands();
+        Unit unit = game.getUnitSystem().requireUnitPool().getUnit(WORKER_INDEX);
+        ActionRequest preview = requestOf(game, 0).getPreview();
+
+        unit.setPrimaryOrder(ScrOrderIds.MOVE);
+
+        Assertions.assertThrows(IllegalArgumentException.class, () -> commands.stop(preview, false, INSTRUCTION_LIMIT));
+        Assertions.assertThrows(IllegalArgumentException.class, () -> commands.holdPosition(preview, false, INSTRUCTION_LIMIT));
+        Assertions.assertThrows(IllegalArgumentException.class, () -> commands.orderNothing(preview, INSTRUCTION_LIMIT));
+        Assertions.assertThrows(IllegalArgumentException.class, () -> commands.returnCargo(preview, false, INSTRUCTION_LIMIT));
+        Assertions.assertThrows(IllegalArgumentException.class,
+                                () -> commands.order(preview, ScrOrderIds.MOVE, MOVE_TARGET_X, MOVE_TARGET_Y, null, ScrUnitIds.NONE, false,
+                                                     INSTRUCTION_LIMIT));
+        Assertions.assertEquals(MOVE_ORDER, unit.getPrimaryOrder());
+        Assertions.assertEquals(0, unit.getUserActionFlags() & Unit.USER_ACTION_COMMANDED);
+    }
+
+    @Test
     void stop_should_queue_after_current_movement_and_be_rejected_by_disabled_unit() {
         Game game = createState(ScrUnitIds.ZERG_DRONE);
         UnitPool unitPool = game.getUnitSystem().getUnitPool();
@@ -462,7 +553,7 @@ final class UnitCommandsTest {
 
         unit.setPrimaryOrder(ScrOrderIds.MOVE);
 
-        Assertions.assertTrue(game.getUnitCommands().stop(0, true, INSTRUCTION_LIMIT));
+        Assertions.assertTrue(game.getUnitCommands().stop(requestOf(game, 0), true, INSTRUCTION_LIMIT));
 
         Assertions.assertEquals(MOVE_ORDER, unit.getPrimaryOrder());
 
@@ -474,7 +565,7 @@ final class UnitCommandsTest {
 
         unit.setLockdownTimer(1);
 
-        Assertions.assertFalse(game.getUnitCommands().stop(0, false, INSTRUCTION_LIMIT));
+        Assertions.assertFalse(game.getUnitCommands().stop(requestOf(game, 0), false, INSTRUCTION_LIMIT));
 
         Assertions.assertEquals(MOVE_ORDER, unit.getPrimaryOrder());
 
@@ -600,7 +691,8 @@ final class UnitCommandsTest {
         unit.setUnitId(ScrUnitIds.ZERG_HATCHERY);
         unit.setStatus(UnitStatusFlags.GROUNDED_BUILDING);
 
-        Assertions.assertFalse(game.getUnitCommands().rally(0, ScrOrderIds.RALLY_POINT_UNIT, WORKER_POSITION, WORKER_POSITION, null));
+        Assertions.assertFalse(game.getUnitCommands()
+                                   .rally(requestOf(game, 0), ScrOrderIds.RALLY_POINT_UNIT, WORKER_POSITION, WORKER_POSITION, null));
 
         Assertions.assertNull(unit.getRallyTargetUnit());
         Assertions.assertEquals(DIE_ORDER, unit.getPrimaryOrder());
@@ -632,7 +724,7 @@ final class UnitCommandsTest {
         int randomCount = game.getRandom().getTotalRandomCounts();
         int noUnitType = ScrUnitIds.NONE;
 
-        Assertions.assertTrue(commands.order(0,
+        Assertions.assertTrue(commands.order(requestOf(game, 0),
                                              ScrOrderIds.ATTACK_DEFAULT,
                                              FAR_POSITION, FAR_POSITION,
                                              target,
@@ -652,6 +744,46 @@ final class UnitCommandsTest {
     }
 
     @Test
+    void order_should_test_the_engine_owner_that_follows_the_native_owner_of_a_selected_unit() {
+        Assertions.assertNotNull(gameData);
+
+        Game game = createDuelGame(ScrUnitIds.PROTOSS_PROBE, ScrUnitIds.PROTOSS_PROBE);
+        UnitCommands commands = game.getUnitCommands();
+        UnitPool pool = game.getUnitSystem().requireUnitPool();
+        Unit attacker = pool.getUnit(CombatGameScenario.FIRST_UNIT_INDEX);
+        Unit target = pool.getUnit(CombatGameScenario.SECOND_UNIT_INDEX);
+        int previousOrder = attacker.getPrimaryOrder();
+        int noUnitType = ScrUnitIds.NONE;
+
+        Assertions.assertSame(game.getEngineGame().getPlayer(0), attacker.getOwner());
+
+        attacker.setOwnerIndex(1);
+
+        Assertions.assertSame(game.getEngineGame().getPlayer(1), attacker.getOwner());
+        Assertions.assertFalse(commands.order(requestOf(game, 0),
+                                              ScrOrderIds.ATTACK_DEFAULT,
+                                              FAR_POSITION, FAR_POSITION,
+                                              target,
+                                              noUnitType,
+                                              false,
+                                              INSTRUCTION_LIMIT));
+        Assertions.assertEquals(previousOrder, attacker.getPrimaryOrder());
+
+        attacker.setOwnerIndex(0);
+
+        Assertions.assertTrue(commands.order(requestOf(game, 0),
+                                             ScrOrderIds.ATTACK_DEFAULT,
+                                             FAR_POSITION, FAR_POSITION,
+                                             target,
+                                             noUnitType,
+                                             false,
+                                             INSTRUCTION_LIMIT));
+        Assertions.assertEquals(gameData.getUnits().get("Attack Unit", ScrUnitIds.PROTOSS_PROBE), attacker.getPrimaryOrder());
+        Assertions.assertSame(target, attacker.getOrderTargetUnit());
+        Assertions.assertEquals(COMMANDED_ACTION_FLAG, attacker.getUserActionFlags() & Unit.USER_ACTION_COMMANDED);
+    }
+
+    @Test
     void order_should_use_attack_move_without_target_and_heal_move_for_medic() {
         Assertions.assertNotNull(gameData);
 
@@ -664,7 +796,7 @@ final class UnitCommandsTest {
         Unit attacker = attackerPool.getUnit(CombatGameScenario.FIRST_UNIT_INDEX);
         int noUnitType = ScrUnitIds.NONE;
 
-        Assertions.assertTrue(commands.order(0,
+        Assertions.assertTrue(commands.order(requestOf(game, 0),
                                              ScrOrderIds.ATTACK_DEFAULT,
                                              ATTACK_MOVE_X, ATTACK_MOVE_Y,
                                              null,
@@ -678,7 +810,7 @@ final class UnitCommandsTest {
 
         attacker.setUnitId(ScrUnitIds.TERRAN_MEDIC);
 
-        Assertions.assertTrue(commands.order(0,
+        Assertions.assertTrue(commands.order(requestOf(game, 0),
                                              ScrOrderIds.ATTACK_DEFAULT,
                                              ATTACK_MOVE_X, ATTACK_MOVE_Y,
                                              null,
@@ -686,6 +818,44 @@ final class UnitCommandsTest {
                                              false,
                                              INSTRUCTION_LIMIT));
         Assertions.assertEquals(HEAL_MOVE_ORDER, attacker.getPrimaryOrder());
+    }
+
+    @Test
+    void order_should_move_the_selected_units_to_their_places_in_the_group_formation() {
+        Game game = createDuelGame(ScrUnitIds.ZERG_MUTALISK, ScrUnitIds.ZERG_MUTALISK);
+        UnitPool pool = game.getUnitSystem().requireUnitPool();
+        Unit first = pool.getUnit(CombatGameScenario.FIRST_UNIT_INDEX);
+        Unit second = pool.getUnit(CombatGameScenario.SECOND_UNIT_INDEX);
+        UnitSelection selection = game.requireSelection();
+
+        second.setOwnerIndex(0);
+        selection.execute(game,
+                          new SelectionRequest(SelectionRequest.Operation.REPLACE,
+                                               HANDLE_WIDTH_BYTES,
+                                               new long[]{Integer.toUnsignedLong(pool.getHandle(first.getIndex())),
+                                                          Integer.toUnsignedLong(pool.getHandle(second.getIndex()))}),
+                          0);
+
+        Assertions.assertSame(second, selection.getSelectedUnit(0, 1));
+        Assertions.assertTrue(game.getUnitCommands().order(requestOf(game, 0),
+                                                           ScrOrderIds.MOVE,
+                                                           MOVE_TARGET_X, MOVE_TARGET_Y,
+                                                           null,
+                                                           ScrUnitIds.NONE,
+                                                           false,
+                                                           INSTRUCTION_LIMIT));
+
+        // Each flyer keeps its offset from the center of the group.
+        int offsetX = MOVE_TARGET_X - (CombatGameScenario.FIRST_UNIT_X + CombatGameScenario.SECOND_UNIT_X) / GROUP_UNIT_COUNT;
+        int offsetY = MOVE_TARGET_Y - (CombatGameScenario.FIRST_UNIT_Y + CombatGameScenario.SECOND_UNIT_Y) / GROUP_UNIT_COUNT;
+
+        Assertions.assertEquals(MOVE_ORDER, first.getPrimaryOrder());
+        Assertions.assertEquals(CombatGameScenario.FIRST_UNIT_X + offsetX, first.getOrderTargetX());
+        Assertions.assertEquals(CombatGameScenario.FIRST_UNIT_Y + offsetY, first.getOrderTargetY());
+        Assertions.assertEquals(MOVE_ORDER, second.getPrimaryOrder());
+        Assertions.assertEquals(CombatGameScenario.SECOND_UNIT_X + offsetX, second.getOrderTargetX());
+        Assertions.assertEquals(CombatGameScenario.SECOND_UNIT_Y + offsetY, second.getOrderTargetY());
+        Assertions.assertEquals(COMMANDED_ACTION_FLAG, second.getUserActionFlags() & Unit.USER_ACTION_COMMANDED);
     }
 
     @Test
@@ -705,21 +875,21 @@ final class UnitCommandsTest {
         int order = attacker.getPrimaryOrder();
         int noUnitType = ScrUnitIds.NONE;
 
-        Assertions.assertFalse(commands.order(0,
+        Assertions.assertFalse(commands.order(requestOf(game, 0),
                                               ScrOrderIds.PLACE_PROTOSS_BUILDING,
                                               NEAR_POSITION, NEAR_POSITION,
                                               null,
                                               noUnitType,
                                               false,
                                               INSTRUCTION_LIMIT));
-        Assertions.assertFalse(commands.order(0,
+        Assertions.assertFalse(commands.order(requestOf(game, 0),
                                               ScrOrderIds.ATTACK_DEFAULT,
                                               OUT_OF_MAP_X, NEAR_POSITION,
                                               target,
                                               noUnitType,
                                               false,
                                               INSTRUCTION_LIMIT));
-        Assertions.assertFalse(commands.order(0,
+        Assertions.assertFalse(commands.order(requestOf(game, 0),
                                               ScrOrderIds.ATTACK_DEFAULT,
                                               NEAR_POSITION, NEAR_POSITION,
                                               attacker,
@@ -729,7 +899,7 @@ final class UnitCommandsTest {
 
         attacker.setStatus(attacker.getStatus() & ~UnitStatusFlags.COMPLETED);
 
-        Assertions.assertFalse(commands.order(0,
+        Assertions.assertFalse(commands.order(requestOf(game, 0),
                                               ScrOrderIds.ATTACK_DEFAULT,
                                               NEAR_POSITION, NEAR_POSITION,
                                               target,
@@ -740,14 +910,14 @@ final class UnitCommandsTest {
         attacker.setStatus(attacker.getStatus() | UnitStatusFlags.COMPLETED);
         attacker.setLockdownTimer(1);
 
-        Assertions.assertFalse(commands.order(0,
+        Assertions.assertFalse(commands.order(requestOf(game, 0),
                                               ScrOrderIds.ATTACK_DEFAULT,
                                               NEAR_POSITION, NEAR_POSITION,
                                               target,
                                               noUnitType,
                                               false,
                                               INSTRUCTION_LIMIT));
-        Assertions.assertFalse(commands.order(SECOND_PLAYER,
+        Assertions.assertFalse(commands.order(requestOf(game, SECOND_PLAYER),
                                               ScrOrderIds.ATTACK_DEFAULT,
                                               NEAR_POSITION, NEAR_POSITION,
                                               target,
@@ -794,24 +964,66 @@ final class UnitCommandsTest {
 
         Unit worker = workerPool.getUnit(CombatGameScenario.FIRST_UNIT_INDEX);
 
-        Assertions.assertFalse(commands.returnCargo(0, false, INSTRUCTION_LIMIT));
+        Assertions.assertFalse(commands.returnCargo(requestOf(game, 0), false, INSTRUCTION_LIMIT));
 
         worker.setCarryingFlags(CarryingFlags.GAS);
 
-        Assertions.assertTrue(commands.returnCargo(0, false, INSTRUCTION_LIMIT));
+        Assertions.assertTrue(commands.returnCargo(requestOf(game, 0), false, INSTRUCTION_LIMIT));
         Assertions.assertEquals(RETURN_GAS_ORDER, worker.getPrimaryOrder());
 
         worker.setCarryingFlags(CarryingFlags.RESOURCES);
 
-        Assertions.assertTrue(commands.returnCargo(0, false, INSTRUCTION_LIMIT));
+        Assertions.assertTrue(commands.returnCargo(requestOf(game, 0), false, INSTRUCTION_LIMIT));
         Assertions.assertEquals(RETURN_MINERALS_ORDER, worker.getPrimaryOrder());
 
-        Assertions.assertTrue(commands.holdPosition(0, false, INSTRUCTION_LIMIT));
+        Assertions.assertTrue(commands.holdPosition(requestOf(game, 0), false, INSTRUCTION_LIMIT));
         Assertions.assertEquals(HOLD_POSITION_ORDER, worker.getPrimaryOrder());
 
         worker.setLockdownTimer(1);
 
-        Assertions.assertFalse(commands.holdPosition(0, false, INSTRUCTION_LIMIT));
+        Assertions.assertFalse(commands.holdPosition(requestOf(game, 0), false, INSTRUCTION_LIMIT));
+    }
+
+    @Test
+    void siege_command_skips_units_that_are_not_tanks_in_the_opposite_mode() {
+        Game game = createSelectedUnitGame(ScrUnitIds.TERRAN_GHOST);
+        PlayerTechnology technology = PlayerProgressTestUtils.createPlayerTechnology(true);
+
+        technology.setResearched(SELECTED_UNIT_PLAYER, ScrTechIds.TANK_SIEGE_MODE, true);
+        game.getPlayerTable().setPlayerTechnology(technology);
+
+        UnitPool unitPool = game.getUnitSystem().getUnitPool();
+
+        Assertions.assertNotNull(unitPool);
+
+        int order = unitPool.getUnit(SELECTED_UNIT_INDEX).getPrimaryOrder();
+        ActionRequest request = requestOf(game, SELECTED_UNIT_PLAYER);
+
+        Assertions.assertFalse(game.getUnitCommands().siege(request, true, false, INSTRUCTION_LIMIT));
+        Assertions.assertFalse(game.getUnitCommands().siege(request, false, false, INSTRUCTION_LIMIT));
+
+        Assertions.assertEquals(order, unitPool.getUnit(SELECTED_UNIT_INDEX).getPrimaryOrder());
+    }
+
+    @Test
+    void siege_command_orders_a_tank_in_tank_mode_through_the_player_actions() {
+        Game game = createSelectedUnitGame(ScrUnitIds.TERRAN_SIEGE_TANK_TANK_MODE);
+        PlayerTechnology technology = PlayerProgressTestUtils.createPlayerTechnology(true);
+        UnitPool unitPool = game.getUnitSystem().requireUnitPool();
+        Unit tank = unitPool.getUnit(SELECTED_UNIT_INDEX);
+        ActionRequest request = requestOf(game, SELECTED_UNIT_PLAYER);
+
+        game.getPlayerTable().setPlayerTechnology(technology);
+        UnitPoolScenario.commitInitializedUnits(unitPool, SELECTED_UNIT_INDEX);
+
+        Assertions.assertFalse(game.getUnitCommands().siege(request, true, false, INSTRUCTION_LIMIT));
+
+        technology.setResearched(SELECTED_UNIT_PLAYER, ScrTechIds.TANK_SIEGE_MODE, true);
+
+        Assertions.assertFalse(game.getUnitCommands().siege(request, false, false, INSTRUCTION_LIMIT));
+        Assertions.assertTrue(game.getUnitCommands().siege(request, true, false, INSTRUCTION_LIMIT));
+        Assertions.assertEquals(ScrOrderIds.SIEGING, tank.getPrimaryOrder());
+        Assertions.assertFalse(game.getUnitCommands().siege(request, true, false, INSTRUCTION_LIMIT));
     }
 
     @Test
@@ -881,5 +1093,105 @@ final class UnitCommandsTest {
                                                                  INSTRUCTION_LIMIT),
                                "the unowned turret itself is rejected by the owner check");
         Assertions.assertSame(marine, tank.getOrderTargetUnit(), "the enemy tank receives the attack order through the subunit link");
+    }
+
+    @Test
+    void build_should_place_through_the_construction_system_and_show_a_failing_site_text() throws IOException {
+        Assertions.assertNotNull(gameData);
+
+        ReplayRuntime runtime = RunningGameScenario.start(gameData);
+        Game game = runtime.getGame();
+        UnitPool pool = game.getUnitSystem().requireUnitPool();
+        CommandRegistry<ScrCommandType<?>> commandTypes = runtime.getCommandTypes();
+        Unit scv = null;
+
+        for (int index = pool.getFirstOwnerIndex(RunningGameScenario.HUMAN); index != 0 && scv == null; index = pool.getNextOwnerIndex(index)) {
+            Unit unit = pool.getUnit(index);
+
+            if (unit.getUnitId() == ScrUnitIds.TERRAN_SCV && (unit.getStatus() & UnitStatusFlags.COMPLETED) != 0) {
+                scv = unit;
+            }
+        }
+
+        Assertions.assertNotNull(scv);
+        Assertions.assertNotNull(commandTypes);
+
+        Unit builder = scv;
+        ScrUnitTypeView units = game.requireGameData().getUnitTypes();
+        CommandErrorEvents events = game.getInterfaceLink().getCommandErrorEvents();
+        ActionRequest request = ActionRequest.ofCommand(game.getEngineGame().getPlayer(RunningGameScenario.HUMAN),
+                                                        commandTypes.get(ReplayCommandIds.BUILD));
+        int depotX = BUILD_TILE_X * TerrainTileset.TILE_SIZE + units.getPlacementWidth(ScrUnitIds.TERRAN_SUPPLY_DEPOT) / CENTER_DIVISOR;
+        int depotY = BUILD_TILE_Y * TerrainTileset.TILE_SIZE + units.getPlacementHeight(ScrUnitIds.TERRAN_SUPPLY_DEPOT) / CENTER_DIVISOR;
+        int primaryOrder = builder.getPrimaryOrder();
+
+        RunningGameScenario.runInCommandDispatch(runtime, () -> {
+            UnitCommands commands = game.getUnitCommands();
+
+            game.requireSelection().execute(game,
+                                            new SelectionRequest(SelectionRequest.Operation.REPLACE,
+                                                                 HANDLE_WIDTH_BYTES,
+                                                                 new long[]{Integer.toUnsignedLong(pool.getHandle(builder.getIndex()))}),
+                                            RunningGameScenario.HUMAN);
+            game.getPlayerTable().requirePlayer(RunningGameScenario.HUMAN).setMinerals(BUILD_MINERALS);
+            events.clear();
+
+            Assertions.assertThrows(IllegalArgumentException.class,
+                                    () -> commands.build(request.getPreview(),
+                                                         ScrOrderIds.PLACE_BUILDING, ScrUnitIds.TERRAN_SUPPLY_DEPOT, BUILD_TILE_X, BUILD_TILE_Y,
+                                                         INSTRUCTION_LIMIT));
+
+            Assertions.assertTrue(commands.build(request, ScrOrderIds.PLACE_BUILDING, ScrUnitIds.TERRAN_SUPPLY_DEPOT, EDGE_TILE_X, BUILD_TILE_Y,
+                                                 INSTRUCTION_LIMIT));
+            Assertions.assertEquals(primaryOrder, builder.getPrimaryOrder(), "a footprint that leaves the map gives no order");
+            Assertions.assertEquals(PlacementResult.getMessageId(PlacementResult.OFF_MAP), events.get(0).getTextId());
+
+            Assertions.assertTrue(commands.build(request, ScrOrderIds.PLACE_BUILDING, ScrUnitIds.TERRAN_SUPPLY_DEPOT, BUILD_TILE_X, BUILD_TILE_Y,
+                                                 INSTRUCTION_LIMIT));
+
+            Order placement = builder.getLastOrder();
+
+            Assertions.assertNotNull(placement);
+            Assertions.assertEquals(ScrOrderIds.RESET_HARVEST_COLLISION, builder.getPrimaryOrder(), "the mining SCV leaves its mineral field first");
+            Assertions.assertEquals(ScrOrderIds.PLACE_BUILDING, placement.getOrderId());
+            Assertions.assertEquals(depotX, placement.getTargetX());
+            Assertions.assertEquals(depotY, placement.getTargetY());
+            Assertions.assertEquals(ScrUnitIds.TERRAN_SUPPLY_DEPOT, UnitQueries.getQueuedType(builder));
+            Assertions.assertEquals(BUILD_MINERALS, game.getPlayerTable().requirePlayer(RunningGameScenario.HUMAN).getMinerals(),
+                                    "the cost is spent when the building is placed");
+        });
+    }
+
+    @Test
+    void update_right_click_action_should_keep_the_start_state_when_the_move_starts_a_computer_pickup() throws IOException {
+        Assertions.assertNotNull(gameData);
+
+        ReplayRuntime runtime = RunningGameScenario.start(gameData);
+
+        RunningGameScenario.runInCommandDispatch(runtime, () -> {
+            Game game = runtime.getGame();
+            Unit scv = RunningGameScenario.createUnit(game,
+                                                      ScrUnitIds.TERRAN_SCV,
+                                                      ComputerPickupScenario.UNIT_X, ComputerPickupScenario.UNIT_Y,
+                                                      RunningGameScenario.COMPUTER);
+
+            ComputerPickupScenario.prepareUnsafeRoute(game, scv, ScrUnitIds.TERRAN_DROPSHIP);
+            game.getOrders().issue(scv,
+                                   ScrOrderIds.RIGHT_CLICK_ACTION,
+                                   null,
+                                   ComputerPickupScenario.DISTANT_X, ComputerPickupScenario.UNIT_Y,
+                                   ScrUnitIds.NONE,
+                                   false,
+                                   RunningGameScenario.INSTRUCTION_LIMIT);
+
+            game.getUnitCommands().updateRightClickAction(scv, RunningGameScenario.INSTRUCTION_LIMIT);
+
+            Order action = scv.getFirstOrder();
+
+            Assertions.assertEquals(ScrOrderIds.PICKUP4, scv.getPrimaryOrder(), "The move to the position starts a pickup.");
+            Assertions.assertEquals(0, scv.getPrimaryOrderState(), "The pickup wait keeps its start state.");
+            Assertions.assertNotNull(action);
+            Assertions.assertEquals(ScrOrderIds.RIGHT_CLICK_ACTION, action.getOrderId());
+        });
     }
 }

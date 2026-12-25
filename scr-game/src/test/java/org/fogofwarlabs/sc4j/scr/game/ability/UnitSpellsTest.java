@@ -4,6 +4,7 @@ import org.fogofwarlabs.sc4j.base.exception.IgnoreException;
 import org.fogofwarlabs.sc4j.scr.content.*;
 import org.fogofwarlabs.sc4j.scr.core.test.ExternalInput;
 import org.fogofwarlabs.sc4j.scr.core.test.RequiresInstallation;
+import org.fogofwarlabs.sc4j.scr.core.test.TestWorkUtils;
 import org.fogofwarlabs.sc4j.scr.data.format.terrain.TerrainTileset;
 import org.fogofwarlabs.sc4j.scr.data.type.ScrUnitTypeView;
 import org.fogofwarlabs.sc4j.scr.data.type.constant.WeaponHitTypes;
@@ -36,11 +37,13 @@ import java.util.Set;
 final class UnitSpellsTest {
     private static final int INSTRUCTION_LIMIT = 10000;
     private static final int FIXED_POINT_FRACTION_BITS = 8;
+
     private static final int TEXT_MIND_CONTROL_OWN_UNIT = 0x52F;
     private static final int TEXT_INVALID_CONSUME_TARGET = 0x381;
     private static final int TEXT_MUST_TARGET_UNIT = 0x36E;
     private static final int TEXT_CANNOT_TARGET_BUILDING = 0x36D;
     private static final int NO_ERROR_TEXT = -1;
+
     private static final int PLAGUE_DURATION = 75;
     private static final int PLAGUE_DAMAGE_DIVISOR = 76;
     private static final int STASIS_DURATION = 131;
@@ -65,8 +68,8 @@ final class UnitSpellsTest {
     private static final int MIND_CONTROL_ENERGY = 200 << FIXED_POINT_FRACTION_BITS;
 
     /**
-     * The offset of the first Broodling candidate from the target on both axes, the expected positions of the two Broodlings at the map edge
-     * (the first moved by the placement search, the second four pixels on from it on both axes), and the number of Broodlings.
+     * The offset of the first Broodling candidate from the target on both axes, the expected Broodling positions at the map edge and the
+     * number of Broodlings.
      */
     private static final int BROODLING_OFFSET = 2;
     private static final @NotNull List<Integer> FIRST_BROODLING_POSITION = List.of(24, 440);
@@ -86,7 +89,7 @@ final class UnitSpellsTest {
 
     @BeforeAll
     static void loadGameData() throws IOException {
-        gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath());
+        gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute());
         runtime  = RunningGameScenario.start(gameData);
     }
 
@@ -207,6 +210,7 @@ final class UnitSpellsTest {
         Assertions.assertEquals(PLAGUE_DURATION - 1, marine.getPlagueTimer());
 
         marine.setHitPoints(damage);
+
         game.getUnitSpells().updateStatusTimers(marine, INSTRUCTION_LIMIT);
 
         Assertions.assertEquals(damage, marine.getHitPoints());
@@ -317,7 +321,7 @@ final class UnitSpellsTest {
             Unit queen = RunningGameScenario.createUnit(game, ScrUnitIds.ZERG_QUEEN, SCENARIO_X, SCENARIO_Y, RunningGameScenario.HUMAN);
             Unit target = RunningGameScenario.createUnit(game, ScrUnitIds.TERRAN_MARINE, 0, row, RunningGameScenario.COMPUTER);
 
-            // The first candidate lies too close to the map edge for a Broodling and for the caster, so the search moves the Broodling.
+            // The first candidate lies too close to the map edge for a Broodling.
             int candidateX = target.getPositionX() - BROODLING_OFFSET;
             int candidateY = target.getPositionY() - BROODLING_OFFSET;
 
@@ -365,6 +369,7 @@ final class UnitSpellsTest {
         Assertions.assertTrue(UnitOrderEligibility.isDisabled(marine));
 
         marine.setStasisTimer(1);
+
         game.getUnitSpells().updateStatusTimers(marine, INSTRUCTION_LIMIT);
 
         Assertions.assertEquals(0, marine.getStasisTimer());
@@ -396,6 +401,7 @@ final class UnitSpellsTest {
         Assertions.assertEquals((DEFENSIVE_MATRIX_HEALTH - GAUSS_RIFLE_DAMAGE) << FIXED_POINT_FRACTION_BITS, marine.getDefensiveMatrixHealth());
 
         marine.setDefensiveMatrixHealth(WEAK_DEFENSIVE_MATRIX_HEALTH << FIXED_POINT_FRACTION_BITS);
+
         game.getUnitDamage().dealWeaponDamage(ScrWeaponIds.GAUSS_RIFLE,
                                               GAUSS_RIFLE_DAMAGE << FIXED_POINT_FRACTION_BITS,
                                               FULL_DAMAGE_DIVISOR,

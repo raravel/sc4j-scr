@@ -28,11 +28,12 @@ import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
 /**
- * Maintains unit references, spatial membership, visible/hidden list transitions and the build queue cancellation.
+ * Runs the death, hiding and detaching of units: credits and starts deaths, clears the references to a unit that leaves the world, removes it
+ * from the unit finder, moves it between the visible, hidden and dead lists and cancels its build queue.
  */
 public final class UnitLifecycle {
     /**
-     * The sight descriptor index of a retained dying sprite.
+     * The sight descriptor index of the sprite of a dying unit.
      */
     private static final int DEAD_UNIT_SIGHT_RADIUS_INDEX = 1;
 
@@ -80,7 +81,7 @@ public final class UnitLifecycle {
      * slots and moves the queue index to the first slot.
      *
      * @param unit             the queue owner
-     * @param instructionLimit the order script budget
+     * @param instructionLimit the instruction limit of the orders
      */
     public void resetBuildQueue(@NotNull Unit unit, int instructionLimit) {
         for (int offset = Unit.BUILD_QUEUE_SLOTS - 1; offset >= 0; offset--) {
@@ -101,11 +102,11 @@ public final class UnitLifecycle {
      * entries are refunded unless they are buildings; then, from the canceled slot onward, each circular slot takes the following slot's type
      * until an empty slot is met or the fifth slot is reached, and the final slot becomes empty.
      * <p>
-     * Each move also copies a computer building record's per-slot request kind and town.
+     * Each move notifies the queue slot hooks, so a computer player's building record moves its per-slot request kind and target too.
      *
      * @param unit             the producing unit
      * @param index            the zero-based entry from the queue head
-     * @param instructionLimit the order script budget
+     * @param instructionLimit the instruction limit of the orders
      * @throws NullPointerException if the world was built without game data
      */
     public void cancelBuildQueueEntry(@NotNull Unit unit, int index, int instructionLimit) {
@@ -140,7 +141,7 @@ public final class UnitLifecycle {
 
             int next = (slot + 1) % Unit.BUILD_QUEUE_SLOTS;
 
-            // The building record's per-slot request kind and target follow the moved queue entry.
+            // A computer player's building record moves its per-slot request kind and target with the queue entry.
             this.game.getHooks().notifyQueueSlotMoved(unit, slot, next);
             unit.setBuildQueueUnitType(slot, unit.getBuildQueueUnitType(next));
 
@@ -151,8 +152,8 @@ public final class UnitLifecycle {
     }
 
     /**
-     * Credits a destroyed unit to the death, kill and score counters. Weapon and unit damage (also for loaded units),
-     * Spawn Broodlings, Consume and Infestation call this method. Trigger kills, timers and larva deaths are not counted.
+     * Credits a destroyed unit to the death, kill and score counters; without unit accounting it does nothing. Damage (also of loaded units),
+     * Spawn Broodlings, Consume and Infestation credit their kills here; trigger kills, timers and larva deaths are not credited.
      *
      * @param unit   the destroyed unit
      * @param killer the crediting player, or {@code -1} for none
@@ -167,7 +168,8 @@ public final class UnitLifecycle {
     }
 
     /**
-     * Requests death after discarding queued orders; allocation remains owned by the unit pool.
+     * Kills a unit without a killer: drops its carried power-up, removes its queued orders, issues the Die order and notifies the removal hooks.
+     * The unit pool keeps the slot until the dead unit is released. The simulation plugins hear the death of a unit that is not dying yet.
      *
      * @param unit             the dying unit
      * @param instructionLimit the order transition instruction budget
@@ -179,8 +181,9 @@ public final class UnitLifecycle {
     }
 
     /**
-     * Requests death after discarding queued orders; allocation remains owned by the unit pool. The simulation plugins hear the death of a unit
-     * that is not dying yet, with the damage that caused it.
+     * Kills a unit: drops its carried power-up, removes its queued orders, issues the Die order and notifies the removal hooks. The unit pool keeps
+     * the slot until the dead unit is released. The simulation plugins hear the death of a unit that is not dying yet, with the damage that caused
+     * it.
      *
      * @param unit             the dying unit
      * @param killer           the attacking unit of the lethal damage, or {@code null} for none
@@ -208,11 +211,13 @@ public final class UnitLifecycle {
                                     null, unit.getOrderTargetX(), unit.getOrderTargetY(), ScrUnitIds.NONE,
                                     false,
                                     instructionLimit);
-        this.game.getEngineGame().getUnitLifecycle().notifyRemoved(unit, true);
+        this.game.getHooks().notifyRemoved(unit, true);
     }
 
     /**
-     * Begins the death animation and removes the unit's gameplay membership.
+     * Starts the death of a unit that runs the Die order: plays its death animation or hallucination death effect, removes it from the world, its
+     * lists and the accounting, and moves it to the dead list. A unit that remains as another unit (a refinery that turns back into its geyser)
+     * ends its death there.
      *
      * @param unit             the unit executing Die
      * @param instructionLimit the death animation instruction budget
@@ -222,16 +227,14 @@ public final class UnitLifecycle {
     }
 
     /**
-     * Begins the death animation and removes the unit's gameplay membership; a hidden unit destroyed directly ({@link #destroyHidden}) skips the
-     * hallucination death effect.
+     * Starts the death of a unit that runs the Die order, as {@link #die(Unit, int)} does; a hidden unit destroyed directly
+     * ({@link #destroyHidden}) skips the hallucination death effect.
      *
      * @param unit             the unit executing Die
      * @param destroyed        whether a hidden unit is destroyed directly by {@link #destroyHidden}
      * @param instructionLimit the death animation instruction budget
      * @throws NullPointerException          if the world was built without game data
-     * @throws UnsupportedOperationException if a grounded Zerg building dies without the creep field or the unit creation context is not established,
-     *                                       or the unit spatial index, the path pool, the selection storage, the unit accounting or the unit pool is
-     *                                       not initialized
+     * @throws UnsupportedOperationException if a grounded Zerg building dies without the creep field or required state is not initialized
      * @throws IllegalStateException         if the unit has no sprite
      */
     private void die(@NotNull Unit unit, boolean destroyed, int instructionLimit) {
@@ -255,7 +258,7 @@ public final class UnitLifecycle {
         } else if (hallucination && !destroyed) {
             // A hallucination that did not expire through a lifetime-expiry flag plays its death sound, leaves the Hallucination Death sprite one
             // elevation above it with the hallucination's visibility, then is hidden and destroyed.
-            this.game.getInterfaceLink().getSoundEvents().add(SoundIds.HALLUCINATION_DEATH, sprite.getX(), sprite.getY(), type);
+            this.game.getUnitSounds().play(SoundIds.HALLUCINATION_DEATH, unit);
 
             SpriteEffect effect = this.game.getIscriptExecutor().createSpriteEffect(SpriteIds.HALLUCINATION_DEATH1,
                                                                                     sprite.getX(), sprite.getY(),
@@ -277,17 +280,17 @@ public final class UnitLifecycle {
 
         // The destruction of a building requests the computer unit-status refresh that clears every claimed-target mark.
         if ((abilities & UnitTypeFlags.BUILDING) != 0) {
-            this.game.getEngineGame().getUnitLifecycle().notifyBuildingDestroyed(unit);
+            this.game.getHooks().notifyBuildingDestroyed(unit);
         }
 
         this.game.getUnitHangar().destroy(unit, instructionLimit);
 
-        // Remove the Ghost target dot, Silo missile, Missile silo and Nydus exit.
+        // Remove the Ghost's target dot, the silo's missile, the missile's silo and the Nydus exit.
         this.game.getUnitNuclear().destroy(unit, instructionLimit);
         this.game.getUnitNydus().destroy(unit, instructionLimit);
 
         // The unit leaves the systems it provides for (a Pylon its psi field).
-        this.game.getEngineGame().getUnitLifecycle().notifyDying(unit);
+        this.game.getHooks().notifyDying(unit);
 
         if ((abilities & UnitTypeFlags.RESOURCE_CONTAINER) != 0) {
             unit.setResourceBeingGathered(false);
@@ -312,11 +315,11 @@ public final class UnitLifecycle {
             }
         }
 
-        this.game.getEngineGame().getUnitLifecycle().notifyRemoved(unit, true);
+        this.game.getHooks().notifyRemoved(unit, true);
 
         // A unit that is not hidden may remain as something else, which ends its death (a refinery turns back into its geyser, after an
         // Extractor released its creep); a removed one (hidden first by Remove Unit) dies like any other unit and leaves the hidden list.
-        if (!hidden && this.game.getEngineGame().getUnitLifecycle().notifyRemains(unit, instructionLimit)) {
+        if (!hidden && this.game.getHooks().notifyRemains(unit, instructionLimit)) {
             return;
         }
 
@@ -357,7 +360,7 @@ public final class UnitLifecycle {
 
         // The unit stops changing the terrain after leaving the finder (a grounded Zerg building its creep). When a release must be retried (the
         // creep recession records ran out), status FLAG_4000 makes the dead-list update retry the removal before the unit is released.
-        if (!this.game.getEngineGame().getUnitLifecycle().notifyTerrainRelease(unit)) {
+        if (!this.game.getHooks().notifyTerrainRelease(unit)) {
             unit.setStatus(unit.getStatus() | UnitStatusFlags.FLAG_4000);
         }
 
@@ -379,7 +382,7 @@ public final class UnitLifecycle {
         ScrOrderSystem.setSecondaryOrder(unit, ScrOrderIds.NOTHING);
 
         this.game.requireSelection().removeUnit(this.game, unit);
-        this.game.getInterfaceLink().getLocalSelection().removeUnit(unit);
+        this.game.getInterfaceLink().deselectUnit(unit);
         this.game.getSelectionImages().hideSelectionCircle(sprite);
         this.game.getPlayerTable().requireUnitAccounting().update(unit,
                                                                   units,
@@ -394,6 +397,11 @@ public final class UnitLifecycle {
                                                                                this.game.getPlayerTable().getProductionStatistics());
         }
 
+        // The local player's building placement may depend on the unit: the builder, or a building its requirements name.
+        if (!this.game.isReplayPlayback() && unit.getOwnerIndex() == this.game.getUnitSystem().requireUnitCreationContext().getLocalPlayer()) {
+            this.game.getInterfaceLink().getLocalInterfaceMode().recheckPlacement();
+        }
+
         this.game.getUnitSystem().requireUnitPool().transferUnitToDead(unit, hidden);
 
         if (hidden) {
@@ -402,7 +410,8 @@ public final class UnitLifecycle {
     }
 
     /**
-     * Destroys a hidden unit without a death animation or hallucination effect, then applies Die and destroys its sprite.
+     * Destroys a hidden unit at once: sets its Die order and runs its death without a death animation or hallucination effect, which also
+     * destroys its sprite. The simulation plugins hear the death of a unit that is not dying yet.
      *
      * @param unit             the hidden unit
      * @param instructionLimit the order budget
@@ -446,14 +455,14 @@ public final class UnitLifecycle {
     }
 
     /**
-     * Advances a retained death sprite and recycles the unit only after its final image disappears.
+     * Updates a unit of the dead list for one frame: runs its death sprite or destroys a hidden one, retries a pending creep release, reveals the
+     * death position for a human owner when {@code updateSight} is set, and releases the unit once its sprite is gone and no retry is pending.
      *
      * @param unit             the dead-list member
      * @param updateSight      whether this frame refreshes unit sight
      * @param instructionLimit the death animation instruction budget
      * @throws NullPointerException          if the world was built without game data
-     * @throws UnsupportedOperationException if a creep provider retries its removal without a creep field or the sight coverage, the order pool or
-     *                                       the unit pool is not initialized
+     * @throws UnsupportedOperationException if a creep provider retries its removal without a creep field or the sight coverage, the order pool or the unit pool is not initialized
      */
     public void updateDead(@NotNull Unit unit, boolean updateSight, int instructionLimit) {
         Sprite sprite = unit.getSpriteOrNull();
@@ -527,7 +536,8 @@ public final class UnitLifecycle {
     }
 
     /**
-     * Removes references to a departing unit without changing unrelated target coordinates.
+     * Clears the links of one unit and of its subunit to a unit that leaves the world, and removes the queued orders that target it. A rally on the
+     * leaving unit becomes a rally to its position; other target positions stay.
      *
      * @param unit   the referencing unit
      * @param target the unit leaving the visible world
@@ -562,7 +572,6 @@ public final class UnitLifecycle {
 
         ScrUnitTypeView units = this.game.requireGameData().getUnitTypes();
 
-        // The worker test reads no state that the references change, so it is made only for a unit that holds one.
         if ((unit.getTargetResourceUnit() == target || unit.isGatheringResource() && unit.getGatherTarget() == target) &&
             (units.getFlags(unit.getUnitId()) & UnitTypeFlags.WORKER) != 0) {
             if (unit.getTargetResourceUnit() == target) {
@@ -607,7 +616,8 @@ public final class UnitLifecycle {
     }
 
     /**
-     * Hides a unit while preserving its allocation, owner membership and animation state.
+     * Hides a visible unit ({@link #detach} with hiding) and, with {@code deselect}, removes it from the selections. The unit keeps its slot,
+     * owner and animation state. A hidden unit stays unchanged.
      *
      * @param unit     the visible unit
      * @param deselect whether selection references are removed
@@ -625,7 +635,7 @@ public final class UnitLifecycle {
 
         if (deselect) {
             this.game.requireSelection().removeUnit(this.game, unit);
-            this.game.getInterfaceLink().getLocalSelection().removeUnit(unit);
+            this.game.getInterfaceLink().deselectUnit(unit);
         }
     }
 

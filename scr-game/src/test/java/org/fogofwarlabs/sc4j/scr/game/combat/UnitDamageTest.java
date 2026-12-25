@@ -4,8 +4,11 @@ import org.fogofwarlabs.sc4j.scr.content.ScrUnitIds;
 import org.fogofwarlabs.sc4j.scr.content.ScrWeaponIds;
 import org.fogofwarlabs.sc4j.scr.core.test.ExternalInput;
 import org.fogofwarlabs.sc4j.scr.core.test.RequiresInstallation;
+import org.fogofwarlabs.sc4j.scr.core.test.TestWorkUtils;
+import org.fogofwarlabs.sc4j.scr.game.ai.ComputerPlayerPhase;
 import org.fogofwarlabs.sc4j.scr.game.ai.ComputerRegionScenario;
 import org.fogofwarlabs.sc4j.scr.game.ai.ComputerUnitRecord;
+import org.fogofwarlabs.sc4j.scr.game.ai.ComputerUnitRecordScenario;
 import org.fogofwarlabs.sc4j.scr.game.frame.GameFrame;
 import org.fogofwarlabs.sc4j.scr.game.player.PlayerTable;
 import org.fogofwarlabs.sc4j.scr.game.sprite.Sprite;
@@ -34,6 +37,7 @@ final class UnitDamageTest {
      * The image and order instruction budget of the created units, the primary order updates and the damage.
      */
     private static final int INSTRUCTION_LIMIT = 10000;
+
     /**
      * The first two flee distances of the second unit of the duel world, which flees east from the first unit, and their flee positions.
      */
@@ -52,6 +56,7 @@ final class UnitDamageTest {
      * The heading of the weapon damage that hits the second unit.
      */
     private static final int HIT_HEADING = 64;
+
     /**
      * The fraction bits of the fixed-point hit, shield and damage points.
      */
@@ -99,6 +104,16 @@ final class UnitDamageTest {
      * The divisor of explosive damage against a small target.
      */
     private static final int EXPLOSIVE_SMALL_DIVISOR = 2;
+
+    /**
+     * The weapon of damage without a weapon, the {@code weapons.dat} damage types of explosive and normal damage, and the damage of the hits
+     * without a weapon.
+     */
+    private static final int NO_WEAPON = -1;
+    private static final int EXPLOSIVE_DAMAGE_TYPE = 1;
+    private static final int NORMAL_DAMAGE_TYPE = 3;
+    private static final int UNARMED_DAMAGE = 10 << FIXED_POINT_FRACTION_BITS;
+
     /**
      * The order of a fleeing worker and the order of a killed unit.
      */
@@ -106,32 +121,35 @@ final class UnitDamageTest {
     private static final int DIE_ORDER = 0;
 
     /**
-     * The vertical position of the lurker, its own target and the enemy zergling.
+     * The vertical position of the Lurker, its own target and the enemy Zergling.
      */
     private static final int UNIT_POSITION_Y = 200;
     /**
-     * The vertical position of the other own zergling.
+     * The vertical position of the other own Zergling.
      */
     private static final int BYSTANDER_POSITION_Y = 212;
     /**
-     * The horizontal positions of the lurker, of its own target and the other own zergling, and of the enemy zergling.
+     * The horizontal positions of the Lurker, of its own target and the other own Zergling, and of the enemy Zergling.
      */
     private static final int LURKER_POSITION_X = 200;
     private static final int TARGET_POSITION_X = 240;
     private static final int ENEMY_POSITION_X = 252;
+
     /**
      * The unit, sprite and image capacities of the Subterranean Spines world.
      */
     private static final int SPINES_UNIT_CAPACITY = 4;
     private static final int SPINES_SPRITE_CAPACITY = 8;
     private static final int SPINES_IMAGE_CAPACITY = 64;
+
     /**
-     * The pool indices of the lurker, of its own target, of the other own zergling and of the enemy zergling.
+     * The pool indices of the Lurker, of its own target, of the other own Zergling and of the enemy Zergling.
      */
     private static final int LURKER_INDEX = 1;
     private static final int TARGET_INDEX = 2;
     private static final int BYSTANDER_INDEX = 3;
     private static final int ENEMY_INDEX = 4;
+
     /**
      * The heading of the Subterranean Spines bullet.
      */
@@ -145,7 +163,7 @@ final class UnitDamageTest {
 
     @BeforeAll
     static void loadGameData() throws IOException {
-        gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath());
+        gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute());
     }
 
     @AfterAll
@@ -246,6 +264,38 @@ final class UnitDamageTest {
     }
 
     @Test
+    void deal_weapon_damage_should_scale_damage_of_a_given_damage_type_without_a_weapon() {
+        Game game = createDuelGame(ScrUnitIds.PROTOSS_PROBE, ScrUnitIds.PROTOSS_PROBE);
+        UnitPool unitPool = game.getUnitSystem().getUnitPool();
+
+        Assertions.assertNotNull(unitPool);
+
+        Unit attacker = unitPool.getUnit(CombatGameScenario.FIRST_UNIT_INDEX);
+        Unit target = unitPool.getUnit(CombatGameScenario.SECOND_UNIT_INDEX);
+
+        target.setHitPoints(STARTING_HIT_POINTS);
+        target.setShieldPoints(0);
+        game.getUnitDamage().dealWeaponDamage(NO_WEAPON, EXPLOSIVE_DAMAGE_TYPE,
+                                              UNARMED_DAMAGE,
+                                              UNDIVIDED_DAMAGE_DIVISOR,
+                                              attacker, 0,
+                                              target, 0,
+                                              INSTRUCTION_LIMIT);
+
+        Assertions.assertEquals(STARTING_HIT_POINTS - UNARMED_DAMAGE / EXPLOSIVE_SMALL_DIVISOR, target.getHitPoints());
+
+        target.setHitPoints(STARTING_HIT_POINTS);
+        game.getUnitDamage().dealWeaponDamage(NO_WEAPON, NORMAL_DAMAGE_TYPE,
+                                              UNARMED_DAMAGE,
+                                              UNDIVIDED_DAMAGE_DIVISOR,
+                                              attacker, 0,
+                                              target, 0,
+                                              INSTRUCTION_LIMIT);
+
+        Assertions.assertEquals(STARTING_HIT_POINTS - UNARMED_DAMAGE, target.getHitPoints());
+    }
+
+    @Test
     void deal_weapon_damage_should_apply_half_point_minimum_and_kill_on_lethal_damage() {
         Game game = createDuelGame(ScrUnitIds.PROTOSS_PROBE, ScrUnitIds.PROTOSS_PROBE);
         UnitPool unitPool = game.getUnitSystem().getUnitPool();
@@ -323,8 +373,7 @@ final class UnitDamageTest {
             Assertions.assertEquals(CombatGameScenario.SECOND_UNIT_Y, worker.getOrderTargetY());
         }
 
-        game = createDuelGame(ScrUnitIds.PROTOSS_PROBE, ScrUnitIds.PROTOSS_ZEALOT);
-
+        game     = createDuelGame(ScrUnitIds.PROTOSS_PROBE, ScrUnitIds.PROTOSS_ZEALOT);
         unitPool = game.getUnitSystem().getUnitPool();
 
         Assertions.assertNotNull(unitPool);
@@ -412,8 +461,9 @@ final class UnitDamageTest {
         Assertions.assertNotNull(pool);
 
         Unit unit = pool.getUnit(CombatGameScenario.SECOND_UNIT_INDEX);
-        ComputerUnitRecord guard = new ComputerUnitRecord(ComputerUnitRecord.KIND_GUARD, 0);
-        ComputerUnitRecord military = new ComputerUnitRecord(ComputerUnitRecord.KIND_MILITARY, 0);
+        ComputerPlayerPhase phase = game.requireComputerPlayerPhase();
+        ComputerUnitRecord guard = ComputerUnitRecordScenario.takeFreeRecord(phase, ComputerUnitRecord.KIND_GUARD);
+        ComputerUnitRecord military = ComputerUnitRecordScenario.takeFreeRecord(phase, ComputerUnitRecord.KIND_MILITARY);
 
         unit.setComputerRecord(guard);
         game.getUnitDamage().computeFleePosition(unit, pool.getUnit(CombatGameScenario.FIRST_UNIT_INDEX));

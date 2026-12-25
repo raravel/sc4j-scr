@@ -4,6 +4,7 @@ import org.fogofwarlabs.sc4j.scr.content.ScrRaceIds;
 import org.fogofwarlabs.sc4j.scr.core.GameSettings;
 import org.fogofwarlabs.sc4j.scr.core.test.ExternalInput;
 import org.fogofwarlabs.sc4j.scr.core.test.RequiresInstallation;
+import org.fogofwarlabs.sc4j.scr.core.test.TestWorkUtils;
 import org.fogofwarlabs.sc4j.scr.game.creep.CreepField;
 import org.fogofwarlabs.sc4j.scr.game.player.Player;
 import org.fogofwarlabs.sc4j.scr.game.player.PlayerTable;
@@ -45,6 +46,7 @@ final class StartingUnitLoaderTest {
      * The WORDs of one start position: the horizontal WORD and the vertical WORD.
      */
     private static final int POSITION_COMPONENT_COUNT = 2;
+
     /**
      * The starting minerals of the starting-unit settings.
      */
@@ -54,11 +56,13 @@ final class StartingUnitLoaderTest {
      */
     private static final int WORKERS_MODE = 1;
     private static final int DEPOT_AND_WORKERS_MODE = 2;
+
     /**
      * The random sources of unit creation and of the creep spread.
      */
     private static final int CREATION_RANDOM_SOURCE = 14;
     private static final int CREEP_SPREAD_RANDOM_SOURCE = 26;
+
     /**
      * The unit memory offsets of the position WORDs and of the fixed-point position DWORDs.
      */
@@ -70,6 +74,7 @@ final class StartingUnitLoaderTest {
      * The fraction bits of a fixed-point position DWORD.
      */
     private static final int FIXED_POSITION_FRACTION_BITS = 8;
+
     /**
      * The starting units of a Protoss or Terran player in the depot mode: the depot and four workers.
      */
@@ -78,6 +83,7 @@ final class StartingUnitLoaderTest {
      * The starting units of one player in the worker mode.
      */
     private static final int WORKERS_PER_PLAYER = 4;
+
     /**
      * The unit pool capacities of the depot, worker, creep and failed-coordinate cases.
      */
@@ -118,7 +124,7 @@ final class StartingUnitLoaderTest {
 
     @BeforeAll
     static void loadGameData() throws IOException {
-        gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath());
+        gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute());
     }
 
     @AfterAll
@@ -154,7 +160,7 @@ final class StartingUnitLoaderTest {
         GameSettings startingSettings = new GameSettings(0, 0, STARTING_MINERALS, DEPOT_AND_WORKERS_MODE,
                                                          new boolean[PlayerTable.PLAYABLE_PLAYER_SLOTS], 0);
 
-        List<StartingUnitLoader.Creation> creations = StartingUnitLoader.create(new UnitCreationContext(false, true, true, false, true, 0), game,
+        List<StartingUnitLoader.Creation> creations = StartingUnitLoader.create(new UnitCreationContext(false, true, true, true, 0), game,
                                                                                 startingSettings,
                                                                                 positions,
                                                                                 null,
@@ -249,7 +255,7 @@ final class StartingUnitLoaderTest {
 
         GameSettings startingSettings = new GameSettings(0, 0, STARTING_MINERALS, WORKERS_MODE, new boolean[PlayerTable.PLAYABLE_PLAYER_SLOTS], 0);
 
-        StartingUnitLoader.create(new UnitCreationContext(false, true, true, false, true, 0), game,
+        StartingUnitLoader.create(new UnitCreationContext(false, true, true, true, 0), game,
                                   startingSettings,
                                   positions,
                                   null,
@@ -344,7 +350,7 @@ final class StartingUnitLoaderTest {
         GameSettings startingSettings = new GameSettings(0, 0, STARTING_MINERALS, DEPOT_AND_WORKERS_MODE,
                                                          new boolean[PlayerTable.PLAYABLE_PLAYER_SLOTS], 0);
 
-        StartingUnitLoader.create(new UnitCreationContext(false, true, true, false, true, 0), game,
+        StartingUnitLoader.create(new UnitCreationContext(false, true, true, true, 0), game,
                                   startingSettings,
                                   positions,
                                   null,
@@ -373,7 +379,6 @@ final class StartingUnitLoaderTest {
         Assertions.assertSame(hatchery, units.getUnit(7).getParentUnit());
         Assertions.assertEquals(13, game.getRandom().getCallCount(CREATION_RANDOM_SOURCE));
         Assertions.assertTrue(game.getRandom().getCallCount(CREEP_SPREAD_RANDOM_SOURCE) > 0);
-
         Assertions.assertTrue(game.getRuntimeRandom().getDrawCount() > 0);
         Assertions.assertFalse(game.hasInitializedWorldState());
     }
@@ -392,7 +397,7 @@ final class StartingUnitLoaderTest {
         GameSettings startingSettings = new GameSettings(0, 0, STARTING_MINERALS, DEPOT_AND_WORKERS_MODE,
                                                          new boolean[PlayerTable.PLAYABLE_PLAYER_SLOTS], 0);
 
-        StartingUnitLoader.create(new UnitCreationContext(false, true, true, false, true, 0), game,
+        StartingUnitLoader.create(new UnitCreationContext(false, true, true, true, 0), game,
                                   startingSettings,
                                   positions,
                                   null,

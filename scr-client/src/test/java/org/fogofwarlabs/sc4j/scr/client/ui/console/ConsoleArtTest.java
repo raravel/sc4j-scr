@@ -30,7 +30,7 @@ final class ConsoleArtTest {
      */
     private static final int FAINT_ALPHA = 4;
     /**
-     * The HD2 piece sizes: each piece is half as wide and high in interface pixels.
+     * The HD2 piece sizes: each piece is half as wide and high in interface units.
      */
     private static final int SIDE_PIECE_WIDTH = 300;
     private static final int CENTER_PIECE_WIDTH = 400;
@@ -73,7 +73,6 @@ final class ConsoleArtTest {
 
         return new InterfaceImage(width, height, rgba);
     }
-
 
     @Test
     void is_hit_should_test_the_standard_definition_mask_on_the_interface_bottom_edge() {

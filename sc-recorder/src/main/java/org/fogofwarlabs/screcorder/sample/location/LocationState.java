@@ -1,48 +1,48 @@
 package org.fogofwarlabs.screcorder.sample.location;
 
 /**
- * Contains one location rectangle, string identifier and elevation flags.
+ * Contains one location rectangle, string ID and elevation flags.
  */
 public final class LocationState {
-    private final int identifier;
+    private final int id;
 
     private final long left;
     private final long top;
     private final long right;
     private final long bottom;
 
-    private final int stringIdentifier;
+    private final int stringId;
     private final int flags;
 
     /**
      * Creates a {@link LocationState} instance.
      *
-     * @param identifier       the one-based location identifier
-     * @param left             the unsigned left edge
-     * @param top              the unsigned top edge
-     * @param right            the unsigned right edge
-     * @param bottom           the unsigned bottom edge
-     * @param stringIdentifier the unsigned string identifier
-     * @param flags            the unsigned location flags
+     * @param id       the one-based location ID
+     * @param left     the unsigned left edge
+     * @param top      the unsigned top edge
+     * @param right    the unsigned right edge
+     * @param bottom   the unsigned bottom edge
+     * @param stringId the unsigned string ID
+     * @param flags    the unsigned location flags
      */
-    public LocationState(int identifier, long left, long top, long right, long bottom, int stringIdentifier, int flags) {
-        this.identifier = identifier;
+    public LocationState(int id, long left, long top, long right, long bottom, int stringId, int flags) {
+        this.id = id;
 
         this.left   = left;
         this.top    = top;
         this.right  = right;
         this.bottom = bottom;
 
-        this.stringIdentifier = stringIdentifier;
-        this.flags            = flags;
+        this.stringId = stringId;
+        this.flags    = flags;
     }
 
 
     /**
-     * @return the one-based location identifier
+     * @return the one-based location ID
      */
-    public int getIdentifier() {
-        return this.identifier;
+    public int getId() {
+        return this.id;
     }
 
     /**
@@ -74,10 +74,10 @@ public final class LocationState {
     }
 
     /**
-     * @return the unsigned string identifier
+     * @return the unsigned string ID
      */
-    public int getStringIdentifier() {
-        return this.stringIdentifier;
+    public int getStringId() {
+        return this.stringId;
     }
 
     /**

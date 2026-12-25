@@ -1,9 +1,9 @@
 package org.fogofwarlabs.sc4j.scr.game.map;
 
 import org.fogofwarlabs.sc4j.scr.content.ScrUnitIds;
-import org.fogofwarlabs.sc4j.scr.core.LcgRandom;
 import org.fogofwarlabs.sc4j.scr.core.test.ExternalInput;
 import org.fogofwarlabs.sc4j.scr.core.test.RequiresInstallation;
+import org.fogofwarlabs.sc4j.scr.core.test.TestWorkUtils;
 import org.fogofwarlabs.sc4j.scr.data.format.chk.ChkUnit;
 import org.fogofwarlabs.sc4j.scr.game.ai.UnitStrengthTable;
 import org.fogofwarlabs.sc4j.scr.game.player.PlayerTable;
@@ -15,7 +15,6 @@ import org.fogofwarlabs.sc4j.scr.game.state.GameData;
 import org.fogofwarlabs.sc4j.scr.game.terrain.GameMap;
 import org.fogofwarlabs.sc4j.scr.game.test.GameTestResources;
 import org.fogofwarlabs.sc4j.scr.game.test.PlayerProgressTestUtils;
-import org.fogofwarlabs.sc4j.scr.game.test.UnitTestUtils;
 import org.fogofwarlabs.sc4j.scr.game.unit.*;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
@@ -43,6 +42,7 @@ final class PreplacedUnitLoaderUtilsTest {
      * The digest algorithm of the capture hashes.
      */
     private static final @NotNull String DIGEST_ALGORITHM = "SHA-256";
+
     /**
      * The script instruction budget passed to every loader and unit call.
      */
@@ -51,6 +51,7 @@ final class PreplacedUnitLoaderUtilsTest {
      * The width and height of the fixture maps in tiles.
      */
     private static final int MAP_SIZE = 64;
+
     /**
      * The bytes of one captured unit record.
      */
@@ -74,6 +75,7 @@ final class PreplacedUnitLoaderUtilsTest {
     private static final int OWNER_OFFSET = 0x68;
     private static final int UNIT_TYPE_OFFSET = 0x8C;
     private static final int STATUS_OFFSET = 0x140;
+
     /**
      * The unit memory offset of the resource animation byte of a mineral field.
      */
@@ -100,7 +102,7 @@ final class PreplacedUnitLoaderUtilsTest {
 
     @BeforeAll
     static void loadGameData() throws IOException {
-        gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath());
+        gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute());
     }
 
     @AfterAll
@@ -113,13 +115,13 @@ final class PreplacedUnitLoaderUtilsTest {
 
     @Test
     void matches_native_preplaced_property_cases() throws IOException, NoSuchAlgorithmException {
-        Game game = Game.create(gameData, new GameMap(MAP_SIZE, MAP_SIZE, 0, new int[MAP_SIZE * MAP_SIZE]), new LcgRandom(0));
+        Game game = Game.create(gameData, new GameMap(MAP_SIZE, MAP_SIZE, 0, new int[MAP_SIZE * MAP_SIZE]), 0);
 
         Assertions.assertNotNull(gameData);
 
         game.setUnitStrengthTable(new UnitStrengthTable(gameData.getUnitTypes(), gameData.getWeaponTypes()));
 
-        Sprite sprite = SpriteScenario.createSprite(0, 0, 0, 0, 0);
+        Sprite sprite = SpriteScenario.createUnitSprite(game, 0, 0, 0, 0);
 
         sprite.setMainImage(SpriteScenario.createImage(0, 0, 0));
 
@@ -137,7 +139,7 @@ final class PreplacedUnitLoaderUtilsTest {
                     for (long resources : new long[]{0, 249, 250, 499, 500, 749, 750, 65535, 65536, 0xFFFFFFFFL}) {
                         for (int status : new int[]{0, 3}) {
                             for (int stateFlags : new int[]{0, ChkUnit.STATE_INVINCIBLE}) {
-                                Unit unit = UnitTestUtils.createUnit(1);
+                                Unit unit = UnitPoolScenario.createUnit(game, 1);
 
                                 for (int offset = 0; offset < UNIT_CAPTURE_SIZE; offset += Integer.BYTES) {
                                     UnitMemoryScenario.of(unit).writeMemoryInteger(offset, UNIT_FILL_PATTERN);
@@ -184,9 +186,7 @@ final class PreplacedUnitLoaderUtilsTest {
         for (int unitType : new int[]{ScrUnitIds.RESOURCE_MINERAL_FIELD, ScrUnitIds.RESOURCE_MINERAL_FIELD_TYPE_2,
                                       ScrUnitIds.RESOURCE_MINERAL_FIELD_TYPE_3, ScrUnitIds.RESOURCE_VESPENE_GEYSER}) {
             for (int resources : new int[]{196, 318, 593, 1500, 5000}) {
-                Game game = Game.create(gameData,
-                                        new GameMap(MAP_SIZE, MAP_SIZE, 0, new int[MAP_SIZE * MAP_SIZE], new int[MAP_SIZE * MAP_SIZE]),
-                                        new LcgRandom(0));
+                Game game = Game.create(gameData, new GameMap(MAP_SIZE, MAP_SIZE, 0, new int[MAP_SIZE * MAP_SIZE], new int[MAP_SIZE * MAP_SIZE]), 0);
 
                 Assertions.assertNotNull(gameData);
 
@@ -201,7 +201,7 @@ final class PreplacedUnitLoaderUtilsTest {
 
                 Assertions.assertNotNull(registryPool);
 
-                game.getUnitSystem().setUnitRegistry(new UnitRegistry(registryPool));
+                game.getUnitRegistrySystem().setRegistry(new UnitRegistry(registryPool));
                 game.setFoliage(gameData.createFoliage(MAP_SIZE, 0));
 
                 UnitAccounting accounting = PlayerProgressTestUtils.createUnitAccounting();
@@ -210,7 +210,7 @@ final class PreplacedUnitLoaderUtilsTest {
                 game.getPlayerTable().setUnitAccounting(accounting);
                 game.setUnitStrengthTable(new UnitStrengthTable(gameData.getUnitTypes(), gameData.getWeaponTypes()));
 
-                Unit unit = PreplacedUnitLoaderUtils.create(new UnitCreationContext(false, true, true, false, true, 0), game,
+                Unit unit = PreplacedUnitLoaderUtils.create(new UnitCreationContext(false, true, true, true, 0), game,
                                                             unitType,
                                                             RESOURCE_POSITION_X, RESOURCE_POSITION_Y,
                                                             PlayerTable.NEUTRAL_PLAYER_ID, 0,

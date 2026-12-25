@@ -30,18 +30,18 @@ final class LeaderboardCalculationTest {
     private static final int LEADERBOARD_GOAL_OFFSET = 0xE620;
 
     /**
-     * The trigger update calls of one periodic tick.
+     * The trigger update calls of one periodic leaderboard update.
      */
     private static final int PERIODIC_TICK_CALLS = 16;
 
     /**
-     * Creates a {@link TriggerContext} instance with the classic player records of the supplied players.
+     * Creates a {@link ScrTriggerContext} instance with the classic player records of the supplied players.
      *
      * @param players the initialized player slots
-     * @return the created {@link TriggerContext} instance
+     * @return the created {@link ScrTriggerContext} instance
      */
-    private static @NotNull TriggerContext createContext(@NotNull Player @NotNull [] players) {
-        TriggerContext context = new TriggerContext();
+    private static @NotNull ScrTriggerContext createContext(@NotNull Player @NotNull [] players) {
+        ScrTriggerContext context = new ScrTriggerContext();
 
         context.initializeClassicPlayerRecords(players);
 
@@ -49,11 +49,11 @@ final class LeaderboardCalculationTest {
     }
 
     /**
-     * Advances trigger evaluation through one periodic leaderboard tick.
+     * Advances trigger evaluation through one periodic leaderboard update.
      *
      * @param context the trigger evaluation context
      */
-    private static void runPeriodicTick(@NotNull TriggerContext context) {
+    private static void runPeriodicTick(@NotNull ScrTriggerContext context) {
         for (int frame = 0; frame < PERIODIC_TICK_CALLS; frame++) {
             ScrTriggerSystem.update(context, FRAME_DURATION, REPLAY_GAME, 0, 0);
         }
@@ -71,8 +71,9 @@ final class LeaderboardCalculationTest {
         players[2].setMinerals(300);
         players[3].setMinerals(300);
 
-        TriggerContext context = createContext(players);
-        ClassicAddressSpace space = ClassicAddressSpace.create(context, PlayerProgressTestUtils.createPlayerScores(), null, players, new MessageLines());
+        ScrTriggerContext context = createContext(players);
+        ClassicAddressSpace space = ClassicAddressSpace.create(context, PlayerProgressTestUtils.createPlayerScores(), null, players,
+                                                               new MessageLines());
 
         space.writeDword(GAME_DATA + LEADERBOARD_TYPE_OFFSET, TriggerActionIds.LEADERBOARD_RESOURCES);
 
@@ -97,8 +98,9 @@ final class LeaderboardCalculationTest {
         players[0].setGas(20);
         players[2].setMinerals(700);
 
-        TriggerContext context = createContext(players);
-        ClassicAddressSpace space = ClassicAddressSpace.create(context, PlayerProgressTestUtils.createPlayerScores(), null, players, new MessageLines());
+        ScrTriggerContext context = createContext(players);
+        ClassicAddressSpace space = ClassicAddressSpace.create(context, PlayerProgressTestUtils.createPlayerScores(), null, players,
+                                                               new MessageLines());
 
         // Greed (40) with goal 500: minerals and gas each add their distance below the goal.
         space.writeDword(GAME_DATA + LEADERBOARD_TYPE_OFFSET, TriggerActionIds.LEADERBOARD_GREED);

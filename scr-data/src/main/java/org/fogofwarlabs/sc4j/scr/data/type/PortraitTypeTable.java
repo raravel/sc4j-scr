@@ -89,91 +89,91 @@ public final class PortraitTypeTable {
     }
 
     /**
-     * @param portraitIdentifier the portdata.dat entry
+     * @param portraitId the portdata.dat entry
      * @return the portdata.tbl string of the idle animation directory
      */
-    public int getIdleDirectory(int portraitIdentifier) {
+    public int getIdleDirectory(int portraitId) {
         DatColumn values = this.idleDirectory;
 
-        return portraitIdentifier >= 0 && portraitIdentifier < values.getLength()
-               ? values.get(portraitIdentifier)
-               : this.overrunReader.read(Column.IDLE_DIRECTORY, portraitIdentifier);
+        return portraitId >= 0 && portraitId < values.getLength()
+               ? values.get(portraitId)
+               : this.overrunReader.read(Column.IDLE_DIRECTORY, portraitId);
     }
 
     /**
-     * @param portraitIdentifier the portdata.dat entry
+     * @param portraitId the portdata.dat entry
      * @return the portdata.tbl string of the talking animation directory
      */
-    public int getTalkingDirectory(int portraitIdentifier) {
+    public int getTalkingDirectory(int portraitId) {
         DatColumn values = this.talkingDirectory;
 
-        return portraitIdentifier >= 0 && portraitIdentifier < values.getLength()
-               ? values.get(portraitIdentifier)
-               : this.overrunReader.read(Column.TALKING_DIRECTORY, portraitIdentifier);
+        return portraitId >= 0 && portraitId < values.getLength()
+               ? values.get(portraitId)
+               : this.overrunReader.read(Column.TALKING_DIRECTORY, portraitId);
     }
 
     /**
-     * @param portraitIdentifier the portdata.dat entry
+     * @param portraitId the portdata.dat entry
      * @return the weight of the first idle clip
      */
-    public int getFirstIdleChange(int portraitIdentifier) {
+    public int getFirstIdleChange(int portraitId) {
         DatColumn values = this.firstIdleChange;
 
-        return portraitIdentifier >= 0 && portraitIdentifier < values.getLength()
-               ? values.get(portraitIdentifier)
-               : this.overrunReader.read(Column.FIRST_IDLE_CHANGE, portraitIdentifier);
+        return portraitId >= 0 && portraitId < values.getLength()
+               ? values.get(portraitId)
+               : this.overrunReader.read(Column.FIRST_IDLE_CHANGE, portraitId);
     }
 
     /**
-     * @param portraitIdentifier the portdata.dat entry
+     * @param portraitId the portdata.dat entry
      * @return the weight of the second idle clip
      */
-    public int getSecondIdleChange(int portraitIdentifier) {
+    public int getSecondIdleChange(int portraitId) {
         DatColumn values = this.secondIdleChange;
 
-        return portraitIdentifier >= 0 && portraitIdentifier < values.getLength()
-               ? values.get(portraitIdentifier)
-               : this.overrunReader.read(Column.SECOND_IDLE_CHANGE, portraitIdentifier);
+        return portraitId >= 0 && portraitId < values.getLength()
+               ? values.get(portraitId)
+               : this.overrunReader.read(Column.SECOND_IDLE_CHANGE, portraitId);
     }
 
     /**
-     * @param portraitIdentifier the portdata.dat entry
+     * @param portraitId the portdata.dat entry
      * @return the weight of the third idle clip
      */
-    public int getThirdIdleChange(int portraitIdentifier) {
+    public int getThirdIdleChange(int portraitId) {
         DatColumn values = this.thirdIdleChange;
 
-        return portraitIdentifier >= 0 && portraitIdentifier < values.getLength()
-               ? values.get(portraitIdentifier)
-               : this.overrunReader.read(Column.THIRD_IDLE_CHANGE, portraitIdentifier);
+        return portraitId >= 0 && portraitId < values.getLength()
+               ? values.get(portraitId)
+               : this.overrunReader.read(Column.THIRD_IDLE_CHANGE, portraitId);
     }
 
     /**
-     * @param portraitIdentifier the portdata.dat entry
+     * @param portraitId the portdata.dat entry
      * @return the weight of the fourth idle clip
      */
-    public int getFourthIdleChange(int portraitIdentifier) {
+    public int getFourthIdleChange(int portraitId) {
         DatColumn values = this.fourthIdleChange;
 
-        return portraitIdentifier >= 0 && portraitIdentifier < values.getLength()
-               ? values.get(portraitIdentifier)
-               : this.overrunReader.read(Column.FOURTH_IDLE_CHANGE, portraitIdentifier);
+        return portraitId >= 0 && portraitId < values.getLength()
+               ? values.get(portraitId)
+               : this.overrunReader.read(Column.FOURTH_IDLE_CHANGE, portraitId);
     }
 
     /**
      * Returns the weight of an idle clip.
      *
-     * @param portraitIdentifier the portdata.dat entry
-     * @param clip               the idle clip, from {@code 0} below {@link #IDLE_CLIP_COUNT}
+     * @param portraitId the portdata.dat entry
+     * @param clip       the idle clip, from {@code 0} below {@link #IDLE_CLIP_COUNT}
      * @return the weight of the clip
      * @throws IllegalArgumentException if the clip is out of range
      */
-    public int getIdleChange(int portraitIdentifier, int clip) {
+    public int getIdleChange(int portraitId, int clip) {
         return switch (clip) {
-            case FIRST_IDLE_CLIP -> this.getFirstIdleChange(portraitIdentifier);
-            case SECOND_IDLE_CLIP -> this.getSecondIdleChange(portraitIdentifier);
-            case THIRD_IDLE_CLIP -> this.getThirdIdleChange(portraitIdentifier);
-            case FOURTH_IDLE_CLIP -> this.getFourthIdleChange(portraitIdentifier);
+            case FIRST_IDLE_CLIP -> this.getFirstIdleChange(portraitId);
+            case SECOND_IDLE_CLIP -> this.getSecondIdleChange(portraitId);
+            case THIRD_IDLE_CLIP -> this.getThirdIdleChange(portraitId);
+            case FOURTH_IDLE_CLIP -> this.getFourthIdleChange(portraitId);
             default -> throw Exceptions.newIllegalArgumentException("Unsupported idle clip: {0}", clip);
         };
     }

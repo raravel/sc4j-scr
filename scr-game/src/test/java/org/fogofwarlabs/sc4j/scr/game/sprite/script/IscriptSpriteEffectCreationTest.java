@@ -1,8 +1,8 @@
 package org.fogofwarlabs.sc4j.scr.game.sprite.script;
 
-import org.fogofwarlabs.sc4j.scr.core.LcgRandom;
 import org.fogofwarlabs.sc4j.scr.core.test.ExternalInput;
 import org.fogofwarlabs.sc4j.scr.core.test.RequiresInstallation;
+import org.fogofwarlabs.sc4j.scr.core.test.TestWorkUtils;
 import org.fogofwarlabs.sc4j.scr.game.frame.GameExecutionScope;
 import org.fogofwarlabs.sc4j.scr.game.player.PlayerTable;
 import org.fogofwarlabs.sc4j.scr.game.sprite.*;
@@ -48,9 +48,10 @@ final class IscriptSpriteEffectCreationTest {
      */
     private static final @NotNull String DIGEST_ALGORITHM = "SHA-256";
     /**
-     * The life of an allocated effect before its sprite is attached.
+     * The byte capacity of one case vector.
      */
-    private static final int INITIAL_LIFE = 1;
+    private static final int VECTOR_CAPACITY = 256;
+
     /**
      * The capacity of the sprite effect and sprite pools of the update test.
      */
@@ -84,6 +85,11 @@ final class IscriptSpriteEffectCreationTest {
      */
     private static final int THIRD_UPDATE_WAIT = 121;
     /**
+     * The frame of the update phase.
+     */
+    private static final int UPDATE_FRAME = 0;
+
+    /**
      * The iscript whose Death animation reaches {@code end}.
      */
     private static final int END_SCRIPT = 33;
@@ -99,14 +105,11 @@ final class IscriptSpriteEffectCreationTest {
      * The Death animation.
      */
     private static final int DEATH_ANIMATION = 1;
+
     /**
      * The sprite types the traversal cases rotate through, the last one outside {@code sprites.dat}.
      */
     private static final int @NotNull [] TRAVERSAL_SPRITE_TYPES = {16, 129, 130, 385, 386, 480, 481, 65535};
-    /**
-     * The byte capacity of one case vector.
-     */
-    private static final int VECTOR_CAPACITY = 256;
     /**
      * The number of sprite type rotations of the traversal cases.
      */
@@ -135,6 +138,7 @@ final class IscriptSpriteEffectCreationTest {
      * The vision of player {@code 0}.
      */
     private static final int FIRST_PLAYER_VISION = 1;
+
     /**
      * The number of effects that every traversal case allocates.
      */
@@ -171,6 +175,7 @@ final class IscriptSpriteEffectCreationTest {
      * The slot the traversal cases leave unallocated.
      */
     private static final int UNALLOCATED_SLOT = 1;
+
     /**
      * The DWORD fields before the slots of a traversal record.
      */
@@ -183,6 +188,7 @@ final class IscriptSpriteEffectCreationTest {
      * The DWORD fields after the slots of a traversal record.
      */
     private static final int TRAVERSAL_TAIL_WORDS = 0;
+
     /**
      * The owner of the traversal sprites.
      */
@@ -207,6 +213,7 @@ final class IscriptSpriteEffectCreationTest {
      * The row index of a sprite outside the sprite rows.
      */
     private static final int NO_ROW = -1;
+
     /**
      * The width and height of the decoration map in tiles.
      */
@@ -231,6 +238,7 @@ final class IscriptSpriteEffectCreationTest {
      * The instruction limit of the decoration test.
      */
     private static final int DECORATION_INSTRUCTION_LIMIT = 128;
+
     /**
      * The cursor marker sprite type, the sprite of the startup effect.
      */
@@ -279,6 +287,11 @@ final class IscriptSpriteEffectCreationTest {
      * The number of snapshots of every decoration effect, with an execution between consecutive snapshots.
      */
     private static final int SNAPSHOT_COUNT = 8;
+
+    /**
+     * The life of an allocated effect before its sprite is attached.
+     */
+    private static final int INITIAL_LIFE = 1;
     /**
      * The capacity of the effect and sprite pools of the failed creation test.
      */
@@ -307,6 +320,7 @@ final class IscriptSpriteEffectCreationTest {
      * The third effect slot.
      */
     private static final int THIRD_SLOT = 2;
+
     /**
      * The width and height of the map of the update and failed creation tests in tiles.
      */
@@ -323,16 +337,12 @@ final class IscriptSpriteEffectCreationTest {
      * The seed of the game random generator outside the decoration test.
      */
     private static final int RANDOM_SEED = 0;
-    /**
-     * The frame of the update phase.
-     */
-    private static final int UPDATE_FRAME = 0;
 
     private static @Nullable GameData gameData;
 
     @BeforeAll
     static void loadGameData() throws IOException {
-        gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath());
+        gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute());
     }
 
     @AfterAll
@@ -345,15 +355,14 @@ final class IscriptSpriteEffectCreationTest {
 
     @Test
     void update_sprite_effects_should_update_primary_before_guard_and_require_visibility_context() {
-        Game game = Game.create(gameData,
-                                new GameMap(SMALL_MAP_DIMENSION, SMALL_MAP_DIMENSION, TILESET, new int[SMALL_MAP_TILE_COUNT]),
-                                new LcgRandom(RANDOM_SEED));
+        Game game = Game.create(gameData, new GameMap(SMALL_MAP_DIMENSION, SMALL_MAP_DIMENSION, TILESET, new int[SMALL_MAP_TILE_COUNT]), RANDOM_SEED);
 
         game.getSpriteSystem().initializeSpriteEffectPool(UPDATE_POOL_CAPACITY);
         game.getSpriteSystem().initializeSpritePool(UPDATE_POOL_CAPACITY);
         game.getSpriteSystem().initializeImagePool(UPDATE_IMAGE_POOL_CAPACITY);
+        game.getSpriteSystem().initializeSecondarySpriteEffectPool(SECONDARY_POOL_CAPACITY);
 
-        SpriteEffectPool secondaryPool = new SpriteEffectPool(SECONDARY_POOL_CAPACITY);
+        SpriteEffectPool secondaryPool = game.getSpriteSystem().requireSecondarySpriteEffectPool();
 
         game.getIscriptExecutor().initializeSpriteEffects(INSTRUCTION_LIMIT);
 
@@ -371,8 +380,7 @@ final class IscriptSpriteEffectCreationTest {
 
         Assertions.assertEquals(STARTUP_INIT_WAIT, image.getWait());
 
-        Assertions.assertThrows(UnsupportedOperationException.class,
-                                () -> game.getIscriptExecutor().updateSpriteEffects(secondaryPool, INSTRUCTION_LIMIT));
+        Assertions.assertThrows(UnsupportedOperationException.class, () -> game.getIscriptExecutor().updateSpriteEffects(INSTRUCTION_LIMIT));
 
         Assertions.assertEquals(FIRST_UPDATE_WAIT, image.getWait());
 
@@ -386,7 +394,7 @@ final class IscriptSpriteEffectCreationTest {
         initializationScope.beginFramePhase(UPDATE_FRAME);
 
         try {
-            game.getIscriptExecutor().updateSpriteEffects(secondaryPool, INSTRUCTION_LIMIT);
+            game.getIscriptExecutor().updateSpriteEffects(INSTRUCTION_LIMIT);
 
             Assertions.assertEquals(SECOND_UPDATE_WAIT, image.getWait());
             Assertions.assertEquals(-1, secondaryPool.getFirstActiveIndex());
@@ -402,8 +410,7 @@ final class IscriptSpriteEffectCreationTest {
 
             secondaryPool.finishInitialization(secondary, observedSpritePool.allocate());
 
-            Assertions.assertThrows(IllegalStateException.class,
-                                    () -> game.getIscriptExecutor().updateSpriteEffects(secondaryPool, INSTRUCTION_LIMIT));
+            Assertions.assertThrows(IllegalStateException.class, () -> game.getIscriptExecutor().updateSpriteEffects(INSTRUCTION_LIMIT));
 
             Assertions.assertEquals(THIRD_UPDATE_WAIT, image.getWait());
             Assertions.assertEquals(0, game.getRandom().getTotalRandomCounts());
@@ -431,8 +438,9 @@ final class IscriptSpriteEffectCreationTest {
                 Arrays.fill(tiles, TRAVERSAL_TILE_FLAGS);
 
                 Game game = Game.create(gameData,
-                                        new GameMap(TRAVERSAL_MAP_DIMENSION, TRAVERSAL_MAP_DIMENSION, TILESET, new int[TRAVERSAL_MAP_TILE_COUNT], tiles),
-                                        new LcgRandom(RANDOM_SEED));
+                                        new GameMap(TRAVERSAL_MAP_DIMENSION, TRAVERSAL_MAP_DIMENSION, TILESET,
+                                                    new int[TRAVERSAL_MAP_TILE_COUNT], tiles),
+                                        RANDOM_SEED);
 
                 game.getSpriteSystem().initializeSpriteEffectPool(TRAVERSAL_POOL_CAPACITY);
                 game.getSpriteSystem().initializeSpritePool(TRAVERSAL_POOL_CAPACITY);
@@ -524,7 +532,7 @@ final class IscriptSpriteEffectCreationTest {
     void startup_and_forty_decoration_effects_match_expected_image_digests() throws NoSuchAlgorithmException {
         Game game = Game.create(gameData,
                                 new GameMap(DECORATION_MAP_DIMENSION, DECORATION_MAP_DIMENSION, TILESET, new int[DECORATION_MAP_TILE_COUNT]),
-                                new LcgRandom(DECORATION_RANDOM_SEED));
+                                DECORATION_RANDOM_SEED);
 
         game.getSpriteSystem().initializeSpriteEffectPool(DECORATION_POOL_CAPACITY);
         game.getSpriteSystem().initializeSpritePool(DECORATION_POOL_CAPACITY);
@@ -615,9 +623,7 @@ final class IscriptSpriteEffectCreationTest {
 
     @Test
     void sprite_effect_creation_failure_keeps_pool_order_and_startup_rejects_missing_sprite() {
-        Game game = Game.create(gameData,
-                                new GameMap(SMALL_MAP_DIMENSION, SMALL_MAP_DIMENSION, TILESET, new int[SMALL_MAP_TILE_COUNT]),
-                                new LcgRandom(RANDOM_SEED));
+        Game game = Game.create(gameData, new GameMap(SMALL_MAP_DIMENSION, SMALL_MAP_DIMENSION, TILESET, new int[SMALL_MAP_TILE_COUNT]), RANDOM_SEED);
 
         game.getSpriteSystem().initializeSpriteEffectPool(FAILED_POOL_CAPACITY);
         game.getSpriteSystem().initializeSpritePool(FAILED_POOL_CAPACITY);

@@ -22,8 +22,7 @@ import java.util.stream.Stream;
  * A replay is {@link Classification#ERROR} when the run fails (an exception, a runtime that cannot be constructed, a stall), when its game ends
  * before the last frame as the native game ends it (an EUD failure, a Restart Game command), or when it completes fewer frames than its header. It is
  * {@link Classification#SUSPICIOUS} when one player's commands show a {@link Signal} within {@value #SPAN_WINDOWS} consecutive windows of
- * {@value CommandValidityCheck#WINDOW_FRAMES} frames, and {@link Classification#OK} otherwise. The thresholds were calibrated on replays that are
- * known to agree with the native game (no signal in any window) and on known divergences.
+ * {@value CommandValidityCheck#WINDOW_FRAMES} frames, and {@link Classification#OK} otherwise.
  * <p>
  * {@link #run} plays the replay in a run of its own; {@link #of} classifies the shared run of a replay ({@link SharedReplayRunScenario}) that other
  * checks of the same replay read. Both classify the same end values and counts.
@@ -57,6 +56,7 @@ public final class ReplaySurveyCheck {
      * The most selections and orders of a defeated player that form no signal.
      */
     public static final int AFTER_DEFEAT_EVENTS = 20;
+
     /**
      * The end values of the run that the report records after the survey columns ({@link ReplayRunScenario#putValues}).
      */
@@ -122,7 +122,7 @@ public final class ReplaySurveyCheck {
         EUD_FAILURE,
         /**
          * The game ended before its last frame at a Restart Game command outside a network session; the native game ends the replay session at the
-         * same frame (its scenario reload from the replay file fails).
+         * same frame.
          */
         RESTART,
         /**
@@ -189,7 +189,7 @@ public final class ReplaySurveyCheck {
 
         runtime.setSourceFile(GameSourceFile.create(replay, contents));
         runtime.setCommandObserver(validity);
-        runtime.start(0, 0);
+        runtime.start(0);
 
         ReplayRunScenario run = new ReplayRunScenario(runtime, 0);
 
@@ -230,12 +230,15 @@ public final class ReplaySurveyCheck {
 
 
     private final int headerFrames;
+
     private final int completedFrames;
     private final @NotNull String failure;
     private final int failureFrame;
     private final @NotNull String end;
+
     private final @NotNull GoldenValues endValues;
     private final @NotNull CommandValidityCheck validity;
+
     private final long elapsedNanoseconds;
 
     private final @NotNull Map<Signal, Integer> signals;
@@ -244,19 +247,21 @@ public final class ReplaySurveyCheck {
      * Creates a {@link ReplaySurveyCheck} instance that classifies the end values and the command counts of a run.
      *
      * @param headerFrames       the frame count of the replay header
-     * @param endValues          the end values of the run ({@link ReplayRunScenario#putValues}); only {@code failure} if the runtime could not be
-     *                           constructed
+     * @param endValues          the end values of the run ({@link ReplayRunScenario#putValues}); only {@code failure} without a runtime
      * @param validity           the command counts of the run
      * @param elapsedNanoseconds the nanoseconds the run took
      */
     private ReplaySurveyCheck(int headerFrames, @NotNull GoldenValues endValues, @NotNull CommandValidityCheck validity, long elapsedNanoseconds) {
-        this.headerFrames       = headerFrames;
-        this.completedFrames    = Integer.parseInt(endValues.get(ReplayRunScenario.COMPLETED_FRAMES_KEY, Integer.toString(NO_FRAME)));
-        this.failure            = endValues.get(ReplayRunScenario.FAILURE_KEY, NONE);
-        this.failureFrame       = Integer.parseInt(endValues.get(ReplayRunScenario.FAILURE_FRAME_KEY, Integer.toString(NO_FRAME)));
-        this.end                = endValues.get(ReplayRunScenario.END_KEY, NONE);
-        this.endValues          = endValues;
-        this.validity           = validity;
+        this.headerFrames = headerFrames;
+
+        this.completedFrames = Integer.parseInt(endValues.get(ReplayRunScenario.COMPLETED_FRAMES_KEY, Integer.toString(NO_FRAME)));
+        this.failure         = endValues.get(ReplayRunScenario.FAILURE_KEY, NONE);
+        this.failureFrame    = Integer.parseInt(endValues.get(ReplayRunScenario.FAILURE_FRAME_KEY, Integer.toString(NO_FRAME)));
+        this.end             = endValues.get(ReplayRunScenario.END_KEY, NONE);
+
+        this.endValues = endValues;
+        this.validity  = validity;
+
         this.elapsedNanoseconds = elapsedNanoseconds;
 
         this.signals = new EnumMap<>(Signal.class);
@@ -412,8 +417,7 @@ public final class ReplaySurveyCheck {
     /**
      * Describes the per-window counts of every player that sent commands.
      *
-     * @return one {@code p<slot>=<counts>|<counts>|...} group per player with one entry per window, the counts in {@link Counter} order separated by
-     * {@code /}
+     * @return one {@code p<slot>=<counts>|...} group per player with one entry per window, the counts in {@link Counter} order separated by {@code /}
      */
     public @NotNull String describeWindows() {
         StringBuilder description = new StringBuilder();

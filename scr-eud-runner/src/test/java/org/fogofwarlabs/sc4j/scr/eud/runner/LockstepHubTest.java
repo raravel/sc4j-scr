@@ -83,7 +83,7 @@ final class LockstepHubTest {
         }
 
         third.sendTurn(new byte[]{21});
-        second.leave(3);
+        second.leave(org.fogofwarlabs.sc4j.engine.lockstep.DepartureReason.of(3));
         // A departed player's later turns are discarded.
         second.sendTurn(new byte[]{99});
         third.sendTurn(new byte[]{22});

@@ -1,7 +1,7 @@
 package org.fogofwarlabs.sc4j.scr.net.discovery;
 
 import org.fogofwarlabs.sc4j.base.exception.Exceptions;
-import org.fogofwarlabs.sc4j.base.text.AsciiCaseUtils;
+import org.fogofwarlabs.sc4j.scr.core.AsciiCaseUtils;
 import org.jetbrains.annotations.NotNull;
 
 import java.io.ByteArrayOutputStream;
@@ -148,7 +148,7 @@ public final class MulticastDnsMessage {
     private static final int MESSAGE_CAPACITY = 512;
 
     /**
-     * One question of a message.
+     * Holds one question of a message.
      */
     public static final class Question {
         private final @NotNull String name;
@@ -184,7 +184,7 @@ public final class MulticastDnsMessage {
     }
 
     /**
-     * One resource record of a message: an answer, an authority or an additional record.
+     * Holds one resource record of a message: an answer, an authority or an additional record.
      */
     public static final class Record {
         /**
@@ -260,6 +260,7 @@ public final class MulticastDnsMessage {
         private final int type;
         private final int recordClass;
         private final long timeToLive;
+
         private final byte @NotNull [] data;
         private final @NotNull String target;
         private final int port;
@@ -269,9 +270,10 @@ public final class MulticastDnsMessage {
             this.type        = type;
             this.recordClass = recordClass;
             this.timeToLive  = timeToLive;
-            this.data        = data;
-            this.target      = target;
-            this.port        = port;
+
+            this.data   = data;
+            this.target = target;
+            this.port   = port;
         }
 
         /**
@@ -416,7 +418,7 @@ public final class MulticastDnsMessage {
         }
 
         ByteBuffer input = ByteBuffer.wrap(encoded);
-        int identifier = Short.toUnsignedInt(input.getShort());
+        int id = Short.toUnsignedInt(input.getShort());
         int flags = Short.toUnsignedInt(input.getShort());
         int questionCount = Short.toUnsignedInt(input.getShort());
         int answerCount = Short.toUnsignedInt(input.getShort());
@@ -435,7 +437,7 @@ public final class MulticastDnsMessage {
         List<Record> authorities = readRecords(encoded, input, authorityCount);
         List<Record> additionals = readRecords(encoded, input, additionalCount);
 
-        return new MulticastDnsMessage(identifier, flags, questions, answers, authorities, additionals);
+        return new MulticastDnsMessage(id, flags, questions, answers, authorities, additionals);
     }
 
     private static @NotNull List<Record> readRecords(byte @NotNull [] encoded, @NotNull ByteBuffer input, int count) throws IOException {
@@ -630,6 +632,11 @@ public final class MulticastDnsMessage {
     /**
      * Writes a name, or its longest suffix already in the message as a compression pointer; the offsets are keyed by the
      * encoded labels, so only byte-identical names compress.
+     *
+     * @param output  the output the name is written to
+     * @param offsets the message offsets of the written name suffixes, keyed by their encoded labels
+     * @param name    the name
+     * @param base    the message offset of the output's start
      */
     private static void writeName(@NotNull ByteArrayOutputStream output, @NotNull Map<String, Integer> offsets, @NotNull String name, int base) {
         byte[] labels = encodeLabels(name);
@@ -666,21 +673,23 @@ public final class MulticastDnsMessage {
     }
 
 
-    private final int identifier;
+    private final int id;
     private final int flags;
+
     private final @NotNull List<Question> questions;
     private final @NotNull List<Record> answers;
     private final @NotNull List<Record> authorities;
     private final @NotNull List<Record> additionals;
 
-    private MulticastDnsMessage(int identifier,
+    private MulticastDnsMessage(int id,
                                 int flags,
                                 @NotNull List<Question> questions,
                                 @NotNull List<Record> answers,
                                 @NotNull List<Record> authorities,
                                 @NotNull List<Record> additionals) {
-        this.identifier  = identifier;
-        this.flags       = flags;
+        this.id    = id;
+        this.flags = flags;
+
         this.questions   = questions;
         this.answers     = answers;
         this.authorities = authorities;
@@ -688,10 +697,10 @@ public final class MulticastDnsMessage {
     }
 
     /**
-     * @return the message identifier, {@code 0} in multicast DNS
+     * @return the message ID, {@code 0} in multicast DNS
      */
-    public int getIdentifier() {
-        return this.identifier;
+    public int getId() {
+        return this.id;
     }
 
     /**
@@ -754,12 +763,13 @@ public final class MulticastDnsMessage {
      * Encodes the message with name compression.
      *
      * @return the datagram payload
+     * @throws IllegalArgumentException if a name has an empty label or a label longer than {@link #MAXIMUM_LABEL_LENGTH} bytes, or is too long
      */
     public byte @NotNull [] encode() {
         ByteArrayOutputStream output = new ByteArrayOutputStream(MESSAGE_CAPACITY);
         Map<String, Integer> offsets = new HashMap<>();
 
-        writeShort(output, this.identifier);
+        writeShort(output, this.id);
         writeShort(output, this.flags);
         writeShort(output, this.questions.size());
         writeShort(output, this.answers.size());

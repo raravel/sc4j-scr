@@ -4,7 +4,7 @@ package org.fogofwarlabs.sc4j.scr.game.ai;
  * The state BYTE and the flag BYTE of a computer region record ({@link ComputerRegions}).
  * <p>
  * The attack states ({@link #ATTACK}, {@link #ATTACK_ENGAGED}, {@link #ATTACK_GATHERING}, {@link #ATTACK_LAUNCHED})
- * describe region movement, engagement and gathering. The flags retain town, defense and scouting requests.
+ * describe region movement, engagement and gathering. The flags hold town, defense and scouting requests.
  */
 final class ComputerRegionStates {
     /**
@@ -82,8 +82,7 @@ final class ComputerRegionStates {
 
     /**
      * @param state the state BYTE of a region record
-     * @return {@code true} if the state is one of the attack states ({@link #ATTACK}, {@link #ATTACK_ENGAGED},
-     * {@link #ATTACK_GATHERING} or {@link #ATTACK_LAUNCHED}), {@code false} otherwise
+     * @return {@code true} if the state is one of the attack states ({@link #ATTACK}, {@link #ATTACK_ENGAGED}, {@link #ATTACK_GATHERING} or {@link #ATTACK_LAUNCHED}), {@code false} otherwise
      */
     static boolean isAttackState(int state) {
         return state == ATTACK || state == ATTACK_ENGAGED || state == ATTACK_GATHERING || state == ATTACK_LAUNCHED;

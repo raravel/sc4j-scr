@@ -56,7 +56,7 @@ public final class GlueMessagePopup extends GluePopup {
      * @param paletteFolder the palette folder of the screen below, for example {@code glue/palnl}
      * @param text          the message (the title of {@link Kind#OK_SPLIT})
      * @param detail        the detail line of {@link Kind#OK_SPLIT}, or {@code null}
-     * @param result        receives {@code true} for Ok and {@code false} for Cancel when the box closes
+     * @param result        receives {@code true} for OK and {@code false} for Cancel when the box closes
      */
     public GlueMessagePopup(@NotNull Kind kind,
                             @NotNull String paletteFolder,

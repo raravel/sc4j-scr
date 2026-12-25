@@ -16,8 +16,8 @@ import java.io.IOException;
  * {@link TileGraphics} ({@value TerrainTileset#TILE_SIZE} by {@value TerrainTileset#TILE_SIZE} palette indices per
  * megatile, megatile {@code n} is tile {@code n}), and the {@code .wpe} palette.
  * <p>
- * Which megatile a map tile shows stays a lookup of the {@code .cv5} groups ({@link TerrainTileset}); the terrain logic
- * keeps reading the tileset tables from the game data.
+ * The megatile of a map tile is found through the {@code .cv5} groups of {@link TerrainTileset}, which this class does not
+ * read.
  */
 public final class TilesetGraphicsUtils {
     /**
@@ -57,11 +57,11 @@ public final class TilesetGraphicsUtils {
     private static final int MINI_TILE_INDEX_SHIFT = 1;
 
     /**
-     * Creates the megatile pictures of a tileset.
+     * Creates a {@link TileGraphics} instance of the megatile pictures of a tileset.
      *
      * @param megatiles the {@code .vx4ex} records
      * @param minitiles the {@code .vr4} records
-     * @return the tile graphics, one tile per megatile
+     * @return the created {@link TileGraphics} instance, one tile per megatile
      * @throws IOException if a record size is invalid or a megatile names a minitile outside the {@code .vr4} records
      */
     public static @NotNull TileGraphics createTileGraphics(byte @NotNull [] megatiles, byte @NotNull [] minitiles) throws IOException {
@@ -103,10 +103,10 @@ public final class TilesetGraphicsUtils {
     }
 
     /**
-     * Creates the palette of a {@code .wpe} file: {@code 256} opaque colours.
+     * Creates a {@link Palette} instance of a {@code .wpe} file: {@code 256} opaque colours.
      *
      * @param contents the {@code .wpe} file
-     * @return the palette
+     * @return the created {@link Palette} instance
      * @throws IOException if the file does not hold {@code 256} four-byte entries
      */
     public static @NotNull Palette createPalette(byte @NotNull [] contents) throws IOException {

@@ -2,8 +2,8 @@ package org.fogofwarlabs.sc4j.scr.game.creep;
 
 import org.fogofwarlabs.sc4j.base.exception.Exceptions;
 import org.fogofwarlabs.sc4j.engine.game.system.GameSystem;
-import org.fogofwarlabs.sc4j.engine.lifecycle.UnitRemainsHook;
 import org.fogofwarlabs.sc4j.scr.content.ScrUnitIds;
+import org.fogofwarlabs.sc4j.scr.game.hook.UnitRemainsHook;
 import org.fogofwarlabs.sc4j.scr.game.sprite.Sprite;
 import org.fogofwarlabs.sc4j.scr.game.state.Game;
 import org.fogofwarlabs.sc4j.scr.game.unit.Unit;
@@ -27,14 +27,12 @@ public final class ExtractorCreepHook implements UnitRemainsHook, GameSystem {
 
     /**
      * Resolves what this system uses from the game. Called once, after every system exists.
-     * <p>
-     * Binds the SC:R game system of the game.
      *
      * @param game the game
      */
     @Override
     public void attach(org.fogofwarlabs.sc4j.engine.game.@NotNull Game game) {
-        this.game = game.getModSystem(Game.SYSTEM_KEY);
+        this.game = game.getSystem(Game.SYSTEM_KEY);
     }
 
     /**
@@ -45,15 +43,12 @@ public final class ExtractorCreepHook implements UnitRemainsHook, GameSystem {
      * @param unit             the dying unit
      * @param instructionLimit the instruction limit of each animation program run the hook starts
      * @return {@code false}: the hook never keeps the unit
-     * @throws IllegalArgumentException      if the unit is not an SC:R unit
      * @throws IllegalStateException         if the hook is not attached or the Extractor has no sprite
      * @throws UnsupportedOperationException if an Extractor dies without creep storage
      */
     @Override
-    public boolean keepsUnit(org.fogofwarlabs.sc4j.engine.entity.@NotNull Unit unit, int instructionLimit) {
-        Unit scrUnit = Unit.of(unit);
-
-        if (scrUnit.getUnitId() != ScrUnitIds.ZERG_EXTRACTOR) {
+    public boolean keepsUnit(@NotNull Unit unit, int instructionLimit) {
+        if (unit.getUnitId() != ScrUnitIds.ZERG_EXTRACTOR) {
             return false;
         }
 
@@ -64,7 +59,7 @@ public final class ExtractorCreepHook implements UnitRemainsHook, GameSystem {
             throw Exceptions.newUnsupportedOperationException("Extractor death requires creep storage.");
         }
 
-        Sprite sprite = scrUnit.requireSprite();
+        Sprite sprite = unit.requireSprite();
 
         creep.removeExtractorCreep(attached, ScrUnitIds.ZERG_EXTRACTOR, sprite.getX(), sprite.getY(), true);
 

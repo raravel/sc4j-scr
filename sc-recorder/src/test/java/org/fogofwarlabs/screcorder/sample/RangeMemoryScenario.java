@@ -9,7 +9,7 @@ import java.util.Map;
 import java.util.TreeMap;
 
 /**
- * Serves capture reads from byte ranges allocated at fixed addresses, so that samplers read a prepared game memory image.
+ * Serves capture reads from byte ranges allocated at fixed addresses.
  */
 public final class RangeMemoryScenario implements MemoryReader {
     private final @NotNull TreeMap<Long, byte[]> ranges;

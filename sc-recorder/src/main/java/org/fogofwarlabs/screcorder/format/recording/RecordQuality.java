@@ -17,12 +17,14 @@ final class RecordQuality {
                                                       RecordFormatUtils.MISSING_RANGE_BYTES;
 
     private final @NotNull RecordMetadata metadata;
+
     private final @NotNull List<FrameRange> gaps;
 
     private long frameCount;
     private long firstFrame;
     private long lastFrame;
     private long lastElapsedNanoseconds;
+
     private long missingFrameCount;
     private long unavailableSampleCount;
     private long tornObservationCount;
@@ -30,12 +32,14 @@ final class RecordQuality {
 
     RecordQuality(@NotNull RecordMetadata metadata) {
         this.metadata = metadata;
-        this.gaps     = new ArrayList<>();
+
+        this.gaps = new ArrayList<>();
 
         this.frameCount             = 0;
         this.firstFrame             = -1;
         this.lastFrame              = -1;
         this.lastElapsedNanoseconds = -1;
+
         this.missingFrameCount      = 0;
         this.unavailableSampleCount = 0;
         this.tornObservationCount   = 0;

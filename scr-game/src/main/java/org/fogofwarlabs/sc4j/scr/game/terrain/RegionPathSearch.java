@@ -1,12 +1,11 @@
 package org.fogofwarlabs.sc4j.scr.game.terrain;
 
 import org.fogofwarlabs.sc4j.engine.math.IntegerMathUtils;
-import org.fogofwarlabs.sc4j.engine.path.RegionRouteSearch;
 import org.jetbrains.annotations.NotNull;
 
 /**
- * Retains bounded region search storage for movement routes and resource-area distance queries: the SC:R view over the engine region route
- * search ({@link RegionRouteSearch}) on the SC:R regions, which are its region graph, with the SC:R distance argument order.
+ * Searches region routes for movement and for resource area distances: the SC:R view of {@link RegionRouteSearch} over the SC:R regions, with
+ * the SC:R argument order of the distance.
  */
 public final class RegionPathSearch {
     /**
@@ -15,13 +14,14 @@ public final class RegionPathSearch {
     public static final int DIRECT_ROUTE_COUNT = RegionRouteSearch.DIRECT_ROUTE_COUNT;
 
     /**
-     * Approximates integer distance while retaining DWORD overflow ({@link IntegerMathUtils#getApproximateDistance}, in the SC:R argument order).
+     * Approximates the distance between two points with 32-bit overflow ({@link IntegerMathUtils#getApproximateDistance}). The arguments come in
+     * the SC:R order: both horizontal coordinates, then both vertical coordinates.
      *
      * @param firstHorizontal  the first horizontal coordinate
      * @param secondHorizontal the second horizontal coordinate
      * @param firstVertical    the first vertical coordinate
      * @param secondVertical   the second vertical coordinate
-     * @return the original distance DWORD
+     * @return the distance DWORD
      */
     public static int calculateDistance(int firstHorizontal, int secondHorizontal, int firstVertical, int secondVertical) {
         return IntegerMathUtils.getApproximateDistance(firstHorizontal, firstVertical, secondHorizontal, secondVertical);
@@ -30,9 +30,9 @@ public final class RegionPathSearch {
     private final @NotNull RegionRouteSearch search;
 
     /**
-     * Creates a {@link RegionPathSearch} instance with reusable region-graph search storage.
+     * Creates a {@link RegionPathSearch} instance with reusable search storage.
      *
-     * @param regions the original region records and ordered neighbor lists
+     * @param regions the terrain regions
      */
     public RegionPathSearch(@NotNull TerrainRegions regions) {
         this.search = new RegionRouteSearch(regions);
@@ -50,7 +50,7 @@ public final class RegionPathSearch {
 
     /**
      * @param index the zero-based position below {@link #getRouteCount()}
-     * @return the region identifier at the requested route position
+     * @return the region index at the requested route position
      * @throws IndexOutOfBoundsException if the position is outside the current route
      */
     public int getRouteRegion(int index) {
@@ -58,35 +58,35 @@ public final class RegionPathSearch {
     }
 
     /**
-     * @return the original path count clamped to the route capacity {@code 50}
+     * @return the number of route regions kept, the full route count clamped to the route capacity {@code 50}
      */
     public int getRouteCount() {
         return this.search.getRouteCount();
     }
 
     /**
-     * @return the full predecessor count before the original BYTE truncation
+     * @return the number of regions of the whole route
      */
     public int getFullRouteCount() {
         return this.search.getFullRouteCount();
     }
 
     /**
-     * @return the original allocated-node WORD
+     * @return the number of nodes the last search allocated
      */
     public int getNodeCount() {
         return this.search.getNodeCount();
     }
 
     /**
-     * @return the original maximum heap-size WORD
+     * @return the largest number of heap entries of the last search
      */
     public int getMaximumHeapCount() {
         return this.search.getMaximumHeapCount();
     }
 
     /**
-     * @return {@code true} if exhausting the heap required the closest discovered region, {@code false} otherwise
+     * @return {@code true} if the last search emptied its heap before the goal and routed to the discovered region nearest to it, {@code false} otherwise
      */
     public boolean isIncomplete() {
         return this.search.isIncomplete();
@@ -94,13 +94,13 @@ public final class RegionPathSearch {
 
 
     /**
-     * Searches a route between the regions of two positions, including reverse search and reachable-component fallback. The original heap tie order,
-     * {@code 125}-entry stop and {@code 350}-node stop are retained.
+     * Searches a route between the regions of two positions ({@link RegionRouteSearch#search(int, int, int, int)}), including the backward
+     * search and the reachable-component fallback, with the native heap tie order, the {@code 125}-entry stop and the {@code 350}-node stop.
      *
-     * @param sourceHorizontal      the source signed pixel WORD
-     * @param sourceVertical        the source signed pixel WORD
-     * @param destinationHorizontal the destination signed pixel WORD
-     * @param destinationVertical   the destination signed pixel WORD
+     * @param sourceHorizontal      the source x coordinate in map pixels, a signed WORD
+     * @param sourceVertical        the source y coordinate in map pixels, a signed WORD
+     * @param destinationHorizontal the destination x coordinate in map pixels, a signed WORD
+     * @param destinationVertical   the destination y coordinate in map pixels, a signed WORD
      * @return {@code true} if the search produces a nonempty route, {@code false} otherwise
      */
     public boolean search(int sourceHorizontal, int sourceVertical, int destinationHorizontal, int destinationVertical) {
@@ -110,15 +110,14 @@ public final class RegionPathSearch {
     /**
      * Searches a route between explicit source and destination regions, the request's region WORDs.
      * <p>
-     * Callers such as the computer choke search store region centers as positions while supplying the regions themselves, which need not contain
-     * their own centers.
+     * The regions need not contain the given positions.
      *
      * @param source                the source region WORD
-     * @param sourceHorizontal      the source signed pixel WORD
-     * @param sourceVertical        the source signed pixel WORD
+     * @param sourceHorizontal      the source x coordinate in map pixels, a signed WORD
+     * @param sourceVertical        the source y coordinate in map pixels, a signed WORD
      * @param destination           the destination region WORD
-     * @param destinationHorizontal the destination signed pixel WORD
-     * @param destinationVertical   the destination signed pixel WORD
+     * @param destinationHorizontal the destination x coordinate in map pixels, a signed WORD
+     * @param destinationVertical   the destination y coordinate in map pixels, a signed WORD
      * @return {@code true} if the search produces a nonempty route, {@code false} otherwise
      */
     public boolean search(int source, int sourceHorizontal, int sourceVertical, int destination, int destinationHorizontal, int destinationVertical) {

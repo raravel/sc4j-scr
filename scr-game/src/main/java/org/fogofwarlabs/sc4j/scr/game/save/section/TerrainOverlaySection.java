@@ -15,7 +15,7 @@ import java.nio.ByteOrder;
  * Writes and restores two size-prefixed terrain overlay and decal sections.
  * <p>
  * A plain DWORD size and a section of one WORD per map tile: the terrain retained below an overlay
- * ({@link GameMap#getOverlayTileIdentifier}); then a plain DWORD size and a section of one byte per map tile, the
+ * ({@link GameMap#getOverlayTileId}); then a plain DWORD size and a section of one byte per map tile, the
  * renderer's tile decal index, which the simulation does not keep: a game started anew writes zero, a loaded game the
  * bytes its reader filled ({@link GameMap#retainSavedDecals}).
  */
@@ -40,7 +40,7 @@ public final class TerrainOverlaySection implements SaveSection {
 
         if (map.hasOverlayTiles()) {
             for (int tileIndex = 0; tileIndex < tileCount; tileIndex++) {
-                overlays.putShort(tileIndex * Short.BYTES, (short) map.getOverlayTileIdentifier(tileIndex));
+                overlays.putShort(tileIndex * Short.BYTES, (short) map.getOverlayTileId(tileIndex));
             }
         }
 
@@ -77,7 +77,7 @@ public final class TerrainOverlaySection implements SaveSection {
         }
 
         for (int tileIndex = 0; tileIndex < tileCount; tileIndex++) {
-            map.restoreOverlayTileIdentifier(tileIndex, overlays.getShort(tileIndex * Short.BYTES));
+            map.restoreOverlayTileId(tileIndex, overlays.getShort(tileIndex * Short.BYTES));
         }
 
         int decalSize = input.readDword();

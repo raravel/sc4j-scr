@@ -28,7 +28,7 @@ final class BriefingSessionTest {
     private static final int UNITS_DAT_SIZE = 19876;
 
     private static final int PORTRAIT_FIXTURE_UNIT = ScrUnitIds.TERRAN_SIEGE_TANK_TANK_MODE;
-    private static final int PORTRAIT_FIXTURE_IDENTIFIER = 42;
+    private static final int PORTRAIT_FIXTURE_ID = 42;
 
     private static final int LOCAL_PLAYER = 0;
 
@@ -45,10 +45,12 @@ final class BriefingSessionTest {
      */
     private static final class RecordBuilder {
         private final byte @NotNull [] bytes;
+
         private int actionCount;
 
         private RecordBuilder(int conditionType, int @NotNull ... owners) {
-            this.bytes       = new byte[TriggerRecordCodec.RECORD_SIZE];
+            this.bytes = new byte[TriggerRecordCodec.RECORD_SIZE];
+
             this.actionCount = 0;
 
             this.bytes[TriggerRecordCodec.CONDITION_TYPE_FIELD] = (byte) conditionType;
@@ -71,6 +73,7 @@ final class BriefingSessionTest {
             writeInteger(this.bytes, position + TriggerRecordCodec.ACTION_DURATION_FIELD, duration);
             writeInteger(this.bytes, position + TriggerRecordCodec.ACTION_PLAYER_FIELD, slot);
             writeInteger(this.bytes, position + TriggerRecordCodec.ACTION_SECONDARY_FIELD, secondary);
+
             this.bytes[position + TriggerRecordCodec.ACTION_UNIT_FIELD]     = (byte) unitType;
             this.bytes[position + TriggerRecordCodec.ACTION_UNIT_FIELD + 1] = (byte) (unitType >>> Byte.SIZE);
             this.bytes[position + TriggerRecordCodec.ACTION_TYPE_FIELD]     = (byte) type;
@@ -168,7 +171,7 @@ final class BriefingSessionTest {
         DatTable units = UnitsDat.createSchema().parse(new byte[UNITS_DAT_SIZE]);
         int[] portraits = new int[UnitsDat.UNIT_COUNT];
 
-        portraits[PORTRAIT_FIXTURE_UNIT] = PORTRAIT_FIXTURE_IDENTIFIER;
+        portraits[PORTRAIT_FIXTURE_UNIT] = PORTRAIT_FIXTURE_ID;
 
         return units.createWithColumns(Map.of("Portrait", portraits));
     }
@@ -279,7 +282,7 @@ final class BriefingSessionTest {
 
         Assertions.assertTrue(session.isSlotVisible(1));
         Assertions.assertEquals(PORTRAIT_FIXTURE_UNIT, session.getSlotUnit(1));
-        Assertions.assertEquals(PORTRAIT_FIXTURE_IDENTIFIER, session.getSlotPortrait(1));
+        Assertions.assertEquals(PORTRAIT_FIXTURE_ID, session.getSlotPortrait(1));
         Assertions.assertTrue(session.isSlotSpeaking(1));
         Assertions.assertEquals(SlotAnimation.TALKING, session.getSlotAnimation(1));
         Assertions.assertFalse(session.isSlotVisible(0));
@@ -301,7 +304,7 @@ final class BriefingSessionTest {
         runHostTimeRange(session, 2121, 2121);
 
         Assertions.assertFalse(session.isSlotVisible(1));
-        Assertions.assertEquals(PORTRAIT_FIXTURE_IDENTIFIER, session.getSlotPortrait(1));
+        Assertions.assertEquals(PORTRAIT_FIXTURE_ID, session.getSlotPortrait(1));
     }
 
     @Test
@@ -565,7 +568,6 @@ final class BriefingSessionTest {
             public int getBoxHeight() {
                 return 40;
             }
-
 
             /**
              * Measures the text height used by scroll timing.

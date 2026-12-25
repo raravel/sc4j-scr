@@ -49,7 +49,7 @@ final class GameProxySocketTest {
     private static final int ADDRESS_INFORMATION_TAG = 0x5A;
 
     /**
-     * The unknown fixed {@code 64}-bit field appended to make the hash of a whole datagram zero.
+     * The tag of an unknown fixed {@code 64}-bit field ({@code 15}), appended to make the hash of a whole datagram zero.
      */
     private static final int HASH_CANCEL_TAG = 0x79;
 

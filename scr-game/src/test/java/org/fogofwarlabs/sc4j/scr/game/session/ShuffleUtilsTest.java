@@ -2,6 +2,7 @@ package org.fogofwarlabs.sc4j.scr.game.session;
 
 import org.fogofwarlabs.sc4j.scr.core.test.ExternalInput;
 import org.fogofwarlabs.sc4j.scr.core.test.RequiresInstallation;
+import org.fogofwarlabs.sc4j.scr.core.test.TestWorkUtils;
 import org.fogofwarlabs.sc4j.scr.data.format.chk.ChkFile;
 import org.fogofwarlabs.sc4j.scr.data.format.replay.ReplayFile;
 import org.fogofwarlabs.sc4j.scr.game.replay.ReplayInitialization;
@@ -34,6 +35,7 @@ final class ShuffleUtilsTest {
     private static final @NotNull List<String> ENTRIES = List.of("first", "second", "third", "fourth");
     private static final @NotNull List<String> SHUFFLED_ENTRIES = List.of("first", "third", "fourth", "second");
     private static final int FOUR_ENTRY_SHUFFLE_STATE = 0x15072338;
+
     /**
      * The frame of the live game at which the list is shuffled, before the first creep growth, and the frame the game runs to.
      */
@@ -42,16 +44,15 @@ final class ShuffleUtilsTest {
 
     /**
      * Runs the Zerg-versus-Zerg replay as a live game of its first human, applies the action at {@link #SHUFFLE_FRAME} and
-     * collects the tile identifiers, which hold the creep tile variants, at {@link #END_FRAME}.
+     * collects the tile IDs, which hold the creep tile variants, at {@link #END_FRAME}.
      *
      * @param gameData       the installed game data
      * @param atShuffleFrame the action applied to the game at the shuffle frame
      * @param creepGrowth    receives the creep draws before and after the shuffle frame
-     * @return the tile identifiers
+     * @return the tile IDs
      * @throws IOException if the replay cannot be read
      */
-    private static int @NotNull [] runZergGame(@NotNull GameData gameData, @NotNull Consumer<Game> atShuffleFrame,
-                                               int @NotNull [] creepGrowth) throws IOException {
+    private static int @NotNull [] runZergGame(@NotNull GameData gameData, @NotNull Consumer<Game> atShuffleFrame, int @NotNull [] creepGrowth) throws IOException {
         ReplayFile replay = ReplayFile.parse(Files.readAllBytes(GameTestResources.getPath(GameTestResources.REPLAY_ZVZ_HEARTBREAK_RIDGE)));
         byte[] mapData = replay.getMapData();
 
@@ -62,14 +63,14 @@ final class ShuffleUtilsTest {
                                                              RunningGameScenario.VIEWPORT_WIDTH, RunningGameScenario.VIEWPORT_HEIGHT,
                                                              RunningGameScenario.INSTRUCTION_LIMIT);
 
-        runtime.start(0, 0);
+        runtime.start(0);
 
         Game game = runtime.getGame();
         RuntimeRandom runtimeRandom = game.getRuntimeRandom();
         int startDraws = runtimeRandom.getDrawCount();
 
         while (game.getCurrentFrame() < SHUFFLE_FRAME) {
-            Assertions.assertTrue(runtime.step(0, game.getCurrentFrame() * runtime.getFrameDuration()));
+            Assertions.assertTrue(runtime.step(0));
         }
 
         creepGrowth[0] = runtimeRandom.getDrawCount() - startDraws;
@@ -78,7 +79,7 @@ final class ShuffleUtilsTest {
 
         int shuffleDraws = runtimeRandom.getDrawCount();
 
-        while (game.getCurrentFrame() < END_FRAME && runtime.step(0, game.getCurrentFrame() * runtime.getFrameDuration())) {
+        while (game.getCurrentFrame() < END_FRAME && runtime.step(0)) {
             // The game runs past its creep growth.
         }
 
@@ -88,11 +89,12 @@ final class ShuffleUtilsTest {
         int[] tiles = new int[map.getTileCount()];
 
         for (int tileIndex = 0; tileIndex < tiles.length; tileIndex++) {
-            tiles[tileIndex] = map.getTileIdentifier(tileIndex);
+            tiles[tileIndex] = map.getTileId(tileIndex);
         }
 
         return tiles;
     }
+
 
     @Test
     void shuffle_should_reseed_the_generator_with_the_seed_and_draw_once_per_entry() {
@@ -106,7 +108,7 @@ final class ShuffleUtilsTest {
     @RequiresInstallation
     @Test
     void shuffle_before_creep_growth_changes_the_creep_variants_as_a_reseed_with_the_seed_does() throws IOException {
-        try (GameData gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath())) {
+        try (GameData gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute())) {
             int[] plainGrowth = new int[2];
             int[] shuffledGrowth = new int[2];
             int[] reseededGrowth = new int[2];

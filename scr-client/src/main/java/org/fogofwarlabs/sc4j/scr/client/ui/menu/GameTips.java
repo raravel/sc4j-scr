@@ -5,11 +5,11 @@ import org.jetbrains.annotations.NotNull;
 /**
  * Retains the current tip number and the startup-display choice.
  * Opening a campaign mission uses its mapped tip when requested; other openings advance the stored tip.
- * Stepping wraps at the original-game or expansion tip range.
+ * Stepping wraps at the StarCraft or Brood War tip range.
  */
 public final class GameTips {
     /**
-     * The last tip of the original game ({@code 0x4f}).
+     * The last tip of StarCraft without the expansion ({@code 0x4f}).
      */
     public static final int LAST_ORIGINAL_TIP = 0x4f;
     /**

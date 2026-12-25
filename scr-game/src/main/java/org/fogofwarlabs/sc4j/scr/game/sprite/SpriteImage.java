@@ -1,12 +1,22 @@
 package org.fogofwarlabs.sc4j.scr.game.sprite;
 
 import org.fogofwarlabs.sc4j.base.exception.Exceptions;
-import org.fogofwarlabs.sc4j.engine.animation.system.AnimationState;
-import org.fogofwarlabs.sc4j.engine.entity.Image;
+import org.fogofwarlabs.sc4j.engine.animation.system.VisualState;
+import org.fogofwarlabs.sc4j.engine.content.type.VisualType;
+import org.fogofwarlabs.sc4j.engine.entity.Entity;
+import org.fogofwarlabs.sc4j.engine.entity.EntityKind;
+import org.fogofwarlabs.sc4j.engine.state.StateHash;
+import org.fogofwarlabs.sc4j.engine.state.StateHashContributor;
+import org.fogofwarlabs.sc4j.engine.state.StateScope;
+import org.fogofwarlabs.sc4j.engine.state.snapshot.SnapshotContributor;
+import org.fogofwarlabs.sc4j.engine.state.snapshot.StateSnapshotBuffer;
+import org.fogofwarlabs.sc4j.engine.state.snapshot.StateSnapshotReader;
+import org.fogofwarlabs.sc4j.engine.state.snapshot.StateSnapshotWriter;
 import org.fogofwarlabs.sc4j.scr.content.ScrNativeIds;
 import org.fogofwarlabs.sc4j.scr.data.format.image.GrpFile;
 import org.fogofwarlabs.sc4j.scr.data.format.iscript.IscriptHeader;
 import org.fogofwarlabs.sc4j.scr.game.save.SaveFileReader;
+import org.fogofwarlabs.sc4j.scr.game.sprite.script.IscriptRunner;
 import org.fogofwarlabs.sc4j.scr.game.state.GameData;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
@@ -18,20 +28,41 @@ import java.nio.ByteBuffer;
 /**
  * Represents an image of a sprite with its iscript execution state.
  * <p>
- * Flags and interpreter/frame words use their stored widths. Position offsets are signed bytes; direction/frame offset, animation and wait are
- * unsigned bytes. Pool storage retains object identity after recycling.
+ * The flags and the frame words keep their stored widths. The offsets are signed bytes; the direction offset, animation and wait are unsigned
+ * bytes. A recycled image stays the same object.
  * <p>
- * The running script of the image lives in the {@link AnimationState} of its pool at the image's pool index: the animation is the kind index,
- * the program counter the position (converted through the pool's offset map, {@link SpriteImagePool#getOffset}), the return address call stack
- * entry {@code 0} (converted the same way) and the wait the wait timer. The script identifier stays here, because it is image data that a
- * running program does not follow (the warp texture runs the Init script of another identifier).
+ * The visual type and the iscript state of the image live in the engine {@link VisualState} of its pool ({@link SpriteImagePool#getVisualState()}),
+ * the iscript state raw as the native image holds it: the script ID (the iscript header) is the raw program, the animation the raw animation
+ * kind, the program counter the position as a WORD offset of {@code iscript.bin}, the return address the call entry
+ * ({@link IscriptRunner#getReturnAddress}) and the wait the wait timer. The header does not follow the running program (the warp texture runs
+ * the Init script of another ID).
  * <p>
- * The image is an engine {@link Image} of the SC:R image pool: its engine index is the pool index, the engine frame index is the frame index
- * base (the animation frame; the direction offset selects the drawn frame, {@link #getDrawnFrameIndex()}) and the engine offset is the signed
- * byte offset. The native {@code images.dat} ID stays the stored value (EUD and saves read it); every write of it also sets the engine image
- * type ({@code null} for a free slot or an ID outside {@code images.dat}).
+ * The image is an engine {@link Entity} of an SC:R image pool ({@link #KIND}, or the local pools of the selection nodes,
+ * {@link #SELECTION_CIRCLE_KIND} and {@link #HEALTH_BAR_KIND}): its index is the pool index, the frame index is the frame index base (the
+ * animation frame; the direction offset selects the drawn frame, {@link #getDrawnFrameIndex()}) and the offset is the signed byte offset from
+ * the sprite. The native {@code images.dat} ID stays the stored value (EUD and saves read it); every write of it also sets the visual type of the
+ * visual state ({@code null} for a free slot or an ID outside {@code images.dat}) and keeps the iscript state.
+ * <p>
+ * The state hash of the image is its frame index and offset, and its snapshot holds every stored scalar field; the pool hashes and snapshots the
+ * visual state with its columns. The sprite and the graphics are references that the SC:R state hash mixes and the image pool writes into
+ * the snapshot ({@link SpriteImagePool#writeSnapshot}).
  */
-public final class SpriteImage extends Image {
+public final class SpriteImage extends Entity {
+    /**
+     * The entity kind of the images: the slots of a game's image pool ({@link SpriteImagePoolLayout}). An image names its pool, so only the
+     * pool's factory creates images ({@link SpriteImagePool}); the kind's own factory refuses.
+     */
+    public static final @NotNull EntityKind<SpriteImage> KIND = new EntityKind<>("images", SpriteImage::refuseCreation);
+    /**
+     * The entity kind of the selection circle nodes: the slots of a game's local circle pool ({@link SelectionImagePoolLayout#CIRCLES}); only the
+     * pool's factory creates them.
+     */
+    public static final @NotNull EntityKind<SpriteImage> SELECTION_CIRCLE_KIND = new EntityKind<>("selection-circles", SpriteImage::refuseCreation);
+    /**
+     * The entity kind of the health bar nodes: the slots of a game's local health bar pool ({@link SelectionImagePoolLayout#HEALTH_BARS}); only the
+     * pool's factory creates them.
+     */
+    public static final @NotNull EntityKind<SpriteImage> HEALTH_BAR_KIND = new EntityKind<>("health-bars", SpriteImage::refuseCreation);
     /**
      * The image flag requesting a redraw.
      */
@@ -161,10 +192,6 @@ public final class SpriteImage extends Image {
      * The divisor of the frame height that gives the distance from the frame's top to its vertical center.
      */
     private static final int FRAME_CENTER_DIVISOR = 2;
-    /**
-     * The call stack entry of the animation state that holds the return address.
-     */
-    private static final int RETURN_ENTRY = 0;
 
     private static final int RECORD_IMAGE_TYPE = 0x08;
     private static final int RECORD_MODIFIER = 0x0A;
@@ -184,28 +211,27 @@ public final class SpriteImage extends Image {
     private static final int RECORD_MODIFIER_DATA = 0x34;
 
     /**
-     * Returns the SC:R image of an engine image.
+     * Refuses to create an image outside its pool, as the factory of the image kind.
      *
-     * @param image the engine image
-     * @return the image as the SC:R image it is
-     * @throws IllegalArgumentException if the image is not an SC:R image
+     * @param index the entity index
+     * @return never
+     * @throws UnsupportedOperationException always
      */
-    public static @NotNull SpriteImage of(@NotNull Image image) {
-        if (!(image instanceof SpriteImage scrImage)) {
-            throw Exceptions.newIllegalArgumentException("Not an SC:R image: {0}", image.getIndex());
-        }
-
-        return scrImage;
+    private static @NotNull SpriteImage refuseCreation(int index) {
+        throw Exceptions.newUnsupportedOperationException("The image {0} is created by its image pool.", index);
     }
 
-
     private final @NotNull SpriteImagePool pool;
-    private final @NotNull AnimationState animations;
+    private final @NotNull VisualState visualState;
+
     private @Nullable Sprite sprite;
     private int imageTypeId;
     private @Nullable GrpFile graphics;
 
+    private int frameIndex;
     private int frameIndexOffset;
+    private int offsetX;
+    private int offsetY;
 
     private int flags;
 
@@ -214,25 +240,28 @@ public final class SpriteImage extends Image {
     private int modifierData2;
     private int colorRemappingIndex;
 
-    private int scriptIdentifier;
     private int frozenMapY;
 
     /**
      * Creates a {@link SpriteImage} instance for one zeroed pool slot without a sprite.
      *
-     * @param pool      the owning pool, whose animation state holds the script state of the image
-     * @param poolIndex the persistent storage index the owning pool assigns
+     * @param pool      the owning pool, whose visual state holds the visual type and the script state of the image
+     * @param poolIndex the pool index the owning pool assigns
      */
     SpriteImage(@NotNull SpriteImagePool pool, int poolIndex) {
         super(poolIndex);
 
         this.pool        = pool;
-        this.animations  = pool.getAnimationState();
+        this.visualState = pool.getVisualState();
+
         this.sprite      = null;
         this.imageTypeId = 0;
         this.graphics    = null;
 
+        this.frameIndex       = 0;
         this.frameIndexOffset = 0;
+        this.offsetX          = 0;
+        this.offsetY          = 0;
 
         this.flags = 0;
 
@@ -241,10 +270,7 @@ public final class SpriteImage extends Image {
         this.modifierData2       = 0;
         this.colorRemappingIndex = -1;
 
-        this.scriptIdentifier = 0;
-        this.frozenMapY       = 0;
-
-        this.clearScriptState();
+        this.frozenMapY = 0;
     }
 
     /**
@@ -285,6 +311,13 @@ public final class SpriteImage extends Image {
     }
 
     /**
+     * @return the visual type of the {@code images.dat} ID, or {@code null} for a free slot or an ID outside {@code images.dat}
+     */
+    public @Nullable VisualType getType() {
+        return this.visualState.getVisualType(this);
+    }
+
+    /**
      * @return {@code true} if creation supplied graphics that have not been cleared by recycling, {@code false} otherwise
      */
     public boolean hasGraphics() {
@@ -299,6 +332,13 @@ public final class SpriteImage extends Image {
     }
 
     /**
+     * @return the frame index base, the animation frame
+     */
+    public int getFrameIndex() {
+        return this.frameIndex;
+    }
+
+    /**
      * @return the drawn frame index: {@code (getFrameIndex() + frameIndexOffset) & 0xffff}
      */
     public int getDrawnFrameIndex() {
@@ -310,6 +350,20 @@ public final class SpriteImage extends Image {
      */
     public int getFrameIndexOffset() {
         return this.frameIndexOffset;
+    }
+
+    /**
+     * @return the horizontal offset from the sprite position in pixels
+     */
+    public int getOffsetX() {
+        return this.offsetX;
+    }
+
+    /**
+     * @return the vertical offset from the sprite position in pixels
+     */
+    public int getOffsetY() {
+        return this.offsetY;
     }
 
     /**
@@ -351,35 +405,35 @@ public final class SpriteImage extends Image {
      * @return the animation type
      */
     public int getAnimationType() {
-        return this.animations.getKindIndex(this.getIndex());
+        return this.visualState.getRawAnimationKind(this);
     }
 
     /**
-     * @return the script identifier resolved for image storage, retained after recycling
+     * @return the script ID resolved for image storage, retained after recycling
      */
-    public int getScriptIdentifier() {
-        return this.scriptIdentifier;
+    public int getScriptId() {
+        return this.visualState.getRawProgram(this);
     }
 
     /**
      * @return the program counter as an absolute iscript file offset
      */
     public int getProgramCounter() {
-        return this.pool.getOffset(this.animations.getPosition(this.getIndex()));
+        return this.visualState.getPosition(this);
     }
 
     /**
      * @return the return address
      */
     public int getReturnAddress() {
-        return this.pool.getOffset(this.animations.getCallEntry(this.getIndex(), RETURN_ENTRY));
+        return IscriptRunner.getReturnAddress(this.visualState, this);
     }
 
     /**
      * @return the unsigned byte wait timer from {@code 0} through {@code 255}
      */
     public int getWait() {
-        return this.animations.getWait(this.getIndex());
+        return this.visualState.getWait(this);
     }
 
     /**
@@ -389,9 +443,9 @@ public final class SpriteImage extends Image {
         return this.frozenMapY;
     }
 
-
     /**
-     * Sets the owning sprite; only the sprite attaches and detaches its images.
+     * Sets the owning sprite; only the sprite attaches and detaches its images, and the image pool's snapshot read restores the reference
+     * ({@link SpriteImagePool#readSnapshot}).
      *
      * @param sprite the owning sprite, or {@code null} to detach the image
      */
@@ -415,9 +469,8 @@ public final class SpriteImage extends Image {
      *
      * @param frameIndex the frame index
      */
-    @Override
     public void setFrameIndex(int frameIndex) {
-        super.setFrameIndex(frameIndex & WORD_MASK);
+        this.frameIndex = frameIndex & WORD_MASK;
     }
 
     /**
@@ -448,16 +501,14 @@ public final class SpriteImage extends Image {
     }
 
     /**
-     * Sets the offset from the sprite.
-     * <p>
-     * Both SC:R offsets are truncated to signed bytes.
+     * Sets the offset from the sprite, both truncated to signed bytes.
      *
      * @param offsetX the horizontal offset in pixels
      * @param offsetY the vertical offset in pixels
      */
-    @Override
     public void setOffset(int offsetX, int offsetY) {
-        super.setOffset((byte) offsetX, (byte) offsetY);
+        this.offsetX = (byte) offsetX;
+        this.offsetY = (byte) offsetY;
     }
 
     /**
@@ -491,7 +542,7 @@ public final class SpriteImage extends Image {
      * Sets the color remapping table index of an image drawn with the remapping function.
      *
      * @param index the remapping table index from {@code 0} through {@code 7}
-     * @throws UnsupportedOperationException if the index names no established remapping table
+     * @throws UnsupportedOperationException if the index is outside {@code 0} through {@code 7}
      */
     public void setColorRemappingIndex(int index) {
         if (index < 0 || index > MAXIMUM_REMAPPING_INDEX) {
@@ -507,16 +558,16 @@ public final class SpriteImage extends Image {
      * @param animationType the new animation type
      */
     public void setAnimationType(int animationType) {
-        this.animations.setKindIndex(this.getIndex(), animationType & BYTE_MASK);
+        this.visualState.setRawAnimationKind(this, animationType & BYTE_MASK);
     }
 
     /**
-     * Sets the iscript identifier the image runs.
+     * Sets the iscript ID the image runs.
      *
-     * @param scriptIdentifier the iscript identifier
+     * @param scriptId the iscript ID
      */
-    public void setScriptIdentifier(int scriptIdentifier) {
-        this.scriptIdentifier = scriptIdentifier;
+    public void setScriptId(int scriptId) {
+        this.visualState.setRawProgram(this, scriptId);
     }
 
     /**
@@ -525,7 +576,7 @@ public final class SpriteImage extends Image {
      * @param programCounter the new program counter as an absolute iscript file offset
      */
     public void setProgramCounter(int programCounter) {
-        this.animations.setPosition(this.getIndex(), this.pool.getPosition(programCounter & WORD_MASK));
+        this.visualState.setPosition(this, programCounter & WORD_MASK);
     }
 
     /**
@@ -534,7 +585,7 @@ public final class SpriteImage extends Image {
      * @param returnAddress the new return address
      */
     public void setReturnAddress(int returnAddress) {
-        this.animations.setCallEntry(this.getIndex(), RETURN_ENTRY, this.pool.getPosition(returnAddress & WORD_MASK));
+        IscriptRunner.setReturnAddress(this.visualState, this, returnAddress & WORD_MASK);
     }
 
     /**
@@ -543,7 +594,7 @@ public final class SpriteImage extends Image {
      * @param wait the new wait timer
      */
     public void setWait(int wait) {
-        this.animations.setWait(this.getIndex(), wait & BYTE_MASK);
+        this.visualState.setWait(this, wait & BYTE_MASK);
     }
 
 
@@ -562,7 +613,7 @@ public final class SpriteImage extends Image {
     }
 
     /**
-     * Initializes the image fields of a freshly allocated slot: the type, offsets, flags and drawing function, with a zero frame, no modifier data,
+     * Initializes the image fields of an allocated slot: the type, offsets, flags and drawing function, with a zero frame, no modifier data,
      * no remapping table and a cleared script state. The sprite, graphics and frozen coordinate keep their values.
      *
      * @param imageTypeId the {@code images.dat} index, truncated to WORD
@@ -582,7 +633,6 @@ public final class SpriteImage extends Image {
         this.modifierData1       = 0;
         this.modifierData2       = 0;
         this.colorRemappingIndex = -1;
-        this.scriptIdentifier    = 0;
 
         this.clearScriptState();
     }
@@ -620,7 +670,7 @@ public final class SpriteImage extends Image {
      * @param gameData the game data, which gives the iscript header offset and the GRP table entry
      */
     public void writeSaveRecord(@NotNull ByteBuffer record, @NotNull GameData gameData) {
-        IscriptHeader header = gameData.getIscript().findHeader(this.scriptIdentifier);
+        IscriptHeader header = gameData.getIscript().findHeader(this.getScriptId());
 
         record.putShort(RECORD_IMAGE_TYPE, (short) this.imageTypeId);
         record.put(RECORD_MODIFIER, (byte) this.modifier);
@@ -665,7 +715,7 @@ public final class SpriteImage extends Image {
         this.flags            = record.getShort(RECORD_FLAGS) & WORD_MASK;
         this.setOffset(record.get(RECORD_OFFSET_X), record.get(RECORD_OFFSET_Y));
 
-        this.scriptIdentifier = header.getId();
+        this.setScriptId(header.getId());
         this.setProgramCounter(record.getShort(RECORD_PROGRAM_COUNTER));
         this.setReturnAddress(record.getShort(RECORD_RETURN_ADDRESS));
         this.setAnimationType(record.get(RECORD_ANIMATION));
@@ -687,13 +737,108 @@ public final class SpriteImage extends Image {
     }
 
     /**
+     * Mixes this part of the simulation state into the hash, as the pass of a scope holds it.
+     * <p>
+     * Mixes the frame index and the offset.
+     *
+     * @param hash  the hash being computed
+     * @param scope the scope of the pass, {@link StateScope#SHARED} for the shared state hash or {@link StateScope#MACHINE} for the full one
+     */
+    @Override
+    public void contributeStateHash(@NotNull StateHash hash, @NotNull StateScope scope) {
+        hash.mix(this.frameIndex);
+        hash.mix(this.offsetX);
+        hash.mix(this.offsetY);
+    }
+
+    /**
+     * Tests whether this part can write its state concurrently with the other parts of its game that answer {@code true}
+     * ({@link StateSnapshotBuffer#capture}). Such a part's {@link #writeSnapshot} only reads, or changes
+     * only state that no other part's {@link #writeSnapshot}, {@link StateHashContributor#contributeStateHash} or
+     * getter reads, and writes the same values on any thread. It never runs while the game runs a tick or while the same part writes its state for
+     * another capture. A part made of other contributors answers for them too
+     * ({@link SnapshotContributor#isConcurrentCaptureReady}). A part that answers {@code false} is
+     * written alone, after every part before it and before every part after it, as a single writer writes it.
+     * <p>
+     * Writing reads only the fields of this entity.
+     *
+     * @return {@code true}
+     */
+    @Override
+    public boolean canCaptureConcurrently() {
+        return true;
+    }
+
+    /**
+     * Writes this part of the simulation state.
+     * <p>
+     * Writes the {@code images.dat} ID, the frame index, the frame index offset, the offset, the flags, the modifier and its data, the color
+     * remapping index and the frozen map coordinate. The visual state is its pool's part; the sprite and the graphics are the image pool's.
+     *
+     * @param writer the writer of the snapshot
+     */
+    @Override
+    public void writeSnapshot(@NotNull StateSnapshotWriter writer) {
+        writer.writeInt(this.imageTypeId);
+
+        writer.writeInt(this.frameIndex);
+        writer.writeInt(this.frameIndexOffset);
+        writer.writeInt(this.offsetX);
+        writer.writeInt(this.offsetY);
+
+        writer.writeInt(this.flags);
+
+        writer.writeInt(this.modifier);
+        writer.writeInt(this.modifierData1);
+        writer.writeInt(this.modifierData2);
+        writer.writeInt(this.colorRemappingIndex);
+
+        writer.writeInt(this.frozenMapY);
+    }
+
+    /**
+     * Reads this part of the simulation state back, replacing the current values.
+     * <p>
+     * The visual type of the visual state stays as it is; the pool reads it with its columns. Graphics loaded for another {@code images.dat} ID
+     * are dropped; the image pool reads whether the image has graphics and keeps the loaded ones ({@link SpriteImagePool#readSnapshot}).
+     *
+     * @param reader the reader of the snapshot
+     * @throws IOException if the snapshot ends early or its values do not fit this part
+     */
+    @Override
+    public void readSnapshot(@NotNull StateSnapshotReader reader) throws IOException {
+        int restoredImageTypeId = reader.readInt();
+
+        if (restoredImageTypeId != this.imageTypeId) {
+            this.graphics = null;
+        }
+
+        this.imageTypeId = restoredImageTypeId;
+
+        this.frameIndex       = reader.readInt();
+        this.frameIndexOffset = reader.readInt();
+        this.offsetX          = reader.readInt();
+        this.offsetY          = reader.readInt();
+
+        this.flags = reader.readInt();
+
+        this.modifier            = reader.readInt();
+        this.modifierData1       = reader.readInt();
+        this.modifierData2       = reader.readInt();
+        this.colorRemappingIndex = reader.readInt();
+
+        this.frozenMapY = reader.readInt();
+    }
+
+    /**
      * Clears the stored image fields.
      */
     void clearStorage() {
         this.sprite      = null;
         this.imageTypeId = 0;
         this.graphics    = null;
-        this.setType(null);
+
+        this.visualState.setVisualTypeKeepingAnimation(this, null);
 
         this.setFrameIndex(0);
         this.frameIndexOffset = 0;
@@ -706,29 +851,31 @@ public final class SpriteImage extends Image {
         this.modifierData2       = 0;
         this.colorRemappingIndex = -1;
 
-        this.scriptIdentifier = 0;
-        this.frozenMapY       = 0;
+        this.frozenMapY = 0;
 
         this.clearScriptState();
     }
 
     /**
-     * Sets the {@code images.dat} ID, truncated to WORD, and the engine image type of it.
+     * Clears the iscript state of the image in its pool's visual state: script ID, animation, program counter, return address and wait.
+     * The pool clears it when it adds the image's slot.
+     */
+    void clearScriptState() {
+        this.setScriptId(0);
+        this.setAnimationType(0);
+        this.setProgramCounter(0);
+        this.setReturnAddress(0);
+        this.setWait(0);
+    }
+
+    /**
+     * Sets the {@code images.dat} ID, truncated to WORD, and the visual type of it in the visual state, keeping the iscript state.
      *
      * @param imageTypeId the {@code images.dat} ID
      */
     private void setImageTypeId(int imageTypeId) {
         this.imageTypeId = imageTypeId & WORD_MASK;
-        this.setType(ScrNativeIds.imageOf(this.imageTypeId));
-    }
 
-    /**
-     * Clears the script state of the image in its pool's animation state: animation, program counter, return address and wait.
-     */
-    private void clearScriptState() {
-        this.setAnimationType(0);
-        this.setProgramCounter(0);
-        this.setReturnAddress(0);
-        this.setWait(0);
+        this.visualState.setVisualTypeKeepingAnimation(this, ScrNativeIds.imageOf(this.imageTypeId));
     }
 }

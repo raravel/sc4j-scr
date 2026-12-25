@@ -72,6 +72,8 @@ import java.util.stream.Stream;
  * 2 a usage error.
  */
 public final class RunnerMain {
+    static final org.fogofwarlabs.sc4j.base.work.WorkService WORK =
+        org.fogofwarlabs.sc4j.base.work.WorkService.create(org.fogofwarlabs.sc4j.base.work.WorkSettings.createDefault());
     /**
      * The local turns a {@code --lan} game keeps in transit: what the client's LAN game keeps ({@code Main.DEFAULT_NETWORK_TURNS_IN_TRANSIT}).
      */
@@ -813,7 +815,7 @@ public final class RunnerMain {
         if (this.options.lan()) {
             // Turns start with the Sync command, as a network game's do: a map that queues its own commands (EUD writes to the
             // outgoing turn) appends them after it.
-            live.attachNetwork(new LoopbackTransport(), LAN_TURNS_IN_TRANSIT, false);
+            live.attachNetwork(new LoopbackTransport(), LAN_TURNS_IN_TRANSIT);
         }
 
         if (this.jsTest != null) {
@@ -870,7 +872,7 @@ public final class RunnerMain {
         for (int index = 0; index < players.size(); index++) {
             LiveGame live = new LiveGame(networkSetup(mapData, players), SEED, index);
 
-            live.attachNetwork(hub.transport(index), LAN_TURNS_IN_TRANSIT, false);
+            live.attachNetwork(hub.transport(index), LAN_TURNS_IN_TRANSIT);
 
             if (this.jsTest != null) {
                 JsScriptExtension.prepare(this.jsTest.globals());
@@ -884,7 +886,7 @@ public final class RunnerMain {
 
             view.placeStartScreen(live.getLocalPlayer());
             live.setSyncSource(session.getGame(), () -> Math.max(0, view.getScreenY() / SYNC_ROW_HEIGHT));
-            live.setDesyncDumpTarget(folder, mapName, build);
+            live.getDesyncReport().setTarget(WORK.getRoot(), folder, mapName, build);
             seat.trace = this.epmap != null ? TraceReader.load(this.epmap) : null;
             this.seats.add(seat);
         }
@@ -914,7 +916,7 @@ public final class RunnerMain {
      * @throws IOException if the storage cannot be opened or a table cannot be loaded
      */
     private static @NotNull GameData loadGameData(@NotNull Path data, @Nullable CascStorage @NotNull [] opened) throws IOException {
-        CascStorage storage = CascStorage.open(data);
+        CascStorage storage = CascStorage.open(data, WORK.getRoot().getCompute());
 
         try {
             GameData gameData = GameData.load(storage);
@@ -1274,7 +1276,7 @@ public final class RunnerMain {
         }
 
         // What the player's transport does on a departure (LiveGame#leaveNetwork) or the others' on a drop.
-        exchange.depart(seat.index, drop ? PlayerDeparture.DROP_REASON : LiveGame.LEAVE_REASON);
+        exchange.depart(seat.index, drop ? PlayerDeparture.DROP_REASON : LiveGame.LEAVE_REASON.getCode());
 
         seat.heldKeys.clear();
         seat.mouseButtons = 0;

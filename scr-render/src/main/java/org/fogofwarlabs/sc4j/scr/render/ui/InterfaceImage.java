@@ -9,15 +9,16 @@ import org.jetbrains.annotations.NotNull;
  */
 public final class InterfaceImage {
     /**
-     * The byte of a color channel at full intensity.
+     * The byte of a colour channel at full intensity.
      */
     static final byte FULL_CHANNEL = (byte) 0xFF;
     /**
-     * The alpha of an opaque packed {@code 0xRRGGBBAA} color.
+     * The alpha of an opaque packed {@code 0xRRGGBBAA} colour.
      */
     static final int OPAQUE = 0xFF;
+
     /**
-     * The channel shifts of a packed {@code 0xRRGGBBAA} color.
+     * The channel shifts of a packed {@code 0xRRGGBBAA} colour.
      */
     static final int RGBA_RED_SHIFT = 24;
     static final int RGBA_GREEN_SHIFT = 16;

@@ -12,8 +12,7 @@ import java.nio.file.Path;
  * The file a game is loaded from: the replay file of replay playback, the map file of a live game.
  * <p>
  * The game start keeps its path in the game context ({@link GameContext#setMapArchive}), from which the EUD emulation
- * builds its Storm archive list. The path is absolute and normalized, in UTF-8, the encoding the game's file layer converts
- * its paths from.
+ * builds its Storm archive list. The path is absolute, normalized and encoded in UTF-8.
  */
 public final class GameSourceFile {
     /**

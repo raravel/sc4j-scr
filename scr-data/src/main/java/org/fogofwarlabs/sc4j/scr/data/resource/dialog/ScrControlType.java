@@ -5,9 +5,8 @@ import org.jetbrains.annotations.NotNull;
 import java.util.Locale;
 
 /**
- * Names the control types of the SC:R interface files ({@code rez/*.ui.json}), the {@code type} of each control. The
- * engine {@link org.fogofwarlabs.sc4j.engine.resource.dialog.ControlKind} of an imported control is derived from it; the
- * SC:R client reads the native type through {@link ScrDialogControlUtils#getType}.
+ * Names the control types of the SC:R interface files ({@code rez/*.ui.json}), the {@code type} of each control. Each type has its own
+ * control kind ({@link ScrControlKinds}); the SC:R client reads the native type of a control through {@link ScrDialogControlUtils#getType}.
  */
 public enum ScrControlType {
     /**

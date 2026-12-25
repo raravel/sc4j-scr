@@ -8,7 +8,7 @@ import org.fogofwarlabs.sc4j.scr.game.player.UnitAccounting;
 import org.fogofwarlabs.sc4j.scr.game.state.Game;
 import org.fogofwarlabs.sc4j.scr.game.state.GameContext;
 import org.fogofwarlabs.sc4j.scr.game.state.GameContextBytes;
-import org.fogofwarlabs.sc4j.scr.game.trigger.TriggerContext;
+import org.fogofwarlabs.sc4j.scr.game.trigger.ScrTriggerContext;
 import org.fogofwarlabs.sc4j.scr.game.trigger.eud.region.ClassicContextTailRegion;
 import org.fogofwarlabs.sc4j.scr.game.trigger.eud.region.LocalView;
 import org.jetbrains.annotations.NotNull;
@@ -55,11 +55,11 @@ public final class GameStructureView implements GameContextBytes {
      */
     public static final int CONSOLE_RACE_OFFSET = 0xF2;
     /**
-     * The offset of the single-player byte: {@code 1} for a live single-player game, {@code 0} for a network game or a replay.
+     * The offset of the single-player byte: {@code 1} for a live single-player game, {@code 0} for a network game, a replay or an observer.
      */
     public static final int SINGLE_PLAYER_OFFSET = 0xF3;
     /**
-     * The offset of the player color index DWORDs, one per playable player.
+     * The offset of the player colour index DWORDs, one per playable player.
      */
     public static final int PLAYER_COLORS_OFFSET = 0x12C;
     /**
@@ -91,6 +91,7 @@ public final class GameStructureView implements GameContextBytes {
     private final @NotNull LocalView view;
     private final @NotNull ClassicAddressSpace.GameDataRegion gameData;
     private final @NotNull ClassicContextTailRegion tail;
+
     /**
      * The alert screen bytes a load stores until the whole position is known ({@link #writeContextByte}).
      */
@@ -103,7 +104,7 @@ public final class GameStructureView implements GameContextBytes {
      * @param triggers the world's trigger context, or {@code null}
      * @throws IllegalStateException if the world has no unit accounting
      */
-    public GameStructureView(@NotNull Game world, @Nullable TriggerContext triggers) {
+    public GameStructureView(@NotNull Game world, @Nullable ScrTriggerContext triggers) {
         Player[] players = new Player[PlayerTable.PLAYER_SLOTS];
         UnitAccounting accounting = world.getPlayerTable().getUnitAccounting();
 
@@ -127,7 +128,9 @@ public final class GameStructureView implements GameContextBytes {
                                                                world.getSelection());
         this.gameData.setMapAndView(world.getMap(), this.view);
         this.gameData.setFields(new GameContextFields(world, triggers == null ? -1 : triggers.getLocalPlayer()));
-        this.tail        = new ClassicContextTailRegion(world);
+
+        this.tail = new ClassicContextTailRegion(world);
+
         this.alertScreen = new byte[ALERT_SCREEN_END - ALERT_SCREEN_OFFSET];
     }
 
@@ -139,7 +142,7 @@ public final class GameStructureView implements GameContextBytes {
      */
     @Override
     public int readContextByte(int offset) {
-        // The local camera and interface keep these; a game without an interface (a replay simulated in a test) has 0.
+        // The local camera and interface keep these; a game without an interface reads 0.
         if (offset >= SCREEN_TILES_OFFSET && offset < SCREEN_TILES_OFFSET + Integer.BYTES && !this.view.isKnown() ||
             offset >= ALERT_SCREEN_OFFSET && offset < ALERT_SCREEN_END && !this.view.isAlertKnown()) {
             return 0;

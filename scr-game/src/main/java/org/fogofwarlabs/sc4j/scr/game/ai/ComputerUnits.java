@@ -274,8 +274,8 @@ public final class ComputerUnits {
     }
 
     /**
-     * Credits returned resources to the owner's computer budget. The resource return calls it for every owner, so the
-     * amount counts immediately, not only at the next player update.
+     * Credits returned resources to the owner's computer budget at once. Does nothing without a computer-player phase, for an owner
+     * outside the playable slots or for an owner without a computer player.
      *
      * @param owner    the returning worker's owner
      * @param minerals the returned minerals

@@ -2,6 +2,7 @@ package org.fogofwarlabs.sc4j.scr.game.movement;
 
 import org.fogofwarlabs.sc4j.base.exception.Exceptions;
 import org.fogofwarlabs.sc4j.engine.collision.CollisionSystem;
+import org.fogofwarlabs.sc4j.engine.lifecycle.UnitPlacement;
 import org.fogofwarlabs.sc4j.engine.math.MutablePoint;
 import org.fogofwarlabs.sc4j.scr.game.state.Game;
 import org.fogofwarlabs.sc4j.scr.game.unit.Unit;
@@ -34,20 +35,16 @@ public final class ScrCollisionSystem implements CollisionSystem {
 
     /**
      * Resolves what this system uses from the game. Called once, after every system exists.
-     * <p>
-     * Binds the SC:R game system of the game.
      *
      * @param game the game
      */
     @Override
     public void attach(org.fogofwarlabs.sc4j.engine.game.@NotNull Game game) {
-        this.game = game.getModSystem(Game.SYSTEM_KEY);
+        this.game = game.getSystem(Game.SYSTEM_KEY);
     }
 
     /**
      * Checks whether one unit blocks the movement of another.
-     * <p>
-     * The SC:R test is {@link UnitCollisionRules#isBlockingMovement} with the other unit as the candidate and the moving unit as the incoming one.
      *
      * @param unit      the moving unit
      * @param otherUnit the unit in the way
@@ -62,11 +59,12 @@ public final class ScrCollisionSystem implements CollisionSystem {
     }
 
     /**
-     * Finds a free position for a unit near a position, within the search area of the implementation: the requested
-     * position itself if the unit can stand there, else the nearest free one the search meets.
+     * Finds a free position for a unit near a position, within the implementation's search area: the requested position if the unit can stand
+     * there, else the nearest free one found. The unit lifecycle calls it for a new unit
+     * ({@link UnitPlacement}) before the unit is in the spatial index.
      * <p>
-     * The SC:R search is {@link UnitPositioning#find} within the default rectangle of {@code 128} pixels around the position; the found WORD
-     * coordinates are written unsigned. A failed search leaves the exit-blocked command error.
+     * The search area is the rectangle of {@code 128} pixels around the position ({@link UnitPositioning#find}). A failed search sets the
+     * exit-blocked command error.
      *
      * @param unit     the unit to put down
      * @param x        the x coordinate to search around
@@ -93,8 +91,6 @@ public final class ScrCollisionSystem implements CollisionSystem {
 
     /**
      * Makes a unit immovable for other units: pushing does not move it until it moves again by itself.
-     * <p>
-     * The SC:R state is {@link UnitMovementCollision#setImmovable}; the unit's next movement clears it.
      *
      * @param unit the unit
      * @throws IllegalArgumentException if the unit is not an SC:R unit

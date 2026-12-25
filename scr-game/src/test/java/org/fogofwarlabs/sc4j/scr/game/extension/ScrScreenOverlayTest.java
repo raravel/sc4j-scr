@@ -10,6 +10,7 @@ import org.junit.jupiter.api.Test;
 final class ScrScreenOverlayTest {
     private static final int WIDTH = 4;
     private static final int HEIGHT = 3;
+
     private static final int PIXEL = 5;
     private static final int INDEX = 200;
 

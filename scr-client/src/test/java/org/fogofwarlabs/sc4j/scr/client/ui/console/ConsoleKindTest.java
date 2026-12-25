@@ -2,6 +2,7 @@ package org.fogofwarlabs.sc4j.scr.client.ui.console;
 
 import org.fogofwarlabs.sc4j.scr.core.test.ExternalInput;
 import org.fogofwarlabs.sc4j.scr.core.test.RequiresInstallation;
+import org.fogofwarlabs.sc4j.scr.core.test.TestWorkUtils;
 import org.fogofwarlabs.sc4j.scr.data.format.casc.AssetResolver;
 import org.fogofwarlabs.sc4j.scr.data.format.casc.CascStorage;
 import org.fogofwarlabs.sc4j.scr.data.resource.ScrResourceProvider;
@@ -68,8 +69,8 @@ final class ConsoleKindTest {
     private static final @NotNull String TIME_PLATE = "console_TIME.DDS";
     private static final @NotNull String APM_PLATE = "console_APM.DDS";
     /**
-     * The largest distance between the time pen and the center of the plate's dark time window, in interface pixels: the
-     * shared classic pen lies {@code 5.5} pixels right of the classic Zerg window.
+     * The largest distance between the time pen and the center of the plate's dark time window, in interface units: the
+     * shared classic pen lies {@code 5.5} units right of the classic Zerg window.
      */
     private static final double WINDOW_CENTER_TOLERANCE = 6;
     /**
@@ -77,7 +78,7 @@ final class ConsoleKindTest {
      */
     private static final int WINDOW_MINIMUM_WIDTH_DIVISOR = 4;
     /**
-     * The brightest color channel of a window pixel.
+     * The brightest colour channel of a window pixel.
      */
     private static final int DARK_CHANNEL_LIMIT = 10;
 
@@ -86,8 +87,8 @@ final class ConsoleKindTest {
      * the window rows, the first rows from the top whose longest dark run is wider than a quarter of the plate.
      *
      * @param image the decoded plate
-     * @param scale the texture pixels per interface pixel
-     * @return the window center from the plate left, in interface pixels
+     * @param scale the texture pixels per interface unit
+     * @return the window center from the plate left, in interface units
      */
     private static double measureWindowCenter(@NotNull InterfaceImage image, int scale) {
         int width = image.getWidth();
@@ -214,7 +215,7 @@ final class ConsoleKindTest {
     @RequiresInstallation
     @Test
     void apm_text_ends_on_the_apm_plate_of_every_race_and_art_set() throws IOException {
-        try (CascStorage storage = CascStorage.open(ExternalInput.INSTALLATION.getPath())) {
+        try (CascStorage storage = CascStorage.open(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute())) {
             InterfaceAssets assets = InterfaceAssets.load(ScrResourceProvider.borrow(storage), 0);
 
             for (AssetResolver.AssetSet assetSet : AssetResolver.AssetSet.values()) {
@@ -239,7 +240,7 @@ final class ConsoleKindTest {
     @RequiresInstallation
     @Test
     void time_pen_lies_on_the_time_plate_window_of_every_race_and_art_set() throws IOException {
-        try (CascStorage storage = CascStorage.open(ExternalInput.INSTALLATION.getPath())) {
+        try (CascStorage storage = CascStorage.open(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute())) {
             InterfaceAssets assets = InterfaceAssets.load(ScrResourceProvider.borrow(storage), 0);
 
             for (AssetResolver.AssetSet assetSet : AssetResolver.AssetSet.values()) {

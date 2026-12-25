@@ -5,6 +5,7 @@ import org.fogofwarlabs.sc4j.scr.content.ScrUnitIds;
 import org.fogofwarlabs.sc4j.scr.content.ScrWeaponIds;
 import org.fogofwarlabs.sc4j.scr.core.test.ExternalInput;
 import org.fogofwarlabs.sc4j.scr.core.test.RequiresInstallation;
+import org.fogofwarlabs.sc4j.scr.core.test.TestWorkUtils;
 import org.fogofwarlabs.sc4j.scr.game.sprite.Sprite;
 import org.fogofwarlabs.sc4j.scr.game.sprite.SpriteImage;
 import org.fogofwarlabs.sc4j.scr.game.state.Game;
@@ -32,10 +33,7 @@ final class UnitCloakingTest {
      * The instruction budget of every order and script call.
      */
     private static final int INSTRUCTION_LIMIT = 10000;
-    /**
-     * A unit type past the units table whose type flags have the building bit.
-     */
-    private static final int OVERRUN_BUILDING_TYPE = 230;
+
     /**
      * The slot of the first player, who owns the units.
      */
@@ -52,10 +50,37 @@ final class UnitCloakingTest {
      * The horizontal and vertical WORD position of the created units.
      */
     private static final int UNIT_POSITION = 200;
+
+    /**
+     * A unit type past the units table whose type flags have the building bit.
+     */
+    private static final int OVERRUN_BUILDING_TYPE = 230;
+    /**
+     * The {@code units.dat} flag of a building type.
+     */
+    private static final int BUILDING_TYPE_FLAG = 0x1;
+    /**
+     * The maximum range of the none weapon.
+     */
+    private static final int NONE_WEAPON_RANGE = 0;
+
     /**
      * The cloak counter of a unit one source keeps cloaked.
      */
     private static final int SINGLE_CLOAK_COUNT = 1;
+    /**
+     * The cloaked status bit, which a fading-in unit keeps.
+     */
+    private static final int CLOAKED_STATUS = 0x200;
+    /**
+     * The status flag of a unit cloaked by an Arbiter or permanently.
+     */
+    private static final int PASSIVELY_CLOAKED_STATUS = 0x800;
+    /**
+     * The status flags of the cloak state: requires a detector ({@code 0x100}) and cloaked ({@code 0x200}).
+     */
+    private static final int CLOAK_STATUS_MASK = 0x300;
+
     /**
      * The draw function of an image without a draw function.
      */
@@ -93,39 +118,19 @@ final class UnitCloakingTest {
      */
     private static final int DECLOAK_FADE_START = 0x0308;
     /**
-     * The cloaked status bit, which a fading-in unit keeps.
-     */
-    private static final int CLOAKED_STATUS = 0x200;
-    /**
-     * The {@code units.dat} flag of a building type.
-     */
-    private static final int BUILDING_TYPE_FLAG = 0x1;
-    /**
-     * The status flag of a unit cloaked by an Arbiter or permanently.
-     */
-    private static final int PASSIVELY_CLOAKED_STATUS = 0x800;
-    /**
      * The image flag that requests a redraw.
      */
     private static final int REDRAW_IMAGE_FLAG = 0x01;
     /**
-     * The status flags of the cloak state: requires a detector ({@code 0x100}) and cloaked ({@code 0x200}).
-     */
-    private static final int CLOAK_STATUS_MASK = 0x300;
-    /**
      * The image flag of an image that is not drawn.
      */
     private static final int HIDDEN_IMAGE_FLAG = 0x40;
-    /**
-     * The maximum range of the none weapon.
-     */
-    private static final int NONE_WEAPON_RANGE = 0;
 
     private static @Nullable GameData gameData;
 
     @BeforeAll
     static void loadGameData() throws IOException {
-        gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath());
+        gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute());
     }
 
     @AfterAll

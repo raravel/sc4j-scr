@@ -30,6 +30,7 @@ final class SaveGameDescriptionTest {
     private static final @NotNull String SCENARIO_TITLE = "title";
     private static final @NotNull String MAP_PATH = "maps\\(2)map.scx";
     private static final int EUD_FLAGS = 3;
+
     /**
      * The client version and the game type that a written description carries.
      */
@@ -56,6 +57,7 @@ final class SaveGameDescriptionTest {
 
         return -1;
     }
+
 
     @Test
     void to_banner_bytes_should_write_the_save_name_bytes_as_the_command_carried_them() {

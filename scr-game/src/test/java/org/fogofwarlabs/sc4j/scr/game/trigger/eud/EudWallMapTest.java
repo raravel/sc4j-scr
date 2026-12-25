@@ -6,6 +6,7 @@ import org.fogofwarlabs.sc4j.scr.content.ScrUnitIds;
 import org.fogofwarlabs.sc4j.scr.content.ScrUpgradeIds;
 import org.fogofwarlabs.sc4j.scr.core.test.CorpusTest;
 import org.fogofwarlabs.sc4j.scr.core.test.ExternalInput;
+import org.fogofwarlabs.sc4j.scr.core.test.TestWorkUtils;
 import org.fogofwarlabs.sc4j.scr.data.format.mpq.MpqArchive;
 import org.fogofwarlabs.sc4j.scr.data.format.replay.ReplayBuildCommand;
 import org.fogofwarlabs.sc4j.scr.data.format.replay.ReplayCommandCodecs;
@@ -14,6 +15,7 @@ import org.fogofwarlabs.sc4j.scr.data.format.terrain.TerrainTileset;
 import org.fogofwarlabs.sc4j.scr.data.type.ScrUnitTypeView;
 import org.fogofwarlabs.sc4j.scr.game.frame.GameSpeed;
 import org.fogofwarlabs.sc4j.scr.game.presentation.HostButtonSets;
+import org.fogofwarlabs.sc4j.scr.game.presentation.HostButtonSets.Button;
 import org.fogofwarlabs.sc4j.scr.game.production.PlacementResult;
 import org.fogofwarlabs.sc4j.scr.game.replay.ReplayRuntime;
 import org.fogofwarlabs.sc4j.scr.game.session.LiveGame;
@@ -34,11 +36,7 @@ import java.nio.ByteOrder;
 import java.nio.file.Path;
 
 /**
- * Plays the EUD map "Wall and block a million zerglings 3" headless: its triggers rewrite the requirement scripts, the button sets and the DAT
- * tables at the start, so the SCV warps in Supply Depots as walls (PlaceProtossBuilding), the Engineering Bay upgrades without research time and
- * the SCV trains in the map's build time.
- * <p>
- * The map is a user map: it is read from the client's maps folder ({@link ExternalInput#MAPS}) under its original name.
+ * Verifies the requirement script, button set and DAT table rewrites of an EUD wall map in a headless live game.
  */
 @CorpusTest({ExternalInput.INSTALLATION, ExternalInput.MAPS})
 final class EudWallMapTest {
@@ -46,10 +44,10 @@ final class EudWallMapTest {
     private static final @NotNull String SCENARIO_FILE = "staredit\\scenario.chk";
     private static final @NotNull String PLAYER_NAME = "tester";
     private static final int GAME_SEED = 0x1234;
-    private static final int HUMAN_LOBBY_SLOT = 0;
+    private static final int HUMAN_ROOM_SLOT = 0;
 
     /**
-     * The Remastered function of the Protoss build button action, the action the map gives the SCV's Supply Depot button.
+     * The native function of the Protoss build button action, the action the map gives the SCV's Supply Depot button.
      */
     private static final long PROTOSS_BUILD_ACTION = 0x1403A9DE0L;
     /**
@@ -85,27 +83,27 @@ final class EudWallMapTest {
      */
     private static final class WallGame implements AutoCloseable {
         private final @NotNull GameData gameData;
+
         private final @NotNull LiveGame live;
         private final @NotNull ReplayRuntime runtime;
         private final @NotNull Game game;
+
         private final int player;
 
         private WallGame() throws IOException {
             Path mapPath = ExternalInput.MAPS.resolveFile(MAP_NAME);
             byte[] mapData = MpqArchive.open(mapPath).readFile(SCENARIO_FILE);
-            MeleeGameSetup setup = MeleeGameSetup.createUseMapSettings(mapData, PLAYER_NAME, ScrRaceIds.TERRAN, HUMAN_LOBBY_SLOT, GameSpeed.FASTEST);
+            MeleeGameSetup setup = MeleeGameSetup.createUseMapSettings(mapData, PLAYER_NAME, ScrRaceIds.TERRAN, HUMAN_ROOM_SLOT, GameSpeed.FASTEST);
 
-            this.gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath());
-            this.live     = new LiveGame(setup, GAME_SEED);
-            this.runtime  = LiveMapGameScenario.startLive(this.gameData, this.live, mapPath);
-            this.game     = this.runtime.getGame();
-            this.player   = this.live.getLocalPlayer();
+            this.gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute());
+
+            this.live    = new LiveGame(setup, GAME_SEED);
+            this.runtime = LiveMapGameScenario.startLive(this.gameData, this.live, mapPath);
+            this.game    = this.runtime.getGame();
+
+            this.player = this.live.getLocalPlayer();
+
             this.runTo(START_FRAME);
-        }
-
-        @Override
-        public void close() {
-            this.gameData.close();
         }
 
         private void runTo(int frame) {
@@ -210,17 +208,23 @@ final class EudWallMapTest {
 
             return Assertions.fail("No free site for type " + unitType + " lies near the SCV.");
         }
+
+
+        @Override
+        public void close() {
+            this.gameData.close();
+        }
     }
 
     private static boolean hasButtonAction(@NotNull HostButtonSets sets, long action, int actionValue) {
         for (int set = 0; set < HostButtonSets.SET_COUNT; set++) {
-            HostButtonSets.Button[] buttons = sets.getButtons(set);
+            Button[] buttons = sets.getButtons(set);
 
             if (buttons == null) {
                 continue;
             }
 
-            for (HostButtonSets.Button button : buttons) {
+            for (Button button : buttons) {
                 if (button.getAction() == action && button.getActionValue() == actionValue) {
                     return true;
                 }
@@ -229,6 +233,7 @@ final class EudWallMapTest {
 
         return false;
     }
+
 
     @Test
     void scv_warps_in_a_supply_depot_wall() throws IOException {

@@ -2,7 +2,8 @@ package org.fogofwarlabs.sc4j.scr.eud.runner;
 
 import org.fogofwarlabs.sc4j.engine.lockstep.LockstepTransport;
 import org.fogofwarlabs.sc4j.engine.lockstep.PeerTurn;
-import org.fogofwarlabs.sc4j.engine.lockstep.TurnRate;
+import org.fogofwarlabs.sc4j.scr.game.session.TurnRate;
+import org.fogofwarlabs.sc4j.scr.game.session.TurnRateTransport;
 import org.fogofwarlabs.sc4j.scr.game.session.LiveGame;
 import org.fogofwarlabs.sc4j.scr.game.session.NetworkPeerUtils;
 import org.jetbrains.annotations.NotNull;
@@ -16,7 +17,7 @@ import java.util.List;
  * {@link LiveGame} is a network game ({@link LiveGame#attachNetwork}) as a LAN game with one human is, without a socket. This follows the
  * scr-game test fixture {@code LiveSessionScenario.Loopback}, outside the test sources.
  */
-final class LoopbackTransport implements LockstepTransport {
+final class LoopbackTransport implements LockstepTransport, TurnRateTransport {
     /**
      * The turns per second and provider turns in transit of the LAN provider ({@code ProviderSession}).
      */

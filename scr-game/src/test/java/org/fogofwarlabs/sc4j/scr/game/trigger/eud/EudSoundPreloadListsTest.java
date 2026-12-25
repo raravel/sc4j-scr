@@ -3,6 +3,7 @@ package org.fogofwarlabs.sc4j.scr.game.trigger.eud;
 import org.fogofwarlabs.sc4j.scr.content.ScrRaceIds;
 import org.fogofwarlabs.sc4j.scr.core.test.ExternalInput;
 import org.fogofwarlabs.sc4j.scr.core.test.RequiresInstallation;
+import org.fogofwarlabs.sc4j.scr.core.test.TestWorkUtils;
 import org.fogofwarlabs.sc4j.scr.game.state.GameData;
 import org.fogofwarlabs.sc4j.scr.game.trigger.eud.region.ClassicStorageRegion;
 import org.junit.jupiter.api.Assertions;
@@ -28,7 +29,7 @@ final class EudSoundPreloadListsTest {
 
     @Test
     void sound_preload_lists_have_the_classic_region_sizes_and_are_shared() throws IOException {
-        try (GameData installed = GameData.loadFrom(ExternalInput.INSTALLATION.getPath())) {
+        try (GameData installed = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute())) {
             GameData game = installed.createGameCopy();
             int[] sizes = {0x290, 0x33C, 0x31A};
 

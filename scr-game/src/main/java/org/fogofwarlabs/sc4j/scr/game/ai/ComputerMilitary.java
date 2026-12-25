@@ -1,7 +1,10 @@
 package org.fogofwarlabs.sc4j.scr.game.ai;
 
 import org.fogofwarlabs.sc4j.base.exception.Exceptions;
+import org.fogofwarlabs.sc4j.engine.state.snapshot.StateSnapshotReader;
+import org.fogofwarlabs.sc4j.engine.state.snapshot.StateSnapshotWriter;
 import org.fogofwarlabs.sc4j.scr.content.ScrOrderIds;
+import org.fogofwarlabs.sc4j.scr.content.ScrOrders;
 import org.fogofwarlabs.sc4j.scr.content.ScrUnitIds;
 import org.fogofwarlabs.sc4j.scr.content.ScrWeaponIds;
 import org.fogofwarlabs.sc4j.scr.data.format.terrain.TerrainTileset;
@@ -22,13 +25,14 @@ import org.fogofwarlabs.sc4j.scr.game.unit.*;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
+import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.util.Arrays;
 
 /**
  * Retains the computer guard and military record pools and the routines that bind combat units to them.
  * <p>
- * Guard records remember a unit's original position; each owner keeps its active guards in a list. Military records
+ * Guard records remember a unit's home position; each owner keeps its active guards in a list. Military records
  * link a unit to a region record. Both pools are single global free lists of {@code 1000} records initialized in index order.
  */
 public final class ComputerMilitary {
@@ -67,7 +71,7 @@ public final class ComputerMilitary {
     private static final int FIRST_REFILL_DELAY = 5;
     private static final int REFILL_BUILD_TIME_DIVISOR = 15;
     /**
-     * The clock ticks a guard that was refilled before waits after its request.
+     * The clock ticks a guard that has been refilled waits after its request.
      */
     private static final int REFILL_DELAY = 300;
     /**
@@ -152,7 +156,7 @@ public final class ComputerMilitary {
     private static final int HASH_MULTIPLIER = 31;
 
     /**
-     * Refills a guard: the unit takes the record and the guard returns to its original position.
+     * Refills a guard: the unit takes the record and the guard returns to its home position.
      */
     static void refillGuard(@NotNull ComputerUnitRecord guard, @NotNull Unit unit) {
         guard.guardX = guard.homeX;
@@ -245,6 +249,7 @@ public final class ComputerMilitary {
     private final @NotNull ComputerUnitRecord @NotNull [] militaryRecords;
     private final @NotNull ComputerUnitRecord @NotNull [] guardRecords;
     private final @Nullable ComputerUnitRecord @NotNull [] firstGuards;
+
     private @Nullable ComputerUnitRecord firstFreeMilitary;
     private @Nullable ComputerUnitRecord firstFreeGuard;
 
@@ -359,14 +364,14 @@ public final class ComputerMilitary {
         }
 
         if ((unit.getStatus() & UnitStatusFlags.IN_BUNKER) != 0) {
-            // A bunkered unit unloads instead of taking the sieging or move early return.
+            // A bunkered unit unloads and skips the early return of a sieging or moving unit.
             this.game.getUnitTransport().unload(unit.getOwnerIndex(), unit, instructionLimit);
         } else if (primaryOrder == ScrOrderIds.SIEGING || primaryOrder == ScrOrderIds.MOVE) {
             return;
         }
 
-        // A sieged Siege Tank stays sieged while threatened and attacks instead; otherwise it unsieges and the region
-        // order is queued behind the unsieging.
+        // A threatened sieged Siege Tank stays sieged and attacks; otherwise it unsieges and the region order is queued
+        // behind the unsieging.
         boolean unsieging = false;
 
         if (this.game.requireGameData().getBaseType(unit) == ScrUnitIds.TERRAN_SIEGE_TANK_SIEGE_MODE) {
@@ -391,7 +396,7 @@ public final class ComputerMilitary {
                 return;
             }
 
-            this.game.getOrders().issueUntargeted(unit, ScrOrderIds.UNSIEGING, instructionLimit);
+            this.game.getComputerOrders().assignOrder(unit, ScrOrders.UNSIEGING, instructionLimit);
 
             unsieging = true;
         }
@@ -459,7 +464,7 @@ public final class ComputerMilitary {
                 return;
             }
 
-            this.game.getOrders().issue(unit, order, null, positionX, positionY, ScrUnitIds.NONE, false, instructionLimit);
+            this.game.getComputerOrders().assignOrder(unit, ScrOrders.get(order), null, positionX, positionY, instructionLimit);
 
             return;
         }
@@ -467,7 +472,7 @@ public final class ComputerMilitary {
         if ((status & UnitStatusFlags.BURROWED) != 0) {
             this.game.getComputerOrders().unburrowToAttack(unit, instructionLimit);
         } else if (unit.getOrderTargetUnit() == null) {
-            this.game.getOrders().issueUntargeted(unit, ScrOrderIds.COMPUTER_AI, instructionLimit);
+            this.game.getComputerOrders().assignOrder(unit, ScrOrders.COMPUTER_AI, instructionLimit);
         }
     }
 
@@ -478,8 +483,7 @@ public final class ComputerMilitary {
      * @param unit      the moving unit
      * @param positionX the horizontal position
      * @param positionY the vertical position
-     * @return {@code true} if the unit lacks the ground elevation path flag or reaches the position in its ground component along a safe route,
-     * {@code false} otherwise
+     * @return {@code true} if the unit lacks the ground elevation path flag or reaches the position in its ground component along a safe route, {@code false} otherwise
      */
     public boolean canReachSafely(@NotNull Unit unit, int positionX, int positionY) {
         if ((unit.getPathCollisionFlags() & UnitInitializer.GROUND_ELEVATION_PATH_FLAG) == 0) {
@@ -705,7 +709,7 @@ public final class ComputerMilitary {
 
     /**
      * Guards a computer unit at its position: reuses the owner's empty guard for the same type and position or takes a
-     * new one.
+     * free one.
      *
      * @param unit the unit
      * @throws IllegalStateException if a computer unit to guard has no sprite
@@ -853,7 +857,7 @@ public final class ComputerMilitary {
                         phase.removeUnit(reused, false);
 
                         refillGuard(guard, reused);
-                        this.game.getOrders().issueUntargeted(reused, ScrOrderIds.COMPUTER_AI, instructionLimit);
+                        this.game.getComputerOrders().assignOrder(reused, ScrOrders.COMPUTER_AI, instructionLimit);
                     } else {
                         this.requestGuard(player, regions, guard);
 
@@ -916,13 +920,7 @@ public final class ComputerMilitary {
 
                 Sprite sprite = bunker.requireSprite();
 
-                this.game.getOrders().issue(unit,
-                                            ScrOrderIds.ENTER_TRANSPORT,
-                                            bunker,
-                                            sprite.getX(), sprite.getY(),
-                                            ScrUnitIds.NONE,
-                                            false,
-                                            instructionLimit);
+                this.game.getComputerOrders().assignOrder(unit, ScrOrders.ENTER_TRANSPORT, bunker, sprite.getX(), sprite.getY(), instructionLimit);
 
                 return;
             }
@@ -1293,13 +1291,9 @@ public final class ComputerMilitary {
 
             Sprite sprite = bunker.requireSprite();
 
-            this.game.getOrders().issue(unit,
-                                        ScrOrderIds.ENTER_TRANSPORT,
-                                        bunker,
-                                        sprite.getX(), sprite.getY(),
-                                        ScrUnitIds.NONE,
-                                        false,
-                                        phase.getInstructionLimit());
+            this.game.getComputerOrders().assignOrder(unit, ScrOrders.ENTER_TRANSPORT,
+                                                      bunker, sprite.getX(), sprite.getY(),
+                                                      phase.getInstructionLimit());
         }
     }
 
@@ -1588,7 +1582,7 @@ public final class ComputerMilitary {
         if (offset < 0 || offset > ANY_LIFE_DEFENSE_LAST_OFFSET || (ANY_LIFE_DEFENSE_TYPES >>> offset & 1) == 0) {
             ScrUnitTypeView units = this.game.requireGameData().getUnitTypes();
 
-            return UnitQueries.getLife(units, unit) >= UnitQueries.getMaximumLife(units, unit) / DEFENSE_LIFE_DIVISOR;
+            return UnitQueries.getLife(units, unit) >= this.game.getUnitQueries().getMaximumLife(unit) / DEFENSE_LIFE_DIVISOR;
         }
 
         return true;
@@ -1615,23 +1609,27 @@ public final class ComputerMilitary {
     }
 
     /**
-     * Writes the military pool: clears the free records ({@link ComputerUnitRecord#clearFreeMilitary}), then writes the
+     * Writes the military pool: clears the free records ({@link ComputerUnitRecord#clearFreeMilitary}) if asked, then writes the
      * {@code 1000} records ({@link ComputerUnitRecord#writeSaveMilitary}) and the one-based free head DWORD after them.
      *
      * @param data       the section, little-endian
      * @param regions    the region records the records reference
      * @param metadata   the saved-format payloads of the typed pools
      * @param references the unit references of the saved game
+     * @param clearFree  {@code true} to clear the free records first, as a saved game does, {@code false} to write them unchanged
      */
     void writeSaveMilitaryRecords(@NotNull ByteBuffer data,
                                   @NotNull ComputerRegions regions,
                                   @NotNull ComputerSaveMetadata metadata,
-                                  @NotNull SaveReferences references) {
+                                  @NotNull SaveReferences references,
+                                  boolean clearFree) {
         boolean[] free = new boolean[POOL_SIZE];
 
         for (ComputerUnitRecord record = this.firstFreeMilitary; record != null; record = record.next) {
-            record.clearFreeMilitary();
-            metadata.clearFreeMilitary(record.getPoolIndex());
+            if (clearFree) {
+                record.clearFreeMilitary();
+                metadata.clearFreeMilitary(record.getPoolIndex());
+            }
 
             free[record.getPoolIndex()] = true;
         }
@@ -1672,7 +1670,7 @@ public final class ComputerMilitary {
     }
 
     /**
-     * Writes the guard pool: clears the free records ({@link ComputerUnitRecord#clearFreeGuard}), writes the {@code 1000} records
+     * Writes the guard pool: clears the free records ({@link ComputerUnitRecord#clearFreeGuard}) if asked, writes the {@code 1000} records
      * ({@link ComputerUnitRecord#writeSaveGuard}) and the one-based free head DWORD into the record section, and the
      * owners' one-based first guards into the head section, with a zero base DWORD for each list view.
      *
@@ -1680,14 +1678,18 @@ public final class ComputerMilitary {
      * @param heads      the list head section, little-endian
      * @param metadata   the saved-format payloads of the typed pools
      * @param references the unit references of the saved game
+     * @param clearFree  {@code true} to clear the free records first, as a saved game does, {@code false} to write them unchanged
      */
     void writeSaveGuardRecords(@NotNull ByteBuffer records, @NotNull ByteBuffer heads,
                                @NotNull ComputerSaveMetadata metadata,
-                               @NotNull SaveReferences references) {
+                               @NotNull SaveReferences references,
+                               boolean clearFree) {
         boolean[] free = new boolean[POOL_SIZE];
 
         for (ComputerUnitRecord record = this.firstFreeGuard; record != null; record = record.next) {
-            record.clearFreeGuard();
+            if (clearFree) {
+                record.clearFreeGuard();
+            }
 
             free[record.getPoolIndex()] = true;
         }
@@ -1730,6 +1732,36 @@ public final class ComputerMilitary {
         for (int owner = 0; owner < this.firstGuards.length; owner++) {
             this.firstGuards[owner] = ComputerUnitRecord.decodeSaveLink(this.guardRecords,
                                                                         heads.getInt(owner * SAVED_LIST_VIEW_SIZE + Integer.BYTES));
+        }
+    }
+
+    /**
+     * Writes the route-safety cache of every owner ({@link #isRouteSafe}), which a saved game does not keep: the clocks of the marks, their source
+     * regions, then the region marks of each owner.
+     *
+     * @param writer the writer of the snapshot
+     */
+    void writeSafetySnapshot(@NotNull StateSnapshotWriter writer) {
+        writer.writeInts(this.safetyClocks);
+        writer.writeInts(this.safetySources);
+
+        for (byte[] marks : this.safetyMarks) {
+            writer.writeBytes(marks);
+        }
+    }
+
+    /**
+     * Reads the route-safety cache written by {@link #writeSafetySnapshot} back into the cache, replacing the current values.
+     *
+     * @param reader the reader of the snapshot
+     * @throws IOException if the snapshot ends early or holds tables of another size
+     */
+    void readSafetySnapshot(@NotNull StateSnapshotReader reader) throws IOException {
+        reader.readInts(this.safetyClocks);
+        reader.readInts(this.safetySources);
+
+        for (byte[] marks : this.safetyMarks) {
+            reader.readBytes(marks);
         }
     }
 

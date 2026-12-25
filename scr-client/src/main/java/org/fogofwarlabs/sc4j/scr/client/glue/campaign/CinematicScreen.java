@@ -2,7 +2,9 @@ package org.fogofwarlabs.sc4j.scr.client.glue.campaign;
 
 import org.fogofwarlabs.sc4j.base.log.Logger;
 import org.fogofwarlabs.sc4j.engine.client.audio.AudioStream;
+import org.fogofwarlabs.sc4j.engine.client.render.Texture;
 import org.fogofwarlabs.sc4j.engine.client.video.VideoStream;
+import org.fogofwarlabs.sc4j.scr.client.configuration.ScrOptions;
 import org.fogofwarlabs.sc4j.scr.client.glue.GlueCanvas;
 import org.fogofwarlabs.sc4j.scr.client.glue.GlueContext;
 import org.fogofwarlabs.sc4j.scr.client.glue.GluePalette;
@@ -26,7 +28,7 @@ public final class CinematicScreen extends GlueScreen {
      */
     public static final int BLIZZARD = 0;
     /**
-     * {@code starintr}: the original game's intro.
+     * {@code starintr}: the StarCraft intro.
      */
     public static final int INTRO = 1;
     /**
@@ -64,15 +66,12 @@ public final class CinematicScreen extends GlueScreen {
     private static final @NotNull String TEXTURE_KEY_PREFIX = "cinematic@";
 
     private static final @NotNull String SUBTITLE_HOTKEY = "video_toggle_subtitles_hotkey";
-    /**
-     * The Cinematic Subtitles option key.
-     */
-    private static final @NotNull String CINEMATIC_SUBTITLES = "audio.cinematicSubtitles";
     private static final long AUDIO_LEAD_MILLISECONDS = 500;
+
     private static final int OPAQUE_WHITE = 0xFFFFFFFF;
     private static final int CENTER_DIVISOR = 2;
     /**
-     * The picture aspect of the classic clips: the original {@code 640x480} screen.
+     * The smallest picture aspect a clip shows at: the aspect of a {@code 640x480} screen.
      */
     private static final float CLASSIC_DISPLAY_ASPECT = 4f / 3f;
     private static final int SUBTITLE_TOP = 400;
@@ -91,16 +90,19 @@ public final class CinematicScreen extends GlueScreen {
     private static final @NotNull String TIME_FIELD_SEPARATOR_PATTERN = "[:,]";
     private static final char DECIMAL_POINT = '.';
     private static final char DECIMAL_COMMA = ',';
+
     /**
      * The lines of a cue block that hold its timing: the line after the index line, or the first line of a cue without an index.
      */
     private static final int NUMBERED_TIMING_LINE = 1;
     private static final int UNNUMBERED_TIMING_LINE = 0;
+
     /**
      * The fields of a timing line {@code start --> end}.
      */
     private static final int START_TIME_FIELD = 0;
     private static final int END_TIME_FIELD = 1;
+
     /**
      * The fields of a SubRip time {@code HH:MM:SS,mmm}.
      */
@@ -220,18 +222,19 @@ public final class CinematicScreen extends GlueScreen {
     private long clipStart;
     private @NotNull List<Cue> cues;
 
-    private int texture;
+    private @Nullable Texture texture;
     private int textureWidth;
     private int textureHeight;
 
     private boolean subtitles;
+
     private boolean ended;
 
     /**
      * Creates a {@link CinematicScreen} instance.
      *
      * @param clips    the cinematics to play in order
-     * @param finished what follows the last one
+     * @param finished the action run after the last cinematic
      */
     public CinematicScreen(@NotNull List<Integer> clips, @NotNull Runnable finished) {
         super(NO_DIALOG, PALETTE_FOLDER, null);
@@ -247,12 +250,13 @@ public final class CinematicScreen extends GlueScreen {
         this.clipStart   = -1;
         this.cues        = List.of();
 
-        this.texture       = 0;
+        this.texture       = null;
         this.textureWidth  = 0;
         this.textureHeight = 0;
 
         this.subtitles = true;
-        this.ended     = false;
+
+        this.ended = false;
     }
 
     /**
@@ -265,7 +269,7 @@ public final class CinematicScreen extends GlueScreen {
     @Override
     protected void onOpen(@NotNull GlueContext glueContext) {
         // The hotkey changes the active subtitle flag without changing the saved option.
-        this.subtitles = !(glueContext.getSettings().getOption(CINEMATIC_SUBTITLES) instanceof Boolean shown) || shown;
+        this.subtitles = !Boolean.FALSE.equals(glueContext.getSettings().findOption(ScrOptions.CINEMATIC_SUBTITLES));
 
         glueContext.getAudio().stopMusic();
         this.startNext();
@@ -296,7 +300,7 @@ public final class CinematicScreen extends GlueScreen {
         String name = CLIPS[cinematic];
 
         try {
-            this.stream = VideoStream.open(glueContext.getCanvas().readVideo(CLIP_FOLDER + name + CLIP_EXTENSION), true);
+            this.stream = glueContext.getCanvas().openVideo(CLIP_FOLDER + name + CLIP_EXTENSION, true);
         } catch (IOException | RuntimeException | LinkageError exception) {
             LOGGER.warning("CINEMATIC UNAVAILABLE: " + name + ": " + exception.getMessage());
             this.startNext();
@@ -312,7 +316,7 @@ public final class CinematicScreen extends GlueScreen {
     /**
      * Called by {@link #update} for screen-specific timers.
      * <p>
-     * Queues clip audio, updates the frame texture and advances finished clips.
+     * Queues clip audio, updates the frame texture and advances finished clips and clips whose frames cannot be decoded.
      *
      * @param time the time in milliseconds
      */
@@ -337,7 +341,16 @@ public final class CinematicScreen extends GlueScreen {
             this.getContext().getAudio().queueStream(audio, audioSamples, clip.getAudioChannels(), clip.getAudioSampleRate());
         }
 
-        byte[] pixels = clip.readFrameAt(elapsed);
+        byte[] pixels;
+
+        try {
+            pixels = clip.readFrameAt(elapsed);
+        } catch (RuntimeException exception) {
+            LOGGER.warning("CINEMATIC UNAVAILABLE: " + CLIPS[this.clips.get(this.clipIndex)] + ": " + exception.getMessage());
+            this.startNext();
+
+            return;
+        }
 
         if (pixels != null) {
             GlueCanvas canvas = this.getContext().getCanvas();
@@ -353,7 +366,8 @@ public final class CinematicScreen extends GlueScreen {
     }
 
     /**
-     * Draws the screen and its popup.
+     * Draws the screen, then the open combo box's list and the tooltip its controls asked for ({@link #getTooltip}); the glue draws an
+     * open popup over it.
      * <p>
      * This screen has no dialog: it draws the fitted cinematic frame and the active subtitle cues on a black background.
      *
@@ -366,15 +380,15 @@ public final class CinematicScreen extends GlueScreen {
 
         canvas.fillRectangle(0, 0, width, GlueCanvas.INTERFACE_HEIGHT, GlueCanvas.OPAQUE_BLACK);
 
-        if (this.texture != 0 && this.textureWidth > 0 && this.textureHeight > 0) {
-            // The classic clips (the SD set's cinematics and the Blizzard logo of every set) are SMK transcodes of 320x308
-            // frames, whose square-pixel aspect is not their picture's: they fill the original 4:3 screen. A frame narrower
-            // than 4:3 is therefore shown at 4:3; the remastered 16:9 clips keep their own aspect.
+        Texture frame = this.texture;
+
+        if (frame != null && this.textureWidth > 0 && this.textureHeight > 0) {
+            // Show a frame narrower than 4:3 at 4:3; wider frames keep their own aspect.
             float aspect = Math.max(this.textureWidth / (float) this.textureHeight, CLASSIC_DISPLAY_ASPECT);
             float drawnHeight = Math.min(GlueCanvas.INTERFACE_HEIGHT, width / aspect);
             float drawnWidth = drawnHeight * aspect;
 
-            canvas.drawTexture(this.texture,
+            canvas.drawTexture(frame,
                                (width - drawnWidth) / CENTER_DIVISOR, (GlueCanvas.INTERFACE_HEIGHT - drawnHeight) / CENTER_DIVISOR,
                                drawnWidth, drawnHeight,
                                OPAQUE_WHITE);
@@ -466,15 +480,15 @@ public final class CinematicScreen extends GlueScreen {
 
         this.stream = null;
 
-        if (this.texture != 0) {
+        if (this.texture != null) {
             this.getContext().getCanvas().releaseTexture(this.textureKey);
         }
 
-        this.texture = 0;
+        this.texture = null;
     }
 
     /**
-     * Releases the videos and the popup.
+     * Closes the open popup and releases the screen's timers, text input and videos.
      * <p>
      * Closes the active cinematic audio, decoder and texture before releasing the inherited screen resources.
      */

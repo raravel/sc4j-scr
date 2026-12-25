@@ -66,10 +66,13 @@ public final class RecordMetadata {
         private byte @Nullable [] executableDigest;
         private byte @Nullable [] requestedReplayDigest;
         private @Nullable LoadedReplayEvidence loadedReplayEvidence;
+
         private @Nullable SamplingMethod samplingMethod;
         private long pollingIntervalNanoseconds;
+
         private int coverageRequirements;
         private boolean digestEnabled;
+
         private long expectedFirstFrame;
         private long expectedLastFrame;
 
@@ -77,16 +80,19 @@ public final class RecordMetadata {
          * Creates a {@link Builder} instance with unspecified provenance and frame boundaries.
          */
         public Builder() {
-            this.producerVersion            = null;
-            this.executableDigest           = null;
-            this.requestedReplayDigest      = null;
-            this.loadedReplayEvidence       = null;
+            this.producerVersion       = null;
+            this.executableDigest      = null;
+            this.requestedReplayDigest = null;
+            this.loadedReplayEvidence  = null;
+
             this.samplingMethod             = null;
             this.pollingIntervalNanoseconds = -1;
-            this.coverageRequirements       = 0;
-            this.digestEnabled              = true;
-            this.expectedFirstFrame         = -1;
-            this.expectedLastFrame          = -1;
+
+            this.coverageRequirements = 0;
+            this.digestEnabled        = true;
+
+            this.expectedFirstFrame = -1;
+            this.expectedLastFrame  = -1;
         }
 
         /**
@@ -402,24 +408,30 @@ public final class RecordMetadata {
     private final byte @Nullable [] executableDigest;
     private final byte @Nullable [] requestedReplayDigest;
     private final @Nullable LoadedReplayEvidence loadedReplayEvidence;
+
     private final @Nullable SamplingMethod samplingMethod;
     private final long pollingIntervalNanoseconds;
+
     private final int coverageRequirements;
     private final boolean digestEnabled;
+
     private final long expectedFirstFrame;
     private final long expectedLastFrame;
 
     private RecordMetadata(@NotNull Builder builder) {
-        this.producerVersion            = builder.producerVersion;
-        this.executableDigest           = builder.executableDigest == null ? null : builder.executableDigest.clone();
-        this.requestedReplayDigest      = builder.requestedReplayDigest == null ? null : builder.requestedReplayDigest.clone();
-        this.loadedReplayEvidence       = builder.loadedReplayEvidence;
+        this.producerVersion       = builder.producerVersion;
+        this.executableDigest      = builder.executableDigest == null ? null : builder.executableDigest.clone();
+        this.requestedReplayDigest = builder.requestedReplayDigest == null ? null : builder.requestedReplayDigest.clone();
+        this.loadedReplayEvidence  = builder.loadedReplayEvidence;
+
         this.samplingMethod             = builder.samplingMethod;
         this.pollingIntervalNanoseconds = builder.pollingIntervalNanoseconds;
-        this.coverageRequirements       = builder.coverageRequirements;
-        this.digestEnabled              = builder.digestEnabled;
-        this.expectedFirstFrame         = builder.expectedFirstFrame;
-        this.expectedLastFrame          = builder.expectedLastFrame;
+
+        this.coverageRequirements = builder.coverageRequirements;
+        this.digestEnabled        = builder.digestEnabled;
+
+        this.expectedFirstFrame = builder.expectedFirstFrame;
+        this.expectedLastFrame  = builder.expectedLastFrame;
     }
 
     /**

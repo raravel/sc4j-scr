@@ -1,9 +1,10 @@
 package org.fogofwarlabs.sc4j.scr.game.production;
 
 import org.fogofwarlabs.sc4j.base.exception.Exceptions;
-import org.fogofwarlabs.sc4j.engine.entity.column.ColumnKey;
-import org.fogofwarlabs.sc4j.engine.entity.column.ColumnReset;
-import org.fogofwarlabs.sc4j.engine.entity.column.IntColumn;
+import org.fogofwarlabs.sc4j.engine.column.ColumnKey;
+import org.fogofwarlabs.sc4j.engine.column.ColumnReset;
+import org.fogofwarlabs.sc4j.engine.column.IntColumn;
+import org.fogofwarlabs.sc4j.engine.movement.MovementSystem;
 import org.fogofwarlabs.sc4j.scr.content.ScrOrderIds;
 import org.fogofwarlabs.sc4j.scr.content.ScrUnitIds;
 import org.fogofwarlabs.sc4j.scr.data.format.terrain.TerrainTileset;
@@ -91,9 +92,9 @@ public final class UnitAddons {
     /**
      * Cancels the selected building's incomplete add-on.
      *
-     * @param owner            the command player
+     * @param owner            the commanding player
      * @param instructionLimit the cancellation budget
-     * @return {@code true} if an add-on was canceled, {@code false} otherwise
+     * @return {@code true} if an add-on was cancelled, {@code false} otherwise
      * @throws UnsupportedOperationException if selection storage is absent
      */
     public boolean cancelSelected(int owner, int instructionLimit) {
@@ -136,7 +137,8 @@ public final class UnitAddons {
      * Moves the building to its landed position for the requested add-on and creates the incomplete add-on.
      * <p>
      * A grounded building elsewhere lifts off first and a flying building lands first, each followed by a queued {@link ScrOrderIds#PLACE_ADDON}. The
-     * order target is converted from the building center to the add-on center before supply, resources and placement are checked.
+     * order target is converted from the building center to the add-on center before supply, resources and placement are checked. A start move
+     * that starts a computer transport pickup keeps the start state.
      *
      * @param building         the building executing {@link ScrOrderIds#PLACE_ADDON}
      * @param instructionLimit the order and unit creation budget
@@ -162,10 +164,9 @@ public final class UnitAddons {
                                FIXED_POINT_FRACTION_BITS;
 
                 if (distance == 0) {
-                    this.game.getEngineGame().getMovement().setDestination(building, positionX, positionY);
-                    building.setDirectionTargetX(positionX);
-                    building.setDirectionTargetY(positionY);
-                    building.setPrimaryOrderState(PLACE_STATE_PLACING);
+                    if (this.game.getUnitPointMovement().moveToPoint(building, positionX, positionY)) {
+                        building.setPrimaryOrderState(PLACE_STATE_PLACING);
+                    }
                 } else {
                     this.game.getOrders().issue(building,
                                                 ScrOrderIds.BUILDING_LIFTOFF,
@@ -188,7 +189,8 @@ public final class UnitAddons {
             }
         }
 
-        if (building.getPrimaryOrderState() != PLACE_STATE_PLACING || !this.game.getEngineGame().getMovement().isAtDestination(building)) {
+        if (building.getPrimaryOrderState() != PLACE_STATE_PLACING ||
+            !this.game.getEngineGame().getSystem(MovementSystem.KEY).isAtDestination(building)) {
             return;
         }
 

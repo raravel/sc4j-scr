@@ -1,9 +1,9 @@
 package org.fogofwarlabs.sc4j.scr.client.glue.lobby;
 
+import org.fogofwarlabs.sc4j.beaconlink.api.community.PlayerPresence;
+import org.fogofwarlabs.sc4j.beaconlink.api.community.PlayerStatus;
+import org.fogofwarlabs.sc4j.beaconlink.api.community.RecordingCommunitySession;
 import org.fogofwarlabs.sc4j.engine.client.input.Key;
-import org.fogofwarlabs.sc4j.engine.net.beaconlink.community.PlayerPresence;
-import org.fogofwarlabs.sc4j.engine.net.beaconlink.community.PlayerStatus;
-import org.fogofwarlabs.sc4j.engine.net.beaconlink.community.RecordingCommunitySession;
 import org.fogofwarlabs.sc4j.scr.client.glue.GlueCanvas;
 import org.fogofwarlabs.sc4j.scr.client.glue.GlueNavigator;
 import org.fogofwarlabs.sc4j.scr.core.test.RequiresInstallation;
@@ -19,19 +19,20 @@ import java.nio.file.Path;
 import java.util.List;
 
 /**
- * Checks that the add-friend popup, opened by the chat friends tab's Add Friend button, adds the suggested channel member pressed into its name
- * input on Enter and closes, and that the Remove Friend of the first friend's context menu removes the friend: SD at 640x480 in English and HD
- * at 1920x1080 in Korean.
+ * Verifies that the add-friend popup of the chat friends tab adds the pressed suggested channel member on Enter and closes, and that the first
+ * friend's context menu removes the friend, in SD English and HD Korean.
  */
 @RequiresInstallation
 final class AddFriendPopupTest {
     private static final @NotNull String RENDER_SMOKE_PROPERTY = "sc4j.render.smoke";
     private static final @NotNull String RENDER_SMOKE_MESSAGE = "Pass -Psc4j.render.smoke=true to run the GPU check.";
+
     private static final int SELF_KEY = 1;
     private static final int KERRIGAN_KEY = 2;
     private static final int TASSADAR_KEY = 3;
     private static final int ZERATUL_KEY = 4;
     private static final int ARTANIS_KEY = 5;
+
     /**
      * The chat's friends tab, the friends tab's first friend (below the Online group's label), the tab's button and the popup's first
      * suggested member (below the group's label), in dialog pixels.
@@ -95,7 +96,8 @@ final class AddFriendPopupTest {
 
             scenario.press(Key.ENTER);
 
-            Assertions.assertEquals(List.of(kerrigan.getPlayer(), zeratul.getPlayer(), artanis.getPlayer(), tassadar.getPlayer()), community.getFriends());
+            Assertions.assertEquals(List.of(kerrigan.getPlayer(), zeratul.getPlayer(), artanis.getPlayer(), tassadar.getPlayer()),
+                                    community.getFriends());
             Assertions.assertFalse(scenario.isPopupOpen());
 
             scenario.rightClick(TAB_ROW_X, FIRST_FRIEND_ROW_Y);

@@ -41,10 +41,11 @@ public final class GoldenValues {
 
 
     /**
-     * Sets a value; a new key is appended after the existing keys.
+     * Sets a value as its string, with line breaks replaced by spaces and leading and trailing white space removed. A new key is appended after
+     * the existing keys.
      *
      * @param key   the value key
-     * @param value the value; line breaks are replaced by spaces
+     * @param value the value
      * @return this instance for chaining
      */
     public @NotNull GoldenValues put(@NotNull String key, @NotNull Object value) {

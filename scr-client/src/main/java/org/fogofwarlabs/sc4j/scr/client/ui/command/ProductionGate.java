@@ -8,9 +8,9 @@ import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
 /**
- * Runs the shared unit cost test before interface commands.
+ * Runs the game's unit cost test before an interface command is sent.
  * Supply is checked before minerals and gas, and the test updates the player's stored costs.
- * The interface removes the raised error event and shows it immediately, preventing a duplicate on the next frame.
+ * The gate removes the error event the test raises; the interface shows the error itself.
  */
 public final class ProductionGate {
     /**
@@ -36,12 +36,12 @@ public final class ProductionGate {
          */
         GAS(851, false, "SND_Z_NEED_GAS");
 
-        private final int textIdentifier;
+        private final int textId;
         private final boolean raceSpecificText;
         private final @NotNull String soundName;
 
-        Failure(int textIdentifier, boolean raceSpecificText, @NotNull String soundName) {
-            this.textIdentifier   = textIdentifier;
+        Failure(int textId, boolean raceSpecificText, @NotNull String soundName) {
+            this.textId           = textId;
             this.raceSpecificText = raceSpecificText;
             this.soundName        = soundName;
         }
@@ -50,8 +50,8 @@ public final class ProductionGate {
          * @param race the race of the failure's sound ({@link #getSoundRace})
          * @return the one-based {@code stat_txt} id of the message
          */
-        public int getTextIdentifier(int race) {
-            return this.raceSpecificText ? this.textIdentifier + race : this.textIdentifier;
+        public int getTextId(int race) {
+            return this.raceSpecificText ? this.textId + race : this.textId;
         }
 
         /**
@@ -79,8 +79,9 @@ public final class ProductionGate {
      * @param view         the game view
      * @param presentation the presentation state of the game, whose interface link counts the command errors
      * @param player       the player (the active unit's owner)
-     * @param unitType     the units.dat type to produce
+     * @param unitType     the {@code units.dat} type to produce
      * @return the failure, or {@code null} when the type can be produced
+     * @throws IllegalStateException if the cost test fails without an error event or raises an error other than supply, minerals or gas
      */
     public static @Nullable Failure check(@NotNull ScrGameView view, @NotNull ScrPresentation presentation, int player, int unitType) {
         CommandErrorEvents events = presentation.getInterfaceLink().getCommandErrorEvents();
@@ -95,7 +96,8 @@ public final class ProductionGate {
         }
 
         CommandErrorEvents.Sound raised = events.get(before).getSound();
-        // The interface shows the error itself at once; the event must not come back with the next frame's errors.
+
+        // Removes the raised event from the frame's errors; the interface shows it itself.
         events.truncate(before);
 
         return switch (raised) {
@@ -106,6 +108,7 @@ public final class ProductionGate {
             default -> throw Exceptions.newIllegalStateException("The cost test raised {0}.", raised);
         };
     }
+
 
     private ProductionGate() {
     }

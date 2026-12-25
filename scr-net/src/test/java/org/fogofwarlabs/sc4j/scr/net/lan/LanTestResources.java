@@ -5,8 +5,10 @@ import org.fogofwarlabs.sc4j.scr.content.ScrRaceIds;
 import org.fogofwarlabs.sc4j.scr.game.frame.GameSpeed;
 import org.fogofwarlabs.sc4j.scr.game.player.PlayerTable;
 import org.fogofwarlabs.sc4j.scr.game.player.PlayerTypes;
+import org.fogofwarlabs.sc4j.scr.game.session.setup.GameTemplate;
 import org.fogofwarlabs.sc4j.scr.game.session.setup.LobbyResolution;
 import org.fogofwarlabs.sc4j.scr.game.session.setup.MeleeGameSetup;
+import org.fogofwarlabs.sc4j.scr.net.room.RoomGameOptions;
 import org.jetbrains.annotations.NotNull;
 
 import java.io.IOException;
@@ -15,7 +17,7 @@ import java.nio.file.Path;
 import java.util.HexFormat;
 
 /**
- * Names the test resources of the captured LAN session: the native SC:R replays of its games, its map with a stand-in file of
+ * Names the test resources of the captured LAN session: the native replays of its games, its map with a stand-in file of
  * the map's size and checksum, and its lobby before the join.
  */
 final class LanTestResources {
@@ -27,12 +29,19 @@ final class LanTestResources {
      * The replay of the second captured Top vs Bottom game on Bottleneck, with a random race ({@code 118} frames).
      */
     static final @NotNull String REPLAY_TOP_VS_BOTTOM_RANDOM_RACE = "replays/lan/INTERNAL_00000002.rep";
+
     /**
      * The recorded game's map: {@code (2)Bottleneck.scm} of the installed game, its file size and its checksum.
      */
     static final @NotNull String CAPTURED_MAP_FILE_NAME = "(2)Bottleneck.scm";
     static final int CAPTURED_MAP_FILE_SIZE = 68376;
     static final int CAPTURED_MAP_CHECKSUM = 1484706167;
+
+    /**
+     * The game data of {@code Templates/Team Melee(1).got} with two teams, and the offset of its options.
+     */
+    private static final @NotNull String TEAM_MELEE_DATA = "0b0001000200000001010102020001010201000000000032000000" + "0000000000";
+    private static final int GAME_DATA_OPTIONS_OFFSET = 8;
 
     private static final int CHECKSUM_BITS = Integer.SIZE;
     private static final int SOLUTION_BITS = Integer.SIZE;
@@ -42,6 +51,7 @@ final class LanTestResources {
      */
     private static final int CAPTURED_TILESET = 1;
     private static final int CAPTURED_MAP_DIMENSION = 128;
+
     /**
      * The recorded lobby's slots of the host and the joiner and their Top vs Bottom forces.
      */
@@ -50,10 +60,25 @@ final class LanTestResources {
     private static final int TOP_FORCE = 1;
     private static final int BOTTOM_FORCE = 2;
     private static final int NO_PLAYER = -1;
+
     /**
      * The bytes of the host's block that are {@code 1}.
      */
     private static final int @NotNull [] HOST_BLOCK_SET_BYTES = {94, 212, 260, 262, 264, 266, 308};
+
+    /**
+     * Creates the options of a Team Melee game.
+     *
+     * @param teams the number of teams, {@code 2..4}
+     * @return the created {@link RoomGameOptions} instance
+     */
+    static @NotNull RoomGameOptions createTeamMeleeOptions(int teams) {
+        byte[] data = HexFormat.of().parseHex(TEAM_MELEE_DATA);
+
+        data[GAME_DATA_OPTIONS_OFFSET + GameTemplate.TEAMS] = (byte) teams;
+
+        return RoomGameOptions.parse(data);
+    }
 
     /**
      * Writes a file with the size and checksum of the recorded map into a folder.
@@ -158,10 +183,10 @@ final class LanTestResources {
      * @return the created {@link LanLobby.Setup} instance
      */
     static @NotNull LanLobby.Setup createCapturedLobbySetup(@NotNull String hostName) {
-        byte[] lobbyData = new byte[LanLobby.LOBBY_DATA_SIZE];
+        byte[] lobbyData = new byte[LobbyTable.LOBBY_DATA_SIZE];
 
-        for (int index = LanLobby.LOBBY_DATA_COLORS; index < LanLobby.LOBBY_DATA_COLORS + PlayerTable.PLAYABLE_PLAYER_SLOTS; index++) {
-            lobbyData[index] = (byte) LanLobby.COLOR_DEFAULT;
+        for (int index = LobbyTable.LOBBY_DATA_COLORS; index < LobbyTable.LOBBY_DATA_COLORS + PlayerTable.PLAYABLE_PLAYER_SLOTS; index++) {
+            lobbyData[index] = (byte) LobbyTable.COLOR_DEFAULT;
         }
 
         return createCapturedLobbySetup(hostName, lobbyData);
@@ -176,16 +201,16 @@ final class LanTestResources {
      */
     static @NotNull LanLobby.Setup createCapturedLobbySetup(@NotNull String hostName, byte @NotNull [] lobbyData) {
         int[] races = {7, 7, 1, 1, 0, 2, 1, 0};
-        MeleeGameSetup.PlayerRecord[] records = new MeleeGameSetup.PlayerRecord[LanLobby.RECORDS];
+        MeleeGameSetup.PlayerRecord[] records = new MeleeGameSetup.PlayerRecord[LobbyTable.RECORDS];
 
         records[HOST_SLOT]   = new MeleeGameSetup.PlayerRecord(0, PlayerTypes.HUMAN, LobbyResolution.SELECTABLE_RACE, TOP_FORCE, hostName);
-        records[JOINER_SLOT] = new MeleeGameSetup.PlayerRecord(NO_PLAYER, LanLobby.TYPE_OPEN, LobbyResolution.SELECTABLE_RACE, BOTTOM_FORCE, "");
+        records[JOINER_SLOT] = new MeleeGameSetup.PlayerRecord(NO_PLAYER, LobbyTable.TYPE_OPEN, LobbyResolution.SELECTABLE_RACE, BOTTOM_FORCE, "");
 
         for (int slot = JOINER_SLOT + 1; slot < PlayerTable.PLAYABLE_PLAYER_SLOTS; slot++) {
             records[slot] = new MeleeGameSetup.PlayerRecord(NO_PLAYER, PlayerTypes.NONE, races[slot], 0, "");
         }
 
-        for (int slot = PlayerTable.PLAYABLE_PLAYER_SLOTS; slot < LanLobby.RECORDS; slot++) {
+        for (int slot = PlayerTable.PLAYABLE_PLAYER_SLOTS; slot < LobbyTable.RECORDS; slot++) {
             records[slot] = new MeleeGameSetup.PlayerRecord(NO_PLAYER, PlayerTypes.CLOSED, 0, 0, "");
         }
 
@@ -210,10 +235,10 @@ final class LanTestResources {
      */
     static @NotNull MeleeGameSetup createCapturedGameSetup(byte @NotNull [] mapData) throws IOException {
         LanLobby.Setup setup = createCapturedLobbySetup("B");
-        MeleeGameSetup.PlayerRecord[] records = new MeleeGameSetup.PlayerRecord[LanLobby.RECORDS];
-        byte[] lobbyData = new byte[LanLobby.LOBBY_DATA_SIZE];
+        MeleeGameSetup.PlayerRecord[] records = new MeleeGameSetup.PlayerRecord[LobbyTable.RECORDS];
+        byte[] lobbyData = new byte[LobbyTable.LOBBY_DATA_SIZE];
 
-        for (int index = 0; index < LanLobby.RECORDS; index++) {
+        for (int index = 0; index < LobbyTable.RECORDS; index++) {
             records[index] = setup.getRecord(index);
         }
 
@@ -221,14 +246,14 @@ final class LanTestResources {
         records[JOINER_SLOT] = new MeleeGameSetup.PlayerRecord(JOINER_SLOT, PlayerTypes.HUMAN, ScrRaceIds.TERRAN, BOTTOM_FORCE, "A");
 
         for (int slot = 0; slot < PlayerTable.PLAYABLE_PLAYER_SLOTS; slot++) {
-            lobbyData[LanLobby.LOBBY_DATA_COLORS + slot] = (byte) LobbyResolution.COLOR_NONE;
+            lobbyData[LobbyTable.LOBBY_DATA_COLORS + slot] = (byte) LobbyResolution.COLOR_NONE;
         }
 
-        LobbyResolution.Table table = LanLobby.createResolutionTable(LanLobby.createGameSettings(setup), records, lobbyData);
+        LobbyResolution.Table table = LobbyTable.createResolutionTable(RoomGameOptions.TOP_VS_BOTTOM_1, setup.getGameSettings(), records, lobbyData);
 
         return MeleeGameSetup.createNetwork(mapData, "B",
-                                            table, LanLobby.createResolutionOptions(LanGameOptions.TOP_VS_BOTTOM_1),
-                                            LanGameOptions.TOP_VS_BOTTOM_1.createTemplate(),
+                                            table, LobbyTable.createResolutionOptions(RoomGameOptions.TOP_VS_BOTTOM_1),
+                                            RoomGameOptions.TOP_VS_BOTTOM_1.createTemplate(),
                                             GameSpeed.FASTEST, true);
     }
 

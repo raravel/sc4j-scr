@@ -1,27 +1,33 @@
 package org.fogofwarlabs.sc4j.scr.game.trigger.eud.region;
 
 import org.fogofwarlabs.sc4j.base.exception.Exceptions;
+import org.fogofwarlabs.sc4j.engine.state.snapshot.MachineInputSource;
+import org.fogofwarlabs.sc4j.engine.state.snapshot.StateSnapshotReader;
+import org.fogofwarlabs.sc4j.engine.state.snapshot.StateSnapshotWriter;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
+import java.io.IOException;
 import java.util.Arrays;
 
 /**
  * Local keyboard input exposed through classic regions: unsigned key-state bytes indexed by virtual-key code, and
- * separately supplied pressed flags for asynchronous reads. The byte state is unknown until supplied; reads then fail.
- * These values belong to the local interface and are independent of simulation state.
+ * separately supplied pressed flags for asynchronous reads. The byte state is unknown until supplied, and a read before then throws
+ * {@link UnsupportedOperationException}. These values belong to the local interface and are independent of simulation state.
+ * <p>
+ * The key states are a per-frame machine input of the game ({@link #writeMachineInputs}): a rerun of a frame reads the key states its first
+ * run read.
  */
-public final class LocalKeyStates {
-    /**
-     * The mask of the low BYTE.
-     */
-    private static final int BYTE_MASK = 0xFF;
-
+public final class LocalKeyStates implements MachineInputSource {
     /**
      * The number of key-state bytes of the region.
      */
     public static final int SIZE = 0xFF;
 
+    /**
+     * The mask of the low BYTE.
+     */
+    private static final int BYTE_MASK = 0xFF;
     /**
      * The number of virtual-key codes.
      */
@@ -55,7 +61,7 @@ public final class LocalKeyStates {
     }
 
     /**
-     * Sets the asynchronous pressed flag read for the keys {@code 0x30..0x3B}.
+     * Sets the asynchronous pressed flag of a key. The key-state region reads the flags of the keys {@code 0x30..0x3B}.
      *
      * @param key     the virtual-key code in {@code 0..0xFF}
      * @param pressed whether the key is down
@@ -114,6 +120,49 @@ public final class LocalKeyStates {
      */
     public boolean isKnown() {
         return this.states != null;
+    }
+
+    /**
+     * Writes the current values that the next tick reads.
+     * <p>
+     * Writes whether the key-state bytes are known and the bytes, then the asynchronous pressed flags.
+     *
+     * @param writer the writer of the values
+     */
+    @Override
+    public void writeMachineInputs(@NotNull StateSnapshotWriter writer) {
+        byte[] current = this.states;
+
+        if (writer.writePresence(current)) {
+            writer.writeBytes(current);
+        }
+
+        writer.writeBooleans(this.asyncPressed);
+    }
+
+    /**
+     * Reads values that {@link #writeMachineInputs} wrote and sets them as the values the next tick reads.
+     *
+     * @param reader the reader of the values
+     * @throws IOException if the values end early or do not fit this source
+     */
+    @Override
+    public void readMachineInputs(@NotNull StateSnapshotReader reader) throws IOException {
+        if (reader.readBoolean()) {
+            byte[] current = this.states;
+
+            if (current == null) {
+                current = new byte[SIZE];
+
+                this.states = current;
+            }
+
+            reader.readBytes(current);
+        } else {
+            this.states = null;
+        }
+
+        reader.readBooleans(this.asyncPressed);
     }
 
 

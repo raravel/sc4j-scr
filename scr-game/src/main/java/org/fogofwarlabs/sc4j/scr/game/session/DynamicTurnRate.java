@@ -8,29 +8,31 @@ import java.util.List;
 import java.util.function.LongSupplier;
 
 /**
- * Adjusts the turn rate and latency of a network game from its turn stalls, the dynamic turn rate of a game whose flags carry
+ * Adjusts the turns per second and the latency of a network game from its turn stalls: the Dynamic Turn Rate of a game whose flags carry
  * {@link LiveGame#DYNAMIC_TURN_RATE_FLAG}.
  * <p>
  * A stall is the time a turn step waits for a missing turn ({@link #onTurnMissing} at its start, {@link #onTurnReceived} at its end); the
  * stalls of the last {@value #LAG_EVENT_RETENTION_SECONDS} seconds are kept. The game starts with a scan: {@value #INITIAL_SCAN_SECONDS}
  * seconds after the start every machine sends the Dynamic Turn Rate scan start, which sets {@value #SCAN_TURN_RATE} turns per second and
- * Low latency; the turn steps completed in the next {@value #SCAN_SECONDS} seconds measure the connection, and the lowest present player
- * sends the turn rate and latency of the table entry with the least delay that the measurement allows. Afterwards a stall start lowers the
- * turn rate one step when the stalls of the last {@value #LOWERING_WINDOW_SECONDS} seconds number more than {@value #LOWERING_STALL_LIMIT}
- * and last more than {@value #LOWERING_AVERAGE_MILLISECONDS} ms on average, and a completed turn step raises it one step once, after
- * {@value #RAISING_WINDOW_SECONDS} seconds without a change whose stalls number fewer than {@value #RAISING_STALL_LIMIT} and last less
- * than {@value #RAISING_AVERAGE_MILLISECONDS} ms on average. After a raise and two lowerings the turn rate stays.
+ * Low latency. The turn steps completed in the next {@value #SCAN_SECONDS} seconds measure the connection, and the present player with the
+ * lowest network player ID sends the turns per second and the latency of the table entry with the least delay that the measurement allows.
  * <p>
- * Every machine runs the same rules on its own stalls; the turn rate changes only when a Turn Rate or Dynamic Turn Rate command executes
- * ({@link #onTurnRateChanged}, {@link #onScanResult}, {@link #onScanStart}). The clock is in nanoseconds.
+ * Afterwards a stall start lowers the turns per second one step when the stalls of the last {@value #LOWERING_WINDOW_SECONDS} seconds number
+ * more than {@value #LOWERING_STALL_LIMIT} and last more than {@value #LOWERING_AVERAGE_MILLISECONDS} ms on average. A completed turn step
+ * raises the turns per second one step, once, after {@value #RAISING_WINDOW_SECONDS} seconds without a change whose stalls number fewer than
+ * {@value #RAISING_STALL_LIMIT} and last less than {@value #RAISING_AVERAGE_MILLISECONDS} ms on average. A lowering after a raise and a
+ * lowering locks the turns per second.
+ * <p>
+ * Every machine runs the same rules on its own stalls; the turns per second change only when a Turn Rate or Dynamic Turn Rate command
+ * executes ({@link #onTurnRateChanged}, {@link #onScanResult}, {@link #onScanStart}). The clock is in nanoseconds.
  */
 final class DynamicTurnRate {
     /**
-     * The turn rates the rules step between, in turns per second.
+     * The turns-per-second values the rules step between.
      */
     static final int @NotNull [] TURN_RATES = {8, 10, 12, 14, 16, 20, 24};
     /**
-     * The turn rate of the scan.
+     * The turns per second of the scan.
      */
     static final int SCAN_TURN_RATE = 24;
     /**
@@ -70,7 +72,7 @@ final class DynamicTurnRate {
      */
     static final int LAG_EVENT_RETENTION_SECONDS = 60;
     /**
-     * The milliseconds after an executed turn rate change before this machine sends another Turn Rate command.
+     * The milliseconds after an executed change of the turns per second before this machine sends another Turn Rate command.
      */
     static final int TURN_RATE_COMMAND_INTERVAL_MILLISECONDS = 5000;
 
@@ -91,7 +93,7 @@ final class DynamicTurnRate {
      */
     static final int SCANNED = 3;
     /**
-     * The state that lowers and raises the turn rate.
+     * The state that lowers and raises the turns per second.
      */
     static final int ADJUSTING = 4;
 
@@ -111,23 +113,26 @@ final class DynamicTurnRate {
     private static final int RAISED_AND_LOWERED = RAISED | LOWERED;
 
     /**
-     * The lowest and highest turn rate a Turn Rate command sends.
+     * The lowest and highest turns per second a Turn Rate command sends.
      */
     private static final int MINIMUM_COMMAND_TURN_RATE = 4;
     private static final int MAXIMUM_COMMAND_TURN_RATE = 24;
+
     /**
-     * The turn rate beyond which the scan table's required rate stays the same.
+     * The turns per second above which the scan table's required rate stays the same.
      */
     private static final int MAXIMUM_REQUIRED_TURN_RATE = 22;
     /**
      * The latency settings of the scan table, Low through Extra High.
      */
     private static final int LATENCY_COUNT = 3;
+
     /**
      * The Dynamic Turn Rate command's sub-command bytes.
      */
     private static final int SCAN_START = 0;
     private static final int SCAN_RESULT = 1;
+
     /**
      * The silent Low latency the scan start sets.
      */
@@ -152,8 +157,7 @@ final class DynamicTurnRate {
         int getLatency();
 
         /**
-         * @return {@code true} if the local player is the present player of the lowest network id below {@code 8}, {@code false}
-         * otherwise
+         * @return {@code true} if the local player is the present player with the lowest network player ID below {@code 8}, {@code false} otherwise
          */
         boolean isLowestPresentPlayer();
 
@@ -179,8 +183,8 @@ final class DynamicTurnRate {
     }
 
     /**
-     * One entry of the scan table: the measured turn steps per second and turn in transit it needs, its latency and turn rate, and the
-     * delay of a command at that latency and turn rate in milliseconds.
+     * One entry of the scan table: the measured turn steps per second and turn in transit it needs, its latency and turns per second, and the
+     * delay of a command at that latency and turns per second in milliseconds.
      */
     private static final class ScanEntry {
         private final float requiredRate;
@@ -210,8 +214,8 @@ final class DynamicTurnRate {
     }
 
     /**
-     * Creates the scan table: for each latency, the turn rates from the highest down, each with the turn steps per second and turn in
-     * transit it needs (the turn rate, at most {@value #MAXIMUM_REQUIRED_TURN_RATE}, over the turns in transit) and its delay (a turn's
+     * Creates the scan table: for each latency, the turns-per-second values from the highest down, each with the turn steps per second and
+     * turn in transit it needs (the value, at most {@value #MAXIMUM_REQUIRED_TURN_RATE}, over the turns in transit) and its delay (a turn's
      * milliseconds times the turns in transit).
      *
      * @param providerTurnsInTransit the network's turns in transit
@@ -234,8 +238,10 @@ final class DynamicTurnRate {
         return table;
     }
 
+
     private final @NotNull Session session;
     private final @NotNull LongSupplier clock;
+
     private final boolean enabled;
     private final int providerTurnsInTransit;
     private final @NotNull List<ScanEntry> scanTable;
@@ -248,7 +254,7 @@ final class DynamicTurnRate {
     private int changes;
     private long startTime;
     /**
-     * The time of the last turn rate change, sent or executed, or of the scan end.
+     * The time of the last change of the turns per second, sent or executed, or of the scan end.
      */
     private long changeTime;
 
@@ -267,13 +273,13 @@ final class DynamicTurnRate {
      *
      * @param session                the game it adjusts
      * @param clock                  the time in nanoseconds
-     * @param enabled                whether the game's flags carry {@link LiveGame#DYNAMIC_TURN_RATE_FLAG}; without it only the stalls
-     *                               are kept
+     * @param enabled                whether the game's flags carry {@link LiveGame#DYNAMIC_TURN_RATE_FLAG}; without it only the stalls are kept
      * @param providerTurnsInTransit the network's turns in transit the latency adds to
      */
     DynamicTurnRate(@NotNull Session session, @NotNull LongSupplier clock, boolean enabled, int providerTurnsInTransit) {
-        this.session                = session;
-        this.clock                  = clock;
+        this.session = session;
+        this.clock   = clock;
+
         this.enabled                = enabled;
         this.providerTurnsInTransit = providerTurnsInTransit;
         this.scanTable              = createScanTable(providerTurnsInTransit);
@@ -303,8 +309,7 @@ final class DynamicTurnRate {
     }
 
     /**
-     * @return {@code true} if the dynamic turn rate is on and its scan runs (from the scan start to the scan result), {@code false}
-     * otherwise
+     * @return {@code true} if the Dynamic Turn Rate is on and its scan runs (from the scan start to the scan result), {@code false} otherwise
      */
     boolean isScanning() {
         return this.enabled && this.started && this.state >= SCAN_STARTED && this.state <= SCANNED;
@@ -312,7 +317,7 @@ final class DynamicTurnRate {
 
 
     /**
-     * Starts the rules at the game start: the scan waits for its start when the dynamic turn rate is on, else the rules only keep the
+     * Starts the rules at the game start: the scan waits for its start when the Dynamic Turn Rate is on, otherwise the rules only keep the
      * stalls.
      */
     void start() {
@@ -329,8 +334,8 @@ final class DynamicTurnRate {
     }
 
     /**
-     * Opens a stall when a turn step misses a turn and none is open; at the opening of a stall while adjusting, lowers the turn rate one step
-     * when the stalls of the last {@value #LOWERING_WINDOW_SECONDS} seconds, the open one included, number more than
+     * Opens a stall when a turn step misses a turn and none is open; at the opening of a stall while adjusting, lowers the turns per second one
+     * step when the stalls of the last {@value #LOWERING_WINDOW_SECONDS} seconds, the open one included, number more than
      * {@value #LOWERING_STALL_LIMIT} and last more than {@value #LOWERING_AVERAGE_MILLISECONDS} ms on average.
      */
     void onTurnMissing() {
@@ -472,7 +477,7 @@ final class DynamicTurnRate {
     }
 
     /**
-     * Executes the Dynamic Turn Rate scan start: when the dynamic turn rate is on and no scan counts or waits for its result, the scan
+     * Executes the Dynamic Turn Rate scan start: when the Dynamic Turn Rate is on and no scan counts or waits for its result, the scan
      * starts over, and the lowest present player sends {@value #SCAN_TURN_RATE} turns per second and a silent Low latency.
      */
     void onScanStart() {
@@ -491,7 +496,8 @@ final class DynamicTurnRate {
     }
 
     /**
-     * Executes the start of a Dynamic Turn Rate scan result: when the dynamic turn rate is on, the rules adjust from now on.
+     * Executes the start of a Dynamic Turn Rate scan result, before its turns per second are set: when the Dynamic Turn Rate is on, the rules
+     * adjust from then on.
      */
     void onScanResult() {
         if (this.enabled && this.started) {
@@ -500,7 +506,7 @@ final class DynamicTurnRate {
     }
 
     /**
-     * Notes an executed change of the turn rate: a scan waiting for its result adjusts from now on, the stalls are dropped, and this machine
+     * Notes an executed change of the turns per second: a scan waiting for its result adjusts from then on, the stalls are dropped, and this machine
      * sends no Turn Rate command for {@value #TURN_RATE_COMMAND_INTERVAL_MILLISECONDS} ms.
      */
     void onTurnRateChanged() {
@@ -518,11 +524,11 @@ final class DynamicTurnRate {
     }
 
     /**
-     * Requests a turn rate when the changes are not locked and it differs from the game's: sends it as a Turn Rate command, locks the
-     * changes on a lowering after a raise and a lowering, and drops the stalls.
+     * Requests a turns-per-second value when the changes are not locked and it differs from the game's: sends it as a Turn Rate command, locks
+     * the changes on a lowering after a raise and a lowering, and drops the stalls.
      *
      * @param turnRate the requested turns per second
-     * @return {@code true} if the turn rate was requested, {@code false} otherwise
+     * @return {@code true} if the value was requested, {@code false} otherwise
      */
     private boolean requestTurnRate(int turnRate) {
         int current = this.session.getTurnRate();
@@ -544,7 +550,7 @@ final class DynamicTurnRate {
     }
 
     /**
-     * Sends a Turn Rate command, unless it is not forced and an executed turn rate change is less than
+     * Sends a Turn Rate command, unless it is not forced and an executed change of the turns per second is less than
      * {@value #TURN_RATE_COMMAND_INTERVAL_MILLISECONDS} ms old.
      *
      * @param turnRate the turns per second

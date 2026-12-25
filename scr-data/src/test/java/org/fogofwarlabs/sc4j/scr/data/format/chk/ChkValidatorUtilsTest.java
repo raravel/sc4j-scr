@@ -14,21 +14,22 @@ import java.nio.charset.StandardCharsets;
  * Tests {@link ChkValidatorUtils} against synthetic protected scenarios.
  */
 final class ChkValidatorUtilsTest {
-    private static final int SECTION_HEADER_SIZE = 8;
-    private static final int MAXIMUM_TERRAIN_SIZE = 0x20000;
     private static final int VERSION_ORIGINAL = 59;
     private static final int VERSION_BROOD_WAR = 205;
     private static final int VERSION_REMASTERED_BROOD_WAR = 206;
-    private static final int UNIT_ENTRY_SIZE = 36;
     private static final int UNKNOWN_VERSION = 100;
+
     private static final int MAP_SIZE = 64;
     private static final int OVERSIZED_WIDTH = 512;
     private static final int GARBAGE_WIDTH = 0xF650;
     private static final int GARBAGE_HEIGHT = 0x42B2;
-    private static final int TILE_WORD_SIZE = 2;
     private static final int CLASSIC_TILESET = 4;
     private static final int EXPANSION_TILESET = 7;
 
+    private static final int SECTION_HEADER_SIZE = 8;
+    private static final int TILE_WORD_SIZE = 2;
+    private static final int MAXIMUM_TERRAIN_SIZE = 0x20000;
+    private static final int UNIT_ENTRY_SIZE = 36;
     private static final int PLAYER_SECTION_SIZE = 12;
     private static final int SCENARIO_PROPERTIES_SIZE = 4;
     private static final int MAXIMUM_FORCE_SIZE = 20;
@@ -114,7 +115,7 @@ final class ChkValidatorUtilsTest {
 
     @Test
     void validate_should_relax_only_earlier_copies_in_compatibility_mode() throws IOException {
-        // A garbage DIM before the real one: native rejects the map, the compatibility mode keeps the last copy.
+        // A garbage DIM before the real one: strict validation rejects the map, the compatibility mode keeps the last copy.
         byte[] garbageFirst = createScenario(createSection("DIM ", createShortArray(GARBAGE_WIDTH, GARBAGE_HEIGHT)),
                                              createMeleeScenario(VERSION_BROOD_WAR, new byte[0][]));
 

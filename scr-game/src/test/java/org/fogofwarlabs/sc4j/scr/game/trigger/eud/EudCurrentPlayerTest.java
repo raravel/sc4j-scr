@@ -1,6 +1,6 @@
 package org.fogofwarlabs.sc4j.scr.game.trigger.eud;
 
-import org.fogofwarlabs.sc4j.scr.game.trigger.TriggerContext;
+import org.fogofwarlabs.sc4j.scr.game.trigger.ScrTriggerContext;
 import org.fogofwarlabs.sc4j.scr.game.trigger.eud.region.ClassicHostValueRegion;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
@@ -11,7 +11,7 @@ import org.junit.jupiter.api.Test;
 final class EudCurrentPlayerTest {
     @Test
     void current_player_region_reads_and_writes_the_trigger_player_dword() {
-        TriggerContext context = new TriggerContext();
+        ScrTriggerContext context = new ScrTriggerContext();
         ClassicRegion region = ClassicHostValueRegion.createCurrentPlayerRegion(context);
         ClassicAddressSpace space = new ClassicAddressSpace();
 

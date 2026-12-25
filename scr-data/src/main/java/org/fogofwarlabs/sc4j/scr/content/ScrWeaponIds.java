@@ -3,9 +3,9 @@ package org.fogofwarlabs.sc4j.scr.content;
 import org.fogofwarlabs.sc4j.base.exception.Exceptions;
 
 /**
- * Holds the native weapon type identifiers (weapons.dat entries) of the SC:R mod as {@code int} constants: the values the SC:R
- * simulation stores and compares, and the values EUD, CHK sections, replays and saved games hold. {@link ScrWeapons} holds the
- * engine identities; {@link ScrNativeIds} maps between the two.
+ * Holds the native weapon type IDs (weapons.dat entries) of the SC:R mod as {@code int} constants: the values the SC:R simulation,
+ * EUD, CHK sections, replays and saved games hold. {@link ScrWeapons} holds the engine identities; {@link ScrNativeIds} maps
+ * between the two.
  */
 public final class ScrWeaponIds {
     /**
@@ -65,7 +65,7 @@ public final class ScrWeaponIds {
      */
     public static final int FUSION_CUTTER = 13;
     /**
-     * unknown entry 14 (weapons.dat entry {@code 14}).
+     * Unknown entry 14 (weapons.dat entry {@code 14}).
      */
     public static final int UNKNOWN_14 = 14;
     /**
@@ -185,11 +185,11 @@ public final class ScrWeaponIds {
      */
     public static final int SPINES = 43;
     /**
-     * unknown entry 44 (weapons.dat entry {@code 44}).
+     * Unknown entry 44 (weapons.dat entry {@code 44}).
      */
     public static final int UNKNOWN_44 = 44;
     /**
-     * unknown entry 45 (weapons.dat entry {@code 45}).
+     * Unknown entry 45 (weapons.dat entry {@code 45}).
      */
     public static final int UNKNOWN_45 = 45;
     /**
@@ -209,11 +209,11 @@ public final class ScrWeaponIds {
      */
     public static final int GLAVE_WURM_KUKULZA = 49;
     /**
-     * unknown entry 50 (weapons.dat entry {@code 50}).
+     * Unknown entry 50 (weapons.dat entry {@code 50}).
      */
     public static final int UNKNOWN_50 = 50;
     /**
-     * unknown entry 51 (weapons.dat entry {@code 51}).
+     * Unknown entry 51 (weapons.dat entry {@code 51}).
      */
     public static final int UNKNOWN_51 = 51;
     /**
@@ -261,7 +261,7 @@ public final class ScrWeaponIds {
      */
     public static final int PARTICLE_BEAM = 62;
     /**
-     * unknown entry 63 (weapons.dat entry {@code 63}).
+     * Unknown entry 63 (weapons.dat entry {@code 63}).
      */
     public static final int UNKNOWN_63 = 63;
     /**
@@ -281,7 +281,7 @@ public final class ScrWeaponIds {
      */
     public static final int PHASE_DISRUPTOR_FENIX = 67;
     /**
-     * unknown entry 68 (weapons.dat entry {@code 68}).
+     * Unknown entry 68 (weapons.dat entry {@code 68}).
      */
     public static final int UNKNOWN_68 = 68;
     /**
@@ -297,7 +297,7 @@ public final class ScrWeaponIds {
      */
     public static final int PSIONIC_SHOCKWAVE_TZ_ARCHON = 71;
     /**
-     * unknown entry 72 (weapons.dat entry {@code 72}).
+     * Unknown entry 72 (weapons.dat entry {@code 72}).
      */
     public static final int UNKNOWN_72 = 72;
     /**
@@ -357,23 +357,23 @@ public final class ScrWeaponIds {
      */
     public static final int WARP_BLADES_HERO = 86;
     /**
-     * unknown entry 87 (weapons.dat entry {@code 87}).
+     * Unknown entry 87 (weapons.dat entry {@code 87}).
      */
     public static final int UNKNOWN_87 = 87;
     /**
-     * unknown entry 88 (weapons.dat entry {@code 88}).
+     * Unknown entry 88 (weapons.dat entry {@code 88}).
      */
     public static final int UNKNOWN_88 = 88;
     /**
-     * unknown entry 89 (weapons.dat entry {@code 89}).
+     * Unknown entry 89 (weapons.dat entry {@code 89}).
      */
     public static final int UNKNOWN_89 = 89;
     /**
-     * unknown entry 90 (weapons.dat entry {@code 90}).
+     * Unknown entry 90 (weapons.dat entry {@code 90}).
      */
     public static final int UNKNOWN_90 = 90;
     /**
-     * unknown entry 91 (weapons.dat entry {@code 91}).
+     * Unknown entry 91 (weapons.dat entry {@code 91}).
      */
     public static final int UNKNOWN_91 = 91;
     /**
@@ -385,11 +385,11 @@ public final class ScrWeaponIds {
      */
     public static final int INDEPENDANT_LASER_BATTERY = 93;
     /**
-     * unknown entry 94 (weapons.dat entry {@code 94}).
+     * Unknown entry 94 (weapons.dat entry {@code 94}).
      */
     public static final int UNKNOWN_94 = 94;
     /**
-     * unknown entry 95 (weapons.dat entry {@code 95}).
+     * Unknown entry 95 (weapons.dat entry {@code 95}).
      */
     public static final int UNKNOWN_95 = 95;
     /**
@@ -473,59 +473,59 @@ public final class ScrWeaponIds {
      */
     public static final int C_10_CANISTER_RIFLE_ALEXEI_STUKOV = 115;
     /**
-     * unknown entry 116 (weapons.dat entry {@code 116}).
+     * Unknown entry 116 (weapons.dat entry {@code 116}).
      */
     public static final int UNKNOWN_116 = 116;
     /**
-     * unknown entry 117 (weapons.dat entry {@code 117}).
+     * Unknown entry 117 (weapons.dat entry {@code 117}).
      */
     public static final int UNKNOWN_117 = 117;
     /**
-     * unknown entry 118 (weapons.dat entry {@code 118}).
+     * Unknown entry 118 (weapons.dat entry {@code 118}).
      */
     public static final int UNKNOWN_118 = 118;
     /**
-     * unknown entry 119 (weapons.dat entry {@code 119}).
+     * Unknown entry 119 (weapons.dat entry {@code 119}).
      */
     public static final int UNKNOWN_119 = 119;
     /**
-     * unknown entry 120 (weapons.dat entry {@code 120}).
+     * Unknown entry 120 (weapons.dat entry {@code 120}).
      */
     public static final int UNKNOWN_120 = 120;
     /**
-     * unknown entry 121 (weapons.dat entry {@code 121}).
+     * Unknown entry 121 (weapons.dat entry {@code 121}).
      */
     public static final int UNKNOWN_121 = 121;
     /**
-     * unknown entry 122 (weapons.dat entry {@code 122}).
+     * Unknown entry 122 (weapons.dat entry {@code 122}).
      */
     public static final int UNKNOWN_122 = 122;
     /**
-     * unknown entry 123 (weapons.dat entry {@code 123}).
+     * Unknown entry 123 (weapons.dat entry {@code 123}).
      */
     public static final int UNKNOWN_123 = 123;
     /**
-     * unknown entry 124 (weapons.dat entry {@code 124}).
+     * Unknown entry 124 (weapons.dat entry {@code 124}).
      */
     public static final int UNKNOWN_124 = 124;
     /**
-     * unknown entry 125 (weapons.dat entry {@code 125}).
+     * Unknown entry 125 (weapons.dat entry {@code 125}).
      */
     public static final int UNKNOWN_125 = 125;
     /**
-     * unknown entry 126 (weapons.dat entry {@code 126}).
+     * Unknown entry 126 (weapons.dat entry {@code 126}).
      */
     public static final int UNKNOWN_126 = 126;
     /**
-     * unknown entry 127 (weapons.dat entry {@code 127}).
+     * Unknown entry 127 (weapons.dat entry {@code 127}).
      */
     public static final int UNKNOWN_127 = 127;
     /**
-     * unknown entry 128 (weapons.dat entry {@code 128}).
+     * Unknown entry 128 (weapons.dat entry {@code 128}).
      */
     public static final int UNKNOWN_128 = 128;
     /**
-     * unknown entry 129 (weapons.dat entry {@code 129}).
+     * Unknown entry 129 (weapons.dat entry {@code 129}).
      */
     public static final int UNKNOWN_129 = 129;
     /**
@@ -539,37 +539,36 @@ public final class ScrWeaponIds {
     private static final int VALUE_COUNT = 131;
 
     /**
-     * @param identifier the value to check
-     * @return {@code true} if the value is a weapon type identifier, {@code false} otherwise
+     * @param id the value to check
+     * @return {@code true} if the value is a weapon type ID or {@link #NONE}, {@code false} otherwise
      */
-    public static boolean isValid(int identifier) {
-        return identifier >= 0 && identifier < VALUE_COUNT;
+    public static boolean isValid(int id) {
+        return id >= 0 && id < VALUE_COUNT;
     }
 
     /**
-     * Checks that a value is a weapon type identifier.
+     * Checks that a value is a weapon type ID or {@link #NONE}.
      *
-     * @param identifier the value to check
+     * @param id the value to check
      * @return the value
-     * @throws IllegalArgumentException if the value is not a weapon type identifier
+     * @throws IllegalArgumentException if the value is neither a weapon type ID nor {@link #NONE}
      */
-    public static int requireValid(int identifier) {
-        if (!isValid(identifier)) {
-            throw Exceptions.newIllegalArgumentException("Invalid weapon type index: {0}", identifier);
+    public static int requireValid(int id) {
+        if (!isValid(id)) {
+            throw Exceptions.newIllegalArgumentException("Invalid weapon type index: {0}", id);
         }
 
-        return identifier;
+        return id;
     }
 
     /**
-     * Returns a value, or {@link #NONE} for a value outside the table: a {@code switch} over the result without a
-     * {@code NONE} case keeps its {@code default} branch for values read from replays, triggers or scripts.
+     * Returns a value, or {@link #NONE} for a value outside the table.
      *
-     * @param identifier the value
+     * @param id the value
      * @return the value if it is valid, {@link #NONE} otherwise
      */
-    public static int orNone(int identifier) {
-        return isValid(identifier) ? identifier : NONE;
+    public static int orNone(int id) {
+        return isValid(id) ? id : NONE;
     }
 
 

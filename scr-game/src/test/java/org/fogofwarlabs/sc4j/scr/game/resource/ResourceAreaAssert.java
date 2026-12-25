@@ -27,11 +27,11 @@ public final class ResourceAreaAssert {
     };
 
     /**
-     * Loads the resource-area table from an original snapshot through {@link ResourceAreas#readSaveRecords}.
+     * Loads the resource-area table from captured native records through {@link ResourceAreas#readSaveRecords}.
      *
      * @param areas           the resource areas receiving the snapshot fields
-     * @param capturedRecords the original little-endian resource-area records
-     * @throws IllegalArgumentException if the snapshot byte length is invalid
+     * @param capturedRecords the captured little-endian resource-area records
+     * @throws IllegalArgumentException if the captured records are not {@link ResourceAreas#SAVED_SIZE} bytes long
      */
     public static void load(@NotNull ResourceAreas areas, byte @NotNull [] capturedRecords) {
         if (capturedRecords.length != ResourceAreas.SAVED_SIZE) {
@@ -56,9 +56,9 @@ public final class ResourceAreaAssert {
     }
 
     /**
-     * Compares every modeled resource-area field, the area count and the update countdown with the original records.
+     * Compares every modeled resource-area field, the area count and the update countdown with the captured records.
      *
-     * @param expected the original little-endian resource-area records
+     * @param expected the captured little-endian resource-area records
      * @param areas    the resource areas to compare
      */
     public static void assertKnownFields(byte @NotNull [] expected, @NotNull ResourceAreas areas) {

@@ -1,5 +1,6 @@
 package org.fogofwarlabs.sc4j.scr.game.ability;
 
+import org.fogofwarlabs.sc4j.engine.movement.MovementSystem;
 import org.fogofwarlabs.sc4j.scr.content.ScrOrderIds;
 import org.fogofwarlabs.sc4j.scr.content.ScrUnitIds;
 import org.fogofwarlabs.sc4j.scr.data.type.ScrUnitTypeView;
@@ -34,11 +35,11 @@ public final class UnitShieldBattery {
     private static final int LARGE_OVERLAY = 2;
 
     /**
-     * The distance from the battery at which a recharging unit stops approaching.
+     * The distance in map pixels from the battery at which a recharging unit stops approaching.
      */
     private static final int RECHARGE_RANGE = 128;
     /**
-     * The half size of the box around the target point whose units are sent to the battery.
+     * The half size of the box around the target point whose units are sent to the battery, in map pixels.
      */
     private static final int BATTERY_CALL_RADIUS = 128;
     /**
@@ -80,8 +81,9 @@ public final class UnitShieldBattery {
     }
 
     /**
-     * Tests recharge eligibility. A unit with a computer record already recharging, waiting for a transport or with
-     * {@link ScrOrderIds#RECHARGE_SHIELDS_UNIT} at its queue head is not taken over.
+     * Tests whether a unit may recharge from a battery: a completed, movable Protoss unit with shields below their maximum, of the battery's owner,
+     * neither a grounded building nor an Interceptor or Scarab, and a completed battery with energy that is not disabled. A unit with a computer
+     * record already recharging, waiting for a transport or with {@link ScrOrderIds#RECHARGE_SHIELDS_UNIT} at its queue head is not taken over.
      *
      * @param unit    the unit to recharge
      * @param battery the candidate Shield Battery
@@ -166,7 +168,7 @@ public final class UnitShieldBattery {
 
             unit.setPrimaryOrderState(RECHARGE_STATE_APPROACHING);
         } else if (unit.getPrimaryOrderState() == RECHARGE_STATE_APPROACHING) {
-            if (this.game.getEngineGame().getMovement().isAtDestination(unit)) {
+            if (this.game.getEngineGame().getSystem(MovementSystem.KEY).isAtDestination(unit)) {
                 if ((unit.getStatus() & UnitStatusFlags.IMMOVABLE) != 0) {
                     this.game.getOrders().finishOrder(unit, instructionLimit);
 
@@ -282,8 +284,6 @@ public final class UnitShieldBattery {
 
     /**
      * Advances the battery working animation according to its recharging target.
-     * <p>
-     * Working-state updates finish without dispatching an animation. Animation paths store the final secondary state only after dispatch returns.
      *
      * @param battery          the Shield Battery
      * @param instructionLimit the animation budget

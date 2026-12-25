@@ -6,11 +6,10 @@ import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
 /**
- * Holds the payload codec of every dispatched command type, one codec per type byte: the dispatcher reads its commands with it, the
- * client encodes the commands it submits with it and the replay tools decode recorded commands with it, so a payload layout exists once.
+ * Holds the payload codec of every dispatched command type, one codec per type byte.
  * <p>
  * Command types without a payload or with the same layout share one codec object ({@link ReplayRawCommand#CODEC},
- * {@link ReplayValueCommand#BYTE} and the like); the target and selection types have their own, which know their type byte.
+ * {@link ReplayValueCommand#BYTE} and the like). The target and selection types have their own codecs, which know their type byte.
  */
 public final class ReplayCommandCodecs {
     /**
@@ -280,11 +279,11 @@ public final class ReplayCommandCodecs {
     /**
      * Finds the codec of a command type byte.
      *
-     * @param typeIdentifier the command type byte, any value
+     * @param typeId the command type byte, any value
      * @return the codec, or {@code null} if the type is not dispatched or the value is no type byte
      */
-    public static @Nullable ReplayCommandCodec<?> find(int typeIdentifier) {
-        return typeIdentifier >= 0 && typeIdentifier < TYPE_COUNT ? CODECS[typeIdentifier] : null;
+    public static @Nullable ReplayCommandCodec<?> find(int typeId) {
+        return typeId >= 0 && typeId < TYPE_COUNT ? CODECS[typeId] : null;
     }
 
     /**
@@ -304,62 +303,66 @@ public final class ReplayCommandCodecs {
     }
 
     /**
+     * Returns the codec of a command type whose payload is one value ({@link ReplayValueCommand}).
+     *
+     * @param typeId the command type byte, any value
+     * @return the codec of the type: {@link ReplayValueCommand#BYTE}, {@link ReplayValueCommand#WORD} or {@link ReplayValueCommand#DWORD}
+     * @throws IllegalArgumentException if the payload of the type is not one value
+     */
+    public static ReplayValueCommand.@NotNull Codec requireValueCodec(int typeId) {
+        if (find(typeId) instanceof ReplayValueCommand.Codec codec) {
+            return codec;
+        }
+
+        throw Exceptions.newIllegalArgumentException("The payload of the command type {0} is not one value.", typeId);
+    }
+
+    /**
      * Encodes the payload of a command type whose payload is one value ({@link ReplayValueCommand}), in the width of the type's codec.
      *
-     * @param typeIdentifier the command type byte
-     * @param value          the value; the bytes above the width are dropped
+     * @param typeId the command type byte
+     * @param value  the value; the bytes above the width are dropped
      * @return the created payload bytes, without the type byte
      * @throws IllegalArgumentException if the payload of the type is not one value
      */
-    public static byte @NotNull [] encodeValue(int typeIdentifier, int value) {
-        ReplayCommandCodec<?> codec = find(typeIdentifier);
-        int width;
+    public static byte @NotNull [] encodeValue(int typeId, int value) {
+        ReplayValueCommand.Codec codec = requireValueCodec(typeId);
 
-        if (codec == ReplayValueCommand.BYTE) {
-            width = Byte.BYTES;
-        } else if (codec == ReplayValueCommand.WORD) {
-            width = Short.BYTES;
-        } else if (codec == ReplayValueCommand.DWORD) {
-            width = Integer.BYTES;
-        } else {
-            throw Exceptions.newIllegalArgumentException("The payload of the command type {0} is not one value.", typeIdentifier);
-        }
-
-        return encode(ReplayValueCommand.BYTE, new ReplayValueCommand(value, width));
+        return encode(codec, codec.create(value));
     }
 
     /**
      * Creates the bytes of a whole command: its type byte, then its payload.
      *
-     * @param typeIdentifier the command type byte
-     * @param payload        the payload
+     * @param typeId  the command type byte
+     * @param payload the payload
      * @return the created command bytes
      */
-    public static byte @NotNull [] prefixType(int typeIdentifier, byte @NotNull [] payload) {
+    public static byte @NotNull [] prefixType(int typeId, byte @NotNull [] payload) {
         byte[] command = new byte[1 + payload.length];
 
-        command[0] = (byte) typeIdentifier;
+        command[0] = (byte) typeId;
         System.arraycopy(payload, 0, command, 1, payload.length);
 
         return command;
     }
 
-    private static <C> @NotNull ReplayCommandCodec<C> put(int typeIdentifier, @NotNull ReplayCommandCodec<C> codec) {
-        if (CODECS[typeIdentifier] != null) {
-            throw Exceptions.newIllegalStateException("The command type {0} has two codecs.", typeIdentifier);
+    private static <C> @NotNull ReplayCommandCodec<C> put(int typeId, @NotNull ReplayCommandCodec<C> codec) {
+        if (CODECS[typeId] != null) {
+            throw Exceptions.newIllegalStateException("The command type {0} has two codecs.", typeId);
         }
 
-        CODECS[typeIdentifier] = codec;
+        CODECS[typeId] = codec;
 
         return codec;
     }
 
-    private static @NotNull ReplayCommandCodec<ReplayTargetCommand> putTarget(int typeIdentifier) {
-        return put(typeIdentifier, ReplayTargetCommand.createCodec(typeIdentifier));
+    private static @NotNull ReplayCommandCodec<ReplayTargetCommand> putTarget(int typeId) {
+        return put(typeId, ReplayTargetCommand.createCodec(typeId));
     }
 
-    private static @NotNull ReplayCommandCodec<ReplaySelectionCommand> putSelection(int typeIdentifier) {
-        return put(typeIdentifier, ReplaySelectionCommand.createCodec(typeIdentifier));
+    private static @NotNull ReplayCommandCodec<ReplaySelectionCommand> putSelection(int typeId) {
+        return put(typeId, ReplaySelectionCommand.createCodec(typeId));
     }
 
 

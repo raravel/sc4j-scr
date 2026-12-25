@@ -21,7 +21,6 @@ public final class HealthBarLayout {
     private static final int @NotNull [] SHIELD_BACKGROUND = {18, 15, 15, 16, 16, 17, 18};
 
     private static final int @NotNull [] SHIELD_ROWS = {18, 10, 11, 18};
-
     private static final int @NotNull [] SHIELD_ROWS_BACKGROUND = {18, 16, 17, 18};
 
     private static final int @NotNull [] ENERGY_ROWS = {18, 12, 13, 14, 18};
@@ -50,6 +49,7 @@ public final class HealthBarLayout {
      * The empty row between the health rows and the energy rows.
      */
     private static final int ENERGY_GAP = 1;
+
     /**
      * The hit point percentage from which the bar shows the high health colors.
      */
@@ -113,6 +113,7 @@ public final class HealthBarLayout {
 
         return result;
     }
+
 
     private int width;
     private int height;

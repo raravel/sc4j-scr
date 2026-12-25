@@ -13,10 +13,12 @@ import java.util.Set;
  */
 final class LobbyResolutionStartSlotTest {
     private static final int SEED_CASE_COUNT = 64;
+
     private static final int START_SLOT_COUNT = 4;
     private static final int HUMAN_PLAYER_COUNT = 2;
     private static final int CLOSED_START_SLOT = 3;
     private static final int MELEE_TEAM = 1;
+
     /**
      * The player type of a human.
      */
@@ -44,7 +46,7 @@ final class LobbyResolutionStartSlotTest {
                 table.race[slot]         = ScrRaceIds.RANDOM;
             }
 
-            // The two players hold the lobby slots 0 and 1; slot 2 is open and slot 3 closed.
+            // The two players hold the room slots 0 and 1; slot 2 is open and slot 3 closed.
             table.type[CLOSED_START_SLOT] = LobbyResolution.TYPE_CLOSED;
 
             for (int player = 0; player < HUMAN_PLAYER_COUNT; player++) {

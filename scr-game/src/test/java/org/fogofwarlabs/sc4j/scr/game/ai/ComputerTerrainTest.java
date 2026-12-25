@@ -1,7 +1,6 @@
 package org.fogofwarlabs.sc4j.scr.game.ai;
 
 import org.fogofwarlabs.sc4j.scr.content.ScrUnitIds;
-import org.fogofwarlabs.sc4j.scr.core.LcgRandom;
 import org.fogofwarlabs.sc4j.scr.data.format.dat.DatSchema;
 import org.fogofwarlabs.sc4j.scr.data.format.dat.UnitsDat;
 import org.fogofwarlabs.sc4j.scr.data.type.ScrUnitTypeView;
@@ -48,7 +47,7 @@ final class ComputerTerrainTest {
 
     @Test
     void collect_rectangle_units_should_hold_more_units_than_the_classic_unit_capacity() throws IOException {
-        Game game = Game.create(null, new GameMap(1, 1, 0, new int[1]), new LcgRandom(0));
+        Game game = Game.create(null, new GameMap(1, 1, 0, new int[1]), 0);
         UnitSystem unitSystem = game.getUnitSystem();
         ScrUnitTypeView units = UnitsDat.createTypeTable(new DatSchema().fieldU32("Special Ability Flags", UnitsDat.UNIT_COUNT)
                                                                         .fieldU16x4("Unit Size Left", "Unit Size Up", "Unit Size Right",
@@ -68,7 +67,7 @@ final class ComputerTerrainTest {
             Unit unit = pool.getUnit(poolIndex);
 
             unit.setUnitId(ScrUnitIds.TERRAN_MARINE);
-            unit.setSprite(SpriteScenario.createSprite(0, UNIT_POSITION, UNIT_POSITION, 0));
+            unit.setSprite(SpriteScenario.createUnitSprite(game, 0, UNIT_POSITION, UNIT_POSITION, 0));
             index.insert(unit, units);
         }
 

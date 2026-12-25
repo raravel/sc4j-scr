@@ -40,6 +40,7 @@ public final class WindowsWaitableTimer implements CaptureTimer, Closeable {
     private final @NotNull MethodHandle setTimer;
     private final @NotNull MethodHandle waitForTimer;
     private final @NotNull MethodHandle closeHandle;
+
     private final @NotNull MemorySegment callState;
     private final long errorOffset;
     private final @NotNull MemorySegment dueTime;
@@ -68,9 +69,10 @@ public final class WindowsWaitableTimer implements CaptureTimer, Closeable {
                                                       Linker.Option.captureCallState("GetLastError"));
             this.closeHandle  = linker.downcallHandle(kernel.findOrThrow("CloseHandle"),
                                                       FunctionDescriptor.of(ValueLayout.JAVA_INT, ValueLayout.ADDRESS));
-            this.callState    = this.arena.allocate(Linker.Option.captureStateLayout());
-            this.errorOffset  = Linker.Option.captureStateLayout().byteOffset(MemoryLayout.PathElement.groupElement("GetLastError"));
-            this.dueTime      = this.arena.allocate(ValueLayout.JAVA_LONG);
+
+            this.callState   = this.arena.allocate(Linker.Option.captureStateLayout());
+            this.errorOffset = Linker.Option.captureStateLayout().byteOffset(MemoryLayout.PathElement.groupElement("GetLastError"));
+            this.dueTime     = this.arena.allocate(ValueLayout.JAVA_LONG);
 
             this.closed = false;
             this.timer  = (MemorySegment) createTimer.invokeExact(this.callState, MemorySegment.NULL, MemorySegment.NULL,
@@ -132,11 +134,11 @@ public final class WindowsWaitableTimer implements CaptureTimer, Closeable {
         }
     }
 
+
     /**
      * Closes this stream and releases any system resources associated
      * with it. If the stream is already closed then invoking this
      * method has no effect.
-     *
      * <p>
      * As noted in {@link AutoCloseable#close()}, cases where the
      * close may fail require careful attention. It is strongly advised

@@ -8,12 +8,12 @@ import org.fogofwarlabs.sc4j.scr.game.state.Game;
 import org.jetbrains.annotations.NotNull;
 
 /**
- * Resolves the player record of a recorded command issuer. A live session resolves it through its player slots
- * ({@link Game#getPlayerSlots}): the slot of the record the player holds now. Replay playback resolves it to the first
- * eligible represented record whose id matches, of any type, so an open record that keeps the id of the player who
- * released it comes before the player's own record.
+ * Resolves the player slot of a recorded command issuer. A live game resolves it through its player slots
+ * ({@link Game#getPlayerSlots}): the slot the player holds now. Replay playback resolves it to the first represented
+ * player record whose id matches, of any type, so an open record that keeps the id of the player who released it comes
+ * before the player's own record.
  * <p>
- * An unmatched issuer is not dispatched; a missing represented player record remains an error.
+ * An unmatched issuer is not dispatched. A missing represented player record is an error.
  */
 public final class ReplayCommandIssuer {
     /**
@@ -22,7 +22,7 @@ public final class ReplayCommandIssuer {
     static final int LAST_ISSUER = 0xFF;
 
     /**
-     * Describes whether the issuer's record is established.
+     * Describes whether the issuer's player record was found.
      */
     public enum Status {
         /**
@@ -34,17 +34,17 @@ public final class ReplayCommandIssuer {
          */
         UNRESOLVED_PLAYER_RECORD,
         /**
-         * The matching record lies in the unrepresented extended records, or the live session's player holds no slot.
+         * The matching record lies in the unrepresented extended records, or the live game's player holds no slot.
          */
         UNRESOLVED_EXTENDED_RECORDS
     }
 
     /**
-     * Resolves an issuer against the current represented player records: through the live session's player slots, or in
-     * replay playback through the first record of its id.
+     * Resolves an issuer against the represented player records: through the live game's player slots, or in replay
+     * playback through the first record of its id.
      *
      * @param game           the simulation state
-     * @param recordedIssuer the unsigned packet issuer byte
+     * @param recordedIssuer the recorded issuer byte, unsigned
      * @return the resolution result without changing simulation state
      * @throws IllegalArgumentException if the issuer is outside the byte range
      */
@@ -79,7 +79,7 @@ public final class ReplayCommandIssuer {
     }
 
     /**
-     * Resolves a replay command's issuer to the first eligible represented record whose id matches, of any type.
+     * Resolves a replay command's issuer to the first represented record whose id matches, of any type.
      */
     private static @NotNull ReplayCommandIssuer resolveFirstRecord(@NotNull Game game, int recordedIssuer) {
         for (int recordIndex = 0; recordIndex < PlayerTable.PLAYABLE_PLAYER_SLOTS; recordIndex++) {
@@ -116,7 +116,7 @@ public final class ReplayCommandIssuer {
     }
 
     /**
-     * @return the matching player record's zero-based position
+     * @return the matching player slot, from {@code 0}
      * @throws IllegalStateException if the issuer is unresolved
      */
     public int getRecordIndex() {

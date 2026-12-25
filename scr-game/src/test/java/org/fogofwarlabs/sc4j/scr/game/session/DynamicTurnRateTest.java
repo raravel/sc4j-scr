@@ -10,7 +10,7 @@ import java.util.HexFormat;
 import java.util.List;
 
 /**
- * Checks the dynamic turn rate's scan, lowering, raising and lock decisions and the commands they send.
+ * Checks the Dynamic Turn Rate scan, lowering, raising and lock decisions and the commands they send.
  */
 final class DynamicTurnRateTest {
     private static final long MILLISECOND = 1_000_000L;
@@ -25,7 +25,7 @@ final class DynamicTurnRateTest {
     private static final int STALLS_TO_LOWER = 5;
 
     /**
-     * A game whose turn rate, latency and lowest present player the test sets, and which keeps the queued commands.
+     * A game whose turns per second, latency and lowest present player the test sets, and which keeps the queued commands.
      */
     private static final class GameSession implements DynamicTurnRate.Session {
         private final @NotNull List<String> commands;
@@ -138,6 +138,7 @@ final class DynamicTurnRateTest {
 
         return game.takeCommands();
     }
+
 
     @Test
     void dynamic_turn_rate_sends_the_scan_start_after_the_initial_wait() {

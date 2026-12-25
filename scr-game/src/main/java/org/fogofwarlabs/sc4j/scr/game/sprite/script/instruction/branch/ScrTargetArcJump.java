@@ -45,12 +45,11 @@ public final class ScrTargetArcJump extends ScrInstruction implements BranchInst
 
 
     /**
-     * Runs this instruction for the animated object of the context.
-     * <p>
-     * Fails with an {@link IllegalStateException} if the order target has no sprite.
+     * Runs this instruction for the animated entity of the context.
      *
-     * @param context the running animation of one object
+     * @param context the running animation of one entity
      * @return how the program continues
+     * @throws IllegalStateException if the order target has no sprite
      */
     @Override
     public @NotNull AnimationStep execute(@NotNull AnimationContext context) {

@@ -5,7 +5,7 @@ import org.fogofwarlabs.sc4j.base.exception.Exceptions;
 import org.fogofwarlabs.sc4j.scr.game.combat.ProjectilePhase;
 import org.fogofwarlabs.sc4j.scr.game.frame.GameSpeed;
 import org.fogofwarlabs.sc4j.scr.game.state.Game;
-import org.fogofwarlabs.sc4j.scr.game.trigger.TriggerContext;
+import org.fogofwarlabs.sc4j.scr.game.trigger.ScrTriggerContext;
 import org.fogofwarlabs.sc4j.scr.game.trigger.eud.ClassicRegion;
 import org.fogofwarlabs.sc4j.scr.game.unit.UnitPool;
 import org.jetbrains.annotations.NotNull;
@@ -16,8 +16,8 @@ import java.util.function.IntConsumer;
 import java.util.function.IntSupplier;
 
 /**
- * A generic host region over one Remastered global BYTE, WORD or DWORD that a world field holds: reads and writes copy the
- * value, so an EUD write changes the game's value.
+ * A generic host region over one native global BYTE, WORD or DWORD that a world field holds: reads and writes copy the
+ * value, so an EUD write changes the game's value. A write-ignored region keeps the value unchanged.
  */
 public final class ClassicHostValueRegion implements ClassicRegion {
     /**
@@ -36,7 +36,7 @@ public final class ClassicHostValueRegion implements ClassicRegion {
     public static final int RANDOM_STATE = 0x51CA14;
     /**
      * The classic address of the turn-wait budget (write-ignored): the game loop gate takes {@code 1000} from it per call
-     * and adds the speed's timeout back; the game start stores {@code 1000}. Outside a multiplayer session every timeout
+     * and adds the speed's timeout back; the game start stores {@code 1000}. Outside a multiplayer game every timeout
      * is {@code 1000}, so the budget reads {@code 1000} whenever triggers run.
      */
     public static final int TURN_BUDGET = 0x51CEA0;
@@ -74,7 +74,7 @@ public final class ClassicHostValueRegion implements ClassicRegion {
      */
     private static final int SINGLE_PLAYER_TURN_BUDGET = 1000;
     /**
-     * The classic address of the minimap color BYTE, the visible fog level.
+     * The classic address of the minimap colour BYTE, the visible fog level.
      */
     private static final int VISIBLE_FOG_LEVEL = 0x657A9C;
     /**
@@ -99,7 +99,7 @@ public final class ClassicHostValueRegion implements ClassicRegion {
     }
 
     /**
-     * Creates a {@link ClassicRegion} instance for the write-ignored turn-wait budget {@link #TURN_BUDGET} of a game outside a multiplayer session.
+     * Creates a {@link ClassicRegion} instance for the write-ignored turn-wait budget {@link #TURN_BUDGET} outside a multiplayer game.
      *
      * @return the created {@link ClassicRegion} instance, reading {@code 1000}
      */
@@ -127,7 +127,7 @@ public final class ClassicHostValueRegion implements ClassicRegion {
      * @param triggers the trigger context
      * @return the created {@link ClassicRegion} instance
      */
-    public static @NotNull ClassicRegion createTriggerCycleRegion(@NotNull TriggerContext triggers) {
+    public static @NotNull ClassicRegion createTriggerCycleRegion(@NotNull ScrTriggerContext triggers) {
         return new ClassicHostValueRegion(TRIGGER_CYCLE, Short.BYTES, triggers::getCycleCountdown, triggers::setCycleCountdown);
     }
 
@@ -137,7 +137,7 @@ public final class ClassicHostValueRegion implements ClassicRegion {
      * @param triggers the trigger context holding the current-player DWORD
      * @return the created {@link ClassicRegion} instance
      */
-    public static @NotNull ClassicRegion createCurrentPlayerRegion(@NotNull TriggerContext triggers) {
+    public static @NotNull ClassicRegion createCurrentPlayerRegion(@NotNull ScrTriggerContext triggers) {
         return new ClassicHostValueRegion(CURRENT_PLAYER, triggers::readCurrentPlayerDword, triggers::writeCurrentPlayerDword);
     }
 
@@ -147,7 +147,7 @@ public final class ClassicHostValueRegion implements ClassicRegion {
      * @param triggers the trigger context holding the session byte
      * @return the created write-ignored {@link ClassicRegion} instance
      */
-    public static @NotNull ClassicRegion createMultiplayerSessionRegion(@NotNull TriggerContext triggers) {
+    public static @NotNull ClassicRegion createMultiplayerSessionRegion(@NotNull ScrTriggerContext triggers) {
         return new ClassicHostValueRegion(MULTIPLAYER_SESSION, Byte.BYTES, triggers::getMultiplayerSession, value -> {
         }, true);
     }
@@ -195,8 +195,8 @@ public final class ClassicHostValueRegion implements ClassicRegion {
     }
 
     /**
-     * Creates {@link ClassicRegion} instances for the regions of the local interface state, the minimap color BYTE, the session's turn limits and
-     * the outgoing turn buffer with its length.
+     * Creates {@link ClassicRegion} instances for the regions of the local interface state, the minimap colour BYTE, the session's turn limits
+     * and the outgoing turn buffer with its length.
      *
      * @param world the world
      * @return the regions
@@ -239,7 +239,7 @@ public final class ClassicHostValueRegion implements ClassicRegion {
                 }, true),
                 new ClassicHostValueRegion(MAXIMUM_TURN_BYTES, Integer.BYTES, world.getInterfaceLink()::getMaximumTurnBytes, value -> {
                 }, true),
-                // A map queues a network command by writing its bytes at the length and raising the length.
+                // A map queues a command by writing its bytes at the length and raising the length.
                 new ClassicTurnBufferRegion(world),
                 new ClassicHostValueRegion(ClassicTurnBufferRegion.LENGTH, Integer.BYTES,
                                            () -> world.getInterfaceLink().getOutgoingTurn().getLength(),
@@ -250,6 +250,7 @@ public final class ClassicHostValueRegion implements ClassicRegion {
 
     private final int base;
     private final int size;
+
     private final @NotNull IntSupplier getter;
     private final @NotNull IntConsumer setter;
     private final boolean writeIgnored;
@@ -279,8 +280,9 @@ public final class ClassicHostValueRegion implements ClassicRegion {
     }
 
     private ClassicHostValueRegion(int base, int size, @NotNull IntSupplier getter, @NotNull IntConsumer setter, boolean writeIgnored) {
-        this.base         = base;
-        this.size         = size;
+        this.base = base;
+        this.size = size;
+
         this.getter       = getter;
         this.setter       = setter;
         this.writeIgnored = writeIgnored;
@@ -304,7 +306,8 @@ public final class ClassicHostValueRegion implements ClassicRegion {
     }
 
     /**
-     * Tells whether the address space accepts writes without calling the region or changing its state.
+     * Tells whether the address space accepts writes without calling the region or changing its state. The answer stays the same for the
+     * life of the region; the address space reads it when the region is added.
      *
      * @return {@code true} if writes are ignored, {@code false} otherwise
      */

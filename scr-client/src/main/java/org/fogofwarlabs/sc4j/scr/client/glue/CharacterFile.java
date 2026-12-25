@@ -2,8 +2,9 @@ package org.fogofwarlabs.sc4j.scr.client.glue;
 
 import org.fogofwarlabs.sc4j.base.exception.Exceptions;
 import org.fogofwarlabs.sc4j.base.log.Logger;
-import org.fogofwarlabs.sc4j.base.text.TerminatedStringUtils;
+import org.fogofwarlabs.sc4j.scr.client.ClientPlayer;
 import org.fogofwarlabs.sc4j.scr.core.FileNameUtils;
+import org.fogofwarlabs.sc4j.scr.core.TerminatedStringUtils;
 import org.fogofwarlabs.sc4j.scr.data.format.replay.ReplayFile;
 import org.fogofwarlabs.sc4j.scr.data.format.replay.ReplayWriter;
 import org.fogofwarlabs.sc4j.scr.game.save.SaveGameKind;
@@ -23,12 +24,12 @@ import java.util.List;
 /**
  * Stores the campaign progress of a player in a single-player ID file, encoded in replay sections: a record section, whose unrecognized
  * bytes are kept, and a UTF-8 name section. The file is named after the player's folder name ({@link
- * org.fogofwarlabs.sc4j.scr.client.ClientPlayer#getFolderName()}) and holds the player's name: an account's file is named after the
- * account id, a local ID's file after the ID's name. Files from before {@code 1.18} using the PKWare codec are unsupported.
+ * ClientPlayer#getFolderName()}) and holds the player's name: an account's file is named after the
+ * account id, a local ID's file after the ID's name. Files encoded with the PKWare codec are not read.
  */
 public final class CharacterFile {
     /**
-     * The extension of single player IDs ({@code .mpc} for multiplayer ones).
+     * The extension of single-player IDs ({@code .mpc} for multiplayer ones).
      */
     public static final @NotNull String EXTENSION = ".spc";
     /**
@@ -45,11 +46,13 @@ public final class CharacterFile {
     public static final int MAXIMUM_COUNT = 250;
 
     private static final @NotNull Logger LOGGER = Logger.of(CharacterFile.class);
+
     private static final int MILLISECONDS_PER_SECOND = 1000;
     private static final @NotNull String FILE_PATTERN = "*" + EXTENSION;
 
     private static final int RECORD_SECTION_INDEX = 0;
     private static final int NAME_SECTION_INDEX = 1;
+
     private static final int RECORD_SIZE = 0x70;
     private static final int MAGIC = 0x00112233;
     private static final int MAGIC_OFFSET = 0x00;
@@ -224,6 +227,9 @@ public final class CharacterFile {
     /**
      * Creates the record of a new single-player ID: the magic number, the creation time and the legacy name field, which holds the name
      * cut to its size followed by a zero byte.
+     *
+     * @param sectionName the name bytes as the name section holds them
+     * @return the record bytes
      */
     private static byte @NotNull [] createRecord(byte @NotNull [] sectionName) {
         byte[] record = new byte[RECORD_SIZE];

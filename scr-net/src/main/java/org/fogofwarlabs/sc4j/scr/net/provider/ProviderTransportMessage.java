@@ -8,8 +8,8 @@ import java.util.Arrays;
 
 /**
  * Frames a checked provider packet with a four-byte zero prefix.
- * Ordinary messages allow at most {@code 512} packet bytes; parsing retains any bytes beyond the inner encoded length.
- * Nonzero control prefixes are rejected by this entry point.
+ * <p>
+ * A message holds at most {@code 512} packet bytes. Parsing keeps any bytes after the packet's encoded size and rejects a nonzero prefix.
  */
 public final class ProviderTransportMessage {
     /**
@@ -20,9 +20,9 @@ public final class ProviderTransportMessage {
     private static final int PREFIX_SIZE = 4;
 
     /**
-     * Creates a {@link ProviderTransportMessage} instance with the ordinary zero DWORD prefix.
+     * Creates a {@link ProviderTransportMessage} instance with a four-byte zero prefix.
      *
-     * @param packet the complete provider envelope to submit
+     * @param packet the provider packet
      * @return the created {@link ProviderTransportMessage} instance
      * @throws IllegalArgumentException if the encoded provider packet exceeds {@code 512} bytes
      */
@@ -41,13 +41,13 @@ public final class ProviderTransportMessage {
     }
 
     /**
-     * Creates a {@link ProviderTransportMessage} instance while retaining bytes after its encoded inner length.
+     * Creates a {@link ProviderTransportMessage} instance from a received buffer and keeps any bytes after the packet's encoded size.
      * <p>
-     * Allows {@code 1..512} bytes after a zero prefix, then validates the inner provider envelope.
+     * The buffer holds a zero prefix and {@code 1..512} packet bytes.
      *
-     * @param encoded the complete buffer delivered by the network service
+     * @param encoded the buffer the network service delivered
      * @return the created {@link ProviderTransportMessage} instance
-     * @throws IOException if the outer length, ordinary prefix, or provider envelope is invalid
+     * @throws IOException if the buffer size, the prefix or the provider packet is invalid
      */
     public static @NotNull ProviderTransportMessage parse(byte @NotNull [] encoded) throws IOException {
         if (encoded.length <= PREFIX_SIZE || encoded.length > PREFIX_SIZE + MAXIMUM_PROVIDER_PACKET_SIZE) {
@@ -80,14 +80,14 @@ public final class ProviderTransportMessage {
     }
 
     /**
-     * @return the immutable checked provider envelope without the outer prefix
+     * @return the checked provider packet without the prefix
      */
     public @NotNull ProviderPacket getPacket() {
         return this.packet;
     }
 
     /**
-     * @return a copy of the complete framed buffer, including any received trailing provider bytes
+     * @return a copy of the framed buffer, with any bytes received after the packet
      */
     public byte @NotNull [] getEncodedBytes() {
         return this.encoded.clone();

@@ -1,12 +1,13 @@
 package org.fogofwarlabs.sc4j.scr.client.glue.lobby;
 
 import org.fogofwarlabs.sc4j.base.exception.Exceptions;
-import org.fogofwarlabs.sc4j.engine.resource.dialog.DialogControl;
-import org.fogofwarlabs.sc4j.engine.resource.dialog.DialogDefinition;
+import org.fogofwarlabs.sc4j.engine.client.ui.definition.ControlDefinition;
+import org.fogofwarlabs.sc4j.engine.client.ui.definition.DialogDefinition;
 import org.fogofwarlabs.sc4j.scr.client.glue.*;
 import org.fogofwarlabs.sc4j.scr.client.ui.dialog.ListBox;
 import org.fogofwarlabs.sc4j.scr.client.ui.dialog.ScrControl;
 import org.fogofwarlabs.sc4j.scr.client.ui.dialog.WebPanelStyleUtils;
+import org.fogofwarlabs.sc4j.scr.data.resource.dialog.ScrControlKinds;
 import org.fogofwarlabs.sc4j.scr.data.resource.dialog.ScrControlType;
 import org.fogofwarlabs.sc4j.scr.data.resource.dialog.ScrDialogControlUtils;
 import org.fogofwarlabs.sc4j.scr.game.player.PlayerTable;
@@ -29,6 +30,7 @@ public final class ConnectionScreen extends GlueScreen {
     private static final int OK = 9;
     private static final int CANCEL = 10;
     private static final int INFORMATION_PANEL = 15;
+
     /**
      * The panel of the selected provider's pane, the protocol panel of LAN; Beacon.Link has no pane.
      */
@@ -36,30 +38,37 @@ public final class ConnectionScreen extends GlueScreen {
     private static final int PROTOCOL_PANEL = 17;
     private static final int PROTOCOL_TITLE = 30;
     private static final int PROTOCOL_UDP = 31;
+
     /**
      * The controls of LAN's pane, which move with the pane panel.
      */
     private static final int @NotNull [] PANE_CONTROLS = {PROTOCOL_PANEL, PROTOCOL_TITLE, PROTOCOL_UDP};
+
     private static final int LOGIN = 21;
     private static final int PLAYER_NAME = 22;
+
     /**
      * The dialog controls the screen hides.
      */
     private static final int @NotNull [] HIDDEN = {18, 19};
+
     /**
-     * Panel identifiers and directions for the connection-screen transitions.
+     * Panel IDs and directions for the connection-screen transitions.
      */
     private static final int @NotNull [] SWISH = {1, 0, 2, 2, 3, 3, 4, 2, 11, 0};
     private static final int SWISH_DELAY_MILLISECONDS = 0;
+
     /**
      * The rows of the online service (Beacon.Link) and of the local network.
      */
     private static final int BEACON_LINK_ROW = 0;
     private static final int LAN_ROW = 1;
+
     /**
      * The pane of a provider without one.
      */
     private static final int NO_PANE = -1;
+
     /**
      * The players a provider supports, as the screen shows it for LAN ({@code conSUPPORTED}).
      */
@@ -78,6 +87,7 @@ public final class ConnectionScreen extends GlueScreen {
     private static final int BOX_BORDER = 1;
     private static final int BOX_PADDING = 4;
     private static final int BOX_CONTENT_HEIGHT = 98;
+
     /**
      * The sides a padding or border applies to: left and right, or top and bottom.
      */
@@ -86,10 +96,12 @@ public final class ConnectionScreen extends GlueScreen {
     private static final @NotNull String VISIBLE_FLAG = "WS_VISIBLE";
     private static final @NotNull String TAB_STOP_FLAG = "WS_TABSTOP";
     private static final @NotNull String BIG_TEXT_FLAG = "RC_BIGTEXT";
+
     /**
      * The name of the only supported LAN protocol.
      */
     private static final @NotNull String UDP_PROTOCOL_NAME = "UDP";
+
     private static final @NotNull String BATTLE_NET_TITLE_KEY = "spi_battlenet_title";
     private static final @NotNull String LAN_TITLE_KEY = "spi_lan_title";
     private static final @NotNull String LAN_REQUIREMENTS_KEY = "conUDP_d";
@@ -99,6 +111,7 @@ public final class ConnectionScreen extends GlueScreen {
      * The provider row whose pane the pane panel holds, or {@link #NO_PANE}.
      */
     private int paneProvider;
+
     /**
      * The height of the heading line: the big glue font's line height, rounded up.
      */
@@ -118,7 +131,8 @@ public final class ConnectionScreen extends GlueScreen {
 
         this.providers    = null;
         this.paneProvider = NO_PANE;
-        this.headingLine  = 0;
+
+        this.headingLine = 0;
 
         this.okButton       = null;
         this.protocolTitle  = null;
@@ -140,20 +154,20 @@ public final class ConnectionScreen extends GlueScreen {
     @Override
     protected @NotNull DialogDefinition loadDialog(@NotNull GlueContext glueContext) throws IOException {
         DialogDefinition dialog = super.loadDialog(glueContext);
-        DialogControl panel = ScrDialogControlUtils.findControl(dialog, PROTOCOL_PANEL);
+        ControlDefinition panel = ScrDialogControlUtils.findControl(dialog, PROTOCOL_PANEL);
 
         if (panel == null) {
             throw Exceptions.newIOException("gluConn has no protocol panel.");
         }
 
-        List<DialogControl> controls = new ArrayList<>(dialog.getControls());
+        List<ControlDefinition> controls = new ArrayList<>(dialog.getControls());
         int left = panel.getX() + PAGE_PADDING;
         int width = panel.getWidth() - SIDE_COUNT * PAGE_PADDING;
         int headingTop = panel.getY() + PROTOCOL_PADDING_TOP;
 
         this.headingLine = (int) Math.ceil(glueContext.getCanvas().getLineHeight(GlueCanvas.BIG_FONT));
 
-        controls.add(ScrDialogControlUtils.createControl(ScrControlType.LTEXT,
+        controls.add(ScrDialogControlUtils.createControl(ScrControlKinds.of(ScrControlType.LTEXT),
                                                          PROTOCOL_TITLE,
                                                          left, headingTop,
                                                          width, this.headingLine,
@@ -163,7 +177,7 @@ public final class ConnectionScreen extends GlueScreen {
 
         int boxTop = headingTop + this.headingLine + BOX_MARGIN;
 
-        controls.add(ScrDialogControlUtils.createControl(ScrControlType.RADIOBUTTON,
+        controls.add(ScrDialogControlUtils.createControl(ScrControlKinds.of(ScrControlType.RADIOBUTTON),
                                                          PROTOCOL_UDP,
                                                          left + BOX_BORDER + BOX_PADDING, boxTop + BOX_BORDER + BOX_PADDING,
                                                          width - SIDE_COUNT * BOX_BORDER - SIDE_COUNT * BOX_PADDING, this.headingLine,
@@ -177,7 +191,8 @@ public final class ConnectionScreen extends GlueScreen {
     /**
      * Called after the dialog is loaded: hide, disable or fill controls here.
      * <p>
-     * Fills the provider list, selects LAN and prepares the protocol controls and the panel transitions.
+     * Fills the provider list, selects Beacon.Link if it was selected last and LAN otherwise, and prepares the protocol controls and the panel
+     * transitions.
      *
      * @param glueContext the shared services
      */
@@ -261,7 +276,8 @@ public final class ConnectionScreen extends GlueScreen {
     }
 
     private void updateOkButton() {
-        requireBound(this.okButton).setEnabled(this.isLanSelected() || this.isBeaconLinkSelected() && this.getContext().getBeaconLink().isAvailable());
+        requireBound(this.okButton).setEnabled(this.isLanSelected() ||
+                                               this.isBeaconLinkSelected() && this.getContext().getBeaconLink().isAvailable());
     }
 
     /**
@@ -355,10 +371,11 @@ public final class ConnectionScreen extends GlueScreen {
      * @param control the control
      * @param left    its left edge in interface pixels
      * @param top     its top edge in interface pixels
-     * @throws IOException if an image cannot be read
+     * @throws IOException           if an image cannot be read
+     * @throws IllegalStateException if the screen is not open
      */
     @Override
-    protected void drawControl(@NotNull GlueCanvas canvas, @NotNull DialogControl control, float left, float top) throws IOException {
+    protected void drawControl(@NotNull GlueCanvas canvas, @NotNull ControlDefinition control, float left, float top) throws IOException {
         switch (control.getId()) {
             case INFORMATION_PANEL -> {
                 GlueContext glueContext = this.getContext();

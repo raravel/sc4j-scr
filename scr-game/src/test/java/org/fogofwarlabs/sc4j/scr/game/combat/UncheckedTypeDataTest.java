@@ -5,6 +5,7 @@ import org.fogofwarlabs.sc4j.scr.content.ScrUnitIds;
 import org.fogofwarlabs.sc4j.scr.content.ScrWeaponIds;
 import org.fogofwarlabs.sc4j.scr.core.test.ExternalInput;
 import org.fogofwarlabs.sc4j.scr.core.test.RequiresInstallation;
+import org.fogofwarlabs.sc4j.scr.core.test.TestWorkUtils;
 import org.fogofwarlabs.sc4j.scr.data.format.dat.DatTable;
 import org.fogofwarlabs.sc4j.scr.data.format.dat.FlingyDat;
 import org.fogofwarlabs.sc4j.scr.data.format.dat.SpritesDat;
@@ -29,9 +30,8 @@ import org.junit.jupiter.api.Test;
 import java.io.IOException;
 
 /**
- * Checks the routines that use a unit's weapon or turret type unchecked: the {@code attackwith} script command of a unit without that weapon,
- * the attack-angle test of a Lurker, the morph of a unit with a turret into a type without one, the movement of a turret whose type lost the
- * subunit flag and the turret orders of a unit without a main unit.
+ * Checks the routines that read a unit's weapon or turret type unchecked: script attacks, the Lurker attack angle, morphs, turret movement and
+ * turret orders.
  */
 @RequiresInstallation
 final class UncheckedTypeDataTest {
@@ -41,6 +41,7 @@ final class UncheckedTypeDataTest {
      * The vertical distance of the target below the attacking unit.
      */
     private static final int TARGET_DISTANCE = 64;
+
     /**
      * The {@code attackwith} operand of the air weapon.
      */
@@ -57,8 +58,9 @@ final class UncheckedTypeDataTest {
      * A heading away from the target below the unit.
      */
     private static final int NORTH_HEADING = 0;
+
     /**
-     * The flingy and the sprite that a map points the Edmund Duke turret at, so that it draws {@link #IMAGE_WITHOUT_SPECIAL_OVERLAY}.
+     * The flingy and the sprite given to the Edmund Duke turret type; the sprite draws {@link #IMAGE_WITHOUT_SPECIAL_OVERLAY}.
      */
     private static final int TURRET_FLINGY = 17;
     private static final int TURRET_SPRITE = 218;
@@ -72,7 +74,7 @@ final class UncheckedTypeDataTest {
 
     @BeforeAll
     static void startGame() throws IOException {
-        gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath());
+        gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute());
         runtime  = RunningGameScenario.start(gameData);
     }
 

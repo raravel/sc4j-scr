@@ -43,15 +43,14 @@ public final class HdConsoleLayout {
      * @return the created {@link ConsoleLayout} instance
      */
     public static @NotNull ConsoleLayout createLayout(@NotNull ConsoleLayout sdLayout, float interfaceWidth, @NotNull Variant variant) {
-        // Dialogs move by whole pixels: every dialog moves by the centered-dialog offset, half the extra width; the wide
-        // variant moves the right-side dialogs by that offset again and the minimap back by it.
+        // Every dialog moves by the whole-pixel centered-dialog offset, half the extra width; the wide variant moves the
+        // right-side dialogs by that offset again and the minimap back by it.
         float extra = interfaceWidth - ConsoleLayout.INTERFACE_WIDTH;
         float half = InterfaceTransform.getCenteredDialogLeft(interfaceWidth);
         float right = variant == Variant.WIDE ? 2 * half : half;
         float left = variant == Variant.WIDE ? 0 : half;
 
-        // The resource dialog is anchored to the right edge: it moves by the full extra width, not by twice the truncated
-        // centered offset, and no split move applies to it, so its right edge is the screen edge in both variants.
+        // The resource dialog moves by the full extra width in both variants and keeps its right edge at the screen edge.
         return sdLayout.createMovedLayout(interfaceWidth, ConsoleLayout.CONSOLE_TOP, right, 0, half, 0, (int) extra, 0, right, 0, left, 0, right, 0);
     }
 
@@ -87,8 +86,8 @@ public final class HdConsoleLayout {
         return new float[]{
                 leftX, bottom - left[1] / HD2_SCALE,
                 centerX, bottom - center[1] / HD2_SCALE,
-                rightX, bottom - right[1] / HD2_SCALE,
-                };
+                rightX, bottom - right[1] / HD2_SCALE
+        };
     }
 
     private HdConsoleLayout() {

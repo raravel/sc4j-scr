@@ -2,7 +2,6 @@ package org.fogofwarlabs.sc4j.scr.game.trigger.eud;
 
 import org.fogofwarlabs.sc4j.scr.content.ScrTechIds;
 import org.fogofwarlabs.sc4j.scr.content.ScrUpgradeIds;
-import org.fogofwarlabs.sc4j.scr.core.LcgRandom;
 import org.fogofwarlabs.sc4j.scr.game.player.PlayerTable;
 import org.fogofwarlabs.sc4j.scr.game.player.PlayerTechnology;
 import org.fogofwarlabs.sc4j.scr.game.player.PlayerUpgrades;
@@ -18,31 +17,20 @@ import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 
 /**
- * Checks context writes used by lobby colors, frames, expansion, start locations and the local relation table.
+ * Checks context writes used by lobby colours, frames, expansion, start locations and the local relation table.
  */
 final class EudGameContextWritesTest {
     private static final int TAIL = 0x58F44C;
     private static final int LOBBY_COLORS = 0x58F47A;
+
     /**
      * The game context offset of the local relation table.
      */
     private static final int LOCAL_RELATIONS = 0x2C7A;
     /**
-     * A player whose relation an EUD write changes.
-     */
-    private static final int WRITTEN_PLAYER = 3;
-    /**
      * The game context offset of the frame counter DWORD.
      */
     private static final int FRAME_COUNTER = 0x14C;
-    /**
-     * The frame the frame counter test starts at.
-     */
-    private static final int INITIAL_FRAME = 100;
-    /**
-     * The frame the frame counter test writes.
-     */
-    private static final int WRITTEN_FRAME = 5000;
     /**
      * The game context offset of the pause counts.
      */
@@ -55,24 +43,38 @@ final class EudGameContextWritesTest {
      * The game context offset of the expansion BYTE.
      */
     private static final int EXPANSION = 0x10350;
-    private static final int MAP_DIMENSION = 8;
+
     /**
-     * The player that a replay colors as allied: the neutral player.
+     * A player whose relation an EUD write changes.
+     */
+    private static final int WRITTEN_PLAYER = 3;
+    /**
+     * The frame the frame counter test starts at.
+     */
+    private static final int INITIAL_FRAME = 100;
+    /**
+     * The frame the frame counter test writes.
+     */
+    private static final int WRITTEN_FRAME = 5000;
+    private static final int MAP_DIMENSION = 8;
+    private static final int BYTE_MASK = 0xFF;
+
+    /**
+     * The player that a replay colours as allied: the neutral player.
      */
     private static final int NEUTRAL_PLAYER = 11;
     /**
-     * The selection circle color of an own unit.
+     * The selection circle colour of an own unit.
      */
     private static final int OWN_COLOR = 0;
     /**
-     * The selection circle color of an allied unit.
+     * The selection circle colour of an allied unit.
      */
     private static final int ALLIED_COLOR = 1;
     /**
-     * The selection circle color of an enemy unit.
+     * The selection circle colour of an enemy unit.
      */
     private static final int ENEMY_COLOR = 2;
-    private static final int BYTE_MASK = 0xFF;
 
     /**
      * Creates a {@link Game} instance without game data on an empty map.
@@ -82,7 +84,7 @@ final class EudGameContextWritesTest {
     private static @NotNull Game createWorld() {
         GameMap map = new GameMap(MAP_DIMENSION, MAP_DIMENSION, 0, new int[MAP_DIMENSION * MAP_DIMENSION], new int[MAP_DIMENSION * MAP_DIMENSION]);
 
-        return Game.create(null, map, new LcgRandom(1));
+        return Game.create(null, map, 1);
     }
 
     /**
@@ -242,7 +244,6 @@ final class EudGameContextWritesTest {
         fields.writeByte(PAUSES + 2, 9);
 
         Assertions.assertEquals(9, world.getGameContext().getContextPauses()[2], "The pause test reads what EUD writes.");
-
         Assertions.assertEquals(103 | 203 << 16, readDword(fields, START_LOCATIONS + 3 * Integer.BYTES));
 
         writeDword(fields, START_LOCATIONS + 3 * Integer.BYTES, 640 | 480 << 16);

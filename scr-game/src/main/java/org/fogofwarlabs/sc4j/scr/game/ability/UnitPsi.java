@@ -1,6 +1,9 @@
 package org.fogofwarlabs.sc4j.scr.game.ability;
 
 import org.fogofwarlabs.sc4j.base.exception.Exceptions;
+import org.fogofwarlabs.sc4j.engine.state.snapshot.SnapshotContributor;
+import org.fogofwarlabs.sc4j.engine.state.snapshot.StateSnapshotReader;
+import org.fogofwarlabs.sc4j.engine.state.snapshot.StateSnapshotWriter;
 import org.fogofwarlabs.sc4j.scr.content.ScrOrderIds;
 import org.fogofwarlabs.sc4j.scr.content.ScrUnitIds;
 import org.fogofwarlabs.sc4j.scr.data.format.image.GrpFile;
@@ -12,6 +15,7 @@ import org.fogofwarlabs.sc4j.scr.game.player.PlayerTypes;
 import org.fogofwarlabs.sc4j.scr.game.sprite.Sprite;
 import org.fogofwarlabs.sc4j.scr.game.sprite.SpriteImage;
 import org.fogofwarlabs.sc4j.scr.game.state.Game;
+import org.fogofwarlabs.sc4j.scr.game.state.ScrSnapshotUtils;
 import org.fogofwarlabs.sc4j.scr.game.unit.Unit;
 import org.fogofwarlabs.sc4j.scr.game.unit.UnitPool;
 import org.fogofwarlabs.sc4j.scr.game.unit.UnitStatusFlags;
@@ -22,12 +26,15 @@ import org.jetbrains.annotations.Nullable;
 import java.io.IOException;
 
 /**
- * Retains pylon membership and the power mask sampled from the original psi-field graphics.
+ * Keeps the psi provider list of the Pylons and the power mask sampled from the installed psi field graphics.
  * <p>
  * The mask holds a cell per tile of the psi field: the graphics frame gives a quadrant, mirrored into the other quadrants, and each cell is sampled
  * at its tile center.
+ * <p>
+ * The state snapshot ({@link #writeSnapshot}) holds the first provider and whether the mask was sampled. The provider links and the psi field
+ * sprites of the Pylons are unit pool columns, and the mask comes from the installed graphics.
  */
-public final class UnitPsi {
+public final class UnitPsi implements SnapshotContributor {
     /**
      * {@code 1/2} tile: the rounding of the quadrant size and the sample point inside a tile.
      */
@@ -76,12 +83,12 @@ public final class UnitPsi {
     }
 
     /**
-     * Tests whether a retained pylon of the owner powers a building center.
+     * Tests whether a Pylon of the owner in the provider list powers a building center.
      *
      * @param owner     the player requiring power
      * @param positionX the building center horizontal coordinate
      * @param positionY the building center vertical coordinate
-     * @return {@code true} if a retained same-owner pylon covers the point, {@code false} otherwise
+     * @return {@code true} if a Pylon of the owner in the provider list covers the point, {@code false} otherwise
      * @throws IllegalStateException if the provider has no sprite
      */
     public boolean isPowered(int owner, int positionX, int positionY) {
@@ -111,11 +118,12 @@ public final class UnitPsi {
 
 
     /**
-     * Initializes the provider once, then completes its initialization order.
+     * Adds a Pylon to the provider list unless it is already in it, then issues its {@code units.dat} Return to Idle order and completes its
+     * order.
      *
-     * @param unit             the completed pylon
+     * @param unit             the completed Pylon
      * @param instructionLimit the image and order instruction budget
-     * @throws IllegalStateException if the unit is not a Pylon
+     * @throws IllegalStateException if the unit is not a Pylon, has no sprite or the psi field graphics cannot be read
      * @throws NullPointerException  if the world was built without game data
      */
     public void initializeProvider(@NotNull Unit unit, int instructionLimit) {
@@ -137,7 +145,7 @@ public final class UnitPsi {
      *
      * @param unit             the Pylon
      * @param instructionLimit the image instruction budget
-     * @throws IllegalStateException if the unit has no sprite
+     * @throws IllegalStateException if the unit has no sprite or the psi field graphics cannot be read
      */
     private void addProvider(@NotNull Unit unit, int instructionLimit) {
         if (unit == this.firstProvider || unit.getPreviousPsiProvider() != null || unit.getNextPsiProvider() != null) {
@@ -145,7 +153,11 @@ public final class UnitPsi {
         }
 
         if (this.coverage == null) {
-            this.initializeCoverage();
+            try {
+                this.initializeCoverage();
+            } catch (IOException exception) {
+                throw Exceptions.newIllegalStateException(exception, "Failed to initialize the psionic coverage mask.");
+            }
         }
 
         unit.setNextPsiProvider(this.firstProvider);
@@ -177,37 +189,33 @@ public final class UnitPsi {
     /**
      * Samples the coverage mask from the first frame of the psi field graphics.
      *
-     * @throws IllegalStateException if the psi field graphics cannot be read
-     * @throws NullPointerException  if the world was built without game data
+     * @throws IOException          if the psi field graphics cannot be read
+     * @throws NullPointerException if the world was built without game data
      */
-    private void initializeCoverage() {
-        try {
-            GrpFile graphics = this.game.requireGameData().getGrpFile(ImageIds.PSI_FIELD1_RIGHT_UPPER);
-            int columns = (graphics.getFrameWidth(0) + (HALF_TILE_SIZE - 1)) / TerrainTileset.TILE_SIZE;
-            int rows = (graphics.getFrameHeight(0) + (HALF_TILE_SIZE - 1)) / TerrainTileset.TILE_SIZE;
-            boolean[] mask = new boolean[columns * rows * MASK_QUADRANTS];
+    private void initializeCoverage() throws IOException {
+        GrpFile graphics = this.game.requireGameData().getGrpFile(ImageIds.PSI_FIELD1_RIGHT_UPPER);
+        int columns = (graphics.getFrameWidth(0) + (HALF_TILE_SIZE - 1)) / TerrainTileset.TILE_SIZE;
+        int rows = (graphics.getFrameHeight(0) + (HALF_TILE_SIZE - 1)) / TerrainTileset.TILE_SIZE;
+        boolean[] mask = new boolean[columns * rows * MASK_QUADRANTS];
 
-            for (int row = 0; row < rows; row++) {
-                for (int column = 0; column < columns; column++) {
-                    boolean covered = graphics.isFramePointCovered(0,
-                                                                   column * TerrainTileset.TILE_SIZE + HALF_TILE_SIZE,
-                                                                   row * TerrainTileset.TILE_SIZE + HALF_TILE_SIZE);
-                    int upperMiddle = (row * MASK_ROW_HALVES + 1) * columns;
-                    int lowerMiddle = (rows * MASK_QUADRANTS - row * MASK_ROW_HALVES - 1) * columns;
+        for (int row = 0; row < rows; row++) {
+            for (int column = 0; column < columns; column++) {
+                boolean covered = graphics.isFramePointCovered(0,
+                                                               column * TerrainTileset.TILE_SIZE + HALF_TILE_SIZE,
+                                                               row * TerrainTileset.TILE_SIZE + HALF_TILE_SIZE);
+                int upperMiddle = (row * MASK_ROW_HALVES + 1) * columns;
+                int lowerMiddle = (rows * MASK_QUADRANTS - row * MASK_ROW_HALVES - 1) * columns;
 
-                    mask[upperMiddle + column]     = covered;
-                    mask[upperMiddle - column - 1] = covered;
-                    mask[lowerMiddle + column]     = covered;
-                    mask[lowerMiddle - column - 1] = covered;
-                }
+                mask[upperMiddle + column]     = covered;
+                mask[upperMiddle - column - 1] = covered;
+                mask[lowerMiddle + column]     = covered;
+                mask[lowerMiddle - column - 1] = covered;
             }
-
-            this.horizontalRadius = columns * TerrainTileset.TILE_SIZE;
-            this.verticalRadius   = rows * TerrainTileset.TILE_SIZE;
-            this.coverage         = mask;
-        } catch (IOException exception) {
-            throw Exceptions.newIllegalStateException(exception, "Failed to initialize the psionic coverage mask.");
         }
+
+        this.horizontalRadius = columns * TerrainTileset.TILE_SIZE;
+        this.verticalRadius   = rows * TerrainTileset.TILE_SIZE;
+        this.coverage         = mask;
     }
 
     /**
@@ -277,9 +285,9 @@ public final class UnitPsi {
     }
 
     /**
-     * Removes power membership and its separate pooled field sprite during pylon destruction.
+     * Takes a dying Pylon out of the provider list, requests the building power refresh and deletes its psi field sprite.
      *
-     * @param unit the destroyed pylon
+     * @param unit the dying Pylon
      */
     public void removeProvider(@NotNull Unit unit) {
         Unit previous = unit.getPreviousPsiProvider();
@@ -329,5 +337,51 @@ public final class UnitPsi {
         }
 
         unit.setPsiFieldSprite(null);
+    }
+
+
+    /**
+     * Writes this part of the simulation state.
+     * <p>
+     * Writes the first provider ({@link ScrSnapshotUtils#writeUnit}) and whether the coverage mask was sampled.
+     *
+     * @param writer the writer of the snapshot
+     */
+    @Override
+    public void writeSnapshot(@NotNull StateSnapshotWriter writer) {
+        ScrSnapshotUtils.writeUnit(writer, this.firstProvider);
+        writer.writePresence(this.coverage);
+    }
+
+    /**
+     * Reads this part of the simulation state back, replacing the current values.
+     * <p>
+     * A sampled coverage mask is sampled again from the installed graphics if this game has none yet; a mask the snapshot does not hold is dropped.
+     *
+     * @param reader the reader of the snapshot
+     * @throws IOException if the snapshot ends early or its values do not fit this part
+     */
+    @Override
+    public void readSnapshot(@NotNull StateSnapshotReader reader) throws IOException {
+        Unit provider = ScrSnapshotUtils.readUnit(reader, this.game.getUnitSystem().getUnitPool());
+        boolean sampled = reader.readBoolean();
+
+        if (provider != null && !sampled) {
+            throw Exceptions.newIOException("The state snapshot holds a psi provider without a coverage mask.");
+        }
+
+        if (sampled && this.game.getGameData() == null) {
+            throw Exceptions.newIOException("The state snapshot holds a psi coverage mask, which a game without game data cannot sample.");
+        }
+
+        this.firstProvider = provider;
+
+        if (!sampled) {
+            this.coverage         = null;
+            this.horizontalRadius = 0;
+            this.verticalRadius   = 0;
+        } else if (this.coverage == null) {
+            this.initializeCoverage();
+        }
     }
 }

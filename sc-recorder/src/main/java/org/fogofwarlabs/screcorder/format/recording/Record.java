@@ -19,7 +19,7 @@ public final class Record {
     }
 
     /**
-     * @return the selected definitions in ascending sample identifier order
+     * @return the selected definitions in ascending sample ID order
      */
     public @NotNull List<SampleDefinition<?>> getDefinitions() {
         return this.definitions;

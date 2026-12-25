@@ -2,18 +2,21 @@ package org.fogofwarlabs.sc4j.scr.client.glue.lobby;
 
 import org.fogofwarlabs.sc4j.base.exception.Exceptions;
 import org.fogofwarlabs.sc4j.base.text.LogSelectionModel;
-import org.fogofwarlabs.sc4j.base.text.TextBoundaryUtils;
-import org.fogofwarlabs.sc4j.engine.client.dialog.TextClipboard;
-import org.fogofwarlabs.sc4j.engine.net.beaconlink.community.chat.ChannelChat;
-import org.fogofwarlabs.sc4j.engine.net.beaconlink.community.chat.ChatEntry;
-import org.fogofwarlabs.sc4j.engine.net.beaconlink.community.chat.ChatEntryKind;
-import org.fogofwarlabs.sc4j.engine.resource.dialog.DialogControl;
+import org.fogofwarlabs.sc4j.beaconlink.api.LinkAccount;
+import org.fogofwarlabs.sc4j.beaconlink.api.LinkPlayer;
+import org.fogofwarlabs.sc4j.beaconlink.chat.ChannelChat;
+import org.fogofwarlabs.sc4j.beaconlink.chat.ChatEntry;
+import org.fogofwarlabs.sc4j.beaconlink.chat.ChatEntryKind;
+import org.fogofwarlabs.sc4j.engine.client.ui.definition.ControlDefinition;
+import org.fogofwarlabs.sc4j.engine.client.ui.model.TextClipboard;
+import org.fogofwarlabs.sc4j.scr.client.extension.ScrTextPresenter;
 import org.fogofwarlabs.sc4j.scr.client.glue.GlueCanvas;
+import org.fogofwarlabs.sc4j.scr.client.glue.GlueContext;
 import org.fogofwarlabs.sc4j.scr.client.glue.GlueScreen;
-import org.fogofwarlabs.sc4j.scr.client.ui.dialog.ControlPainterUtils;
-import org.fogofwarlabs.sc4j.scr.client.ui.dialog.EditControl;
-import org.fogofwarlabs.sc4j.scr.client.ui.dialog.WebPanelStyleUtils;
-import org.fogofwarlabs.sc4j.scr.client.ui.dialog.WebScrollBar;
+import org.fogofwarlabs.sc4j.scr.client.glue.GlueTooltip;
+import org.fogofwarlabs.sc4j.scr.client.ui.dialog.*;
+import org.fogofwarlabs.sc4j.scr.client.ui.text.ShownChatText;
+import org.fogofwarlabs.sc4j.scr.data.resource.dialog.ScrControlKinds;
 import org.fogofwarlabs.sc4j.scr.data.resource.dialog.ScrControlType;
 import org.fogofwarlabs.sc4j.scr.data.resource.dialog.ScrDialogControlUtils;
 import org.fogofwarlabs.sc4j.scr.render.ui.TrueTypeText;
@@ -34,6 +37,11 @@ import java.util.function.Consumer;
  * The log is read-only but selectable ({@link LogSelectionModel}): a press and drag on its text selects across messages, Shift with a press
  * extends the selection, a double press selects a word, a press elsewhere ends it, and a copy ({@link #copy}) takes the selected text, one
  * message (sender and text) per line. The pointer maps to the rows as they were last drawn.
+ * <p>
+ * The lines and emotes other players say in a channel, the whispers they send and the room chat of other players show their text until the
+ * text presenter's shown text for it comes ({@link ScrTextPresenter#presentChat}, {@link ShownChatText}), then that text in its place,
+ * without a mark; the selection and the copy take the text as it shows, and the screen's tooltip shows the original text while the pointer
+ * rests on the line. The logs of one channel chat share the shown text of each entry ({@link ChannelChatTexts}).
  */
 final class LobbyChatLog {
     /**
@@ -41,16 +49,20 @@ final class LobbyChatLog {
      */
     private static final float TEXT_SIZE = 8;
     static final int TEXT = WebPanelStyleUtils.getFontSlot(TrueTypeText.WEB_ARIAL_FAMILY, TEXT_SIZE, WebPanelStyleUtils.NORMAL_LINE_HEIGHT);
+
     /**
      * {@code .message_prepend} and {@code .joinLeave}; {@code .message} and the input.
      */
     static final int NAME_COLOR = 0x4CC428FF;
     static final int MESSAGE_COLOR = 0x89F85CFF;
+    /**
+     * The look of the chat input: the web-panel look in {@link #MESSAGE_COLOR}.
+     */
+    static final @NotNull EditTextStyle INPUT_STYLE = EditTextStyle.createWebPanel(MESSAGE_COLOR);
 
     /**
-     * The chat page ({@code .chatPanel}): the log ({@code .textAreaContainer.chatArea}) {@code 3} below the top and {@code 30} above the input form,
-     * without padding (the later {@code .chatArea{padding:0}} overrides the paddings of {@code .textAreaContainer}); the form
-     * ({@code margin-bottom: 4px}) holds the one-line input at the page's left.
+     * The chat page ({@code .chatPanel}): the log ({@code .textAreaContainer.chatArea}) {@code 3} below the top and {@code 30} above the input
+     * form, without padding ({@code .chatArea{padding:0}}); the form ({@code margin-bottom: 4px}) holds the one-line input at the page's left.
      */
     private static final float TOP = 3;
     private static final float LOG_BOTTOM = 30;
@@ -60,6 +72,7 @@ final class LobbyChatLog {
      */
     private static final float PARAGRAPH_GAP = 2;
     private static final int TEXT_WIDTH_PADDING = 1;
+
     /**
      * The text whose line box gives the height of an input line.
      */
@@ -79,8 +92,8 @@ final class LobbyChatLog {
     private static final @NotNull String NO_SCROLL_BAR_MESSAGE = "The chat log has no scroll bar yet.";
 
     /**
-     * A chat page whose input is the screens' framed text field: where its log starts inside the page and how far the field stands above the page's
-     * bottom.
+     * A chat page whose input is the screens' framed text field: where its log starts inside the page and how far the field stands above the
+     * page's bottom.
      */
     enum Page {
         /**
@@ -151,26 +164,35 @@ final class LobbyChatLog {
     }
 
     /**
-     * One paragraph of the log: the sender's prefix (empty for a line without a sender), the text and their colors.
+     * One paragraph of the log: the sender's prefix (empty for a line without a sender), the shown text and their colours.
      */
     private static final class Line {
         private final @NotNull String prefix;
-        private final @NotNull String text;
+        private final @NotNull ShownChatText text;
+
         private final int prefixColor;
         private final int textColor;
 
-        private Line(@NotNull String prefix, @NotNull String text, int prefixColor, int textColor) {
-            this.prefix      = prefix;
-            this.text        = text;
+        private Line(@NotNull String prefix, @NotNull ShownChatText text, int prefixColor, int textColor) {
+            this.prefix = prefix;
+            this.text   = text;
+
             this.prefixColor = prefixColor;
             this.textColor   = textColor;
         }
 
         /**
-         * @return the line as copied: the prefix and the text
+         * @return the text as it shows
+         */
+        private @NotNull String getText() {
+            return this.text.getText();
+        }
+
+        /**
+         * @return the line as copied: the prefix and the text as it shows
          */
         private @NotNull String getCopiedText() {
-            return this.prefix + this.text;
+            return this.prefix + this.getText();
         }
     }
 
@@ -188,24 +210,27 @@ final class LobbyChatLog {
     }
 
     /**
-     * A row of the log as last drawn: a part of one line's copied text ({@link Line#getCopiedText}) and where it stands.
+     * A piece of the log as last drawn: a part of one line's copied text ({@link Line#getCopiedText}) drawn as one line, and where it stands. The
+     * first row of a line with a prefix has two pieces at the same top, the prefix and the text after it.
      */
-    private static final class Row {
+    private static final class Piece {
         private final int line;
         /**
-         * The UTF-16 index of the row's first character in the line's copied text.
+         * The UTF-16 index of the piece's first character in the line's copied text.
          */
         private final int start;
         private final @NotNull String text;
+
         private final float left;
         private final float top;
 
-        private Row(int line, int start, @NotNull String text, float left, float top) {
+        private Piece(int line, int start, @NotNull String text, float left, float top) {
             this.line  = line;
             this.start = start;
             this.text  = text;
-            this.left  = left;
-            this.top   = top;
+
+            this.left = left;
+            this.top  = top;
         }
     }
 
@@ -250,12 +275,12 @@ final class LobbyChatLog {
      * @param canvas the glue canvas
      * @param page   the chat page
      * @param id     the input's control id, one the page's dialog does not use
-     * @return the created {@link DialogControl} instance
+     * @return the created {@link ControlDefinition} instance
      */
-    static @NotNull DialogControl createInputDefinition(@NotNull GlueCanvas canvas, @NotNull DialogControl page, int id) {
+    static @NotNull ControlDefinition createInputDefinition(@NotNull GlueCanvas canvas, @NotNull ControlDefinition page, int id) {
         int inputHeight = Math.round(canvas.getLineHeight(TEXT, LINE_SAMPLE));
 
-        return ScrDialogControlUtils.createControl(ScrControlType.EDITTEXT,
+        return ScrDialogControlUtils.createControl(ScrControlKinds.of(ScrControlType.EDITTEXT),
                                                    id,
                                                    page.getX(), page.getY() + page.getHeight() - FORM_BOTTOM - inputHeight,
                                                    page.getWidth(), inputHeight,
@@ -271,10 +296,10 @@ final class LobbyChatLog {
      * @param kind the kind of the chat page
      * @param page the chat page
      * @param id   the input's control id, one the page's dialog does not use
-     * @return the created {@link DialogControl} instance
+     * @return the created {@link ControlDefinition} instance
      */
-    static @NotNull DialogControl createFieldInputDefinition(@NotNull Page kind, @NotNull DialogControl page, int id) {
-        return ScrDialogControlUtils.createControl(ScrControlType.EDITTEXT,
+    static @NotNull ControlDefinition createFieldInputDefinition(@NotNull Page kind, @NotNull ControlDefinition page, int id) {
+        return ScrDialogControlUtils.createControl(ScrControlKinds.of(ScrControlType.EDITTEXT),
                                                    id,
                                                    page.getX(), page.getY() + page.getHeight() - kind.fieldBottom - FIELD_HEIGHT,
                                                    page.getWidth(), FIELD_HEIGHT,
@@ -306,10 +331,10 @@ final class LobbyChatLog {
     }
 
     /**
-     * Returns the color of a Beacon.Link chat page's input prefix: the whispers' color while the input whispers, the senders' color otherwise.
+     * Returns the colour of a Beacon.Link chat page's input prefix: the whispers' colour while the input whispers, the senders' colour otherwise.
      *
      * @param chat the chat, or {@code null} before it opens
-     * @return the packed {@code 0xRRGGBBAA} color
+     * @return the packed {@code 0xRRGGBBAA} colour
      */
     static int getInputPrefixColor(@Nullable ChannelChat chat) {
         boolean whispering = chat != null && chat.getWhisperTarget() != null;
@@ -415,9 +440,22 @@ final class LobbyChatLog {
      */
     private static float getParagraphHeight(@NotNull GlueCanvas canvas, @NotNull Line line, float width) {
         float prefixWidth = line.prefix.isEmpty() ? 0 : canvas.measure(TEXT, line.prefix);
-        int count = wrapAfter(canvas, line.text, width - prefixWidth, width).size();
+        String text = line.getText();
+        int count = wrapAfter(canvas, text, width - prefixWidth, width).size();
 
-        return count * canvas.getLineHeight(TEXT, line.prefix + line.text);
+        return count * canvas.getLineHeight(TEXT, line.prefix + text);
+    }
+
+    /**
+     * Finds the index of a piece's text under an interface x ({@link ControlPainterUtils#findIndexAt}), measured as the piece is drawn.
+     *
+     * @param canvas the glue canvas
+     * @param piece  the piece
+     * @param x      the interface x
+     * @return the UTF-16 index of the piece's text
+     */
+    private static int findIndexAt(@NotNull GlueCanvas canvas, @NotNull Piece piece, float x) {
+        return ControlPainterUtils.findIndexAt(piece.text, x - piece.left, canvas.getLineMeasure(TEXT));
     }
 
     private final int history;
@@ -425,6 +463,7 @@ final class LobbyChatLog {
 
     private final @NotNull List<Line> lines;
     private @Nullable WebScrollBar scroll;
+
     /**
      * The log the chat hands its entries to while this log listens ({@link #listen}), or {@code null}.
      */
@@ -432,13 +471,17 @@ final class LobbyChatLog {
 
     private final @NotNull LogSelectionModel selection;
     /**
-     * The rows of the last draw that show in the log, top first.
+     * The pieces of the last draw that show in the log, top first.
      */
-    private final @NotNull List<Row> rows;
+    private final @NotNull List<Piece> pieces;
     /**
      * The log's text area at the last draw, or {@code null} before the first draw.
      */
     private @Nullable Bounds textArea;
+    /**
+     * Whether the left button is held on the log ({@link #press} took it and {@link #release} has not come yet).
+     */
+    private boolean pressed;
 
     /**
      * Creates a {@link LobbyChatLog} instance without lines and without a scroll bar, for a page whose log has no padding over a one-line
@@ -460,13 +503,15 @@ final class LobbyChatLog {
         this.history = history;
         this.page    = page;
 
-        this.lines    = new ArrayList<>();
-        this.scroll   = null;
+        this.lines  = new ArrayList<>();
+        this.scroll = null;
+
         this.listener = null;
 
         this.selection = new LogSelectionModel();
-        this.rows      = new ArrayList<>();
+        this.pieces    = new ArrayList<>();
         this.textArea  = null;
+        this.pressed   = false;
     }
 
     /**
@@ -487,25 +532,39 @@ final class LobbyChatLog {
 
 
     /**
-     * Adds a line in the page's sender and message colors.
+     * Adds a line in the page's sender and message colours.
      *
      * @param prefix the sender's prefix, empty for a line without a sender
      * @param text   the text
      */
     void add(@NotNull String prefix, @NotNull String text) {
+        this.add(prefix, ShownChatText.of(text));
+    }
+
+    /**
+     * Adds a line in the page's sender and message colours whose text shows as its shown text does.
+     *
+     * @param prefix the sender's prefix, empty for a line without a sender
+     * @param text   the shown text
+     */
+    void add(@NotNull String prefix, @NotNull ShownChatText text) {
         this.add(prefix, text, NAME_COLOR, MESSAGE_COLOR);
     }
 
     /**
-     * Adds a line; the oldest line goes once the log is full.
+     * Adds a line whose text shows as its shown text does; the oldest line goes once the log is full.
      *
      * @param prefix      the sender's prefix, empty for a line without a sender
-     * @param text        the text
-     * @param prefixColor the packed {@code 0xRRGGBBAA} color of the prefix
-     * @param textColor   the packed {@code 0xRRGGBBAA} color of the text
+     * @param text        the shown text
+     * @param prefixColor the packed {@code 0xRRGGBBAA} colour of the prefix
+     * @param textColor   the packed {@code 0xRRGGBBAA} colour of the text
      */
-    void add(@NotNull String prefix, @NotNull String text, int prefixColor, int textColor) {
-        this.lines.add(new Line(prefix, text, prefixColor, textColor));
+    void add(@NotNull String prefix, @NotNull ShownChatText text, int prefixColor, int textColor) {
+        this.add(new Line(prefix, text, prefixColor, textColor));
+    }
+
+    private void add(@NotNull Line line) {
+        this.lines.add(line);
 
         while (this.lines.size() > this.history) {
             this.lines.removeFirst();
@@ -521,13 +580,29 @@ final class LobbyChatLog {
     }
 
     /**
-     * Adds this log to the chat's logs: the chat's recent entries and then each new entry are added in their kind's colors.
+     * Adds this log to the chat's logs with the shown texts of the chat and the account's player of the glue context
+     * ({@link #listen(ChannelChat, ChannelChatTexts, LinkPlayer)}).
      *
-     * @param chat the chat
+     * @param chat    the chat
+     * @param context the glue context
      */
-    void listen(@NotNull ChannelChat chat) {
+    void listen(@NotNull ChannelChat chat, @NotNull GlueContext context) {
+        LinkAccount account = context.getBeaconLink().getAccount();
+
+        this.listen(chat, context.getChannelChatTexts(), account == null ? null : account.getPlayer());
+    }
+
+    /**
+     * Adds this log to the chat's logs: the chat's recent entries and then each new entry are added in their kind's colours, each with its
+     * shown text ({@link ChannelChatTexts#find}), which every log of the chat shares.
+     *
+     * @param chat  the chat
+     * @param texts the shown texts of the chat's entries
+     * @param self  the run's player, or {@code null} for a run without one
+     */
+    void listen(@NotNull ChannelChat chat, @NotNull ChannelChatTexts texts, @Nullable LinkPlayer self) {
         Consumer<ChatEntry> log = entry -> this.add(entry.getPrefix(),
-                                                    entry.getText(),
+                                                    texts.find(entry, self),
                                                     ChannelChatScreen.getEntryColor(entry.getKind(), true),
                                                     ChannelChatScreen.getEntryColor(entry.getKind(), false));
 
@@ -551,17 +626,22 @@ final class LobbyChatLog {
 
     /**
      * Draws wrapped sender/message paragraphs with a shared baseline, clip rectangle, the selection and the scroll bar in the log of a chat
-     * page, and keeps the drawn rows for the pointer ({@link #press}, {@link #drag}).
+     * page, and keeps the drawn pieces for the pointer ({@link #press}, {@link #drag}).
+     * <p>
+     * While the pointer rests on a line that shows a presented text ({@link ShownChatText#isPresented}) and the left button is not held on
+     * the log, the screen's tooltip shows the line's original text in the log's font, wrapped at the log's text width, at the line's drawn
+     * rows.
      *
-     * @param canvas the glue canvas
-     * @param left   the page's left edge in interface pixels
-     * @param top    the page's top edge in interface pixels
-     * @param width  the page's width
-     * @param height the page's height
+     * @param canvas  the glue canvas
+     * @param left    the page's left edge in interface pixels
+     * @param top     the page's top edge in interface pixels
+     * @param width   the page's width
+     * @param height  the page's height
+     * @param tooltip the screen's tooltip
      * @throws IOException           if the scroll bar image cannot be read
      * @throws IllegalStateException if the log has no scroll bar yet
      */
-    void draw(@NotNull GlueCanvas canvas, float left, float top, float width, float height) throws IOException {
+    void draw(@NotNull GlueCanvas canvas, float left, float top, float width, float height, @NotNull GlueTooltip tooltip) throws IOException {
         Page kind = this.page;
         Bounds bounds = kind == null ? getBounds(left, top, width, height, canvas.getLineHeight(TEXT, LINE_SAMPLE))
                                      : getBounds(kind, left, top, width, height);
@@ -570,6 +650,10 @@ final class LobbyChatLog {
         float logLeft = bounds.getLeft();
         float logRight = bounds.getRight();
         float logHeight = logBottom - logTop;
+
+        for (Line line : this.lines) {
+            line.text.update();
+        }
 
         // The paragraphs' heights at the full width, then with the scroll bar when they do not fit.
         float textWidth = logRight - logLeft;
@@ -585,14 +669,15 @@ final class LobbyChatLog {
         bar.setContent(total, logHeight);
         canvas.setClip(logLeft, logTop, logRight - logLeft, logHeight);
 
-        this.rows.clear();
+        this.pieces.clear();
         this.textArea = new Bounds(logLeft, logTop, logLeft + textWidth, logBottom);
 
         float y = logTop - bar.getOffset();
 
         for (int index = 0; index < this.lines.size(); index++) {
             Line line = this.lines.get(index);
-            float lineHeight = canvas.getLineHeight(TEXT, line.prefix + line.text);
+            String text = line.getText();
+            float lineHeight = canvas.getLineHeight(TEXT, line.prefix + text);
             float paragraph = getParagraphHeight(canvas, line, textWidth);
 
             if (y + paragraph > logTop && y < logBottom) {
@@ -600,23 +685,27 @@ final class LobbyChatLog {
 
                 // The text continues after the prefix on the first line and wraps below it (an inline span); the two spans
                 // share the first line's baseline (one line box for both).
-                List<Span> spans = wrapAfter(canvas, line.text, textWidth - prefixWidth, textWidth);
+                List<Span> spans = wrapAfter(canvas, text, textWidth - prefixWidth, textWidth);
                 StringBuilder following = new StringBuilder();
 
                 for (int row = 0; row < spans.size(); row++) {
                     Span span = spans.get(row);
-                    String part = line.text.substring(span.start, span.end);
+                    String part = text.substring(span.start, span.end);
 
                     if (row == 0) {
-                        this.rows.add(new Row(index, 0, line.prefix + part, logLeft, y));
+                        if (!line.prefix.isEmpty()) {
+                            this.pieces.add(new Piece(index, 0, line.prefix, logLeft, y));
+                        }
+
+                        this.pieces.add(new Piece(index, line.prefix.length() + span.start, part, logLeft + prefixWidth, y));
                     } else {
-                        this.rows.add(new Row(index, line.prefix.length() + span.start, part, logLeft, y + row * lineHeight));
+                        this.pieces.add(new Piece(index, line.prefix.length() + span.start, part, logLeft, y + row * lineHeight));
                         following.append(row > 1 ? "\n" : "").append(part);
                     }
                 }
 
                 Span firstSpan = spans.getFirst();
-                String first = line.text.substring(firstSpan.start, firstSpan.end);
+                String first = text.substring(firstSpan.start, firstSpan.end);
                 float baseline = canvas.getBaseline(TEXT, line.prefix + first);
 
                 if (!line.prefix.isEmpty()) {
@@ -646,24 +735,32 @@ final class LobbyChatLog {
                                                 GlueCanvas.FORMAT_LEFT | GlueCanvas.FORMAT_TOP,
                                                 line.textColor);
                 }
+
+                // The paragraph's gap belongs to the paragraph above it, as for the rows.
+                float shownTop = Math.max(y, logTop);
+                float shownBottom = Math.min(y + paragraph, logBottom);
+                float hoverBottom = Math.min(y + paragraph + PARAGRAPH_GAP, logBottom);
+
+                if (!this.pressed && line.text.isPresented() && tooltip.isPointerIn(logLeft, shownTop, textWidth, hoverBottom - shownTop)) {
+                    tooltip.show(line.text.getOriginalText(), TEXT, logLeft, shownTop, shownBottom, textWidth);
+                }
             }
 
             y += paragraph + PARAGRAPH_GAP;
         }
 
         // The selection is marked over the text as a text input's is (ControlPainterUtils.fillTextRange).
-        for (Row row : this.rows) {
-            if (this.selection.isSelected(row.line)) {
-                Line line = this.lines.get(row.line);
-                int length = line.prefix.length() + line.text.length();
+        for (Piece piece : this.pieces) {
+            if (this.selection.isSelected(piece.line)) {
+                int length = this.lines.get(piece.line).getCopiedText().length();
 
                 ControlPainterUtils.fillTextRange(canvas,
                                                   TEXT,
-                                                  row.text,
-                                                  this.selection.getSelectionStart(row.line) - row.start,
-                                                  this.selection.getSelectionEnd(row.line, length) - row.start,
-                                                  row.left,
-                                                  row.top);
+                                                  piece.text,
+                                                  this.selection.getSelectionStart(piece.line) - piece.start,
+                                                  this.selection.getSelectionEnd(piece.line, length) - piece.start,
+                                                  piece.left,
+                                                  piece.top);
             }
         }
 
@@ -702,31 +799,36 @@ final class LobbyChatLog {
      */
     boolean press(@NotNull GlueCanvas canvas, float x, float y, boolean extend, boolean doublePress) {
         if (this.requireScrollBar().press(x, y)) {
+            this.pressed = true;
+
             return true;
         }
 
         Bounds area = this.textArea;
 
-        if (area == null || !GlueCanvas.contains(x, y, area.getLeft(), area.getTop(), area.getRight() - area.getLeft(), area.getBottom() - area.getTop())) {
+        if (area == null ||
+            !GlueCanvas.contains(x, y, area.getLeft(), area.getTop(), area.getRight() - area.getLeft(), area.getBottom() - area.getTop())) {
             this.selection.clear();
 
             return false;
         }
 
-        Row row = this.findRow(y);
+        this.pressed = true;
 
-        if (row == null) {
+        Piece piece = this.findPiece(x, y);
+
+        if (piece == null) {
             this.selection.clear();
 
             return true;
         }
 
-        int index = row.start + TextBoundaryUtils.findIndexAt(row.text, x - row.left, text -> canvas.measure(TEXT, text));
+        int index = piece.start + findIndexAt(canvas, piece, x);
 
         if (doublePress) {
-            this.selection.selectWord(row.line, this.lines.get(row.line).getCopiedText(), index);
+            this.selection.selectWord(piece.line, this.lines.get(piece.line).getCopiedText(), index);
         } else {
-            this.selection.press(row.line, index, extend);
+            this.selection.press(piece.line, index, extend);
         }
 
         return true;
@@ -750,23 +852,26 @@ final class LobbyChatLog {
             return;
         }
 
-        Row row = this.findRow(y);
+        boolean above = y < area.getTop();
+        boolean below = y >= area.getBottom();
+        // Above the log the top row's first piece, below it the bottom row's last piece.
+        Piece piece = this.findPiece(above ? Float.NEGATIVE_INFINITY : below ? Float.POSITIVE_INFINITY : x, y);
 
-        if (row == null) {
+        if (piece == null) {
             return;
         }
 
         int index;
 
-        if (y < area.getTop()) {
-            index = row.start;
-        } else if (y >= area.getBottom()) {
-            index = row.start + row.text.length();
+        if (above) {
+            index = piece.start;
+        } else if (below) {
+            index = piece.start + piece.text.length();
         } else {
-            index = row.start + TextBoundaryUtils.findIndexAt(row.text, x - row.left, text -> canvas.measure(TEXT, text));
+            index = piece.start + findIndexAt(canvas, piece, x);
         }
 
-        this.selection.drag(row.line, index);
+        this.selection.drag(piece.line, index);
     }
 
     /**
@@ -777,6 +882,8 @@ final class LobbyChatLog {
     void release() {
         this.requireScrollBar().release();
         this.selection.release();
+
+        this.pressed = false;
     }
 
     /**
@@ -802,28 +909,31 @@ final class LobbyChatLog {
     }
 
     /**
-     * Finds the row of the last draw at an interface y: the last row that starts at or above it (a paragraph gap belongs to the row above),
-     * the top row above the log and the bottom row below it.
+     * Finds the piece of the last draw at an interface position: in the last row that starts at or above its y (a paragraph gap belongs to the
+     * row above; the top row above the log, the bottom row below it), the last piece that starts at or left of its x, else the row's first piece.
      *
+     * @param x the interface x
      * @param y the interface y
-     * @return the row, or {@code null} if no row was drawn
+     * @return the piece, or {@code null} if no piece was drawn
      */
-    private @Nullable Row findRow(float y) {
-        if (this.rows.isEmpty()) {
+    private @Nullable Piece findPiece(float x, float y) {
+        if (this.pieces.isEmpty()) {
             return null;
         }
 
         Bounds area = this.textArea;
         // The bottom edge itself belongs to the row above it.
         float clamped = area == null ? y : Math.clamp(y, area.getTop(), Math.max(area.getTop(), area.getBottom() - 1));
-        Row found = this.rows.getFirst();
+        Piece found = this.pieces.getFirst();
 
-        for (Row row : this.rows) {
-            if (row.top > clamped) {
+        for (Piece piece : this.pieces) {
+            if (piece.top > clamped) {
                 break;
             }
 
-            found = row;
+            if (piece.top > found.top || piece.left <= x) {
+                found = piece;
+            }
         }
 
         return found;

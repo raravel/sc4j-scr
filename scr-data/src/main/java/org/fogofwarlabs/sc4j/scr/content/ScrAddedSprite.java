@@ -1,6 +1,5 @@
 package org.fogofwarlabs.sc4j.scr.content;
 
-import org.fogofwarlabs.sc4j.engine.content.type.SpriteType;
 import org.fogofwarlabs.sc4j.scr.content.table.ScrDatKind;
 import org.fogofwarlabs.sc4j.scr.data.format.dat.DatTable;
 import org.fogofwarlabs.sc4j.scr.data.format.dat.SpritesDat;
@@ -19,7 +18,7 @@ public final class ScrAddedSprite {
      * Builds {@link ScrAddedSprite} instances.
      */
     public static final class Builder {
-        private final @NotNull SpriteType type;
+        private final @NotNull ScrSpriteType type;
 
         private final @NotNull ScrAddedDatValues values;
 
@@ -31,7 +30,7 @@ public final class ScrAddedSprite {
          * @param sprites    the installed {@code sprites.dat} table the values are read from
          * @throws IllegalArgumentException if the base entry is not a native entry
          */
-        public Builder(@NotNull SpriteType type, int baseSprite, @NotNull DatTable sprites) {
+        public Builder(@NotNull ScrSpriteType type, int baseSprite, @NotNull DatTable sprites) {
             this.type = type;
 
             this.values = new ScrAddedDatValues(ScrDatKind.SPRITES, sprites, baseSprite, SpritesDat.SPRITE_COUNT);
@@ -61,7 +60,7 @@ public final class ScrAddedSprite {
         }
     }
 
-    private final @NotNull SpriteType type;
+    private final @NotNull ScrSpriteType type;
 
     private final @NotNull ScrAddedDatValues values;
 
@@ -74,7 +73,7 @@ public final class ScrAddedSprite {
     /**
      * @return the engine identity of the entry
      */
-    public @NotNull SpriteType getType() {
+    public @NotNull ScrSpriteType getType() {
         return this.type;
     }
 

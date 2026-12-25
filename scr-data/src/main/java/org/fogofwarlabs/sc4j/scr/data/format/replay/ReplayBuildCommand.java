@@ -32,8 +32,10 @@ public final class ReplayBuildCommand {
     };
 
     private final int order;
+
     private final int tileX;
     private final int tileY;
+
     private final int unitType;
 
     /**
@@ -45,9 +47,11 @@ public final class ReplayBuildCommand {
      * @param unitType the unit type WORD
      */
     public ReplayBuildCommand(int order, int tileX, int tileY, int unitType) {
-        this.order    = order;
-        this.tileX    = tileX;
-        this.tileY    = tileY;
+        this.order = order;
+
+        this.tileX = tileX;
+        this.tileY = tileY;
+
         this.unitType = unitType;
     }
 

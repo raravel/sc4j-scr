@@ -78,7 +78,7 @@ public final class ReplayPanel {
      * @param multiplier    the playback multiplier
      * @param paused        whether playback is paused
      * @param blink         the blink state of the "Paused" line
-     * @param seekTarget    the frame being sought, or a negative value
+     * @param seekTarget    the frame being sought, or a negative value for none
      */
     public void update(long frame, long endFrame, int recordedSpeed, int speedIndex, int multiplier, boolean paused, boolean blink, long seekTarget) {
         this.texts.clear();

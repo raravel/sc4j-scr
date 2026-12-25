@@ -8,8 +8,8 @@ import org.fogofwarlabs.sc4j.scr.render.ui.TrueTypeText;
 import org.jetbrains.annotations.NotNull;
 
 /**
- * Draws web-style dialog controls in interface coordinates using shared fonts, colors and geometry. Text draws its shadow before the colored line.
- * Rounded shapes use quarter-pixel scan rows so their edges scale with the viewport.
+ * Draws web-style dialog controls in interface coordinates using shared fonts, colours and geometry. Text draws its shadow before the coloured line.
+ * Rounded shapes use scan rows a quarter interface unit tall so their edges scale with the viewport.
  */
 public final class WebPanelStyleUtils {
     /**
@@ -17,12 +17,11 @@ public final class WebPanelStyleUtils {
      */
     public static final @NotNull String FLAG = "SC4J_WEB_PANEL";
     /**
-     * The pages' text color {@code #a2b1f5} (headings and labels): fixed in every graphics mode, where the glue palette's code {@code 2} is lighter
-     * in the remastered palette.
+     * The pages' text colour {@code #a2b1f5} (headings and labels) in every graphics mode.
      */
     public static final int TEXT = 0xA2B1F5FF;
     /**
-     * The pages' border color {@code #6c0000}.
+     * The pages' border colour {@code #6c0000}.
      */
     public static final int BORDER = 0x6C0000FF;
     /**
@@ -80,48 +79,69 @@ public final class WebPanelStyleUtils {
 
     private static final int PANEL_FRAME_INSET = 1;
     private static final int CONTENT_INSET = 2;
+
     private static final int RGB_MASK = 0xFFFFFF00;
     private static final int ALPHA_MASK = 0xFF;
+
     private static final float BUTTON_MINIMUM_WIDTH = 120;
     private static final float BUTTON_PADDING = 5;
     private static final float BUTTON_RADIUS = 2;
     private static final float BUTTON_GROUP_BORDER = 1.5f;
     private static final float BUTTON_GROUP_RADIUS = 4;
+
     /**
      * The width of a slider's border ({@code 1} px).
      */
     private static final float FIELD_BORDER = 1;
+
     /**
-     * {@code .dialogBox}: {@code border-radius: 6px}, its inner {@code #6c0000} frame {@code 1} px inside with {@code 4} px corners.
+     * The corner radius of a {@code .dialogBox} ({@code border-radius: 6px}).
      */
     private static final float DIALOG_RADIUS = 6;
+    /**
+     * The corner radius of the inner {@code #6c0000} frame of a {@code .dialogBox}.
+     */
     private static final float DIALOG_INNER_RADIUS = 4;
+
     private static final int DOT = 0xFCFC4CFF;
     private static final int DISABLED_DOT = 0x808080FF;
+
     private static final float CORNER_RADIUS = 3;
+
     private static final float RADIO_SIZE = 10;
     private static final float RADIO_LABEL_GAP = 5;
+
     /**
-     * The dot's solid radius and the radius its fade ends at, as fractions of the circle's size.
+     * The dot's solid radius, as a fraction of the circle's size.
      */
     private static final float DOT_SOLID = 0.3f;
+    /**
+     * The radius the dot's fade ends at, as a fraction of the circle's size.
+     */
     private static final float DOT_EDGE = 0.5f;
     private static final int DOT_BANDS = 3;
+
     /**
-     * A page slider ({@code .sliderHolder}): the track's fill ({@code #141834}), a stop's size ({@code .rangeLabels li}: {@code 6} px) and
-     * the thumb's size ({@code 12} px); stops and thumb have a {@code 1} px ring of the field's border.
+     * The fill of a page slider's track ({@code .sliderHolder}: {@code #141834}).
      */
     private static final int SLIDER_TRACK = 0x141834FF;
+    /**
+     * The size of a page slider's stop ({@code .rangeLabels li}: {@code 6} px).
+     */
     private static final float SLIDER_STOP_SIZE = 6;
+    /**
+     * The size of a page slider's thumb ({@code 12} px).
+     */
     private static final float SLIDER_THUMB_SIZE = 12;
     private static final float SLIDER_TRACK_HEIGHT = 3;
+
     /**
-     * The row height of the shapes' scan lines in interface pixels.
+     * The row height of the shapes' scan lines in interface units.
      */
     private static final float ROW = 0.25f;
 
     /**
-     * The pages' text shadow color ({@code text-shadow: 1px 1px #000}).
+     * The pages' text shadow colour ({@code text-shadow: 1px 1px #000}).
      */
     private static final int SHADOW = 0x000000FF;
     /**
@@ -132,12 +152,17 @@ public final class WebPanelStyleUtils {
      * The mark that ends a cut text.
      */
     private static final @NotNull String CUT_MARK = "...";
+    /**
+     * The width of a text input's caret in screen pixels.
+     */
+    private static final float CARET_SCREEN_WIDTH = 1;
 
     /**
-     * Returns the font slot of a page's text style.
+     * Returns the font slot of a page's text style. The family is {@link TrueTypeText#WEB_REGULAR_FAMILY} ({@code eurostile-reg}, the pages'
+     * body), {@link TrueTypeText#WEB_EXTENDED_FAMILY} ({@code eurostileext-reg}, headings) or {@link TrueTypeText#WEB_ARIAL_FAMILY} (the chat
+     * page's {@code Arial}).
      *
-     * @param family     {@link TrueTypeText#WEB_REGULAR_FAMILY} ({@code eurostile-reg}, the pages' body), {@link TrueTypeText#WEB_EXTENDED_FAMILY}
-     *                   ({@code eurostileext-reg}, headings) or {@link TrueTypeText#WEB_ARIAL_FAMILY} (the chat page's {@code Arial})
+     * @param family     the font family
      * @param size       the CSS {@code font-size}
      * @param lineHeight the CSS {@code line-height}, or {@code 0} for {@code normal}
      * @return the slot
@@ -167,8 +192,8 @@ public final class WebPanelStyleUtils {
      * @param positionY   the top
      * @param width       the width
      * @param height      the height
-     * @param border      the packed border color
-     * @param fill        the packed fill color, or {@code 0} for none
+     * @param border      the packed border colour
+     * @param fill        the packed fill colour, or {@code 0} for none
      * @param roundTop    whether the top corners are rounded
      * @param roundBottom whether the bottom corners are rounded
      * @param topEdge     whether the top border is drawn
@@ -193,8 +218,8 @@ public final class WebPanelStyleUtils {
      * @param width        the width
      * @param height       the height
      * @param cornerRadius the radius of the rounded corners
-     * @param border       the packed border color
-     * @param fill         the packed fill color, or {@code 0} for none
+     * @param border       the packed border colour
+     * @param fill         the packed fill colour, or {@code 0} for none
      * @param roundTop     whether the top corners are rounded
      * @param roundBottom  whether the bottom corners are rounded
      * @param topEdge      whether the top border is drawn
@@ -247,8 +272,8 @@ public final class WebPanelStyleUtils {
      * @param distance  the row's distance from the corner arcs' center row, or a negative value for a straight edge
      * @param radius    the corner radius
      * @param edge      whether the row lies in the top or bottom border
-     * @param border    the packed border color
-     * @param fill      the packed fill color, or {@code 0} for none
+     * @param border    the packed border colour
+     * @param fill      the packed fill colour, or {@code 0} for none
      */
     private static void drawBoxRow(@NotNull DialogPainter painter,
                                    float positionX, float positionY,
@@ -280,7 +305,8 @@ public final class WebPanelStyleUtils {
 
     /**
      * Draws one line box of page text with the body's shadow: the shadow in black one pixel right and down, then the text. The line's top is the top
-     * of its CSS line box (the text is laid out top aligned in the slot's line box); color codes of the text color the text, not the shadow.
+     * of its CSS line box (the text is laid out top aligned in the slot's line box); colour codes of the text colour the text, not the shadow.
+     * The edit caret ({@link EditText#CARET}) casts no shadow, so the shadow of the text after it stays under that text.
      *
      * @param painter the painter
      * @param slot    a web text slot ({@link #getFontSlot})
@@ -290,7 +316,7 @@ public final class WebPanelStyleUtils {
      * @param width   the rectangle width
      * @param height  the rectangle height (the lines that fit are drawn)
      * @param format  the {@link InterfaceText} format: the horizontal alignment, with {@link InterfaceText#TOP} for a line box
-     * @param color   the packed {@code 0xRRGGBBAA} text color
+     * @param color   the packed {@code 0xRRGGBBAA} text colour
      */
     public static void drawText(@NotNull DialogPainter painter,
                                 int slot,
@@ -299,8 +325,29 @@ public final class WebPanelStyleUtils {
                                 float width, float height,
                                 int format,
                                 int color) {
-        painter.drawColorText(slot, StatText.stripColors(text), left + SHADOW_OFFSET, top + SHADOW_OFFSET, width, height, format, SHADOW);
+        String shadow = StatText.stripColors(text.replace(EditText.CARET, ""));
+
+        painter.drawColorText(slot, shadow, left + SHADOW_OFFSET, top + SHADOW_OFFSET, width, height, format, SHADOW);
         painter.drawColorText(slot, text, left, top, width, height, format, color);
+    }
+
+    /**
+     * Draws the caret of a page's text input: a bar one screen pixel wide and one line box tall, in the text colour, at the pen of the character
+     * after the caret, measured within the drawn line ({@link DialogPainter#measure(int, String, int)}). The caret advances nothing and casts no
+     * shadow.
+     *
+     * @param painter the painter
+     * @param slot    the input's font slot
+     * @param line    the drawn line
+     * @param caret   the UTF-16 index of the caret in the line
+     * @param left    the line's left edge
+     * @param top     the line box top
+     * @param color   the packed {@code 0xRRGGBBAA} text colour
+     */
+    public static void drawCaret(@NotNull DialogPainter painter, int slot, @NotNull String line, int caret, float left, float top, int color) {
+        float x = left + painter.measure(slot, line, caret);
+
+        painter.fillRectangle(x, top, CARET_SCREEN_WIDTH / painter.getScale(), painter.getLineHeight(slot, line), color);
     }
 
     /**
@@ -338,7 +385,7 @@ public final class WebPanelStyleUtils {
      * @param width   the rectangle width
      * @param height  the rectangle height
      * @param format  the horizontal {@link InterfaceText} alignment
-     * @param color   the packed {@code 0xRRGGBBAA} text color
+     * @param color   the packed {@code 0xRRGGBBAA} text colour
      */
     public static void drawCenteredLine(@NotNull DialogPainter painter,
                                         int slot,
@@ -367,7 +414,7 @@ public final class WebPanelStyleUtils {
      * @param positionY the top
      * @param width     the width
      * @param height    the height
-     * @param color     the packed {@code 0xRRGGBBAA} border color, usually {@link #BORDER}
+     * @param color     the packed {@code 0xRRGGBBAA} border colour, usually {@link #BORDER}
      */
     public static void drawRoundedFrame(@NotNull DialogPainter painter, float positionX, float positionY, float width, float height, int color) {
         float radius = Math.min(CORNER_RADIUS, Math.min(width, height) / 2);
@@ -525,9 +572,8 @@ public final class WebPanelStyleUtils {
 
 
     /**
-     * Draws the shared page button ({@code .Button}): a {@code 1} px {@code #6c0000} frame with {@code 2} px corners, inside a {@code .Button-group}
-     * without its own fill ({@code rgba(0,0,0,.8)} otherwise), the label centered in {@code #4cc428}, {@code #b4fc74} while hovered and
-     * gray while disabled.
+     * Draws the shared page button ({@code .Button}): a {@code 1} px {@code #6c0000} frame with {@code 2} px corners, filled black outside a
+     * {@code .Button-group}, the label centered in {@code #4cc428}, {@code #b4fc74} while hovered and gray while disabled.
      *
      * @param painter   the painter
      * @param text      the label
@@ -597,6 +643,7 @@ public final class WebPanelStyleUtils {
                 true, true,
                 true, true);
     }
+
 
     private WebPanelStyleUtils() {
     }

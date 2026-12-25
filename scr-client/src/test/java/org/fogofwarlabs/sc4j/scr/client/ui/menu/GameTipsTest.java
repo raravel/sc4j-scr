@@ -21,7 +21,7 @@ final class GameTipsTest {
     private static final int TIP_AFTER_STORED_MISSION_TIP = 41;
     private static final int FIRST_EXPANSION_MISSION_TIP = 80;
     /**
-     * The tip numbers: the first tip, the last tip of the original game, the second and the last Brood War tip.
+     * The tip numbers: the first tip, the last StarCraft tip, the second and the last Brood War tip.
      */
     private static final int FIRST_TIP = 1;
     private static final int LAST_ORIGINAL_TIP = 79;

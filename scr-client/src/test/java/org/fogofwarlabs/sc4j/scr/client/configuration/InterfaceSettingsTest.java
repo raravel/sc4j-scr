@@ -1,25 +1,20 @@
 package org.fogofwarlabs.sc4j.scr.client.configuration;
 
+import org.fogofwarlabs.sc4j.manifest.settings.value.SettingValuesException;
 import org.jetbrains.annotations.NotNull;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 
-import java.io.IOException;
-import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Map;
 
 /**
- * Verifies the interface settings the options and the accelerators change (scroll speeds, {@code ShowFPS}, {@code ShowTurnRate}), their settings file
- * keys, and the frame rate limit default of the Video tab.
+ * Verifies the interface settings the options and the accelerators change (scroll speeds, {@code ShowFPS}, {@code ShowTurnRate}), their option
+ * names, and the frame rate limit default of the Video tab.
  */
 final class InterfaceSettingsTest {
-    private static final @NotNull String SETTINGS = """
-                                                    {
-                                                      "input": {"keyScroll": 6, "mouseScroll": 0},
-                                                      "game": {"showFps": true, "showTurnRate": true}
-                                                    }
-                                                    """;
+    private static final @NotNull Map<String, Object> SAVED_OPTIONS = Map.of("input.keyScroll", 6L, "input.mouseScroll", 0L,
+                                                                             "game.showFps", true, "game.showTurnRate", true);
 
     private static final int DEFAULT_SCROLL_SPEED = 3;
     private static final int TOO_FAST_SCROLL_SPEED = 7;
@@ -37,23 +32,15 @@ final class InterfaceSettingsTest {
     }
 
     @Test
-    void settings_file_fills_interface_settings() throws IOException {
-        Path file = Files.createTempFile("sc4j-interface", ".json");
+    void options_fill_interface_settings() throws SettingValuesException {
+        OptionStore store = ClientLaunchScenario.createStore(SAVED_OPTIONS);
+        InstallLayout layout = ClientLaunchScenario.createLayout(Path.of(""));
+        InterfaceSettings settings = ClientLaunchScenario.createOptions(layout, store).getInterfaceSettings();
 
-        try {
-            Files.writeString(file, SETTINGS, StandardCharsets.UTF_8);
-
-            InterfaceSettings settings = new InterfaceSettings();
-
-            ClientSettings.load(file).applyTo(settings);
-
-            Assertions.assertEquals(6, settings.getKeyScroll());
-            Assertions.assertEquals(0, settings.getMouseScroll());
-            Assertions.assertTrue(settings.isFrameRateShown());
-            Assertions.assertTrue(settings.isTurnRateShown());
-        } finally {
-            Files.deleteIfExists(file);
-        }
+        Assertions.assertEquals(6, settings.getKeyScroll());
+        Assertions.assertEquals(0, settings.getMouseScroll());
+        Assertions.assertTrue(settings.isFrameRateShown());
+        Assertions.assertTrue(settings.isTurnRateShown());
     }
 
     @Test

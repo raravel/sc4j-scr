@@ -2,9 +2,9 @@ package org.fogofwarlabs.sc4j.scr.game.movement;
 
 import org.fogofwarlabs.sc4j.scr.content.ScrOrderIds;
 import org.fogofwarlabs.sc4j.scr.content.ScrUnitIds;
-import org.fogofwarlabs.sc4j.scr.core.LcgRandom;
 import org.fogofwarlabs.sc4j.scr.core.test.ExternalInput;
 import org.fogofwarlabs.sc4j.scr.core.test.RequiresInstallation;
+import org.fogofwarlabs.sc4j.scr.core.test.TestWorkUtils;
 import org.fogofwarlabs.sc4j.scr.data.type.ScrFlingyTypeView;
 import org.fogofwarlabs.sc4j.scr.game.player.Player;
 import org.fogofwarlabs.sc4j.scr.game.player.PlayerRelations;
@@ -39,6 +39,7 @@ final class UnitFollowMovementTest {
      * The player who owns the followed Command Center.
      */
     private static final int ENEMY_PLAYER = 1;
+
     /**
      * Half a hit point, with eight fraction bits.
      */
@@ -48,7 +49,12 @@ final class UnitFollowMovementTest {
      */
     private static final int HIT_POINT = 0x100;
     /**
-     * Cooldown timers whose order timer is zero, so the Follow update runs.
+     * The divisor that halves the Command Center hit points.
+     */
+    private static final int HALF_DIVISOR = 2;
+
+    /**
+     * Cooldown timers whose order timer byte is zero.
      */
     private static final int ORDER_TIMER_ELAPSED = 0x120000;
     /**
@@ -64,10 +70,6 @@ final class UnitFollowMovementTest {
      */
     private static final int PLAYER_ZERO_VISIBILITY = 1;
     /**
-     * The divisor that halves the Command Center hit points.
-     */
-    private static final int HALF_DIVISOR = 2;
-    /**
      * The order and script instruction budget of the queued Move issues and the follow updates.
      */
     private static final int INSTRUCTION_LIMIT = 1000;
@@ -76,6 +78,7 @@ final class UnitFollowMovementTest {
     private static final int MAP_TILE_COUNT = MAP_DIMENSION * MAP_DIMENSION;
     private static final int UNIT_COUNT = 2;
     private static final int ORDER_CAPACITY = 16;
+
     private static final int UNIT_POSITION = 100;
     private static final int FIXED_POSITION_SHIFT = 8;
     private static final int PRIMARY_ORDER_COUNTDOWN = 8;
@@ -92,7 +95,7 @@ final class UnitFollowMovementTest {
 
     @BeforeAll
     static void loadGameData() throws IOException {
-        gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath());
+        gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute());
     }
 
     @AfterAll
@@ -103,7 +106,7 @@ final class UnitFollowMovementTest {
     }
 
     private static @NotNull Game createState() {
-        Game game = Game.create(gameData, new GameMap(MAP_DIMENSION, MAP_DIMENSION, 0, new int[MAP_TILE_COUNT]), new LcgRandom(1));
+        Game game = Game.create(gameData, new GameMap(MAP_DIMENSION, MAP_DIMENSION, 0, new int[MAP_TILE_COUNT]), 1);
 
         game.getUnitSystem().initializeUnitPool(UNIT_COUNT);
         game.initializeOrderPool(ORDER_CAPACITY);
@@ -126,7 +129,7 @@ final class UnitFollowMovementTest {
             unit.setFixedPositionY(UNIT_POSITION << FIXED_POSITION_SHIFT);
             unit.setMovementControl(ScrFlingyTypeView.MOVEMENT_CONTROL_ISCRIPT);
 
-            Sprite sprite = SpriteScenario.createSprite(0, UNIT_POSITION, UNIT_POSITION, 0);
+            Sprite sprite = SpriteScenario.createUnitSprite(game, 0, UNIT_POSITION, UNIT_POSITION, 0);
             SpriteImage image = SpriteScenario.createImage(0, 0, 0);
 
             image.setAnimationType(IscriptExecutor.ANIMATION_BUILT);

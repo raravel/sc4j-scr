@@ -1,14 +1,18 @@
 // The conventions of the SC:R builds. A project applies it before its Java plugins react; the root project registers the sc4j.data check of the
 // integration tier.
 
-// The LWJGL version of the engine and the classifier of its native libraries on this platform.
+// The LWJGL version of the engine and the classifiers of the native libraries on this platform: LWJGL's and JavaCPP's (FFmpeg, the engine's
+// video default). JavaCPP names macOS macosx and has no Windows arm64 build.
 def operatingSystemName = System.getProperty('os.name').toLowerCase(Locale.ROOT)
-def nativePlatform = operatingSystemName.contains('windows') ? 'windows' : operatingSystemName.contains('linux') ? 'linux' : null
+def nativePlatform = operatingSystemName.contains('windows') ? 'windows' : operatingSystemName.contains('linux') ? 'linux' :
+                                                                           operatingSystemName.startsWith('mac') ? 'macos' : null
 if (nativePlatform == null) {
     throw new GradleException('Not supported operating system: ' + System.getProperty('os.name'))
 }
+def armArchitecture = System.getProperty('os.arch').toLowerCase(Locale.ROOT) in ['aarch64', 'arm64']
 ext.LWJGL_VERSION = '3.3.6'
-ext.LWJGL_NATIVES = 'natives-' + nativePlatform + (System.getProperty('os.arch').toLowerCase(Locale.ROOT) in ['aarch64', 'arm64'] ? '-arm64' : '')
+ext.LWJGL_NATIVES = 'natives-' + nativePlatform + (armArchitecture ? '-arm64' : '')
+ext.JAVACPP_NATIVES = (nativePlatform == 'macos' ? 'macosx' : nativePlatform) + (armArchitecture && nativePlatform != 'windows' ? '-arm64' : '-x86_64')
 
 // The licence files of every distribution: LICENSE, NOTICE and the third-party licence texts of licenses/ that NOTICE names. A
 // distribution folder carries all three, a jar LICENSE and NOTICE in META-INF/. checkDistributionLicenses fails when a file is missing,
@@ -98,22 +102,11 @@ plugins.withId('java') {
     }
 }
 
-// An application with native libraries loads them from lib/natives; the JavaCPP options serve FFmpeg, the engine's video default.
+// An application keeps its JVM temporary files in .cache/tmp; a mod's native libraries come from the engine runtime that runs it.
 plugins.withId('application') {
     tasks.named('startScripts') {
         defaultJvmOpts = providers.provider {
-            application.applicationDefaultJvmArgs + ['-XX:-UsePerfData', '-Djava.io.tmpdir=APP_HOME_PLACEHOLDER/.cache/tmp'] +
-            (project.configurations.findByName('nativeLibraries') != null ? [
-                '--enable-native-access=ALL-UNNAMED',
-                '-Dorg.lwjgl.librarypath=APP_HOME_PLACEHOLDER/lib/natives',
-                '-Djava.library.path=APP_HOME_PLACEHOLDER/lib/natives',
-                '-Dorg.lwjgl.system.SharedLibraryExtractPath=APP_HOME_PLACEHOLDER/.cache/natives',
-                '-Dorg.bytedeco.javacpp.cachedir=APP_HOME_PLACEHOLDER/.cache/javacpp',
-                '-Dorg.bytedeco.javacpp.platform.linkpath=APP_HOME_PLACEHOLDER/lib/natives',
-                '-Dorg.bytedeco.javacpp.platform.preloadpath=APP_HOME_PLACEHOLDER/lib/natives',
-                '-Dorg.bytedeco.javacpp.pathsFirst=true',
-                '-Dorg.bytedeco.javacpp.cacheLibraries=false'
-            ] : [])
+            application.applicationDefaultJvmArgs + ['-XX:-UsePerfData', '-Djava.io.tmpdir=APP_HOME_PLACEHOLDER/.cache/tmp']
         }.get()
         doLast {
             def windowsText = windowsScript.text.replace('APP_HOME_PLACEHOLDER', '%APP_HOME%')
@@ -132,7 +125,7 @@ plugins.withId('application') {
             unixText = unixText.replace('# Add default JVM options here.', unixPreparation + '# Add default JVM options here.')
             def unixJava = 'if [ -x "$APP_HOME/../java/bin/java" ] ; then\n    JAVA_HOME=$APP_HOME/../java\nfi\n\n'
             unixScript.text = unixText.replace('# Determine the Java command to use to start the JVM.',
-                unixJava + '# Determine the Java command to use to start the JVM.')
+                                               unixJava + '# Determine the Java command to use to start the JVM.')
         }
     }
     // Every application distribution carries LICENSE, NOTICE and licenses/ at its root; the install task fails when its folder misses one of
@@ -169,12 +162,13 @@ plugins.withType(JavaLibraryPlugin).configureEach {
     // lint category; javadoc and javac lift their default limit of 100 printed warnings per task.
     // Javadoc leaves out the doclint group "missing" by default: it reports the getters documented
     // with @return only as "no main description". Missing comments and tags are checked by the style checker
-    // instead; -Psc4j.javadoc.doclint=all restores the full javadoc default for a raw count.
+    // instead; -Psc4j.javadoc.doclint=all restores the full javadoc default for a raw count. A javadoc warning fails the task.
     tasks.withType(JavaCompile).configureEach {
         options.compilerArgs += ['-Xlint:all', '-Xmaxwarns', '100000']
     }
     tasks.withType(Javadoc).configureEach {
         options.addBooleanOption('Xdoclint:' + providers.gradleProperty('sc4j.javadoc.doclint').getOrElse('all,-missing'), true)
+        options.addBooleanOption('Werror', true)
         options.addStringOption('Xmaxwarns', '100000')
         options.addStringOption('Xmaxerrs', '100000')
         options.tags('apiNote:a:API Note:', 'implSpec:a:Implementation Requirements:')

@@ -14,8 +14,10 @@ final class ReplayCommandUtilsTest {
     private static final int TYPE_WITHOUT_LENGTH = 0x16;
     private static final int TYPE_PAST_THE_CASES = 0x6A;
     private static final int TYPE_PAST_THE_TABLE = 0x76;
+
     private static final int SAVED_GAME_LENGTH = 33;
     private static final int SYNC_COMMAND_LENGTH = 7;
+
     private static final byte TAB_CHARACTER = '\t';
     private static final byte LAST_CONTROL_CHARACTER = 0x1F;
     private static final byte UTF8_LEAD_BYTE = (byte) 0xC3;

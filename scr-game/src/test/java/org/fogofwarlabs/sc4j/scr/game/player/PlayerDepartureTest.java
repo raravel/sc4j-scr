@@ -1,9 +1,11 @@
 package org.fogofwarlabs.sc4j.scr.game.player;
 
+import org.fogofwarlabs.sc4j.engine.game.GameOutcome;
+import org.fogofwarlabs.sc4j.engine.game.PlayerOutcome;
 import org.fogofwarlabs.sc4j.scr.core.GameSettings;
-import org.fogofwarlabs.sc4j.scr.core.LcgRandom;
 import org.fogofwarlabs.sc4j.scr.core.test.ExternalInput;
 import org.fogofwarlabs.sc4j.scr.core.test.RequiresInstallation;
+import org.fogofwarlabs.sc4j.scr.core.test.TestWorkUtils;
 import org.fogofwarlabs.sc4j.scr.data.format.replay.ReplayFile;
 import org.fogofwarlabs.sc4j.scr.data.format.replay.ReplaySettings;
 import org.fogofwarlabs.sc4j.scr.game.frame.GameSpeed;
@@ -16,7 +18,7 @@ import org.fogofwarlabs.sc4j.scr.game.state.VictoryCondition;
 import org.fogofwarlabs.sc4j.scr.game.terrain.GameMap;
 import org.fogofwarlabs.sc4j.scr.game.test.GameTestResources;
 import org.fogofwarlabs.sc4j.scr.game.test.RunningGameScenario;
-import org.fogofwarlabs.sc4j.scr.game.trigger.TriggerContext;
+import org.fogofwarlabs.sc4j.scr.game.trigger.ScrTriggerContext;
 import org.fogofwarlabs.sc4j.scr.game.unit.Unit;
 import org.fogofwarlabs.sc4j.scr.game.unit.UnitPool;
 import org.fogofwarlabs.sc4j.scr.game.visibility.LocalVision;
@@ -29,9 +31,7 @@ import java.io.IOException;
 import java.nio.file.Files;
 
 /**
- * Checks the player types that removed computer and human players get under every victory condition, the vision a removed player leaves, the shared
- * vision a vision command sets, the alliance rows an alliance command sets, and in recorded replays the relation commands, the neutralized units of
- * a leaving player and the victory of the remaining player.
+ * Verifies player removal, the shared vision and alliance commands and player departures in recorded replays.
  */
 final class PlayerDepartureTest {
     /**
@@ -55,6 +55,19 @@ final class PlayerDepartureTest {
      */
     private static final int RANDOM_SEED = 1;
     /**
+     * The capacity of the unit pool.
+     */
+    private static final int UNIT_CAPACITY = 4;
+    /**
+     * The starting minerals of the game settings.
+     */
+    private static final int STARTING_MINERALS = 50;
+    /**
+     * The instruction limit of a player removal.
+     */
+    private static final int INSTRUCTION_LIMIT = 1000;
+
+    /**
      * The removed player of the vision tests.
      */
     private static final int REMOVED_PLAYER = 1;
@@ -70,10 +83,7 @@ final class PlayerDepartureTest {
      * Every player's vision but the removed player's.
      */
     private static final int REMAINING_VISION = ALL_PLAYERS_VISION & ~REMOVED_PLAYER_VISION;
-    /**
-     * The instruction limit of a player removal.
-     */
-    private static final int INSTRUCTION_LIMIT = 1000;
+
     /**
      * The removed computer player of the player type test.
      */
@@ -106,10 +116,7 @@ final class PlayerDepartureTest {
      * The neutral player.
      */
     private static final int NEUTRAL_PLAYER = 11;
-    /**
-     * The starting minerals of the game settings.
-     */
-    private static final int STARTING_MINERALS = 50;
+
     /**
      * The player that issues the vision and alliance commands.
      */
@@ -155,10 +162,6 @@ final class PlayerDepartureTest {
      */
     private static final int TOURNAMENT_OFF = 0;
     /**
-     * The capacity of the unit pool.
-     */
-    private static final int UNIT_CAPACITY = 4;
-    /**
      * The alliance value of an enemy.
      */
     private static final int ENEMY = 0;
@@ -174,6 +177,7 @@ final class PlayerDepartureTest {
      * A recorded alliance DWORD that allies the issuer with its partner.
      */
     private static final int PARTNER_ALLIANCE = ALLIED << PARTNER * ALLIANCE_BITS;
+
     /**
      * The slot of the player who stays in the game and wins.
      */
@@ -189,12 +193,13 @@ final class PlayerDepartureTest {
     private static final int VICTORY_AFTER_DEPARTURE_FRAME = 15972;
     private static final int AFTER_VICTORY_FRAME = 16040;
     private static final int REPLAY_END_FRAME = 16054;
+
     /**
      * The slot of the player who leaves the game.
      */
     private static final int LEAVING_SLOT = 0;
     /**
-     * The slot of the player whose relation commands the replay records.
+     * The slot of the player whose alliance and vision commands the replay records.
      */
     private static final int REMAINING_SLOT = 1;
     /**
@@ -215,7 +220,7 @@ final class PlayerDepartureTest {
      * @return the created {@link Game} instance
      */
     private static @NotNull Game createRelationsGame(boolean replayPlayback, int alliesOption, int tournamentOption, int partnerType) {
-        Game game = Game.create(null, new GameMap(MAP_SIZE, MAP_SIZE, TILESET, new int[MAP_SIZE * MAP_SIZE]), new LcgRandom(RANDOM_SEED));
+        Game game = Game.create(null, new GameMap(MAP_SIZE, MAP_SIZE, TILESET, new int[MAP_SIZE * MAP_SIZE]), RANDOM_SEED);
         int[] playerTypes = new int[PlayerTable.PLAYER_SLOTS];
 
         playerTypes[ISSUER]  = PlayerTypes.HUMAN;
@@ -271,32 +276,24 @@ final class PlayerDepartureTest {
     /**
      * Steps a started replay runtime at the fastest game speed until its game reaches a frame or the replay ends, checking that no step fails.
      *
-     * @param runtime   the started replay runtime
-     * @param frame     the frame to reach
-     * @param hostTicks the host tick count before the first step
-     * @return the host tick count after the last step
+     * @param runtime the started replay runtime
+     * @param frame   the frame to reach
      */
-    private static int stepToFrame(@NotNull ReplayRuntime runtime, int frame, int hostTicks) {
+    private static void stepToFrame(@NotNull ReplayRuntime runtime, int frame) {
         Game state = runtime.getGame();
-        int ticks = hostTicks;
 
-        while (state.getCurrentFrame() < frame && runtime.step(GameSpeed.FASTEST_DURATION, ticks += GameSpeed.FASTEST_DURATION)) {
+        while (state.getCurrentFrame() < frame && runtime.step(GameSpeed.FASTEST_DURATION)) {
             Assertions.assertNull(runtime.getFailure());
         }
-
-        return ticks;
     }
 
     /**
      * Steps a started replay runtime at the fastest game speed until the replay ends, checking that no step fails.
      *
-     * @param runtime   the started replay runtime
-     * @param hostTicks the host tick count before the first step
+     * @param runtime the started replay runtime
      */
-    private static void stepToEnd(@NotNull ReplayRuntime runtime, int hostTicks) {
-        int ticks = hostTicks;
-
-        while (runtime.step(GameSpeed.FASTEST_DURATION, ticks += GameSpeed.FASTEST_DURATION)) {
+    private static void stepToEnd(@NotNull ReplayRuntime runtime) {
+        while (runtime.step(GameSpeed.FASTEST_DURATION)) {
             Assertions.assertNull(runtime.getFailure());
         }
     }
@@ -305,14 +302,14 @@ final class PlayerDepartureTest {
     @RequiresInstallation
     @Test
     void remove_player_should_set_departed_types_under_every_victory_condition() throws IOException {
-        try (GameData data = GameData.loadFrom(ExternalInput.INSTALLATION.getPath())) {
+        try (GameData data = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute())) {
             for (int victoryCondition : new int[]{
                     VictoryCondition.MELEE.getValue(),
                     VictoryCondition.ONE_ON_ONE.getValue(),
                     VictoryCondition.CAPTURE_THE_FLAG.getValue(),
                     VictoryCondition.SUDDEN_DEATH.getValue()
             }) {
-                Game game = Game.create(data, new GameMap(MAP_SIZE, MAP_SIZE, TILESET, new int[MAP_SIZE * MAP_SIZE]), new LcgRandom(RANDOM_SEED));
+                Game game = Game.create(data, new GameMap(MAP_SIZE, MAP_SIZE, TILESET, new int[MAP_SIZE * MAP_SIZE]), RANDOM_SEED);
 
                 game.getUnitSystem().initializeUnitPool(UNIT_CAPACITY);
                 game.setGameSettings(new GameSettings(victoryCondition, 0, STARTING_MINERALS, 0, new boolean[PlayerTable.PLAYABLE_PLAYER_SLOTS], 0));
@@ -326,13 +323,11 @@ final class PlayerDepartureTest {
                 Player computerAfterDeparture = game.getPlayerTable().getPlayer(COMPUTER_PLAYER);
 
                 Assertions.assertNotNull(computerAfterDeparture);
-
                 Assertions.assertEquals(COMPUTER_LEFT_TYPE, computerAfterDeparture.getType(), "A removed computer player becomes type 11.");
 
                 Player humanAfterDeparture = game.getPlayerTable().getPlayer(HUMAN_PLAYER);
 
                 Assertions.assertNotNull(humanAfterDeparture);
-
                 Assertions.assertEquals(PLAYER_LEFT_TYPE, humanAfterDeparture.getType(), "A removed human player becomes type 10.");
             }
         }
@@ -340,7 +335,7 @@ final class PlayerDepartureTest {
 
     @Test
     void remove_player_should_take_the_player_out_of_the_replay_vision() {
-        Game game = Game.create(null, new GameMap(MAP_SIZE, MAP_SIZE, TILESET, new int[MAP_SIZE * MAP_SIZE]), new LcgRandom(RANDOM_SEED));
+        Game game = Game.create(null, new GameMap(MAP_SIZE, MAP_SIZE, TILESET, new int[MAP_SIZE * MAP_SIZE]), RANDOM_SEED);
         LocalVision vision = game.getLocalVision();
 
         game.getUnitSystem().initializeUnitPool(UNIT_CAPACITY);
@@ -360,7 +355,7 @@ final class PlayerDepartureTest {
 
     @Test
     void remove_player_should_keep_the_vision_of_a_game() {
-        Game game = Game.create(null, new GameMap(MAP_SIZE, MAP_SIZE, TILESET, new int[MAP_SIZE * MAP_SIZE]), new LcgRandom(RANDOM_SEED));
+        Game game = Game.create(null, new GameMap(MAP_SIZE, MAP_SIZE, TILESET, new int[MAP_SIZE * MAP_SIZE]), RANDOM_SEED);
         LocalVision vision = game.getLocalVision();
 
         game.getUnitSystem().initializeUnitPool(UNIT_CAPACITY);
@@ -443,15 +438,14 @@ final class PlayerDepartureTest {
     void replay_awards_the_remaining_player_victory_and_continues_to_its_end() throws IOException {
         ReplayFile replay = ReplayFile.parse(Files.readAllBytes(GameTestResources.getPath(GameTestResources.REPLAY_ZVP_FIGHTING_SPIRIT)));
 
-        try (GameData gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath())) {
+        try (GameData gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute())) {
             ReplayRuntime runtime = RunningGameScenario.createRuntime(replay, gameData);
 
-            runtime.start(0, 0);
+            runtime.start(0);
 
             Game state = runtime.getGame();
-            int hostTicks = 0;
 
-            hostTicks = stepToFrame(runtime, VICTORY_AFTER_DEPARTURE_FRAME, hostTicks);
+            stepToFrame(runtime, VICTORY_AFTER_DEPARTURE_FRAME);
 
             Player departedPlayer = state.getPlayerTable().getPlayer(DEPARTING_SLOT);
 
@@ -464,19 +458,28 @@ final class PlayerDepartureTest {
             Assertions.assertNotNull(remainingPlayer);
             Assertions.assertEquals(0, remainingPlayer.getVictoryState());
 
-            TriggerContext triggers = state.getTriggerContext();
+            GameOutcome outcome = state.getEngineGame().getOutcome();
+
+            Assertions.assertEquals(PlayerOutcome.DEFEAT,
+                                    outcome.getOutcome(state.getEngineGame().getPlayer(DEPARTING_SLOT)),
+                                    "The departure is a defeat.");
+            Assertions.assertEquals(PlayerOutcome.PLAYING, outcome.getOutcome(state.getEngineGame().getPlayer(VICTORY_REMAINING_SLOT)));
+
+            ScrTriggerContext triggers = state.getTriggerContext();
 
             Assertions.assertNotNull(triggers);
             Assertions.assertTrue(triggers.isInitiallyActive(VICTORY_REMAINING_SLOT));
             Assertions.assertTrue(triggers.isInitiallyActive(DEPARTING_SLOT));
             Assertions.assertFalse(triggers.isInitiallyActive(INACTIVE_SLOT));
 
-            hostTicks = stepToFrame(runtime, AFTER_VICTORY_FRAME, hostTicks);
+            stepToFrame(runtime, AFTER_VICTORY_FRAME);
 
             Player victoriousPlayer = state.getPlayerTable().getPlayer(VICTORY_REMAINING_SLOT);
 
             Assertions.assertNotNull(victoriousPlayer);
             Assertions.assertEquals(VICTORY_STATE, victoriousPlayer.getVictoryState(), "The melee Opponents trigger awards Victory.");
+            Assertions.assertEquals(PlayerOutcome.VICTORY, outcome.getOutcome(state.getEngineGame().getPlayer(VICTORY_REMAINING_SLOT)));
+            Assertions.assertEquals(PlayerOutcome.DEFEAT, outcome.getOutcome(state.getEngineGame().getPlayer(DEPARTING_SLOT)));
 
             Player departedPlayerAfterVictory = state.getPlayerTable().getPlayer(DEPARTING_SLOT);
 
@@ -484,7 +487,7 @@ final class PlayerDepartureTest {
             Assertions.assertEquals(DEFEATED_STATE, departedPlayerAfterVictory.getVictoryState(), "An existing victory state is not overwritten.");
             Assertions.assertTrue(triggers.getPlayerRecordCount(VICTORY_REMAINING_SLOT) >= 1, "Without the visibility override the records remain.");
 
-            stepToEnd(runtime, hostTicks);
+            stepToEnd(runtime);
 
             ReplaySession session = runtime.getSession();
 
@@ -499,15 +502,14 @@ final class PlayerDepartureTest {
     void replay_applies_relation_commands_and_neutralizes_the_leaving_player() throws IOException {
         ReplayFile replay = ReplayFile.parse(Files.readAllBytes(GameTestResources.getPath(GameTestResources.REPLAY_ZVZ_HEARTBREAK_RIDGE)));
 
-        try (GameData gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath())) {
+        try (GameData gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute())) {
             ReplayRuntime runtime = RunningGameScenario.createRuntime(replay, gameData);
 
-            runtime.start(0, 0);
+            runtime.start(0);
 
             Game state = runtime.getGame();
-            int hostTicks = 0;
 
-            hostTicks = stepToFrame(runtime, AFTER_RELATION_COMMANDS_FRAME, hostTicks);
+            stepToFrame(runtime, AFTER_RELATION_COMMANDS_FRAME);
 
             PlayerRelations relations = state.getPlayerTable().getPlayerRelations();
 
@@ -538,7 +540,7 @@ final class PlayerDepartureTest {
                 neutralBefore++;
             }
 
-            hostTicks = stepToFrame(runtime, BEFORE_DEPARTURE_FRAME, hostTicks);
+            stepToFrame(runtime, BEFORE_DEPARTURE_FRAME);
 
             int ownedBefore = 0;
 
@@ -550,7 +552,7 @@ final class PlayerDepartureTest {
             Assertions.assertEquals(0, leaving.getVictoryState());
             Assertions.assertEquals(HUMAN_TYPE, leaving.getType(), "The leaving player is a human.");
 
-            hostTicks = stepToFrame(runtime, AFTER_DEPARTURE_FRAME, hostTicks);
+            stepToFrame(runtime, AFTER_DEPARTURE_FRAME);
 
             Assertions.assertEquals(DEFEATED_STATE, leaving.getVictoryState(), "Reason 1 is a departure, not a drop.");
             Assertions.assertEquals(PLAYER_LEFT_TYPE, leaving.getType(), "The leaving human becomes a departed player.");
@@ -576,7 +578,7 @@ final class PlayerDepartureTest {
             Assertions.assertTrue(neutralAfter >= neutralBefore + 1);
             Assertions.assertTrue(keptSpriteOwner > 0, "Giving units to player 11 keeps their sprite owner.");
 
-            stepToEnd(runtime, hostTicks);
+            stepToEnd(runtime);
 
             ReplaySession session = runtime.getSession();
 

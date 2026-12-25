@@ -102,7 +102,7 @@ public final class ReplayInformation {
     }
 
     /**
-     * @return the replay game type identifier
+     * @return the replay game type ID
      */
     public int getGameType() {
         return this.header.getType();

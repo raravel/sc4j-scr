@@ -22,6 +22,7 @@ final class PlayerUnitAvailabilityTest {
      * The sixth player slot.
      */
     private static final int SIXTH_PLAYER = 5;
+
     /**
      * The rows of a unit availability section: a row for every player slot, the default row and a use-default row for every player slot.
      */
@@ -34,6 +35,7 @@ final class PlayerUnitAvailabilityTest {
      * The first use-default row of a unit availability section.
      */
     private static final int USE_DEFAULT_FIRST_ROW = 13;
+
     /**
      * The section BYTE of a set allowed, available, researched or use-default value.
      */

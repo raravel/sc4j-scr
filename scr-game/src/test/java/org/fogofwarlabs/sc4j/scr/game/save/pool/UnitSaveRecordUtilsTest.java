@@ -2,7 +2,6 @@ package org.fogofwarlabs.sc4j.scr.game.save.pool;
 
 import org.fogofwarlabs.sc4j.scr.content.ScrUnitIds;
 import org.fogofwarlabs.sc4j.scr.content.ScrUnitTraits;
-import org.fogofwarlabs.sc4j.scr.core.LcgRandom;
 import org.fogofwarlabs.sc4j.scr.data.format.dat.UnitsDat;
 import org.fogofwarlabs.sc4j.scr.data.type.ArrayDatColumn;
 import org.fogofwarlabs.sc4j.scr.data.type.ScrUnitTypeView;
@@ -10,7 +9,6 @@ import org.fogofwarlabs.sc4j.scr.data.type.constant.UnitTypeFlags;
 import org.fogofwarlabs.sc4j.scr.game.save.SaveReferences;
 import org.fogofwarlabs.sc4j.scr.game.state.Game;
 import org.fogofwarlabs.sc4j.scr.game.terrain.GameMap;
-import org.fogofwarlabs.sc4j.scr.game.test.UnitTestUtils;
 import org.fogofwarlabs.sc4j.scr.game.unit.Unit;
 import org.fogofwarlabs.sc4j.scr.game.unit.UnitPool;
 import org.junit.jupiter.api.Assertions;
@@ -21,7 +19,7 @@ import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 
 /**
- * Checks saved resource and powerup union bytes beyond units.dat; their classic layout is the save-file contract.
+ * Checks saved resource and powerup union bytes beyond units.dat; their classic layout is part of the saved game format.
  */
 final class UnitSaveRecordUtilsTest {
     private static final int RESOURCE_AMOUNT_OFFSET = 0xD0;
@@ -35,10 +33,14 @@ final class UnitSaveRecordUtilsTest {
     private static final int RESOURCE_CLAIM = 11;
 
     /**
-     * The pool index of the unit that the source unit links to; the pool holds the source and this unit.
+     * The pool index of the unit that the source unit links to.
      */
     private static final int LINKED_UNIT_INDEX = 2;
-    private static final int UNIT_POOL_CAPACITY = LINKED_UNIT_INDEX;
+    /**
+     * The pool index of the unit the saved record is read into; the pool holds the source, the linked unit and this unit.
+     */
+    private static final int RESTORED_UNIT_INDEX = 3;
+    private static final int UNIT_POOL_CAPACITY = RESTORED_UNIT_INDEX;
 
     @ParameterizedTest
     @ValueSource(ints = {UnitTypeFlags.POWERUP, UnitTypeFlags.RESOURCE_CONTAINER})
@@ -46,7 +48,7 @@ final class UnitSaveRecordUtilsTest {
         int[] flags = new int[UnitsDat.UNIT_COUNT];
         ScrUnitTypeView units = new ScrUnitTypeView(column -> new ArrayDatColumn(flags), ScrUnitTraits.createColumns(), UnitsDat.REQUIREMENT_INDEX,
                                                     (column, index) -> flag | UnitTypeFlags.WORKER | UnitTypeFlags.BUILDING);
-        Game game = Game.create(null, new GameMap(1, 1, 0, new int[1]), new LcgRandom(0));
+        Game game = Game.create(null, new GameMap(1, 1, 0, new int[1]), 0);
 
         game.getUnitSystem().initializeUnitPool(UNIT_POOL_CAPACITY);
         game.getSpriteSystem().initializeSpritePool(1);
@@ -81,7 +83,7 @@ final class UnitSaveRecordUtilsTest {
 
         Assertions.assertEquals(RESOURCE_AMOUNT, record.getShort(RESOURCE_AMOUNT_OFFSET));
 
-        Unit restored = UnitTestUtils.createUnit(1);
+        Unit restored = pool.getUnit(RESTORED_UNIT_INDEX);
 
         UnitSaveRecordUtils.read(restored, record, units, null, references);
 

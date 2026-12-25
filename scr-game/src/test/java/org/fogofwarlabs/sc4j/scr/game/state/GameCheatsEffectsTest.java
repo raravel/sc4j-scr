@@ -1,9 +1,9 @@
 package org.fogofwarlabs.sc4j.scr.game.state;
 
 import org.fogofwarlabs.sc4j.scr.content.ScrUpgradeIds;
-import org.fogofwarlabs.sc4j.scr.core.LcgRandom;
 import org.fogofwarlabs.sc4j.scr.core.test.ExternalInput;
 import org.fogofwarlabs.sc4j.scr.core.test.RequiresInstallation;
+import org.fogofwarlabs.sc4j.scr.core.test.TestWorkUtils;
 import org.fogofwarlabs.sc4j.scr.game.frame.GameFrame;
 import org.fogofwarlabs.sc4j.scr.game.player.Player;
 import org.fogofwarlabs.sc4j.scr.game.player.PlayerTypes;
@@ -34,9 +34,11 @@ final class GameCheatsEffectsTest {
 
     private static final int HUMAN_PLAYER = 0;
     private static final int COMPUTER_PLAYER = 1;
+
     private static final int ZERG_SUPPLY_COUNTERS = 0;
     private static final int HALF_SUPPLY_REQUEST = 2;
     private static final int HALF_SUPPLY_CAP = 400;
+
     private static final int ENERGY_SHIFT = 8;
     /**
      * The energy points of the unit, the points it spends, the points it keeps after spending and the points of a request it cannot afford.
@@ -50,7 +52,7 @@ final class GameCheatsEffectsTest {
 
     @BeforeAll
     static void loadGameData() throws IOException {
-        gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath());
+        gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute());
     }
 
     @AfterAll
@@ -67,14 +69,13 @@ final class GameCheatsEffectsTest {
      * @throws IOException if the fixture terrain records cannot be parsed
      */
     private static @NotNull Game createGame() throws IOException {
-        Game game = Game.create(gameData, new GameMap(MAP_WIDTH, MAP_HEIGHT, 0, new int[TILE_COUNT], new int[TILE_COUNT]), new LcgRandom(1));
+        Game game = Game.create(gameData, new GameMap(MAP_WIDTH, MAP_HEIGHT, 0, new int[TILE_COUNT], new int[TILE_COUNT]), 1);
 
         game.setCheatsEnabled(1);
         game.getPlayerTable().setPlayer(HUMAN_PLAYER, new Player(HUMAN_PLAYER, HUMAN_PLAYER, PlayerTypes.HUMAN, 0, 0));
         game.getPlayerTable().setPlayer(COMPUTER_PLAYER, new Player(COMPUTER_PLAYER, COMPUTER_PLAYER, PlayerTypes.COMPUTER, 0, 0));
 
         PlayerUpgrades upgrades = PlayerProgressTestUtils.createPlayerUpgrades(true);
-
         GameData activeGameData = gameData;
 
         Assertions.assertNotNull(activeGameData);
@@ -87,7 +88,7 @@ final class GameCheatsEffectsTest {
         accounting.initializeForGame(null);
         game.getPlayerTable().setUnitAccounting(accounting);
         game.getUnitSystem().initializeUnitPool(UNIT_CAPACITY);
-        game.setFrame(GameCheatsScenario.createFrame(0));
+        game.setFrame(GameCheatsScenario.createFrame(game, 0));
 
         return game;
     }

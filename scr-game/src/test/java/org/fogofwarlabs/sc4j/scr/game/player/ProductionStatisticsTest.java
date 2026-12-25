@@ -29,6 +29,7 @@ final class ProductionStatisticsTest {
      * The number of replay frame advances per duration.
      */
     private static final int STEP_COUNT = 170;
+
     /**
      * The sample field of the frame.
      */
@@ -41,6 +42,7 @@ final class ProductionStatisticsTest {
      * The sample field of the first value.
      */
     private static final int FIRST_VALUE_FIELD = 2;
+
     /**
      * The byte size of a snapshot: the sample values followed by the accumulators.
      */
@@ -53,6 +55,7 @@ final class ProductionStatisticsTest {
      * The float that fills every initial accumulator.
      */
     private static final float FILL_ACCUMULATOR = -3.5f;
+
     /**
      * The recorded owners: the first player, the neutral player, the first index past the player slots and an unsigned maximum.
      */
@@ -69,6 +72,7 @@ final class ProductionStatisticsTest {
      * The number of recorded cases: both sample states, every owner, category and change.
      */
     private static final int CASE_COUNT = 240;
+
     /**
      * The owner of the record before the replay frame advances.
      */
@@ -89,6 +93,7 @@ final class ProductionStatisticsTest {
      * The index of the first sample value and accumulator, the value of {@link #RECORDED_OWNER} and {@link #RECORDED_CATEGORY}.
      */
     private static final int FIRST_VALUE = 0;
+
     /**
      * The SHA-256 digest of the replay frame advance capture.
      */

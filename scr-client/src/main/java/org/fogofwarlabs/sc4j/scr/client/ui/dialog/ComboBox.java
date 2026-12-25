@@ -1,7 +1,7 @@
 package org.fogofwarlabs.sc4j.scr.client.ui.dialog;
 
-import org.fogofwarlabs.sc4j.engine.client.dialog.ComboBoxModel;
-import org.fogofwarlabs.sc4j.engine.resource.dialog.DialogControl;
+import org.fogofwarlabs.sc4j.engine.client.ui.definition.ControlDefinition;
+import org.fogofwarlabs.sc4j.engine.client.ui.model.ComboBoxModel;
 import org.fogofwarlabs.sc4j.scr.render.ui.InterfaceText;
 import org.jetbrains.annotations.NotNull;
 
@@ -9,8 +9,8 @@ import java.io.IOException;
 
 /**
  * Draws classic or web-style combo boxes over the engine {@link ComboBoxModel} (items, the items that can be chosen, the selection, the
- * open list, its direction and the hovered item); this class keeps each item's data value and colors, the native metrics and the look.
- * Classic rows use dialog sheet frames; web rows use shared web-panel colors, fonts and rounded boxes. The list opens upward when its
+ * open list, its direction and the hovered item); this class keeps each item's data value and colours, the native metrics and the look.
+ * Classic rows use dialog sheet frames; web rows use shared web-panel colours, fonts and rounded boxes. The list opens upward when its
  * explicit web direction or the classic screen space requires it ({@link ComboBoxModel#isUpwardNeeded}).
  * <p>
  * A combo box is the SC:R control of its {@code COMBOBOX} definition: a screen attaches it in place of the control its dialog built
@@ -38,41 +38,60 @@ public final class ComboBox extends ScrControl {
      * The frame distance of the small font variants ({@code 53} against {@code 77}).
      */
     private static final int SMALL_FONT_OFFSET = 24;
+
     private static final int TEXT_INDENT = 4;
     private static final int ARROW_MARGIN = 4;
     private static final int LINE_GAP = 3;
+
     /**
-     * An item drawn in the color code of its state.
+     * An item drawn in the colour code of its state.
      */
     private static final int NO_COLOR = 0;
+
     /**
-     * The web drop-down's border, padding and arrow ({@code .selectedOption}, {@code .icon}).
+     * The web drop-down's border ({@code .selectedOption}).
      */
     private static final float WEB_BORDER = 1;
+    /**
+     * The web drop-down's side padding ({@code .selectedOption}).
+     */
     private static final float WEB_PADDING_X = 2;
+    /**
+     * The size of the web drop-down's arrow ({@code .icon}).
+     */
     private static final float WEB_ARROW = 11;
     private static final @NotNull String WEB_ARROW_IMAGE = "down_arrow_yellow_32.png";
     private static final @NotNull String WEB_ACTIVE_ARROW_IMAGE = "down_arrow_white_32.png";
+
     /**
-     * The web list's rows ({@code .selectableOption}: the {@code 9} px line), its padding and the rows' side padding.
+     * The height of a web list row ({@code .selectableOption}: the {@code 9} px line).
      */
     private static final float WEB_ROW = 9;
+    /**
+     * The padding of the web list.
+     */
     private static final float WEB_LIST_PADDING = 1;
+    /**
+     * The side padding of a web list row.
+     */
     private static final float WEB_ROW_PADDING_X = 2;
+
     private static final @NotNull String ELLIPSIS = "\u2026";
 
     /**
-     * Holds one item's text, data value and colors.
+     * Holds one item's text, data value and colours.
      */
     private static final class Item {
         private final @NotNull String text;
         private final int value;
+
         private final int color;
         private final int hoverColor;
 
         private Item(@NotNull String text, int value, int color, int hoverColor) {
-            this.text       = text;
-            this.value      = value;
+            this.text  = text;
+            this.value = value;
+
             this.color      = color;
             this.hoverColor = hoverColor;
         }
@@ -118,12 +137,14 @@ public final class ComboBox extends ScrControl {
         return canvas.getMetricWidth(sheet, TILE - SMALL_FONT_OFFSET);
     }
 
+
     private final @NotNull String sheetPath;
     private final @NotNull ComboBoxModel<Item> model;
 
     private boolean arrowVisible;
     private boolean webPanelStyle;
     private boolean opensUpward;
+
     /**
      * The closed web control label shown without a selected option, or an empty string.
      */
@@ -136,7 +157,7 @@ public final class ComboBox extends ScrControl {
      * @param control the dialog control
      * @param sheet   the dialog sheet whose frames draw the bars and arrows, for example {@code glue/palnl/dlg.dds.grp}
      */
-    public ComboBox(@NotNull DialogControl control, @NotNull String sheet) {
+    public ComboBox(@NotNull ControlDefinition control, @NotNull String sheet) {
         super(control);
 
         this.sheetPath = sheet;
@@ -145,8 +166,9 @@ public final class ComboBox extends ScrControl {
         this.arrowVisible  = true;
         this.webPanelStyle = false;
         this.opensUpward   = false;
-        this.label         = "";
-        this.placeholder   = "";
+
+        this.label       = "";
+        this.placeholder = "";
     }
 
     /**
@@ -219,12 +241,12 @@ public final class ComboBox extends ScrControl {
 
     /**
      * Sets whether the item list is open; an open list that does not fit below the bar opens upward when there is more room above the control
-     * than below it.
+     * than below it. A web drop-down opens in the direction {@link #setOpensUpward} sets.
      *
      * @param canvas the glue canvas
      * @param open   whether the list is open
-     * @param above  the room from the top of the screen down to the control's top, in interface pixels
-     * @param below  the room from the control's top down to the bottom of the screen, in interface pixels
+     * @param above  the room from the top of the screen down to the control's top, in interface units
+     * @param below  the room from the control's top down to the bottom of the screen, in interface units
      * @throws IOException if the sheet cannot be read
      */
     public void setOpen(@NotNull DialogPainter canvas, boolean open, float above, float below) throws IOException {
@@ -252,14 +274,14 @@ public final class ComboBox extends ScrControl {
     /**
      * Sets the web panel drawing style.
      *
-     * @param webPanelStyle whether the combo box stands for a web page drop-down, drawn in the page's look (see the class comment)
+     * @param webPanelStyle whether the combo box stands for a web page drop-down, drawn in the page's look
      */
     public void setWebPanelStyle(boolean webPanelStyle) {
         this.webPanelStyle = webPanelStyle;
     }
 
     /**
-     * Sets whether the popup opens upward.
+     * Sets whether the web drop-down's list opens upward.
      *
      * @param opensUpward whether the web drop-down's list opens above the box
      */
@@ -268,7 +290,7 @@ public final class ComboBox extends ScrControl {
     }
 
     /**
-     * Sets the value the closed web drop-down shows while no option is selected, in the normal text color: the slot name of the lobby's name lists,
+     * Sets the value the closed web drop-down shows while no option is selected, in the normal text colour: the slot name of the lobby's name lists,
      * whose options are only the actions.
      *
      * @param label the shown value, or an empty string for none
@@ -288,7 +310,7 @@ public final class ComboBox extends ScrControl {
 
     /**
      * @param canvas the glue canvas
-     * @return the closed bar height in interface pixels
+     * @return the closed bar height in interface units
      * @throws IOException if the sheet cannot be read
      */
     public float getBarHeight(@NotNull DialogPainter canvas) throws IOException {
@@ -346,23 +368,23 @@ public final class ComboBox extends ScrControl {
     }
 
     /**
-     * Appends an item drawn in a color of its own while enabled.
+     * Appends an item drawn in a colour of its own while enabled.
      *
      * @param text  the item text
      * @param value the item's data value
-     * @param color the packed {@code 0xRRGGBBAA} text color, or {@code 0} for the color codes
+     * @param color the packed {@code 0xRRGGBBAA} text colour, or {@code 0} for the colour codes
      */
     public void addItem(@NotNull String text, int value, int color) {
         this.addItem(text, value, color, color);
     }
 
     /**
-     * Appends an item drawn in colors of its own while enabled (a web page color class: its color and its lighter {@code :hover} color).
+     * Appends an item drawn in colours of its own while enabled (a web page colour class: its colour and its lighter {@code :hover} colour).
      *
      * @param text       the item text
      * @param value      the item's data value
-     * @param color      the packed {@code 0xRRGGBBAA} text color, or {@code 0} for the color codes
-     * @param hoverColor the packed color while hovered or expanded
+     * @param color      the packed {@code 0xRRGGBBAA} text colour, or {@code 0} for the colour codes
+     * @param hoverColor the packed colour while hovered or expanded
      */
     public void addItem(@NotNull String text, int value, int color, int hoverColor) {
         this.model.addItem(new Item(text, value, color, hoverColor));
@@ -439,8 +461,8 @@ public final class ComboBox extends ScrControl {
      * ({@link #draw(DialogPainter, float, float, boolean)}).
      *
      * @param painter the SC:R dialog painter
-     * @param x       the control's left edge in interface pixels, the shift included
-     * @param y       the control's top edge in interface pixels, the vertical shift included
+     * @param x       the control's left edge in interface units, the shift included
+     * @param y       the control's top edge in interface units, the vertical shift included
      * @throws IOException if the sheet cannot be read
      */
     @Override
@@ -491,7 +513,7 @@ public final class ComboBox extends ScrControl {
         int format = ControlPainterUtils.ROW_TEXT_FORMAT;
 
         if (selection == NO_SELECTION) {
-            // Without a selection the placeholder shows grayed (the web dropdown's "grayed" option, such as Select Race).
+            // Without a selection the placeholder shows grayed.
             if (!this.placeholder.isEmpty()) {
                 canvas.drawCodeText(canvas.getControlFontSlot(this.getDefinition()),
                                     this.placeholder,
@@ -630,7 +652,7 @@ public final class ComboBox extends ScrControl {
     }
 
     /**
-     * Draws an item's text: in its own color while it has one and the code is not the disabled one, else in the code.
+     * Draws an item's text: in its own colour while it has one and the code is not the disabled one, else in the code.
      */
     private void drawItemText(@NotNull DialogPainter canvas, int index, float left, float top, float width, float height, int format, int code) {
         Item item = this.model.getItem(index);

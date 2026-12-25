@@ -28,7 +28,7 @@ public final class UnitStatusFlags {
      */
     public static final int BURROWED = 0x10;
     /**
-     * The unit is loaded in a bunker.
+     * The unit is loaded in a Bunker.
      */
     public static final int IN_BUNKER = 0x20;
     /**
@@ -52,7 +52,7 @@ public final class UnitStatusFlags {
      */
     public static final int DISABLED = 0x400;
     /**
-     * The unit is cloaked by an arbiter or permanently.
+     * The unit is cloaked by an Arbiter or permanently.
      */
     public static final int PASSIVELY_CLOAKED = 0x800;
     /**
@@ -68,7 +68,7 @@ public final class UnitStatusFlags {
      */
     public static final int FLAG_4000 = 0x4000;
     /**
-     * The unit cannot attack, for example under a disruption web.
+     * The unit cannot attack, for example under a Disruption Web.
      */
     public static final int CANNOT_ATTACK = 0x8000;
     /**

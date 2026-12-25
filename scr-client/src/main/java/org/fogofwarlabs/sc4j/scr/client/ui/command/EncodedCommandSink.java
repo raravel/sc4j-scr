@@ -7,31 +7,46 @@ import org.fogofwarlabs.sc4j.engine.player.Player;
 import org.jetbrains.annotations.NotNull;
 
 /**
- * Receives the engine commands of the SC:R map input as an engine {@link CommandSink}: each command is written with its type's native codec
- * and submitted to the input's raw sink ({@link CommandInput.CommandSink}) as the type id and payload, the same form the command card's own
- * commands take (the live turn buffer of a live game, the replay viewer's refusal otherwise).
+ * Receives engine commands as an engine {@link CommandSink} and hands them on in their native form: each command is written with its type's
+ * codec and handed to an {@link Output} as the player slot, the type byte and the payload (for example the outgoing turn of a live game or the
+ * replay viewer's refusal).
  */
 public final class EncodedCommandSink implements CommandSink {
-    private final @NotNull CommandInput.CommandSink output;
+    /**
+     * Receives encoded commands.
+     */
+    @FunctionalInterface
+    public interface Output {
+        /**
+         * Submits an encoded command.
+         *
+         * @param player  the submitting player slot
+         * @param typeId  the command type byte
+         * @param payload the command payload without the type byte
+         */
+        void submit(int player, int typeId, byte @NotNull [] payload);
+    }
+
+    private final @NotNull Output output;
 
     private final @NotNull CommandOutput encoder;
 
     /**
      * Creates an {@link EncodedCommandSink} instance.
      *
-     * @param output the raw sink of the map input
+     * @param output the receiver of the encoded commands
      */
-    public EncodedCommandSink(@NotNull CommandInput.CommandSink output) {
+    public EncodedCommandSink(@NotNull Output output) {
         this.output = output;
 
         this.encoder = new CommandOutput();
     }
 
     /**
-     * Encodes one command of a player and submits it to the raw sink.
+     * Submits one command of a player.
      *
      * @param <C>     the command class
-     * @param player  the issuing player, whose slot is the submitting player
+     * @param player  the issuing player
      * @param type    the command type
      * @param command the command
      */

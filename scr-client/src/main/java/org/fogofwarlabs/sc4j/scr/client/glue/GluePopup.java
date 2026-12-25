@@ -23,7 +23,7 @@ public abstract class GluePopup extends GlueScreen {
      * Creates a {@link GluePopup} instance.
      *
      * @param dialogName    the dialog file name, for example {@code gluPOk}
-     * @param paletteFolder the palette folder of the popup's colors
+     * @param paletteFolder the palette folder of the popup's colours
      * @param panelPath     the panel image drawn under the controls, or {@code null} for none
      */
     protected GluePopup(@NotNull String dialogName, @NotNull String paletteFolder, @Nullable String panelPath) {
@@ -47,7 +47,8 @@ public abstract class GluePopup extends GlueScreen {
      * Draws the panel image and then the controls in child order.
      *
      * @param canvas the glue canvas
-     * @throws IOException if an image cannot be read
+     * @throws IOException           if an image cannot be read
+     * @throws IllegalStateException if the screen is not open
      */
     @Override
     protected void drawControls(@NotNull GlueCanvas canvas) throws IOException {

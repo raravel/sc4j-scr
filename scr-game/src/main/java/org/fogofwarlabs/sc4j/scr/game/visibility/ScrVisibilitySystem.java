@@ -17,9 +17,10 @@ import org.jetbrains.annotations.Nullable;
  * when the player's bit of the low or second byte of the tile flags ({@link MapTileFlags#NOT_VISIBLE}, {@link MapTileFlags#NOT_EXPLORED_SHIFT})
  * is clear; a unit is in a player's sight when the player's bit of its sprite's visibility flags is set, and a unit that requires a detector is
  * detected by the players of its detection flags. The sight of a unit is {@link UnitVisibility#updateFog} and its range
- * {@link UnitVisibility#calculateSightRange} in pixels; cloaking is {@link UnitCloaking#cloakUnit} and {@link UnitCloaking#decloakUnit}.
+ * {@link UnitVisibility#calculateSightRange} in tiles, times {@code 32} for map pixels; cloaking is {@link UnitCloaking#cloakUnit} and
+ * {@link UnitCloaking#decloakUnit}.
  * <p>
- * The view holds no state and is no state hash contributor: the SC:R game mixes the stores.
+ * The view holds no state and is no state hash contributor: the SC:R game and its sight system ({@link ScrSightSystem}) mix the stores.
  */
 public final class ScrVisibilitySystem implements VisibilitySystem {
     private @Nullable Game game;
@@ -33,14 +34,12 @@ public final class ScrVisibilitySystem implements VisibilitySystem {
 
     /**
      * Resolves what this system uses from the game. Called once, after every system exists.
-     * <p>
-     * Binds the SC:R game system of the game.
      *
      * @param game the game
      */
     @Override
     public void attach(org.fogofwarlabs.sc4j.engine.game.@NotNull Game game) {
-        this.game = game.getModSystem(Game.SYSTEM_KEY);
+        this.game = game.getSystem(Game.SYSTEM_KEY);
     }
 
     /**
@@ -87,7 +86,9 @@ public final class ScrVisibilitySystem implements VisibilitySystem {
     }
 
     /**
-     * Checks whether a player detects a cloaked or burrowed unit.
+     * Checks whether a player detects a unit that may be hidden from it, such as a cloaked unit.
+     * <p>
+     * A unit that requires a detector, such as a cloaked or burrowed unit, is detected by the players of its detection flags.
      *
      * @param player the player
      * @param unit   the unit
@@ -104,10 +105,10 @@ public final class ScrVisibilitySystem implements VisibilitySystem {
     /**
      * Returns the current sight range of a unit, after its stat modifiers.
      * <p>
-     * The range is {@link UnitVisibility#calculateSightRange} (in tiles, blindness included) times the tile size.
+     * The range is in map pixels: the sight range in tiles times {@code 32}.
      *
      * @param unit the unit
-     * @return the sight range in pixels
+     * @return the sight range in world units
      * @throws IllegalArgumentException if the unit is not an SC:R unit
      * @throws IllegalStateException    if the system is not attached
      * @throws NullPointerException     if the world was built without game data

@@ -202,7 +202,7 @@ public final class ComputerTargets {
 
             boolean hallucination = (status & UnitStatusFlags.HALLUCINATION) != 0;
 
-            if (hallucination && UnitQueries.getLife(units, candidate) < UnitQueries.getMaximumLife(units, candidate)) {
+            if (hallucination && UnitQueries.getLife(units, candidate) < this.game.getUnitQueries().getMaximumLife(candidate)) {
                 continue;
             }
 
@@ -224,9 +224,9 @@ public final class ComputerTargets {
                         throw Exceptions.newIllegalStateException("A region target candidate lies outside the queried region.");
                     }
 
-                    if (Integer.compareUnsigned(this.game.getUnitTargeting().getDistance(this.game.getUnitTargeting().getMainUnit(attacker),
-                                                                                         candidate),
-                                                REGION_MARGIN) > 0) {
+                    int distance = this.game.getUnitTargeting().getDistance(this.game.getUnitTargeting().getMainUnit(attacker), candidate);
+
+                    if (Integer.compareUnsigned(distance, REGION_MARGIN) > 0) {
                         continue;
                     }
                 }

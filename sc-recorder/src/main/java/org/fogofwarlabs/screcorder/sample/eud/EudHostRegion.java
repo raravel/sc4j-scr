@@ -7,11 +7,14 @@ import org.jetbrains.annotations.Nullable;
  */
 public final class EudHostRegion {
     private final long key;
+
     private final long type;
     private final long host;
     private final long bound;
+
     private final long base;
     private final long size;
+
     private final @Nullable Long value;
     private final byte @Nullable [] head;
 
@@ -28,12 +31,15 @@ public final class EudHostRegion {
      * @param head  the {@code 64} host bytes for flags {@code 0x02}, otherwise {@code null}
      */
     public EudHostRegion(long key, long type, long host, long bound, long base, long size, @Nullable Long value, byte @Nullable [] head) {
-        this.key   = key;
+        this.key = key;
+
         this.type  = type;
         this.host  = host;
         this.bound = bound;
-        this.base  = base;
-        this.size  = size;
+
+        this.base = base;
+        this.size = size;
+
         this.value = value;
         this.head  = head == null ? null : head.clone();
     }

@@ -12,8 +12,9 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Checks how the local input of a running game reaches its plugins: in extension order until a plugin consumes it, every release paired with
- * a delivered press, and a mouse release withheld from the game when a plugin consumed its press.
+ * Checks how the local input of a running game reaches its plugins: in extension order until a plugin consumes it, while the triggers pause the
+ * game only to the plugins that take keys then, every release paired with a delivered press, and a mouse release withheld from the game when a
+ * plugin consumed its press.
  */
 final class GamePluginInputTest {
     /**
@@ -25,19 +26,33 @@ final class GamePluginInputTest {
     private static final int MAP_Y = 640;
 
     /**
-     * A plugin that records the inputs it sees and consumes the presses of one key and one button.
+     * A plugin that records the inputs it sees and consumes the presses of one key and one button, and that may take keys while the triggers
+     * pause the game.
      */
     private static final class RecordingPlugin implements ScrGamePlugin {
         private final int consumedKey;
         private final ScrMouseInput.@NotNull Button consumedButton;
+        private final boolean keyInputTakenWhileTriggerPaused;
+
         private final @NotNull List<ScrKeyInput> keys;
         private final @NotNull List<ScrMouseInput> buttons;
 
         private RecordingPlugin(int consumedKey, ScrMouseInput.@NotNull Button consumedButton) {
-            this.consumedKey    = consumedKey;
-            this.consumedButton = consumedButton;
-            this.keys           = new ArrayList<>();
-            this.buttons        = new ArrayList<>();
+            this(consumedKey, consumedButton, false);
+        }
+
+        private RecordingPlugin(int consumedKey, ScrMouseInput.@NotNull Button consumedButton, boolean keyInputTakenWhileTriggerPaused) {
+            this.consumedKey                     = consumedKey;
+            this.consumedButton                  = consumedButton;
+            this.keyInputTakenWhileTriggerPaused = keyInputTakenWhileTriggerPaused;
+
+            this.keys    = new ArrayList<>();
+            this.buttons = new ArrayList<>();
+        }
+
+        @Override
+        public boolean isKeyInputTakenWhileTriggerPaused() {
+            return this.keyInputTakenWhileTriggerPaused;
         }
 
         @Override
@@ -62,8 +77,8 @@ final class GamePluginInputTest {
         RecordingPlugin second = new RecordingPlugin(-1, ScrMouseInput.Button.LEFT);
         ScrGamePlugin[] plugins = {first, second};
 
-        Assertions.assertTrue(input.pressKey(plugins, Q_KEY, ScrInputModifiers.SHIFT));
-        Assertions.assertFalse(input.pressKey(plugins, W_KEY, 0));
+        Assertions.assertTrue(input.pressKey(plugins, Q_KEY, ScrInputModifiers.SHIFT, false));
+        Assertions.assertFalse(input.pressKey(plugins, W_KEY, 0, false));
 
         Assertions.assertEquals(2, first.keys.size());
         Assertions.assertEquals(1, second.keys.size(), "the consumed press reaches no later plugin");
@@ -82,18 +97,45 @@ final class GamePluginInputTest {
 
         Assertions.assertEquals(0, plugin.keys.size(), "no release without a delivered press");
 
-        input.pressKey(plugins, Q_KEY, 0);
+        input.pressKey(plugins, Q_KEY, 0, false);
         input.releaseKey(plugins, Q_KEY, 0);
         input.releaseKey(plugins, Q_KEY, 0);
 
         Assertions.assertEquals(2, plugin.keys.size(), "one release per delivered press");
         Assertions.assertFalse(plugin.keys.getLast().isPressed());
 
-        input.pressKey(plugins, Q_KEY, 0);
+        input.pressKey(plugins, Q_KEY, 0, false);
         input.reset();
         input.releaseKey(plugins, Q_KEY, 0);
 
         Assertions.assertEquals(3, plugin.keys.size(), "a new game forgets the delivered presses");
+    }
+
+    @Test
+    void key_press_while_the_triggers_pause_the_game_reaches_only_the_plugins_that_take_keys_then() {
+        GamePluginInput input = new GamePluginInput();
+        RecordingPlugin closed = new RecordingPlugin(-1, ScrMouseInput.Button.LEFT);
+        RecordingPlugin taking = new RecordingPlugin(Q_KEY, ScrMouseInput.Button.LEFT, true);
+        ScrGamePlugin[] plugins = {closed, taking};
+
+        Assertions.assertFalse(input.pressKey(new ScrGamePlugin[]{closed}, W_KEY, 0, true), "no plugin takes keys by default");
+        Assertions.assertTrue(input.pressKey(plugins, Q_KEY, 0, true));
+        Assertions.assertFalse(input.pressKey(plugins, W_KEY, 0, true));
+
+        Assertions.assertEquals(0, closed.keys.size());
+        Assertions.assertEquals(2, taking.keys.size());
+
+        input.releaseKey(plugins, Q_KEY, 0);
+        input.releaseKey(plugins, W_KEY, 0);
+
+        Assertions.assertEquals(0, closed.keys.size(), "the release goes where the press went");
+        Assertions.assertEquals(4, taking.keys.size());
+        Assertions.assertFalse(taking.keys.getLast().isPressed());
+
+        input.pressKey(plugins, W_KEY, 0, false);
+        input.releaseKey(plugins, W_KEY, 0);
+
+        Assertions.assertEquals(2, closed.keys.size(), "the keys of the running game reach every plugin");
     }
 
     @Test

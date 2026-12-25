@@ -1,13 +1,12 @@
 package org.fogofwarlabs.sc4j.scr.client.ui.menu;
 
-import org.fogofwarlabs.sc4j.engine.resource.dialog.DialogControl;
-import org.fogofwarlabs.sc4j.engine.resource.dialog.DialogDefinition;
+import org.fogofwarlabs.sc4j.engine.client.ui.definition.ControlDefinition;
+import org.fogofwarlabs.sc4j.engine.client.ui.definition.DialogDefinition;
 import org.fogofwarlabs.sc4j.scr.client.ui.dialog.ScrControl;
 import org.fogofwarlabs.sc4j.scr.client.ui.dialog.ScrDialog;
-import org.fogofwarlabs.sc4j.scr.data.format.casc.CascStorage;
+import org.fogofwarlabs.sc4j.scr.data.resource.ScrResourceProvider;
 import org.fogofwarlabs.sc4j.scr.data.resource.dialog.ScrControlType;
 import org.fogofwarlabs.sc4j.scr.data.resource.dialog.ScrDialogControlUtils;
-import org.fogofwarlabs.sc4j.scr.data.resource.dialog.ScrDialogImportUtils;
 import org.fogofwarlabs.sc4j.scr.render.ui.InterfaceText;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
@@ -82,7 +81,7 @@ public final class GameMenu {
      */
     public static final int PREVIOUS_TIP_BUTTON = 3;
     /**
-     * The tip text control identifier.
+     * The tip text control ID.
      */
     public static final int TIP_TEXT = -10;
     /**
@@ -139,7 +138,7 @@ public final class GameMenu {
         boolean isLocalPlayerObserver();
 
         /**
-         * @return {@code true} if the local player has won (game of the local player is {@code 3}), {@code false} otherwise
+         * @return {@code true} if the local player's outcome is victory ({@code 3}), {@code false} otherwise
          */
         boolean isLocalPlayerVictorious();
 
@@ -149,7 +148,7 @@ public final class GameMenu {
         boolean isSaveGameShown();
 
         /**
-         * @return {@code true} if the local player may pause (a human with pauses left), {@code false} otherwise
+         * @return {@code true} if the game's pause rule lets the local player pause, {@code false} otherwise
          */
         boolean canLocalPlayerPause();
     }
@@ -170,6 +169,10 @@ public final class GameMenu {
          * Quit Mission: game end code {@code 4}.
          */
         QUIT_MISSION,
+        /**
+         * Restart Mission: the Restart Game command {@code 0x08} is sent; the game ends and starts again.
+         */
+        RESTART_MISSION,
         /**
          * Exit Program: game end code {@code 2}.
          */
@@ -282,13 +285,12 @@ public final class GameMenu {
 
     /**
      * Creates a {@link ScrDialog} instance with mode-dependent visibility, replay labels and tip alignment.
-     * Restart activation remains disabled.
      */
     private static @NotNull ScrDialog createDialog(@NotNull Page page,
                                                    @NotNull DialogDefinition definition,
                                                    @NotNull Mode mode,
                                                    @NotNull Function<String, String> controlTexts) {
-        ScrDialog dialog = new ScrDialog(definition);
+        ScrDialog dialog = new ScrDialog(definition, true);
 
         // The pages are game popups: their default button has the focus (the return button's outline).
         dialog.setDefaultButtonFocus(true);
@@ -319,8 +321,7 @@ public final class GameMenu {
                 if (replay) {
                     setVisible(dialog.findControl(RESTART_BUTTON), false);
 
-                    DialogControl exitReplay = ScrDialogControlUtils.findControl(definition, EXIT_REPLAY_TEXT);
-
+                    ControlDefinition exitReplay = ScrDialogControlUtils.findControl(definition, EXIT_REPLAY_TEXT);
                     ScrControl quit = dialog.findControl(QUIT_BUTTON);
 
                     if (exitReplay != null && quit != null) {
@@ -334,14 +335,6 @@ public final class GameMenu {
 
                 if (tip != null) {
                     tip.setTextFormat(InterfaceText.LEFT | InterfaceText.TOP);
-                }
-            }
-            case RESTART -> {
-                // The restart page disables its default push button, whose id is the Enter request's.
-                ScrControl defaultButton = dialog.findControl(ScrDialog.ENTER_REQUEST);
-
-                if (defaultButton != null) {
-                    defaultButton.setEnabled(false);
                 }
             }
             default -> {
@@ -364,9 +357,9 @@ public final class GameMenu {
         }
     }
 
-    private static boolean isEnabled(@NotNull ScrDialog dialog, int identifier) {
-        for (DialogControl control : dialog.getDefinition().getControls()) {
-            if (control.getId() == identifier && dialog.isEnabled(control)) {
+    private static boolean isEnabled(@NotNull ScrDialog dialog, int id) {
+        for (ControlDefinition control : dialog.getDefinition().getControls()) {
+            if (control.getId() == id && dialog.isEnabled(control)) {
                 return true;
             }
         }
@@ -384,22 +377,22 @@ public final class GameMenu {
     /**
      * Creates a {@link GameMenu} instance for a single-player game.
      *
-     * @param storage the installed game storage
+     * @param resources the resource provider of the installation
      * @throws IOException if a dialog file is missing
      */
-    public GameMenu(@NotNull CascStorage storage) throws IOException {
-        this(storage, Mode.SINGLE_PLAYER, key -> "");
+    public GameMenu(@NotNull ScrResourceProvider resources) throws IOException {
+        this(resources, Mode.SINGLE_PLAYER, key -> "");
     }
 
     /**
      * Creates a {@link GameMenu} instance: loads the page layouts and applies the mode's control state.
      *
-     * @param storage      the installed game storage
+     * @param resources    the resource provider of the installation
      * @param mode         who the menu belongs to
      * @param controlTexts resolves a content key through the control strings ({@code RC3})
      * @throws IOException if a dialog file is missing
      */
-    public GameMenu(@NotNull CascStorage storage, @NotNull Mode mode, @NotNull Function<String, String> controlTexts) throws IOException {
+    public GameMenu(@NotNull ScrResourceProvider resources, @NotNull Mode mode, @NotNull Function<String, String> controlTexts) throws IOException {
         this.mode    = mode;
         this.dialogs = new HashMap<>();
         this.parents = new HashMap<>();
@@ -408,7 +401,7 @@ public final class GameMenu {
         this.depth = 0;
 
         for (Page value : Page.values()) {
-            this.dialogs.put(value, createDialog(value, ScrDialogImportUtils.load(storage, value.getFile()), mode, controlTexts));
+            this.dialogs.put(value, createDialog(value, resources.readDialog(value.getFile()), mode, controlTexts));
         }
 
         this.parents.put(Page.END_MISSION, Page.GAME);
@@ -490,7 +483,7 @@ public final class GameMenu {
             setVisible(dialog.findControl(RESUME_BUTTON), context.isLocalPlayerHuman() && paused);
         } else if (current == Page.END_MISSION) {
             int label = context.isLocalPlayerObserver() ? QUIT_TEXT : context.isLocalPlayerVictorious() ? VICTORY_TEXT : SURRENDER_TEXT;
-            DialogControl text = ScrDialogControlUtils.findControl(dialog.getDefinition(), label);
+            ControlDefinition text = ScrDialogControlUtils.findControl(dialog.getDefinition(), label);
             ScrControl quit = dialog.findControl(QUIT_BUTTON);
 
             if (text != null && quit != null) {
@@ -551,7 +544,7 @@ public final class GameMenu {
             return Result.NONE;
         }
 
-        DialogControl control = dialog.findKeyControl(key, false, false, controlTexts);
+        ControlDefinition control = dialog.findKeyControl(key, false, false, controlTexts);
 
         if (control == null) {
             return Result.NONE;
@@ -570,19 +563,19 @@ public final class GameMenu {
     /**
      * Activates a control of the open page, as the page functions switch on the pressed id.
      *
-     * @param identifier the control id
+     * @param id the control id
      * @return what the client must do
      */
-    public @NotNull Result press(int identifier) {
+    public @NotNull Result press(int id) {
         Page current = this.page;
 
-        if (current == null || !isEnabled(this.dialogs.get(current), identifier)) {
+        if (current == null || !isEnabled(this.dialogs.get(current), id)) {
             return Result.NONE;
         }
 
         switch (current) {
             case GAME -> {
-                switch (identifier) {
+                switch (id) {
                     case ScrDialog.ESCAPE_REQUEST -> {
                         this.close();
 
@@ -611,7 +604,7 @@ public final class GameMenu {
                 }
             }
             case END_MISSION -> {
-                switch (identifier) {
+                switch (id) {
                     case ScrDialog.ESCAPE_REQUEST -> {
                         return this.previous();
                     }
@@ -623,34 +616,34 @@ public final class GameMenu {
                 }
             }
             case QUIT_MISSION, QUIT_REPLAY -> {
-                if (identifier == ScrDialog.ENTER_REQUEST) {
+                if (id == ScrDialog.ENTER_REQUEST) {
                     this.close();
 
                     return Result.QUIT_MISSION;
                 }
 
-                if (identifier == ScrDialog.ESCAPE_REQUEST) {
+                if (id == ScrDialog.ESCAPE_REQUEST) {
                     return this.previous();
                 }
             }
             case EXIT_PROGRAM -> {
-                if (identifier == ScrDialog.ENTER_REQUEST) {
+                if (id == ScrDialog.ENTER_REQUEST) {
                     this.close();
 
                     return Result.EXIT_PROGRAM;
                 }
 
-                if (identifier == ScrDialog.ESCAPE_REQUEST) {
+                if (id == ScrDialog.ESCAPE_REQUEST) {
                     return this.previous();
                 }
             }
             case CHAT_HISTORY, KEYSTROKE_HELP -> {
-                if (identifier == ScrDialog.ENTER_REQUEST) {
+                if (id == ScrDialog.ENTER_REQUEST) {
                     return this.previous();
                 }
             }
             case HELP -> {
-                switch (identifier) {
+                switch (id) {
                     case ScrDialog.ESCAPE_REQUEST -> {
                         return this.previous();
                     }
@@ -669,7 +662,7 @@ public final class GameMenu {
                 }
             }
             case TIPS -> {
-                switch (identifier) {
+                switch (id) {
                     case ScrDialog.ENTER_REQUEST -> {
                         return this.previous();
                     }
@@ -686,8 +679,19 @@ public final class GameMenu {
                     }
                 }
             }
-            case RESTART, OBJECTIVES -> {
-                if (identifier == ScrDialog.ESCAPE_REQUEST || identifier == ScrDialog.ENTER_REQUEST && current == Page.OBJECTIVES) {
+            case RESTART -> {
+                if (id == ScrDialog.ESCAPE_REQUEST) {
+                    return this.previous();
+                }
+
+                if (id == ScrDialog.ENTER_REQUEST) {
+                    this.close();
+
+                    return Result.RESTART_MISSION;
+                }
+            }
+            case OBJECTIVES -> {
+                if (id == ScrDialog.ESCAPE_REQUEST || id == ScrDialog.ENTER_REQUEST) {
                     return this.previous();
                 }
             }

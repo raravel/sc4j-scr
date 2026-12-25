@@ -3,6 +3,7 @@ package org.fogofwarlabs.sc4j.scr.game.state;
 import org.fogofwarlabs.sc4j.scr.content.ScrUnitIds;
 import org.fogofwarlabs.sc4j.scr.core.test.ExternalInput;
 import org.fogofwarlabs.sc4j.scr.core.test.RequiresInstallation;
+import org.fogofwarlabs.sc4j.scr.core.test.TestWorkUtils;
 import org.fogofwarlabs.sc4j.scr.data.format.chk.ChkFile;
 import org.fogofwarlabs.sc4j.scr.data.format.replay.ReplayFile;
 import org.fogofwarlabs.sc4j.scr.game.player.PlayerTable;
@@ -36,6 +37,7 @@ final class GameLoaderTest {
     private static final int UNIT_VERTICAL_OFFSET = 6;
     private static final int UNIT_TYPE_OFFSET = 8;
     private static final int UNIT_OWNER_OFFSET = 16;
+
     /**
      * The section tags of the map fixtures, read as little-endian DWORDs.
      */
@@ -44,22 +46,26 @@ final class GameLoaderTest {
     private static final int TILE_MAP_TAG = 0x4d58544d;
     private static final int UNIT_TAG = 0x54494e55;
     private static final int DOODAD_TAG = 0x32474854;
+
     /**
      * The bytes of the map fixture: the dimension, tileset and tile map sections and two pairs of a unit and a doodad section.
      */
     private static final int MAP_FIXTURE_SIZE = 218;
+
     /**
      * The width and height of the fixture map in tiles and the bytes of its tile map section.
      */
     private static final int MAP_WIDTH = 8;
     private static final int MAP_HEIGHT = 4;
     private static final int TILE_MAP_SIZE = 64;
+
     /**
      * The number of unit and doodad section pairs, the serial number of the first unit and the pixel position of every unit.
      */
     private static final int SECTION_PAIR_COUNT = 2;
     private static final int FIRST_UNIT_SERIAL = 101;
     private static final int UNIT_POSITION = 64;
+
     /**
      * The doodad records: the record size, the type of the first and of the second record, the position, the owner of the first record and the
      * flags of the first and of the second record.
@@ -72,11 +78,13 @@ final class GameLoaderTest {
     private static final int FIRST_DOODAD_OWNER = 255;
     private static final int FIRST_DOODAD_FLAGS = 0x8000;
     private static final int SECOND_DOODAD_FLAGS = 0x1000;
+
     /**
      * The expected section header offsets and record offsets of the four initialization requests.
      */
     private static final @NotNull List<Integer> SECTION_HEADER_OFFSETS = List.of(138, 200, 94, 156);
     private static final @NotNull List<Integer> RECORD_OFFSETS = List.of(146, 208, 102, 164);
+
     /**
      * The owner of a neutral unit.
      */
@@ -91,7 +99,7 @@ final class GameLoaderTest {
      */
     @BeforeAll
     static void loadGameData() throws IOException {
-        gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath());
+        gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute());
     }
 
     /**

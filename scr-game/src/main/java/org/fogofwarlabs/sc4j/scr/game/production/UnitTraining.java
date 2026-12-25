@@ -45,8 +45,7 @@ public final class UnitTraining {
      *
      * @param producer         the unit executing the {@link ScrOrderIds#TRAIN} secondary order
      * @param instructionLimit the creation, animation, hit point image, completion, cancellation and order budget
-     * @throws UnsupportedOperationException if the producer's sprite, the supply accounting, the creation context, the unit pool or the owner is
-     *                                       missing, or a completed unit would be completed again
+     * @throws UnsupportedOperationException if the producer's sprite, the supply accounting, the creation context, the unit pool or the owner is missing, or a completed unit would be completed again
      * @throws NullPointerException          if the world was built without game data
      */
     public void update(@NotNull Unit producer, int instructionLimit) {
@@ -131,8 +130,8 @@ public final class UnitTraining {
                 return;
             }
 
-            // A completed current build unit is rejected before construction advances. Normal completion clears the current build unit and secondary
-            // state after the reached completion effects.
+            // A completed current build unit is an error. Normal completion clears the current build unit and resets the secondary order state
+            // after the completion effects.
             if ((worker.getStatus() & UnitStatusFlags.COMPLETED) != 0) {
                 throw Exceptions.newUnsupportedOperationException("The completion state would complete the completed unit {0} again.",
                                                                   worker.getUnitId());
@@ -160,7 +159,7 @@ public final class UnitTraining {
             boolean placed = this.game.getUnitStorageConstructor().tryComplete(context, worker, owner.getType(), instructionLimit);
 
             if (!placed) {
-                // An unplaceable unit is canceled and leaves the queue.
+                // An unplaceable unit is cancelled and leaves the queue.
                 int queueIndex = producer.getBuildQueueIndex();
 
                 if (producer.getBuildQueueUnitType(queueIndex) != ScrUnitIds.NONE) {

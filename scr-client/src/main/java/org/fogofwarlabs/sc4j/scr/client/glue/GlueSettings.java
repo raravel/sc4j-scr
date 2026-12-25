@@ -1,188 +1,268 @@
 package org.fogofwarlabs.sc4j.scr.client.glue;
 
+import org.fogofwarlabs.sc4j.base.exception.Exceptions;
+import org.fogofwarlabs.sc4j.base.log.Logger;
+import org.fogofwarlabs.sc4j.manifest.settings.SettingDefinition;
+import org.fogofwarlabs.sc4j.manifest.settings.SettingKey;
+import org.fogofwarlabs.sc4j.manifest.settings.value.SettingValues;
+import org.fogofwarlabs.sc4j.manifest.validation.ValidationResult;
+import org.fogofwarlabs.sc4j.scr.ScrMod;
+import org.fogofwarlabs.sc4j.scr.client.configuration.OptionStore;
+import org.fogofwarlabs.sc4j.scr.client.configuration.ScrOptions;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.HashMap;
 import java.util.Map;
+import java.util.function.*;
 
 /**
- * Stores menu choices across starts and applies option changes immediately.
- * The client persists game type, subtype, speed and option values in its settings file.
+ * Keeps the menu choices of the run: the client's options ({@link ScrOptions}) and the run's engine settings (vertical sync, window mode and,
+ * in a run of the mod, the text language {@link ScrMod#LOCALE_KEY}), read and written through their typed keys. A changed value is applied
+ * through the listeners of the values, and a chosen value the option held already through the application ({@link #setApplication}).
+ * <p>
+ * It also holds the client state that enables an option's control and the latency access of the running game, which is not kept in the
+ * options.
  */
-public interface GlueSettings {
+public final class GlueSettings {
     /**
      * No value stored.
      */
-    int NONE = -1;
+    public static final int NONE = -1;
+
+    private static final @NotNull Logger LOGGER = Logger.of(GlueSettings.class);
 
     /**
-     * The create screens' "Game Subtype" (the settings file's {@code createGame.subtype}).
+     * The latency the latency access gives outside a game.
      */
-    @NotNull String SUBTYPE = "subtype";
-    /**
-     * The create screens' "Game Speed" (the settings file's {@code createGame.speed}).
-     */
-    @NotNull String SPEED = "speed";
-    /**
-     * The create screens' turn rate (the settings file's {@code createGame.turnRate}).
-     */
-    @NotNull String TURN_RATE = "turnRate";
+    private static final int NO_LATENCY = -1;
 
     /**
-     * Creates a {@link GlueSettings} instance held in memory for this run, without client options.
+     * Creates a {@link GlueSettings} instance over the default options and engine settings, kept for this run only.
      *
      * @return the created {@link GlueSettings} instance
      */
-    static @NotNull GlueSettings createInMemory() {
-        return createInMemory(Map.of());
+    public static @NotNull GlueSettings createInMemory() {
+        return new GlueSettings(OptionStore.createDefaults());
     }
 
+
+    private final @NotNull OptionStore store;
+    private final @NotNull Map<SettingKey<?>, Supplier<?>> unchosenValues;
+
+    private @NotNull Consumer<SettingKey<?>> application;
+    private @NotNull Predicate<SettingKey<?>> availability;
+
+    private @NotNull IntSupplier latencyAccess;
+    private @NotNull IntConsumer latencyStage;
+
     /**
-     * Creates a {@link GlueSettings} instance held in memory for this run (screenshot harnesses).
+     * Creates a {@link GlueSettings} instance with every option enabled, without an application of unchanged values and without a running game.
      *
-     * @param options the option values the settings start with, by key
-     * @return the created {@link GlueSettings} instance
+     * @param store the run's options and engine settings
      */
-    static @NotNull GlueSettings createInMemory(@NotNull Map<String, Object> options) {
-        return new GlueSettings() {
-            private final @NotNull Map<String, Object> values;
-            private int gameType;
+    public GlueSettings(@NotNull OptionStore store) {
+        this.store          = store;
+        this.unchosenValues = new HashMap<>();
 
-            private final @NotNull Map<String, Integer> createGame;
+        this.application  = key -> {
+        };
+        this.availability = key -> true;
 
-            {
-                this.values   = new HashMap<>(options);
-                this.gameType = NONE;
-
-                this.createGame = new HashMap<>();
-            }
-
-            /**
-             * @return the game type identifier last chosen on the create screen ({@code 2} Melee, {@code 3} Free For All,
-             * {@code 10} Use Map Settings), or {@link #NONE}
-             */
-            @Override
-            public int getCreateGameType() {
-                return this.gameType;
-            }
-
-            /**
-             * Sets the game type chosen on the create screen.
-             *
-             * @param gameType the game type identifier
-             */
-            @Override
-            public void setCreateGameType(int gameType) {
-                this.gameType = gameType;
-            }
-
-            /**
-             * Reads a remembered create-screen subtype, speed or turn rate value independently of the game type.
-             *
-             * @param key {@link #SUBTYPE}, {@link #SPEED} or {@link #TURN_RATE}
-             * @return the value, or {@link #NONE}
-             */
-            @Override
-            public int getCreateGameValue(@NotNull String key) {
-                return this.createGame.getOrDefault(key, NONE);
-            }
-
-            /**
-             * Sets a create screen value other than the game type.
-             *
-             * @param key   {@link #SUBTYPE}, {@link #SPEED} or {@link #TURN_RATE}
-             * @param value the value
-             */
-            @Override
-            public void setCreateGameValue(@NotNull String key, int value) {
-                this.createGame.put(key, value);
-            }
-
-            /**
-             * Returns the current value of a client option, by its settings file key.
-             *
-             * @param key the key as {@code group.key}, for example {@code graphics.vsync}
-             * @return the value ({@link Boolean}, {@link Integer} or {@link String}), or {@code null} when no value is stored
-             */
-            @Override
-            public @Nullable Object getOption(@NotNull String key) {
-                return this.values.get(key);
-            }
-
-            /**
-             * Sets and applies a client option chosen in the options popup.
-             * <p>
-             * The in-memory settings store the value only when its key already exists.
-             *
-             * @param key   the key as {@code group.key}
-             * @param value the value: {@link Boolean}, {@link Integer} or {@link String}
-             */
-            @Override
-            public void setOption(@NotNull String key, @NotNull Object value) {
-                if (this.values.containsKey(key)) {
-                    this.values.put(key, value);
-                }
-            }
+        this.latencyAccess = () -> NO_LATENCY;
+        this.latencyStage  = latency -> {
         };
     }
 
-
     /**
-     * @return the game type identifier last chosen on the create screen ({@code 2} Melee, {@code 3} Free For All,
-     * {@code 10} Use Map Settings), or {@link #NONE}
-     */
-    int getCreateGameType();
-
-    /**
-     * Sets the game type chosen on the create screen.
+     * Returns the value the menus show for an option or engine setting: its value, or for an option without a value the value the client runs
+     * with until one is chosen ({@link #setUnchosenValue}).
      *
-     * @param gameType the game type identifier
+     * @param <T> the Java type of the value
+     * @param key the key of the option or engine setting
+     * @return the value, or {@code null} if there is none
+     * @throws IllegalArgumentException if neither the options nor the engine settings have a setting of the key
      */
-    void setCreateGameType(int gameType);
+    public <T> @Nullable T findOption(@NotNull SettingKey<T> key) {
+        T value = this.getValues(key).find(key);
 
-    /**
-     * Reads a remembered create-screen subtype, speed or turn rate value independently of the game type.
-     *
-     * @param key {@link #SUBTYPE}, {@link #SPEED} or {@link #TURN_RATE}
-     * @return the value, or {@link #NONE}
-     */
-    default int getCreateGameValue(@NotNull String key) {
-        return NONE;
+        if (value != null) {
+            return value;
+        }
+
+        Supplier<?> unchosen = this.unchosenValues.get(key);
+
+        return unchosen == null ? null : key.getValueType().cast(unchosen.get());
     }
 
     /**
-     * Sets a create screen value other than the game type.
+     * Sets an option or engine setting to a value the menus chose. The client applies a changed value through the listeners of the values, and a
+     * value the setting held already through the application ({@link #setApplication}). A value the setting refuses is logged and not kept.
      *
-     * @param key   {@link #SUBTYPE}, {@link #SPEED} or {@link #TURN_RATE}
+     * @param <T>   the Java type of the value
+     * @param key   the key of the option or engine setting
      * @param value the value
+     * @throws IllegalArgumentException if neither the options nor the engine settings have a setting of the key
      */
-    default void setCreateGameValue(@NotNull String key, int value) {
+    public <T> void setOption(@NotNull SettingKey<T> key, @NotNull T value) {
+        SettingValues values = this.getValues(key);
+        ValidationResult.Builder problems = new ValidationResult.Builder();
+
+        this.getDefinition(key).check(value, problems);
+
+        if (!problems.isValid()) {
+            LOGGER.warning("OPTION NOT KEPT: {0}: {1}", key, problems.build().describe());
+
+            return;
+        }
+
+        if (value.equals(values.find(key))) {
+            this.application.accept(key);
+        } else {
+            values.set(key, value);
+        }
     }
 
     /**
-     * Returns the current value of a client option, by its settings file key.
+     * Returns the definition of an option or engine setting, which gives its default value and range.
      *
-     * @param key the key as {@code group.key}, for example {@code graphics.vsync}
-     * @return the value ({@link Boolean}, {@link Integer} or {@link String}), or {@code null} when the client does not have the option
+     * @param <T> the Java type of the value
+     * @param key the key of the option or engine setting
+     * @return the definition
+     * @throws IllegalArgumentException if neither the options nor the engine settings have a setting of the key
      */
-    @Nullable Object getOption(@NotNull String key);
+    public <T> @NotNull SettingDefinition<T> getDefinition(@NotNull SettingKey<T> key) {
+        SettingDefinition<T> definition = this.getValues(key).getSchema().findDefinition(key);
+
+        if (definition == null) {
+            throw Exceptions.newIllegalArgumentException("There is no option {0}.", key);
+        }
+
+        return definition;
+    }
 
     /**
-     * Sets and applies a client option chosen in the options popup.
+     * Returns whether the options or the engine settings of the run have a setting of a key.
      *
-     * @param key   the key as {@code group.key}
-     * @param value the value: {@link Boolean}, {@link Integer} or {@link String}
+     * @param key the key of the option or engine setting
+     * @return {@code true} if the options or the engine settings have a setting of the key, {@code false} otherwise
      */
-    void setOption(@NotNull String key, @NotNull Object value);
+    public boolean hasOption(@NotNull SettingKey<?> key) {
+        return this.findValues(key) != null;
+    }
+
+    /**
+     * Sets the application of a chosen value that an option or engine setting held already: the client may run with another value, for example
+     * one a launch option gave, and takes the chosen one through it.
+     *
+     * @param application applies the value of an option or engine setting by its key
+     */
+    public void setApplication(@NotNull Consumer<SettingKey<?>> application) {
+        this.application = application;
+    }
+
+    /**
+     * Sets the value the menus show for an option without a value: the value the client runs with until one is chosen.
+     *
+     * @param <T>   the Java type of the value
+     * @param key   the key of the option
+     * @param value supplies the value the client runs with
+     */
+    public <T> void setUnchosenValue(@NotNull SettingKey<T> key, @NotNull Supplier<? extends T> value) {
+        this.unchosenValues.put(key, value);
+    }
 
     /**
      * Returns whether an option can be changed now: the options page disables some controls by the client's state.
      *
-     * @param key the key as {@code group.key}
+     * @param key the key of the option or engine setting
      * @return {@code true} if the option's control is enabled, {@code false} otherwise
      */
-    default boolean isOptionEnabled(@NotNull String key) {
-        return true;
+    public boolean isOptionEnabled(@NotNull SettingKey<?> key) {
+        return this.availability.test(key);
+    }
+
+    /**
+     * Sets the test of the options that are enabled only in some client states.
+     *
+     * @param availability the test by option key
+     */
+    public void setAvailability(@NotNull Predicate<SettingKey<?>> availability) {
+        this.availability = availability;
+    }
+
+    /**
+     * @return the latency of the running game the Network tab shows, or {@code -1} outside a game
+     */
+    public int getLatency() {
+        return this.latencyAccess.getAsInt();
+    }
+
+    /**
+     * Sets the latency chosen on the Network tab for the running game, which the game sends when the options close.
+     *
+     * @param latency the latency
+     */
+    public void setLatency(int latency) {
+        this.latencyStage.accept(latency);
+    }
+
+    /**
+     * Sets the latency access of the Network tab: the running game's latency.
+     *
+     * @param access the shown latency, or {@code -1} outside a game
+     * @param stage  takes a chosen latency
+     */
+    public void setLatencyAccess(@NotNull IntSupplier access, @NotNull IntConsumer stage) {
+        this.latencyAccess = access;
+        this.latencyStage  = stage;
+    }
+
+
+    /**
+     * Reads a value last chosen on the create screen.
+     *
+     * @param key the key of a {@code createGame} option, for example {@link ScrOptions#CREATE_GAME_SPEED}
+     * @return the value, or {@link #NONE}
+     */
+    public int getCreateGameValue(@NotNull SettingKey<Integer> key) {
+        Integer value = this.store.getOptions().find(key);
+
+        return value == null ? NONE : value;
+    }
+
+    /**
+     * Returns the values that hold an option or engine setting.
+     *
+     * @param key the key of the option or engine setting
+     * @return the run's options if they have a setting of the key, the run's engine settings otherwise
+     * @throws IllegalArgumentException if neither the options nor the engine settings have a setting of the key
+     */
+    private @NotNull SettingValues getValues(@NotNull SettingKey<?> key) {
+        SettingValues values = this.findValues(key);
+
+        if (values == null) {
+            throw Exceptions.newIllegalArgumentException("There is no option {0}.", key);
+        }
+
+        return values;
+    }
+
+    /**
+     * Finds the values that hold an option or engine setting.
+     *
+     * @param key the key of the option or engine setting
+     * @return the run's options if they have a setting of the key, else the run's engine settings if they have one, or {@code null} for neither
+     */
+    private @Nullable SettingValues findValues(@NotNull SettingKey<?> key) {
+        SettingValues options = this.store.getOptions();
+
+        if (options.getSchema().findDefinition(key) != null) {
+            return options;
+        }
+
+        SettingValues engineSettings = this.store.getEngineSettings();
+
+        return engineSettings.getSchema().findDefinition(key) != null ? engineSettings : null;
     }
 }

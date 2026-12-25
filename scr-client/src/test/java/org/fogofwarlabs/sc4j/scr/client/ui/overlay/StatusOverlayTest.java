@@ -8,8 +8,8 @@ import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 
 /**
- * Checks the status overlay's texts, their conditions and line positions, the frame rate count and the keys that turn
- * the texts over in each accelerator table.
+ * Checks the status overlay's texts, their conditions and line positions, the frame rate count and the keys that show
+ * or hide the texts in each accelerator table.
  */
 final class StatusOverlayTest {
     /**
@@ -17,7 +17,7 @@ final class StatusOverlayTest {
      */
     private static final int SMALL_FONT_HEIGHT = 8;
     /**
-     * The frame rate line: one small font height below the turn rate line at the interface top 10.
+     * The frame rate line: one small font height below the turns per second line at the interface top 10.
      */
     private static final int FRAME_RATE_TOP = 18;
     private static final int FRAMES_PER_SECOND = 60;
@@ -43,7 +43,7 @@ final class StatusOverlayTest {
      */
     private static final int MANY_PRESENTS = 1000;
     /**
-     * The accelerators that turn the frame rate and the turn rate over, and the identifier of no accelerator.
+     * The accelerators that show or hide the frame rate and the turns per second, and the ID of no accelerator.
      */
     private static final int SHOW_FPS = 0x42e;
     private static final int SHOW_TURN_RATE = 0x42d;

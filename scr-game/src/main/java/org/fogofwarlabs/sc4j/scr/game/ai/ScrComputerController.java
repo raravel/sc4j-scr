@@ -36,11 +36,9 @@ public final class ScrComputerController implements ComputerController {
 
 
     /**
-     * Runs the decisions of this computer player at the point of the frame where its system's schedule reaches it: the player issues its
-     * orders and uses the other systems of the game.
+     * Runs the decisions of this computer player in its system's tick phase.
      * <p>
-     * Runs the computer branch of the player update of the running scheduler step: the budgets, the pending construction, the supply budget,
-     * the military records, the region defense and the town requests, with the elapsed trigger clock of that step.
+     * Runs the computer branch of the player update of the running scheduler step.
      *
      * @param game the game
      */

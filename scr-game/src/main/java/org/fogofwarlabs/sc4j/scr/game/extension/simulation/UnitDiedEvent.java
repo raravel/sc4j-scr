@@ -9,6 +9,7 @@ import org.jetbrains.annotations.Nullable;
  */
 public final class UnitDiedEvent extends SimulationEvent {
     private final @NotNull SimulationUnit unit;
+
     private final @Nullable SimulationUnit killer;
     private final int killerPlayer;
     private final int weapon;
@@ -22,7 +23,8 @@ public final class UnitDiedEvent extends SimulationEvent {
      * @param weapon       the weapons.dat entry of the lethal weapon damage, or {@code -1} for none
      */
     public UnitDiedEvent(@NotNull SimulationUnit unit, @Nullable SimulationUnit killer, int killerPlayer, int weapon) {
-        this.unit         = unit;
+        this.unit = unit;
+
         this.killer       = killer;
         this.killerPlayer = killerPlayer;
         this.weapon       = weapon;

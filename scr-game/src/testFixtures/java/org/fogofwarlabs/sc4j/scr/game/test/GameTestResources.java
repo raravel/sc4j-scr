@@ -98,7 +98,7 @@ public final class GameTestResources {
     public static final @NotNull String REPLAY_UMS_MICRO_TOURNAMENT = "replays/focused/stardata/STARDATA_00000018.rep";
 
     /**
-     * A LAN game of the SC4J client as host against native SC:R on the civilization defense map, desynchronized at frame {@code 8002}.
+     * A LAN game of the SC4J client as host against StarCraft: Remastered on the civilization defense map, desynchronized at frame {@code 8002}.
      */
     public static final @NotNull String REPLAY_CIVILIZATION_DEFENSE_BUILDER_DESYNC = "replays/focused/internal/INTERNAL_00000001.rep";
     /**
@@ -107,62 +107,71 @@ public final class GameTestResources {
      */
     public static final @NotNull String REPLAY_CIVILIZATION_DEFENSE_EUD_FAILURE = "replays/focused/internal/INTERNAL_00000002.rep";
     /**
-     * A LAN game of the SC4J client against native SC:R on the EUD computer map, desynchronized by a shield repair.
+     * A LAN game of the SC4J client against StarCraft: Remastered on the EUD computer map, desynchronized by a shield repair.
      */
     public static final @NotNull String REPLAY_EUD_COMPUTER_SHIELD_REPAIR_DESYNC = "replays/focused/internal/INTERNAL_00000003.rep";
     /**
-     * A LAN game of the SC4J client against native SC:R on the EUD computer map, desynchronized after a defeat.
+     * A LAN game of the SC4J client against StarCraft: Remastered on the EUD computer map, desynchronized after a defeat.
      */
     public static final @NotNull String REPLAY_EUD_COMPUTER_DEFEAT_DESYNC = "replays/focused/internal/INTERNAL_00000004.rep";
     /**
-     * A native SC:R replay of a Brood War Zerg campaign mission.
+     * A StarCraft: Remastered replay of a Brood War Zerg campaign mission.
      */
     public static final @NotNull String REPLAY_CAMPAIGN_ZERG = "replays/focused/internal/INTERNAL_00000005.rep";
     /**
-     * A native SC:R single-player melee game of {@code 730} frames, Zerg against a Zerg computer on Bottleneck.
+     * A StarCraft: Remastered single-player melee game of {@code 730} frames, Zerg against a Zerg computer on Bottleneck.
      */
     public static final @NotNull String REPLAY_ZVZ_COMPUTER_SHORT = "replays/focused/internal/INTERNAL_00000006.rep";
     /**
-     * A native SC:R Use Map Settings survival game of {@code 28956} frames with six computers.
+     * A StarCraft: Remastered Use Map Settings survival game of {@code 28956} frames with six computers.
      */
     public static final @NotNull String REPLAY_UMS_SURVIVAL = "replays/focused/internal/INTERNAL_00000007.rep";
     /**
-     * A native SC:R single-player melee game of {@code 29100} frames against three computers on Cyclone.
+     * A StarCraft: Remastered single-player melee game of {@code 29100} frames against three computers on Cyclone.
      */
     public static final @NotNull String REPLAY_FREE_FOR_ALL_COMPUTERS = "replays/focused/internal/INTERNAL_00000008.rep";
     /**
-     * A native SC:R single-player melee game of {@code 7054} frames, Terran against a random-race computer on Bottleneck.
+     * A StarCraft: Remastered single-player melee game of {@code 7054} frames, Terran against a random-race computer on Bottleneck.
      */
     public static final @NotNull String REPLAY_TERRAN_VS_COMPUTER = "replays/focused/internal/INTERNAL_00000009.rep";
     /**
-     * An SC:R replay of a Use Map Settings game on the 64 x 64 EUD map {@code [EUD]} worm growing 1.2, whose triggers read the local screen
+     * A replay of a Use Map Settings game on the 64 x 64 EUD map {@code [EUD]} worm growing 1.2, whose triggers read the local screen
      * and queue commands into the outgoing turn from frame {@code 2} on.
      */
     public static final @NotNull String REPLAY_EUD_WORM_GROWING = "replays/focused/internal/INTERNAL_00000010.rep";
     /**
-     * A native SC:R 1v1 ladder game of {@code 34408} frames on Colorless Fate whose replay command buffer runs a stale Restart Game command at frame
-     * {@code 14988}, where native replay playback ends.
+     * A LAN Team Melee game of four teams on The Hunters, recorded by the SC4J client: a Protoss and a Terran human share the first team,
+     * and a computer forms each other team.
+     */
+    public static final @NotNull String REPLAY_TEAM_MELEE = "replays/focused/internal/INTERNAL_00000011.rep";
+    /**
+     * The game of {@link #REPLAY_TEAM_MELEE} recorded by the StarCraft: Remastered client that took part in it.
+     */
+    public static final @NotNull String REPLAY_TEAM_MELEE_NATIVE_CLIENT = "replays/focused/internal/INTERNAL_00000012.rep";
+    /**
+     * A StarCraft: Remastered 1v1 ladder game of {@code 34408} frames on Colorless Fate whose replay command buffer runs a stale Restart Game
+     * command at frame {@code 14988}, where native replay playback ends.
      */
     public static final @NotNull String REPLAY_STALE_RESTART_GAME = "replays/focused/cwal/CWAL_00000001.rep";
     /**
-     * A native SC:R game on a 128 x 128 map whose first human starts in the top right corner, also a case of the native recordings.
+     * A StarCraft: Remastered game on a 128 x 128 map whose first human starts in the top right corner, also a case of the native recordings.
      */
     public static final @NotNull String REPLAY_TOP_RIGHT_START = "replays/native/cwal/CWAL_00000001.rep";
 
     /**
-     * A native SC:R saved game of a Use Map Settings game against computers ({@code .snx}).
+     * A StarCraft: Remastered saved game of a Use Map Settings game against computers ({@code .snx}).
      */
     public static final @NotNull String SAVE_LEVEL_COMPUTER = "saves/INTERNAL_00000001.snx";
     /**
-     * A native SC:R saved game of a multiplayer Tom and Jerry Use Map Settings game ({@code .mlx}).
+     * A StarCraft: Remastered saved game of a multiplayer Tom and Jerry Use Map Settings game ({@code .mlx}).
      */
     public static final @NotNull String SAVE_TOM_AND_JERRY = "saves/INTERNAL_00000002.mlx";
     /**
-     * A native SC:R saved game of a multiplayer melee game with a computer on Bottleneck ({@code .mlx}).
+     * A StarCraft: Remastered saved game of a multiplayer melee game with a computer on Bottleneck ({@code .mlx}).
      */
     public static final @NotNull String SAVE_MULTIPLAYER_WITH_COMPUTER = "saves/INTERNAL_00000003.mlx";
     /**
-     * A native SC:R saved game of a single-player melee game against a computer on Bottleneck ({@code .snx}).
+     * A StarCraft: Remastered saved game of a single-player melee game against a computer on Bottleneck ({@code .snx}).
      */
     public static final @NotNull String SAVE_SINGLE_PLAYER_WITH_COMPUTER = "saves/INTERNAL_00000004.snx";
 
@@ -171,13 +180,30 @@ public final class GameTestResources {
      */
     public static final @NotNull String MAP_EUD_COMPUTER = "maps/user/eud-com.scx";
     /**
-     * A single-player map of the classic map archive whose briefing plays WAV files from the map archive.
+     * The EUD civilization defense Use Map Settings user map of {@link #REPLAY_CIVILIZATION_DEFENSE_BUILDER_DESYNC}, also a case of the map
+     * detection.
+     */
+    public static final @NotNull String MAP_EUD_CIVILIZATION_DEFENSE = "maps/user/eud-civ.scx";
+    /**
+     * The EUD worm growing Use Map Settings user map of {@link #REPLAY_EUD_WORM_GROWING}, also a case of the map detection.
+     */
+    public static final @NotNull String MAP_EUD_WORM_GROWING = "maps/user/eud-worm.scx";
+    /**
+     * A Use Map Settings user map whose eight slots are human in one force and whose triggers make zerglings, also a case of the map detection.
+     */
+    public static final @NotNull String MAP_ZERGLING_BLOOD = "maps/user/zergling-blood.scm";
+    /**
+     * A single-player map of the classic map collection whose briefing plays WAV files from its map file.
      */
     public static final @NotNull String MAP_ARCHIVE_NEW_AVALON = "maps/archive/new-avalon.scm";
     /**
-     * A map of the classic map archive whose briefing shows a unit type without a portrait.
+     * A map of the classic map collection whose briefing shows a unit type without a portrait.
      */
     public static final @NotNull String MAP_ARCHIVE_DRAGON = "maps/archive/dragon.scx";
+    /**
+     * The scenario ({@code staredit\scenario.chk}) of a small Ashworld map with three start locations.
+     */
+    public static final @NotNull String MAP_ASHWORLD_SCENARIO = "maps/internal/render-test-ashworld-raw.chk";
 
     /**
      * The native computer-player phase scheduler cases, compressed.
@@ -321,7 +347,7 @@ public final class GameTestResources {
     public static final @NotNull String CAPTURE_SPRITE_EFFECT_PRIMARY_LOOP = "native-capture/sprite/thingy-primary-loop-domain.bin.gz";
 
     /**
-     * The creep-fill derivative fixture containing retained terrain arrays and random-state cases.
+     * The creep-fill fixture: terrain arrays and random-state cases.
      */
     public static final @NotNull String CAPTURE_CREEP_FILL = "native-capture/terrain/creep-fill.bin";
     /**
@@ -347,17 +373,13 @@ public final class GameTestResources {
     public static final @NotNull String CAPTURE_TRIGGER_EVALUATION = "native-capture/trigger/trigger-evaluation.bin.gz";
 
     /**
-     * The native timed indicator update cases.
+     * The native message line expiry cases.
      */
-    public static final @NotNull String CAPTURE_TIMED_INDICATORS = "native-capture/ui/frame-indicators.bin";
+    public static final @NotNull String CAPTURE_MESSAGE_LINE_EXPIRY = "native-capture/ui/message-line-expiry.bin";
     /**
      * The native frame timing cases.
      */
     public static final @NotNull String CAPTURE_FRAME_TIMING = "native-capture/ui/frame-timing.bin";
-    /**
-     * The native hidden statistics panel cases.
-     */
-    public static final @NotNull String CAPTURE_HIDDEN_STATISTICS_PANEL = "native-capture/ui/hidden-statistics-panel-cases.bin";
     /**
      * The native palette cycle update cases.
      */
@@ -370,30 +392,6 @@ public final class GameTestResources {
      * The native palette cycle initialization of empty descriptors.
      */
     public static final @NotNull String CAPTURE_PALETTE_EMPTY_INITIALIZATION = "native-capture/ui/palette-empty-initialization.bin";
-    /**
-     * The native replay button condition cases.
-     */
-    public static final @NotNull String CAPTURE_REPLAY_BUTTON_CONDITION = "native-capture/ui/replay-button-condition-cases.bin";
-    /**
-     * The native replay button presentation cases.
-     */
-    public static final @NotNull String CAPTURE_REPLAY_BUTTON_PRESENTATION = "native-capture/ui/replay-button-presentation-cases.bin";
-    /**
-     * The native replay display cases.
-     */
-    public static final @NotNull String CAPTURE_REPLAY_DISPLAY = "native-capture/ui/replay-display-cases.bin";
-    /**
-     * The native replay label cases.
-     */
-    public static final @NotNull String CAPTURE_REPLAY_LABEL = "native-capture/ui/replay-label-cases.bin";
-    /**
-     * The native empty status panel callback cases.
-     */
-    public static final @NotNull String CAPTURE_EMPTY_STATUS_PANEL = "native-capture/ui/status-panel-cases.bin";
-    /**
-     * The native installed status button callback cases.
-     */
-    public static final @NotNull String CAPTURE_INSTALLED_STATUS_PANEL_CALLBACK = "native-capture/ui/status-panel-installed-callback-cases.bin";
 
     /**
      * The native accounting cases of the replay frame advance.
@@ -456,6 +454,7 @@ public final class GameTestResources {
     private static final @NotNull String SAVES_FOLDER = "saves/";
     private static final @NotNull String REPLAY_SUFFIX = ".rep";
     private static final char EXTENSION_SEPARATOR = '.';
+
     /**
      * The name suffix of a compressed native capture.
      */

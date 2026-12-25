@@ -1,10 +1,13 @@
 package org.fogofwarlabs.sc4j.scr.game.test;
 
+import org.fogofwarlabs.sc4j.scr.core.test.TestWorkUtils;
 import org.fogofwarlabs.sc4j.scr.data.format.casc.CascStorage;
 import org.fogofwarlabs.sc4j.scr.data.format.chk.ChkFile;
+import org.fogofwarlabs.sc4j.scr.data.resource.ScrResourceProvider;
 import org.fogofwarlabs.sc4j.scr.game.frame.GameSpeed;
 import org.fogofwarlabs.sc4j.scr.game.player.Player;
 import org.fogofwarlabs.sc4j.scr.game.player.UnitAccounting;
+import org.fogofwarlabs.sc4j.scr.game.replay.ReplayInitialization;
 import org.fogofwarlabs.sc4j.scr.game.replay.ReplayRuntime;
 import org.fogofwarlabs.sc4j.scr.game.session.LiveGame;
 import org.fogofwarlabs.sc4j.scr.game.session.setup.CampaignMissions;
@@ -22,7 +25,7 @@ import java.nio.file.Path;
 
 /**
  * Starts a campaign mission of the installation as a live single-player game at the Fastest speed, exchanges its turns frame by frame and creates
- * completed units in it, for the tests that check a routine in a running mission.
+ * completed units in it.
  */
 public final class CampaignMissionScenario {
     /**
@@ -48,20 +51,37 @@ public final class CampaignMissionScenario {
     }
 
     /**
-     * Starts a campaign mission and runs a test body on it. The mission's live game uses the shared viewport and instruction limit of
-     * {@link RunningGameScenario}; the installed data stay open until the body returns.
+     * Starts a campaign mission and runs a test body on it.
+     * <p>
+     * The live game uses the viewport and instruction limit of {@link RunningGameScenario}. The installed data stay open until the body returns.
      *
-     * @param gamePath  the installed game
+     * @param gamePath  the StarCraft: Remastered installation
      * @param mission   the campaign mission name, for example {@code bw-protoss-1}
      * @param expansion whether the mission is played as Brood War rather than StarCraft
      * @param body      the test body
      * @throws IOException if the installed data or the mission scenario cannot be read
      */
     public static void run(@NotNull Path gamePath, @NotNull String mission, boolean expansion, @NotNull MissionBody body) throws IOException {
-        try (CascStorage storage = CascStorage.open(gamePath); GameData gameData = GameData.load(storage)) {
-            CampaignMissions missions = CampaignMissions.load(storage);
+        run(gamePath, mission, expansion, 0, body);
+    }
+
+    /**
+     * Starts a campaign mission after a previous game of the process and runs a test body on it, as
+     * {@link #run(Path, String, boolean, MissionBody)} does.
+     *
+     * @param gamePath           the StarCraft: Remastered installation
+     * @param mission            the campaign mission name, for example {@code bw-protoss-1}
+     * @param expansion          whether the mission is played as Brood War rather than StarCraft
+     * @param previousCheatFlags the cheat flags at the end of the previous game ({@link ReplayInitialization#setPreviousCheatFlags})
+     * @param body               the test body
+     * @throws IOException if the installed data or the mission scenario cannot be read
+     */
+    public static void run(@NotNull Path gamePath, @NotNull String mission, boolean expansion, int previousCheatFlags, @NotNull MissionBody body) throws IOException {
+        try (CascStorage storage = CascStorage.open(gamePath, TestWorkUtils.getCompute()); GameData gameData = GameData.load(storage)) {
+            ScrResourceProvider resources = ScrResourceProvider.borrow(storage);
+            CampaignMissions missions = CampaignMissions.load(resources);
             int missionIndex = missions.resolve(mission);
-            byte[] mapData = missions.readScenario(storage, missionIndex, null);
+            byte[] mapData = missions.readScenario(resources, missionIndex, null);
             LiveGame game = new LiveGame(MeleeGameSetup.createCampaign(mapData, PLAYER_NAME, missionIndex, GameSpeed.FASTEST, expansion), GAME_SEED);
             ReplayRuntime live = ReplayRuntime.createLiveGame(game.getReplay(),
                                                               ChkFile.parseTolerant(mapData),
@@ -70,7 +90,8 @@ public final class CampaignMissionScenario {
                                                               RunningGameScenario.VIEWPORT_WIDTH, RunningGameScenario.VIEWPORT_HEIGHT,
                                                               RunningGameScenario.INSTRUCTION_LIMIT);
 
-            live.start(0, 0);
+            live.getInitialization().setPreviousCheatFlags(previousCheatFlags);
+            live.start(0);
 
             Assertions.assertNull(live.getFailure());
 
@@ -91,8 +112,7 @@ public final class CampaignMissionScenario {
         for (int turn = 0; turn < turns; turn++) {
             game.exchangeTurn(state.getCurrentFrame());
 
-            Assertions.assertTrue(live.step(GameSpeed.FASTEST_DURATION, state.getCurrentFrame() * GameSpeed.FASTEST_DURATION),
-                                  () -> String.valueOf(live.getFailure()));
+            Assertions.assertTrue(live.step(GameSpeed.FASTEST_DURATION), () -> String.valueOf(live.getFailure()));
         }
     }
 
@@ -131,7 +151,6 @@ public final class CampaignMissionScenario {
         Player completionOwner = state.getPlayerTable().getPlayer(owner);
 
         Assertions.assertNotNull(completionOwner);
-
         Assertions.assertTrue(completion.tryComplete(creation, unit, completionOwner.getType(), RunningGameScenario.INSTRUCTION_LIMIT));
 
         return unit;

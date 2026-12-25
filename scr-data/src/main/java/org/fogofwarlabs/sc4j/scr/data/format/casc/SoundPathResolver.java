@@ -15,22 +15,22 @@ import java.nio.charset.StandardCharsets;
 /**
  * Resolves sound paths using the requested locale, English and unlocalized assets.
  * <p>
- * Resolution tries the selected audio set before the other set. Remastered audio uses the storage root;
- * classic audio uses the SD prefix.
+ * Resolution tries the selected audio set before the other set. {@link AudioSet#REMASTERED} is at the storage root;
+ * {@link AudioSet#CLASSIC} is below {@code SD/}.
  */
 public final class SoundPathResolver {
     private static final @NotNull String REMASTERED_EXTENSION = ".ogg";
 
     /**
-     * The installed audio sets: the shared resolver's classic set and its storage-root set ({@link AssetResolver.AssetSet}).
+     * The audio sets of the installation, each at the path prefix of an {@link AssetResolver.AssetSet}.
      */
     public enum AudioSet {
         /**
-         * Remastered audio at the storage root.
+         * The audio at the storage root, the path prefix of {@link AssetResolver.AssetSet#HD}.
          */
         REMASTERED(AssetResolver.AssetSet.HD),
         /**
-         * Classic audio below {@code SD/}.
+         * The audio below {@code SD/}, the path prefix of {@link AssetResolver.AssetSet#SD}.
          */
         CLASSIC(AssetResolver.AssetSet.SD);
 
@@ -116,11 +116,11 @@ public final class SoundPathResolver {
     }
 
     /**
-     * Resolves raw map path bytes when they form a valid UTF-8 asset name.
-     * Other encodings cannot match storage names; {@link #readAsset(byte[], MpqArchive)} can use the map archive.
+     * Resolves the raw path bytes of a map as {@link #resolveAsset(String)} does when they are valid UTF-8. Bytes of another encoding
+     * match no storage name; {@link #readAsset(byte[], MpqArchive)} also reads the map file.
      *
      * @param rawPath the raw asset path bytes below the audio-set root, without a terminator
-     * @return the first existing storage path, or {@code null} when no candidate exists
+     * @return the first existing storage path, or {@code null} when no candidate exists or the bytes are not valid UTF-8
      */
     public @Nullable String resolveAsset(byte @NotNull [] rawPath) {
         CharsetDecoder decoder = StandardCharsets.UTF_8.newDecoder().onMalformedInput(CodingErrorAction.REPORT)
@@ -134,8 +134,8 @@ public final class SoundPathResolver {
     }
 
     /**
-     * Resolves a sound asset below the audio-set root using locale and audio-set fallbacks.
-     * The remastered set tries the OGG extension before the supplied name.
+     * Resolves a sound asset below the audio-set root: the preferred set, then the other set, each with the candidates of the locale,
+     * {@code enUS}, then unlocalized. In {@link AudioSet#REMASTERED} a name with another extension tries the {@code .ogg} extension first.
      *
      * @param assetPath the asset path below the audio-set root
      * @return the first existing storage path, or {@code null} when no candidate exists
@@ -152,11 +152,11 @@ public final class SoundPathResolver {
     }
 
     /**
-     * Reads a raw map path from storage first, then from the open map archive.
-     * The map archive hashes the supplied raw bytes.
+     * Reads the file of a raw map path from the storage first ({@link #resolveAsset(byte[])}), then from the open map file, which looks up
+     * the raw bytes.
      *
      * @param rawPath    the raw asset path bytes, without a terminator
-     * @param mapArchive the open map archive, or {@code null} without one
+     * @param mapArchive the open map file, or {@code null} without one
      * @return the file contents, or {@code null} when neither holds the file
      * @throws IOException if a found file cannot be read
      */
@@ -190,7 +190,7 @@ public final class SoundPathResolver {
     }
 
     private @Nullable String resolveLocalized(@NotNull String asset) {
-        // The audio-set prefix is part of the asset path, so the resolver adds no quality prefix (the root set).
+        // The audio-set prefix is part of the asset path, so the resolver adds no graphics mode prefix (the root set).
         return new AssetResolver(this.storage, AssetResolver.AssetSet.HD, "", this.locale).resolveLocalized(asset);
     }
 }

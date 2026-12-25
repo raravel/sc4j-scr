@@ -19,8 +19,10 @@ final class EudPoolHeadsTest {
     private static final int SPRITE_FIRST = 0x63FE30;
     private static final int SPRITE_LAST = 0x63FE34;
     private static final int ORDER_FIRST = 0x64B2E0;
+
     private static final int SPRITE_CAPACITY = 2500;
     private static final int ORDER_CAPACITY = 2000;
+
     private static final int STRING_NODE_LINK = 4;
     /**
      * The address of the first entry of the classic sprite table.
@@ -43,7 +45,6 @@ final class EudPoolHeadsTest {
     void heads_start_at_the_free_list_and_a_written_head_commit_expands_the_pool() {
         SpritePool sprites = new SpritePool(ClassicSpriteTableRegion.ENTRY_COUNT);
         OrderPool orders = new OrderPool(ORDER_CAPACITY);
-
         ByteBuffer strings = ByteBuffer.allocate(0x100).order(ByteOrder.LITTLE_ENDIAN);
 
         strings.putInt(0x10 + STRING_NODE_LINK, ClassicDynamicRegionsUtils.STRING_SECTION_BASE + 0x20)

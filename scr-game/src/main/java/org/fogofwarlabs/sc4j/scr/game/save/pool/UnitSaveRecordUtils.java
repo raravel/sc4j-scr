@@ -20,13 +20,13 @@ import java.nio.ByteBuffer;
  * Converts a unit to the classic {@code 336}-byte saved record and restores it.
  * <p>
  * Pointers become {@link SaveReferences} values. The kind-dependent union is written in a fixed kind order, a later kind overwriting the DWORDs of an
- * earlier one. The list links, the owner links and the generation belong to the unit pool ({@link UnitPoolSection}). The record keeps three padding
- * bytes (zero unless an EUD map writes them) and the WORD after the order target type. The local event bytes are the saving interface's
- * ({@link Unit#getLocalEventBytes()}), zero in a game that was not loaded.
+ * earlier one. The list links, the owner links and the generation belong to the unit pool ({@link UnitPoolSection}). The record keeps the
+ * spare WORD after the unit type ({@link Unit#getSpareWord()}) and the unused byte ({@link Unit#getClassicUnusedByte()}), zero unless an EUD
+ * map writes them. The local event bytes are the saving interface's ({@link Unit#getLocalEventBytes()}), zero in a game that was not loaded.
  */
 public final class UnitSaveRecordUtils {
     /**
-     * The size of the classic unit.
+     * The size of the classic unit record.
      */
     public static final int SIZE = 0x150;
 
@@ -764,13 +764,13 @@ public final class UnitSaveRecordUtils {
 
     /**
      * Takes a unit with finder edges out of the unit finder before record conversion. The removal clears the edges (all four indices
-     * become {@code -1}), frees a grounded building's footprint and unregisters a flying unit's cell; the writer then marks the unit with
+     * become {@code -1}), frees a grounded building's footprint and unregisters a flying unit's cell; the unit is then marked with
      * {@link #FINDER_MARK} in its minimum vertical edge index, the value the saved record keeps.
      *
      * @param game the game
      * @param unit the saved unit
      * @return {@code true} if the unit had finder edges and was taken out, {@code false} otherwise
-     * @throws NullPointerException if the world was built without game data
+     * @throws NullPointerException if the game was built without game data
      */
     public static boolean leaveUnitFinder(@NotNull Game game, @NotNull Unit unit) {
         UnitSpatialIndex spatialIndex = game.getUnitSystem().getUnitSpatialIndex();
@@ -818,7 +818,7 @@ public final class UnitSaveRecordUtils {
     }
 
     /**
-     * Tells a hangar unit type: Interceptor or Scarab.
+     * Checks whether a unit type is launched from a hangar: Interceptor or Scarab.
      *
      * @param type the unit type
      * @return {@code true} if the type is launched from a hangar, {@code false} otherwise
@@ -828,7 +828,7 @@ public final class UnitSaveRecordUtils {
     }
 
     /**
-     * Tells a Hatchery type: Hatchery, Lair or Hive.
+     * Checks whether a unit type spawns Larvae: Hatchery, Lair or Hive.
      *
      * @param type the unit type
      * @return {@code true} if the type spawns Larvae, {@code false} otherwise

@@ -1,8 +1,10 @@
 package org.fogofwarlabs.sc4j.scr.client.ui.console;
 
 import org.fogofwarlabs.sc4j.base.exception.Exceptions;
+import org.fogofwarlabs.sc4j.engine.command.CommandSink;
 import org.fogofwarlabs.sc4j.scr.client.ClientSession;
 import org.fogofwarlabs.sc4j.scr.client.ui.command.*;
+import org.fogofwarlabs.sc4j.scr.client.ui.input.UnitPicker;
 import org.fogofwarlabs.sc4j.scr.client.ui.status.UnitStatus;
 import org.fogofwarlabs.sc4j.scr.client.world.ScrGameView;
 import org.fogofwarlabs.sc4j.scr.client.world.ScrPresentation;
@@ -10,6 +12,10 @@ import org.fogofwarlabs.sc4j.scr.content.ScrOrderIds;
 import org.fogofwarlabs.sc4j.scr.content.ScrUnitIds;
 import org.fogofwarlabs.sc4j.scr.core.test.ExternalInput;
 import org.fogofwarlabs.sc4j.scr.core.test.RequiresInstallation;
+import org.fogofwarlabs.sc4j.scr.core.test.TestWorkUtils;
+import org.fogofwarlabs.sc4j.scr.data.type.button.ButtonAction;
+import org.fogofwarlabs.sc4j.scr.data.type.button.ButtonDefinition;
+import org.fogofwarlabs.sc4j.scr.game.replay.ReplayCommandExecutor;
 import org.fogofwarlabs.sc4j.scr.game.state.Game;
 import org.fogofwarlabs.sc4j.scr.game.test.GameTestResources;
 import org.fogofwarlabs.sc4j.scr.game.test.RunningGameScenario;
@@ -101,7 +107,7 @@ final class ConsoleModelTest {
      * @throws IOException if the installed data or replay cannot be read
      */
     private static @NotNull ClientSession loadReplayAtFrame(@NotNull String replay, long frame) throws IOException {
-        ClientSession session = ClientSession.load(ExternalInput.INSTALLATION.getPath(), GameTestResources.getPath(replay));
+        ClientSession session = ClientSession.load(TestWorkUtils.getScope(), ExternalInput.INSTALLATION.getPath(), GameTestResources.getPath(replay));
 
         session.getCamera().setViewportSize(RunningGameScenario.VIEWPORT_WIDTH, RunningGameScenario.VIEWPORT_HEIGHT);
         session.startReplay();
@@ -209,7 +215,8 @@ final class ConsoleModelTest {
 
                 Unit unit = unitPool.getUnit(index);
 
-                if (unit.getOwnerIndex() == SECOND_PLAYER && unit.getUnitId() == COMMAND_CENTER && (unit.getStatus() & UnitStatusFlags.COMPLETED) != 0) {
+                if (unit.getOwnerIndex() == SECOND_PLAYER && unit.getUnitId() == COMMAND_CENTER &&
+                    (unit.getStatus() & UnitStatusFlags.COMPLETED) != 0) {
                     commandCenter = unit;
 
                     break;
@@ -275,7 +282,10 @@ final class ConsoleModelTest {
         try (ClientSession session = loadReplayAtFrame(GameTestResources.REPLAY_TVT_BAEKDUDAEGAN, TVT_FRAME)) {
             Game game = session.getGame();
             ConsoleModel model = new ConsoleModel(new ScrGameView(game), new ScrPresentation(game));
-            CommandInput input = new CommandInput(model, (player, opcode, payload) -> Assertions.fail("no command expected"));
+            CommandSink sink = new EncodedCommandSink((player, opcode, payload) -> Assertions.fail("no command expected"));
+            ScrCommandIssuer issuer = new ScrCommandIssuer(model, sink, new ReplayCommandExecutor().getCommandTypes(),
+                                                           new UnitPicker(model.getView()));
+            CommandInput input = new CommandInput(model, issuer);
             Unit worker = null;
             UnitPool pool = game.getUnitSystem().getUnitPool();
 

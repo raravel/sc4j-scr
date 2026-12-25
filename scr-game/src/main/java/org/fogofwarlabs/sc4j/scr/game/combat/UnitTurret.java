@@ -1,7 +1,6 @@
 package org.fogofwarlabs.sc4j.scr.game.combat;
 
 import org.fogofwarlabs.sc4j.base.exception.Exceptions;
-import org.fogofwarlabs.sc4j.engine.movement.MovementFlags;
 import org.fogofwarlabs.sc4j.scr.content.ScrOrderIds;
 import org.fogofwarlabs.sc4j.scr.content.ScrTechIds;
 import org.fogofwarlabs.sc4j.scr.content.ScrUnitIds;
@@ -9,6 +8,7 @@ import org.fogofwarlabs.sc4j.scr.data.type.ScrUnitTypeView;
 import org.fogofwarlabs.sc4j.scr.game.ai.ComputerPlayerPhase;
 import org.fogofwarlabs.sc4j.scr.game.frame.UnitPhase;
 import org.fogofwarlabs.sc4j.scr.game.movement.FlingyMotionUtils;
+import org.fogofwarlabs.sc4j.scr.game.movement.FlingyMovementFlags;
 import org.fogofwarlabs.sc4j.scr.game.order.OrderPool;
 import org.fogofwarlabs.sc4j.scr.game.sprite.Sprite;
 import org.fogofwarlabs.sc4j.scr.game.sprite.SpriteImage;
@@ -251,7 +251,7 @@ public final class UnitTurret {
             turret.setDirectionTargetX(turret.getOrderTargetX());
             turret.setDirectionTargetY(turret.getOrderTargetY());
 
-            if ((mainUnit.getMovementFlags() & MovementFlags.ACCELERATING) == 0) {
+            if ((mainUnit.getMovementFlags() & FlingyMovementFlags.ACCELERATING) == 0) {
                 this.game.getUnitAttack().fireWeapon(turret, instructionLimit);
             }
         }
@@ -320,7 +320,7 @@ public final class UnitTurret {
                 return;
             }
 
-            if ((unit.getMovementFlags() & MovementFlags.ACCELERATING) != 0) {
+            if ((unit.getMovementFlags() & FlingyMovementFlags.ACCELERATING) != 0) {
                 this.game.getUnitPointMovement().stopAndFaceDestination(unit);
             }
 
@@ -330,7 +330,8 @@ public final class UnitTurret {
         Unit turret = this.requireTurret(unit);
 
         if (unit.getPrimaryOrderState() == TRANSITION_STATE_STOPPING) {
-            if ((unit.getMovementFlags() & MovementFlags.ACCELERATING) == 0 && (turret.getMovementFlags() & MovementFlags.ACCELERATING) == 0 &&
+            if ((unit.getMovementFlags() & FlingyMovementFlags.ACCELERATING) == 0 &&
+                (turret.getMovementFlags() & FlingyMovementFlags.ACCELERATING) == 0 &&
                 (turret.getStatus() & UnitStatusFlags.ISCRIPT_NO_BREAK) == 0) {
                 this.faceUnitDirection(unit);
                 this.faceUnitDirection(turret);
@@ -455,7 +456,7 @@ public final class UnitTurret {
     }
 
     /**
-     * Runs the sieged tank's attack order while its turret fires: stop watching a target that cannot be attacked, or one out of sight or range,
+     * Runs the sieged tank's attack order while its turret fires: stops watching a target that cannot be attacked, or one out of sight or range,
      * returning to idle at the target position.
      *
      * @param unit             the sieged tank

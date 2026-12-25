@@ -1,8 +1,11 @@
 package org.fogofwarlabs.sc4j.scr.game.replay;
 
+import org.fogofwarlabs.sc4j.scr.content.ScrRaceIds;
+import org.fogofwarlabs.sc4j.scr.content.ScrUnitIds;
 import org.fogofwarlabs.sc4j.scr.core.test.CorpusTest;
 import org.fogofwarlabs.sc4j.scr.core.test.ExternalInput;
 import org.fogofwarlabs.sc4j.scr.core.test.RequiresInstallation;
+import org.fogofwarlabs.sc4j.scr.core.test.TestWorkUtils;
 import org.fogofwarlabs.sc4j.scr.data.format.chk.ChkFile;
 import org.fogofwarlabs.sc4j.scr.data.format.dat.UpgradesDat;
 import org.fogofwarlabs.sc4j.scr.data.format.replay.*;
@@ -34,13 +37,15 @@ import java.nio.ByteOrder;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Locale;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
 /**
- * Tests the replay inspection and initialized replay worlds of {@link ReplayLoaderUtils} against replays and maps of a real installation.
+ * Verifies the replay inspection states and initialized replay worlds of {@link ReplayLoaderUtils} on replays and maps of the installation.
  */
 @RequiresInstallation
 final class ReplayLoaderUtilsTest {
@@ -101,6 +106,7 @@ final class ReplayLoaderUtilsTest {
      */
     private static final int EXPANSION_UPGRADE_RECORD_SIZE = 38;
     private static final int EXPANSION_UPGRADES_SIZE = UpgradesDat.UPGRADE_COUNT * EXPANSION_UPGRADE_RECORD_SIZE;
+
     /**
      * The offset of the final version WORD in two consecutive version sections.
      */
@@ -111,10 +117,12 @@ final class ReplayLoaderUtilsTest {
      * The starting minerals of the fixture players.
      */
     private static final int FIXTURE_STARTING_MINERALS = 50;
+
     /**
      * The random source drawn from a disabled random state.
      */
     private static final int DRAWN_RANDOM_SOURCE = 14;
+
     /**
      * The units the replay's map and melee startup allocate.
      */
@@ -123,6 +131,36 @@ final class ReplayLoaderUtilsTest {
      * The frame of the first Select command of {@link GameTestResources#REPLAY_ZVP_FIGHTING_SPIRIT}.
      */
     private static final int FIRST_SELECTION_FRAME = 6;
+
+    /**
+     * The slots of {@link GameTestResources#REPLAY_TEAM_MELEE}: the first team's Protoss leader (its lowest network player ID) and its Terran
+     * teammate, and the computers of the second, third and fourth teams.
+     */
+    private static final int TEAM_LEADER_SLOT = 3;
+    private static final int TEAMMATE_SLOT = 0;
+    private static final int SECOND_TEAM_SLOT = 4;
+    private static final int THIRD_TEAM_SLOT = 7;
+    private static final int FOURTH_TEAM_SLOT = 2;
+    /**
+     * The workers of a team base, and the base's workers of each race of a team of two different races.
+     */
+    private static final int TEAM_WORKERS = 4;
+    private static final int TEAM_WORKERS_PER_RACE = 2;
+    /**
+     * The room slot races the playback of {@link GameTestResources#REPLAY_TEAM_MELEE} is given instead of the ones of the game: the first
+     * team's Terran player in the first slot.
+     */
+    private static final int @NotNull [] SWAPPED_TEAM_SLOT_RACES = {
+            ScrRaceIds.TERRAN, ScrRaceIds.PROTOSS,
+            ScrRaceIds.ZERG, ScrRaceIds.ZERG,
+            ScrRaceIds.TERRAN, ScrRaceIds.TERRAN,
+            ScrRaceIds.ZERG, ScrRaceIds.ZERG
+    };
+    /**
+     * The frames both recordings of {@link GameTestResources#REPLAY_TEAM_MELEE} are played to, past the first orders of both teammates and the
+     * leader's first Pylon.
+     */
+    private static final int TEAM_MELEE_FRAMES = 2000;
 
     /**
      * The most corpus replays the corpus tests read, and the replay file name extension.
@@ -139,7 +177,7 @@ final class ReplayLoaderUtilsTest {
      */
     @BeforeAll
     static void loadGameData() throws IOException {
-        gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath());
+        gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute());
     }
 
     /**
@@ -237,7 +275,82 @@ final class ReplayLoaderUtilsTest {
     }
 
     /**
-     * Finds replay files using the existing unsorted traversal and limit.
+     * Creates the world of a replay as its fresh playback starts it, with its starting units.
+     *
+     * @param replay the replay
+     * @return the created world
+     * @throws IOException if the embedded map cannot be read
+     */
+    private static @NotNull Game createReplayWorld(@NotNull ReplayFile replay) throws IOException {
+        byte[] mapData = replay.getMapData();
+
+        Assertions.assertNotNull(mapData);
+        Assertions.assertNotNull(gameData);
+
+        return ReplayLoaderUtils.createInitializedReplayWorld(ReplayInitialization.createFreshReplay(replay.getHeader()),
+                                                              replay, ChkFile.parseTolerant(mapData),
+                                                              gameData,
+                                                              RunningGameScenario.VIEWPORT_WIDTH, RunningGameScenario.VIEWPORT_HEIGHT,
+                                                              INSPECTION_INSTRUCTION_LIMIT);
+    }
+
+    /**
+     * Counts the starting units of an owner and a unit type.
+     */
+    private static int countStartingUnits(@NotNull Game state, int owner, int unitType) {
+        int count = 0;
+
+        for (StartingUnitLoader.Creation creation : state.getStartingUnitCreations()) {
+            if (creation.getOwner() == owner && creation.getUnitType() == unitType) {
+                count++;
+            }
+        }
+
+        return count;
+    }
+
+    /**
+     * Plays a replay to {@link #TEAM_MELEE_FRAMES} and lists its units as owner, unit type and position, sorted.
+     */
+    private static @NotNull List<String> playTeamMeleeUnits(@NotNull String resource) throws IOException {
+        ReplayFile replay = ReplayFile.parse(Files.readAllBytes(GameTestResources.getPath(resource)));
+        byte[] mapData = replay.getMapData();
+
+        Assertions.assertNotNull(mapData);
+        Assertions.assertNotNull(gameData);
+
+        ReplayRuntime runtime = new ReplayRuntime(replay, ChkFile.parseTolerant(mapData), gameData,
+                                                  RunningGameScenario.VIEWPORT_WIDTH, RunningGameScenario.VIEWPORT_HEIGHT,
+                                                  RunningGameScenario.INSTRUCTION_LIMIT);
+
+        runtime.start(0);
+
+        Assertions.assertNull(runtime.getFailure());
+
+        Game game = runtime.getGame();
+
+        while (game.getCurrentFrame() < TEAM_MELEE_FRAMES) {
+            Assertions.assertTrue(runtime.step(0), resource + " plays to frame " + TEAM_MELEE_FRAMES);
+        }
+
+        UnitPool pool = game.getUnitSystem().getUnitPool();
+        List<String> units = new ArrayList<>();
+
+        Assertions.assertNotNull(pool);
+
+        for (int index = pool.getFirstCreatedIndex(true); index != 0; index = pool.getNextCreatedIndex(index)) {
+            Unit unit = pool.getUnit(index);
+
+            units.add(unit.getOwnerIndex() + ":" + unit.getUnitId() + ":" + unit.getPositionX() + ":" + unit.getPositionY());
+        }
+
+        units.sort(null);
+
+        return units;
+    }
+
+    /**
+     * Finds the replay files of the replay folder in traversal order.
      *
      * @param limit the maximum file count
      * @return the replay paths collected in traversal order up to the limit
@@ -246,11 +359,12 @@ final class ReplayLoaderUtilsTest {
     private static @NotNull List<Path> findReplayFiles(int limit) throws IOException {
         try (Stream<Path> walk = Files.walk(ExternalInput.REPLAYS.getPath())) {
             return walk.filter(Files::isRegularFile)
-                       .filter(path -> path.getFileName().toString().toLowerCase().endsWith(REPLAY_EXTENSION))
+                       .filter(path -> path.getFileName().toString().toLowerCase(Locale.ROOT).endsWith(REPLAY_EXTENSION))
                        .limit(limit)
                        .collect(Collectors.toList());
         }
     }
+
 
     @Test
     void create_replay_inspection_state_should_build_uninitialized_state_deterministically() throws IOException {
@@ -273,7 +387,8 @@ final class ReplayLoaderUtilsTest {
         Assertions.assertTrue(firstState.getPlayerTable().getStartLocations().isEmpty());
         Assertions.assertFalse(firstState.hasInitializedWorldState());
 
-        Assertions.assertEquals(firstState.computeStateHash(), secondState.computeStateHash(), "The initial state is not deterministic.");
+        Assertions.assertEquals(firstState.getEngineGame().computeStateHash(), secondState.getEngineGame().computeStateHash(),
+                                "The initial state is not deterministic.");
     }
 
     @Test
@@ -289,11 +404,11 @@ final class ReplayLoaderUtilsTest {
     void inspection_state_disables_random_generation_after_initialization() throws IOException {
         for (int initialUnits : new int[]{0, 1, 2}) {
             Game state = createFixtureInspectionGame(initialUnits, 1, 1, 0, 0, new byte[0], new byte[0]);
-            long initialHash = state.computeStateHash();
+            long initialHash = state.getEngineGame().computeStateHash();
 
             Assertions.assertEquals(0, state.getRandom().getEnabled());
             Assertions.assertEquals(0, state.getRandom().next(DRAWN_RANDOM_SOURCE));
-            Assertions.assertEquals(initialHash, state.computeStateHash());
+            Assertions.assertEquals(initialHash, state.getEngineGame().computeStateHash());
         }
     }
 
@@ -400,10 +515,9 @@ final class ReplayLoaderUtilsTest {
             Assertions.assertTrue(upgrades.isExpansionEnabled());
 
             for (int playerIndex = 0; playerIndex < PlayerTable.PLAYER_SLOTS; playerIndex++) {
-                for (int upgradeIdentifier = 0; upgradeIdentifier < UpgradesDat.UPGRADE_COUNT; upgradeIdentifier++) {
-                    Assertions.assertEquals(0, upgrades.getLevel(playerIndex, upgradeIdentifier));
-                    Assertions.assertEquals(gameData.getUpgrades().get("Max Repeats", upgradeIdentifier),
-                                            upgrades.getMaximumLevel(playerIndex, upgradeIdentifier));
+                for (int upgradeId = 0; upgradeId < UpgradesDat.UPGRADE_COUNT; upgradeId++) {
+                    Assertions.assertEquals(0, upgrades.getLevel(playerIndex, upgradeId));
+                    Assertions.assertEquals(gameData.getUpgrades().get("Max Repeats", upgradeId), upgrades.getMaximumLevel(playerIndex, upgradeId));
                 }
             }
 
@@ -450,7 +564,7 @@ final class ReplayLoaderUtilsTest {
     void create_initialized_replay_world_should_resolve_first_selection_handles() throws Exception {
         ReplayFile replay = ReplayFile.parse(Files.readAllBytes(GameTestResources.getPath(GameTestResources.REPLAY_ZVP_FIGHTING_SPIRIT)));
 
-        try (GameData loadedData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath())) {
+        try (GameData loadedData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute())) {
             ReplayInitialization initialization = ReplayInitialization.createFreshReplay(replay.getHeader());
             byte[] mapData = replay.getMapData();
 
@@ -497,5 +611,65 @@ final class ReplayLoaderUtilsTest {
             Files.createDirectories(output.getParent());
             Files.writeString(output, result);
         }
+    }
+
+    @Test
+    void create_initialized_replay_world_should_build_the_team_bases_of_the_live_game() throws IOException {
+        for (String resource : List.of(GameTestResources.REPLAY_TEAM_MELEE, GameTestResources.REPLAY_TEAM_MELEE_NATIVE_CLIENT)) {
+            Game state = createReplayWorld(ReplayFile.parse(Files.readAllBytes(GameTestResources.getPath(resource))));
+            Player teammate = state.getPlayerTable().getPlayer(TEAMMATE_SLOT);
+
+            Assertions.assertNotNull(teammate);
+            Assertions.assertEquals(TEAM_LEADER_SLOT, teammate.getCommandPlayerIndex(), resource + ": the teammate commands the leader's units");
+
+            Assertions.assertEquals(1, countStartingUnits(state, TEAM_LEADER_SLOT, ScrUnitIds.PROTOSS_NEXUS), resource);
+            Assertions.assertEquals(TEAM_WORKERS_PER_RACE, countStartingUnits(state, TEAM_LEADER_SLOT, ScrUnitIds.PROTOSS_PROBE), resource);
+            Assertions.assertEquals(TEAM_WORKERS_PER_RACE, countStartingUnits(state, TEAM_LEADER_SLOT, ScrUnitIds.TERRAN_SCV), resource);
+
+            Assertions.assertEquals(1, countStartingUnits(state, SECOND_TEAM_SLOT, ScrUnitIds.ZERG_HATCHERY), resource);
+            Assertions.assertEquals(TEAM_WORKERS, countStartingUnits(state, SECOND_TEAM_SLOT, ScrUnitIds.ZERG_DRONE), resource);
+            Assertions.assertEquals(1, countStartingUnits(state, THIRD_TEAM_SLOT, ScrUnitIds.TERRAN_COMMAND_CENTER), resource);
+            Assertions.assertEquals(TEAM_WORKERS, countStartingUnits(state, THIRD_TEAM_SLOT, ScrUnitIds.TERRAN_SCV), resource);
+            Assertions.assertEquals(1, countStartingUnits(state, FOURTH_TEAM_SLOT, ScrUnitIds.ZERG_HATCHERY), resource);
+            Assertions.assertEquals(TEAM_WORKERS, countStartingUnits(state, FOURTH_TEAM_SLOT, ScrUnitIds.ZERG_DRONE), resource);
+
+            for (StartingUnitLoader.Creation creation : state.getStartingUnitCreations()) {
+                Assertions.assertNotEquals(TEAMMATE_SLOT, creation.getOwner(), resource + ": the teammate owns no starting unit");
+            }
+        }
+    }
+
+    @Test
+    void create_initialized_replay_world_should_keep_the_teammate_record_slot_beside_its_command_slot() throws IOException {
+        Path replay = GameTestResources.getPath(GameTestResources.REPLAY_TEAM_MELEE_NATIVE_CLIENT);
+        Game state = createReplayWorld(ReplayFile.parse(Files.readAllBytes(replay)));
+        Player teammate = state.getPlayerTable().getPlayer(TEAMMATE_SLOT);
+
+        Assertions.assertNotNull(teammate);
+        Assertions.assertEquals(TEAMMATE_SLOT, teammate.getSlotIndex(), "the record names its own slot");
+        Assertions.assertEquals(TEAM_LEADER_SLOT, teammate.getCommandPlayerIndex());
+    }
+
+    @Test
+    void create_initialized_replay_world_should_take_the_team_slot_races_the_replay_keeps() throws IOException {
+        ReplayFile replay = ReplayFile.parse(Files.readAllBytes(GameTestResources.getPath(GameTestResources.REPLAY_TEAM_MELEE)));
+
+        replay.setTeamSlotRaces(SWAPPED_TEAM_SLOT_RACES);
+
+        Game state = createReplayWorld(replay);
+
+        Assertions.assertEquals(1, countStartingUnits(state, TEAM_LEADER_SLOT, ScrUnitIds.TERRAN_COMMAND_CENTER));
+        Assertions.assertEquals(0, countStartingUnits(state, TEAM_LEADER_SLOT, ScrUnitIds.PROTOSS_NEXUS));
+        Assertions.assertEquals(TEAM_WORKERS_PER_RACE, countStartingUnits(state, TEAM_LEADER_SLOT, ScrUnitIds.TERRAN_SCV));
+        Assertions.assertEquals(TEAM_WORKERS_PER_RACE, countStartingUnits(state, TEAM_LEADER_SLOT, ScrUnitIds.PROTOSS_PROBE));
+    }
+
+    @Test
+    void team_melee_recordings_of_both_clients_play_the_same_game() throws IOException {
+        List<String> units = playTeamMeleeUnits(GameTestResources.REPLAY_TEAM_MELEE);
+
+        Assertions.assertEquals(units, playTeamMeleeUnits(GameTestResources.REPLAY_TEAM_MELEE_NATIVE_CLIENT));
+        Assertions.assertTrue(units.stream().anyMatch(unit -> unit.startsWith(TEAM_LEADER_SLOT + ":" + ScrUnitIds.PROTOSS_PYLON + ":")),
+                              "the leader's Pylon stands");
     }
 }

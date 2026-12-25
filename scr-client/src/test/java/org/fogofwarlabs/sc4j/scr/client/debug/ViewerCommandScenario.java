@@ -22,12 +22,14 @@ final class ViewerCommandScenario implements CameraCommands.Target, ReplayComman
     private static final int MAXIMUM_ZOOM_PERCENT = 400;
 
     final @NotNull List<String> actions;
+
     boolean live;
     boolean hidden;
     boolean session;
 
     boolean wheelZoom;
     boolean dragPan;
+    boolean zoomLocked;
     int zoomPercent;
 
     int consolePlayer;
@@ -40,16 +42,19 @@ final class ViewerCommandScenario implements CameraCommands.Target, ReplayComman
     private int animation;
 
     /**
-     * Creates a {@link ViewerCommandScenario} instance at the native zoom with a session, a selected placement and the replay controls shown.
+     * Creates a {@link ViewerCommandScenario} instance at the native zoom with a session, a selected placement, the replay controls shown and no
+     * zoom lock.
      */
     ViewerCommandScenario() {
         this.actions = new ArrayList<>();
+
         this.live    = false;
         this.hidden  = false;
         this.session = true;
 
         this.wheelZoom   = false;
         this.dragPan     = false;
+        this.zoomLocked  = false;
         this.zoomPercent = CameraCommands.NATIVE_ZOOM_PERCENT;
 
         this.consolePlayer  = 0;
@@ -112,6 +117,14 @@ final class ViewerCommandScenario implements CameraCommands.Target, ReplayComman
     @Override
     public boolean hasGameView() {
         return this.session;
+    }
+
+    /**
+     * @return {@code true} if the game blocks the client's zoom, {@code false} otherwise
+     */
+    @Override
+    public boolean isZoomLocked() {
+        return this.zoomLocked;
     }
 
     /**
@@ -225,7 +238,7 @@ final class ViewerCommandScenario implements CameraCommands.Target, ReplayComman
     }
 
     /**
-     * Zooms and centers the camera so that the whole map shows; the camera stays without a session.
+     * Zooms and centers the camera to show the whole map; the camera stays without a session.
      *
      * @return {@code true} if the camera moved, {@code false} otherwise
      */
@@ -249,7 +262,7 @@ final class ViewerCommandScenario implements CameraCommands.Target, ReplayComman
     }
 
     /**
-     * Starts the image script preview of the selected placement and pauses the session; nothing starts without a selected placement.
+     * Starts the iscript preview of the selected placement and pauses the session; nothing starts without a selected placement.
      *
      * @return {@code true} if a preview started, {@code false} otherwise
      */
@@ -314,7 +327,7 @@ final class ViewerCommandScenario implements CameraCommands.Target, ReplayComman
     }
 
     /**
-     * Runs the open preview's image script once.
+     * Runs one step of the open preview's iscript.
      */
     @Override
     public void stepPreview() {

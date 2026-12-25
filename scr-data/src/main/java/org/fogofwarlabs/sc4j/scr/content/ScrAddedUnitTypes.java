@@ -21,7 +21,7 @@ import java.util.*;
  * The {@code weapons.dat} id of the {@code n}-th added weapon is {@link #FIRST_WEAPON_ID}{@code  + n}: above the native entries {@code 0..129}
  * and the none id {@code 130}, within the BYTE weapon fields of {@code units.dat} and of the bullet records. The engine content registers the
  * added weapons right after the native ones, so the engine index of an added weapon is its id minus {@link #WEAPON_CONTENT_INDEX_SHIFT}. A
- * game's weapon view reads an added weapon's values from its own columns ({@code WeaponsDat}); the native ids keep their DAT memory.
+ * game's weapon view reads an added weapon's values from its own columns ({@link WeaponsDat}); the native ids keep their DAT memory.
  * <p>
  * The registration is open until the content of the games is built from it ({@link #freeze()}); with no added type every table, replay and
  * hash is the native one. A replay holds the ids only: it plays back with the same registration.
@@ -39,6 +39,7 @@ public final class ScrAddedUnitTypes {
      * The difference between the SC:R id and the engine content index of an added type: the ids {@code 228..232} have no content type.
      */
     public static final int CONTENT_INDEX_SHIFT = FIRST_ID - ScrUnits.COUNT;
+
     /**
      * The {@code weapons.dat} id of the first added weapon, the first id after the none id.
      */
@@ -55,16 +56,17 @@ public final class ScrAddedUnitTypes {
     /**
      * Converts the SC:R id of an added type to its engine content index.
      *
-     * @param unitTypeIdentifier the SC:R unit type id, from {@link #FIRST_ID} on
+     * @param unitTypeId the SC:R unit type id, from {@link #FIRST_ID} on
      * @return the engine content index
      */
-    public static int toContentIndex(int unitTypeIdentifier) {
-        return unitTypeIdentifier - CONTENT_INDEX_SHIFT;
+    public static int toContentIndex(int unitTypeId) {
+        return unitTypeId - CONTENT_INDEX_SHIFT;
     }
 
 
     private final @NotNull List<@NotNull ScrAddedUnitType> types;
     private final @NotNull Map<@NotNull UnitType, @NotNull Integer> ids;
+
     private final @NotNull List<@NotNull ScrAddedWeapon> weapons;
     private final @NotNull Map<@NotNull WeaponType, @NotNull Integer> weaponIds;
 
@@ -74,8 +76,9 @@ public final class ScrAddedUnitTypes {
      * Creates a {@link ScrAddedUnitTypes} instance without added types, open for registration.
      */
     public ScrAddedUnitTypes() {
-        this.types     = new ArrayList<>();
-        this.ids       = new IdentityHashMap<>();
+        this.types = new ArrayList<>();
+        this.ids   = new IdentityHashMap<>();
+
         this.weapons   = new ArrayList<>();
         this.weaponIds = new IdentityHashMap<>();
 
@@ -94,6 +97,13 @@ public final class ScrAddedUnitTypes {
      */
     public @NotNull List<@NotNull ScrAddedUnitType> getTypes() {
         return Collections.unmodifiableList(this.types);
+    }
+
+    /**
+     * @return the added weapons in registration order, the order of their ids
+     */
+    public @NotNull List<@NotNull ScrAddedWeapon> getWeapons() {
+        return Collections.unmodifiableList(this.weapons);
     }
 
     /**
@@ -165,25 +175,6 @@ public final class ScrAddedUnitTypes {
     }
 
     /**
-     * @return the added weapons in registration order, the order of their ids
-     */
-    public @NotNull List<@NotNull ScrAddedWeapon> getWeapons() {
-        return Collections.unmodifiableList(this.weapons);
-    }
-
-    /**
-     * Tests whether an id names an added weapon.
-     *
-     * @param weaponIdentifier a {@code weapons.dat} id or any other value
-     * @return {@code true} if the id names an added weapon, {@code false} otherwise
-     */
-    public boolean containsWeapon(int weaponIdentifier) {
-        int index = weaponIdentifier - FIRST_WEAPON_ID;
-
-        return index >= 0 && index < this.weapons.size();
-    }
-
-    /**
      * Closes the registration; the content of the games is built from the closed registration.
      */
     public void freeze() {
@@ -193,11 +184,11 @@ public final class ScrAddedUnitTypes {
     /**
      * Tests whether an id names an added unit type.
      *
-     * @param unitTypeIdentifier a SC:R unit type id or any other value
+     * @param unitTypeId an SC:R unit type id or any other value
      * @return {@code true} if the id names an added type, {@code false} otherwise
      */
-    public boolean contains(int unitTypeIdentifier) {
-        int index = unitTypeIdentifier - FIRST_ID;
+    public boolean contains(int unitTypeId) {
+        int index = unitTypeId - FIRST_ID;
 
         return index >= 0 && index < this.types.size();
     }
@@ -205,28 +196,28 @@ public final class ScrAddedUnitTypes {
     /**
      * Returns the added type of an id.
      *
-     * @param unitTypeIdentifier the SC:R unit type id
+     * @param unitTypeId the SC:R unit type id
      * @return the added type
      * @throws IllegalArgumentException if the id names no added type
      */
-    public @NotNull ScrAddedUnitType get(int unitTypeIdentifier) {
-        if (!this.contains(unitTypeIdentifier)) {
-            throw Exceptions.newIllegalArgumentException("Not an added unit type id: {0}", unitTypeIdentifier);
+    public @NotNull ScrAddedUnitType get(int unitTypeId) {
+        if (!this.contains(unitTypeId)) {
+            throw Exceptions.newIllegalArgumentException("Not an added unit type id: {0}", unitTypeId);
         }
 
-        return this.types.get(unitTypeIdentifier - FIRST_ID);
+        return this.types.get(unitTypeId - FIRST_ID);
     }
 
     /**
      * Returns the native unit type id of the base type of an added type ({@link ScrAddedUnitType#getBaseType()}): the type whose per-type rules
      * apply to units of the added type.
      *
-     * @param unitTypeIdentifier the SC:R unit type id
+     * @param unitTypeId the SC:R unit type id
      * @return the native unit type id of the base type
      * @throws IllegalArgumentException if the id names no added type
      */
-    public int getBaseId(int unitTypeIdentifier) {
-        return ScrUnits.getNativeId(this.get(unitTypeIdentifier).getBaseType());
+    public int getBaseId(int unitTypeId) {
+        return ScrUnits.getNativeId(this.get(unitTypeId).getBaseType());
     }
 
     /**
@@ -244,5 +235,17 @@ public final class ScrAddedUnitTypes {
         }
 
         return id;
+    }
+
+    /**
+     * Tests whether an id names an added weapon.
+     *
+     * @param weaponId a {@code weapons.dat} id or any other value
+     * @return {@code true} if the id names an added weapon, {@code false} otherwise
+     */
+    public boolean containsWeapon(int weaponId) {
+        int index = weaponId - FIRST_WEAPON_ID;
+
+        return index >= 0 && index < this.weapons.size();
     }
 }

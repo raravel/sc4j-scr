@@ -28,43 +28,31 @@
 > `scr-enhanced-script.jar` and `rhino-1.8.1.jar` built from this branch. Everything else is upstream
 > [fogofwarlabs/sc4j-scr](https://github.com/fogofwarlabs/sc4j-scr).
 
-An [SC4J](https://github.com/fogofwarlabs/sc4j) mod with the id `scr` and the jar `scr.jar`. It reads the game data from the player's own StarCraft: Remastered installation.
+The SC:R mod runs StarCraft: Remastered on [SC4J](https://github.com/fogofwarlabs/sc4j). Its id is `scr` and its jar `scr.jar`. It reads the game data from the user's own StarCraft: Remastered installation.
 
-Supported game build: StarCraft: Remastered 1.23.10.
+Supported game build: StarCraft: Remastered 1.23.10.13515.
 
-- [Layout](#layout)
-- [Game data](#game-data)
-- [Build and run](#build-and-run)
+- [Install](#install)
+- [Build from source](#build-from-source)
+- [Start a map](#start-a-map)
 - [Tests](#tests)
+- [Repository layout](#repository-layout)
+- [Documentation](#documentation)
 - [Contributing](#contributing)
 - [Releases](#releases)
 - [Licence](#licence)
 
-## Layout
+## Install
 
-| Path | Contents |
-|---|---|
-| `scr-data` | data files, content tables, extension API for added units |
-| `scr-game` | units, orders, combat, computer players, triggers, replays, saved games |
-| `scr-render` | game screen renderer |
-| `scr-net` | LAN and Beacon.Link play |
-| `scr-client` | client: menus, game screen, audio, replay playback |
-| `scr-benchmark` | JMH benchmarks (not in `scr.jar`) |
-| `sc-recorder` | frame recorder of the native game, [SCRECBIN format](docs/sc-recorder-format.md) (not in `scr.jar`) |
-| `mod.properties` | modules and compiler arguments of `scr.jar` |
-| `build-logic/` | Gradle conventions |
-| `docs/` | SCRECBIN format, [launcher art](docs/branding/README.md) |
-| `licenses/` | third-party licence texts |
+In the SC4J launcher, install the mod from the repository `fogofwarlabs/sc4j-scr`; the mod catalog lists it as StarCraft: Remastered.
 
-## Game data
+The mod setting "StarCraft: Remastered folder" names the installation: the folder with `.build.info` and `x86_64/StarCraft.exe` (Windows) or `x86_64/StarCraft.app` (macOS). The launcher looks for it in the usual install locations and asks for it when it finds none.
 
-The Gradle property `sc4j.data` names the StarCraft: Remastered folder (the one with `.build.info` and `x86_64/StarCraft.exe`). Set it in `%USERPROFILE%\.gradle\gradle.properties` (`sc4j.data=<folder>`, forward slashes), with `-Psc4j.data=<folder>`, or in CI with `ORG_GRADLE_PROJECT_sc4j.data`.
+StarCraft: Remastered has no Linux version. On Linux, use an installation made with Wine, Proton or Lutris, or a copy of an installation folder. SC4J reads the folder itself and needs no Wine to run.
 
-`installMod` writes it as the shared game folder of an install that has none. The launcher finds the folder where Windows records the game, or asks for it in the mod's settings.
+## Build from source
 
-## Build and run
-
-Needs JDK 25. Commands run from the repository root (`./gradlew` on Linux).
+Building needs JDK 25. Run the commands from the repository root; on Linux and macOS use `./gradlew` instead of `.\gradlew.bat` and `/` in paths.
 
 ```powershell
 git clone https://github.com/fogofwarlabs/sc4j-scr.git
@@ -72,15 +60,37 @@ cd sc4j-scr
 .\gradlew.bat build
 ```
 
-The engine version is `sc4jVersion` in `gradle.properties`, taken from Maven Central. An engine checkout at `../sc4j` (or `-Psc4j.engine.dir=<folder>`) is used instead; `-Psc4j.engine.local=false` turns that off.
+The engine version is `sc4jVersion` in `gradle.properties`, resolved from Maven Central (snapshot versions from its snapshot repository). An engine checkout at `../sc4j`, or at `-Psc4j.engine.dir=<folder>`, takes its place; `-Psc4j.engine.local=false` uses the published engine instead.
 
-| Command | What it does |
+The Gradle property `sc4j.data` names the StarCraft: Remastered installation for the tasks that need it. Set it as `sc4j.data=<folder>` (forward slashes) in `gradle.properties` of the Gradle user home (`%USERPROFILE%\.gradle` on Windows, `~/.gradle` on Linux and macOS), with `-Psc4j.data=<folder>`, or in CI with `ORG_GRADLE_PROJECT_sc4j.data`.
+
+| Command | Result |
 |---|---|
 | `.\gradlew.bat jar` | `build/libs/scr.jar` |
-| `..\sc4j\gradlew.bat -p ..\sc4j devInstall` | engine development install `../sc4j/build/dev-install/` |
-| `.\gradlew.bat installMod` | copies `scr.jar` into `mods/` of that install, or of `-Psc4j.install=<folder>` |
-| `.\gradlew.bat :run` | runs `scr.jar` with the user data of that install |
+| `..\sc4j\gradlew.bat -p ..\sc4j devInstall` | engine development install in `../sc4j/build/dev-install/` |
+| `.\gradlew.bat installMod` | copies `scr.jar` into `mods/` of that development install, or of `-Psc4j.install=<folder>` |
+| `.\gradlew.bat :run` | runs `scr.jar` with the user data of that install, or of `build/sc4j-run/` when there is none |
 | `..\sc4j\gradlew.bat -p ..\sc4j runDevLauncher` | opens the launcher of the development install |
+
+When the install has no `userdata/shared-settings.json` yet, `installMod` creates it with `sc4j.data` as the StarCraft: Remastered folder.
+
+## Start a map
+
+Mod arguments follow `--` on the runtime command line, for example `.\gradlew.bat :run --args="-- --melee <map> --computer zerg,protoss"`.
+
+| Argument | Effect |
+|---|---|
+| `--melee <map>` | starts the map as a melee single-player game; needs `--computer` unless `--lan` is given |
+| `--ums <map>` | starts the map as a Use Map Settings single-player game |
+| `--race <race>` | local race: `terran`, `zerg`, `protoss` or `random` |
+| `--computer <races>` | races of the computer slots, comma-separated |
+| `--game-speed <speed>` | game speed, `0` (Slowest) to `6` (Fastest) |
+| `--lan` | hosts the map as a LAN game on UDP port 6118 and starts it once the lobby's start checks pass; excludes `--slot` and `--name` |
+| `--hidden` | runs the client without a window; needs `--smoke`, `--frames <count>` or the runtime's `--input-script <file>` |
+
+A game started with `--lan` runs with the rules of a multiplayer game. The lobby takes the local race and, in melee, the computer slots of `--computer`. A map the client cannot host shows the create game error, then the LAN game list.
+
+A hidden run with an input script plays on as a player's game does, through the end of the game and the score screen.
 
 ## Tests
 
@@ -93,16 +103,40 @@ The engine version is `sc4jVersion` in `gradle.properties`, taken from Maven Cen
 | Property | Folder |
 |---|---|
 | `sc4j.replays` | replay corpus root (`sc4j.replays.limit`: files to parse) |
-| `sc4j.maps` | maps with large EUD maps |
-| `sc4j.corpus` | replays the corpus survey plays |
+| `sc4j.maps` | maps, including large EUD maps |
+| `sc4j.corpus` | replays that the corpus survey plays |
+
+## Repository layout
+
+| Path | Contents |
+|---|---|
+| `scr-data` | data files, content tables, extension API for added units |
+| `scr-game` | units, orders, combat, computer players, triggers, replays, saved games |
+| `scr-render` | game screen renderer |
+| `scr-net` | LAN and Beacon.Link play |
+| `scr-client` | client: menus, game screen, audio, replay playback |
+| `scr-benchmark` | JMH benchmarks (not in `scr.jar`) |
+| `sc-recorder` | frame recorder for StarCraft: Remastered (not in `scr.jar`) |
+| `mod.properties` | modules and compiler arguments of `scr.jar` |
+| `build-logic/` | Gradle conventions |
+| `docs/` | recorder file format, launcher art |
+| `licenses/` | third-party licence texts |
+
+## Documentation
+
+| Document | Topic |
+|---|---|
+| [SCRECBIN format](docs/sc-recorder-format.md) | file format and capture of `sc-recorder` |
+| [Branding](docs/branding/README.md) | launcher icon and banners, PNG export |
+| [Mod author guide](https://github.com/fogofwarlabs/sc4j/blob/main/docs/mod-guide.md) | making an SC4J mod |
 
 ## Contributing
 
-See the engine's [contributing guide](https://github.com/fogofwarlabs/sc4j/blob/main/CONTRIBUTING.md). Run `integrationTest` when you have the installation. Never commit game data or anything extracted from it.
+Follow the engine's [contributing guide](https://github.com/fogofwarlabs/sc4j/blob/main/CONTRIBUTING.md). Run `integrationTest` when you have the installation. Do not commit game data or anything extracted from it.
 
 ## Releases
 
-`develop` sets `version=X.Y.Z` and a released `sc4jVersion` in `gradle.properties`; a pull request from `develop` into `main` titled ``Release version `X.Y.Z` `` is merged with a merge commit. The push to `main` creates the GitHub release `vX.Y.Z` with `scr.jar` and `scr.jar.sha256`.
+On `develop`, set `version=X.Y.Z` and a released `sc4jVersion` in `gradle.properties`. Merge a pull request from `develop` into `main` titled ``Release version `X.Y.Z` `` with a merge commit. The push to `main` creates the GitHub release `vX.Y.Z` with `scr.jar` and `scr.jar.sha256`.
 
 ## Licence
 

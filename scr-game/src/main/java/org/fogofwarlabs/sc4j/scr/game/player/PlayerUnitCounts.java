@@ -1,8 +1,9 @@
 package org.fogofwarlabs.sc4j.scr.game.player;
 
 import org.fogofwarlabs.sc4j.base.exception.Exceptions;
-import org.fogofwarlabs.sc4j.engine.content.table.PlayerProgressTable;
-import org.fogofwarlabs.sc4j.engine.entity.column.IntColumn;
+import org.fogofwarlabs.sc4j.engine.column.IntColumn;
+import org.fogofwarlabs.sc4j.engine.content.definition.PlayerProperties;
+import org.fogofwarlabs.sc4j.engine.content.type.UnitType;
 import org.fogofwarlabs.sc4j.scr.content.ScrAddedUnitTypes;
 import org.fogofwarlabs.sc4j.scr.content.ScrUnits;
 import org.fogofwarlabs.sc4j.scr.data.format.dat.UnitsDat;
@@ -11,8 +12,9 @@ import org.jetbrains.annotations.Nullable;
 
 /**
  * Serves a counter for every unit type and player slot, such as the unit counts, deaths and kills of the game data, in the native layout over a
- * store of the engine content: the unit counts or the completed unit counts of a {@link PlayerProgressTable}, or a per-player extension column
- * ({@link PlayerProgressColumns}). The view holds no counter of its own.
+ * store of the engine content: the unit counts or the completed unit counts of the unit type table
+ * ({@link org.fogofwarlabs.sc4j.engine.content.table.PlayerTable}), or an SC:R per-player property ({@link PlayerProgressColumns}). The view
+ * holds no counter of its own.
  * <p>
  * The native layout orders the counters {@code type * PLAYER_SLOTS + player}; {@link #getByNativeIndex(int)} and
  * {@link #setByNativeIndex(int, int)} serve that linear index to the EUD address space and map it to the player-major store.
@@ -22,8 +24,8 @@ import org.jetbrains.annotations.Nullable;
  * accesses go through that rule.
  * <p>
  * The counters of the added unit types ({@link ScrAddedUnitTypes}) lie outside the native layout: {@link #get(int, int)} and the other type
- * accessors serve an added type from the store's entries after the native ones, so the native table, its EUD memory and its successor stay as
- * they are. Without added types every access is the native one.
+ * accessors serve an added type from the store's entries after the native ones, outside the native table, its EUD memory and its successor.
+ * Without added types every access is the native one.
  */
 public abstract class PlayerUnitCounts implements ContextDwordTable {
     /**
@@ -37,23 +39,23 @@ public abstract class PlayerUnitCounts implements ContextDwordTable {
     private static final int HASH_MULTIPLIER = 31;
 
     /**
-     * Serves the unit counts or the completed unit counts of a progress table.
+     * Serves the unit counts or the completed unit counts of the unit type player table.
      */
     private static final class ProgressUnitCounts extends PlayerUnitCounts {
-        private final @NotNull PlayerProgressTable progress;
-        private final boolean completed;
+        private final @NotNull IntColumn counts;
+        private final int typeCount;
 
         /**
          * Creates a {@link ProgressUnitCounts} instance.
          *
-         * @param progress  the progress table
-         * @param completed whether the view serves the completed unit counts
+         * @param counts    the count column of the table, {@code player * typeCount + unitType}
+         * @param typeCount the number of unit types of the table
          */
-        private ProgressUnitCounts(@NotNull PlayerProgressTable progress, boolean completed) {
-            super(progress.getUnitTypeCount() - ScrUnits.COUNT);
+        private ProgressUnitCounts(@NotNull IntColumn counts, int typeCount) {
+            super(typeCount - ScrUnits.COUNT);
 
-            this.progress  = progress;
-            this.completed = completed;
+            this.counts    = counts;
+            this.typeCount = typeCount;
         }
 
         /**
@@ -65,7 +67,7 @@ public abstract class PlayerUnitCounts implements ContextDwordTable {
          */
         @Override
         int readCount(int player, int unitType) {
-            return this.completed ? this.progress.getCompletedUnitCount(player, unitType) : this.progress.getUnitCount(player, unitType);
+            return this.counts.get(player * this.typeCount + unitType);
         }
 
         /**
@@ -77,15 +79,11 @@ public abstract class PlayerUnitCounts implements ContextDwordTable {
          */
         @Override
         void writeCount(int player, int unitType, int value) {
-            if (this.completed) {
-                this.progress.setCompletedUnitCount(player, unitType, value);
-            } else {
-                this.progress.setUnitCount(player, unitType, value);
-            }
+            this.counts.set(player * this.typeCount + unitType, value);
         }
 
         /**
-         * Reads the stored counter of a player and added unit type: the progress table's entry of the type, after the native types.
+         * Reads the stored counter of a player and added unit type: the table's entry of the type, after the native types.
          *
          * @param player the player slot
          * @param added  the added type, from {@code 0}
@@ -97,7 +95,7 @@ public abstract class PlayerUnitCounts implements ContextDwordTable {
         }
 
         /**
-         * Writes the stored counter of a player and added unit type: the progress table's entry of the type, after the native types.
+         * Writes the stored counter of a player and added unit type: the table's entry of the type, after the native types.
          *
          * @param player the player slot
          * @param added  the added type, from {@code 0}
@@ -110,7 +108,7 @@ public abstract class PlayerUnitCounts implements ContextDwordTable {
     }
 
     /**
-     * Serves a per-player extension column of the unit types, indexed {@code player * UNIT_COUNT + unitType}.
+     * Serves an SC:R per-player property column of the unit types, indexed {@code player * UNIT_COUNT + unitType}.
      */
     private static final class ColumnUnitCounts extends PlayerUnitCounts {
         private final @NotNull IntColumn column;
@@ -176,23 +174,25 @@ public abstract class PlayerUnitCounts implements ContextDwordTable {
     }
 
     /**
-     * Creates a {@link PlayerUnitCounts} instance over the unit counts of a progress table, every unit complete or not.
+     * Creates a {@link PlayerUnitCounts} instance over the native unit counts of the unit type player table ({@link PlayerProperties#UNIT_COUNT}),
+     * every unit complete or not.
      *
-     * @param progress the progress table
+     * @param units the unit type player table
      * @return the created {@link PlayerUnitCounts} instance
      */
-    public static @NotNull PlayerUnitCounts ofUnitCounts(@NotNull PlayerProgressTable progress) {
-        return new ProgressUnitCounts(progress, false);
+    public static @NotNull PlayerUnitCounts ofUnitCounts(@NotNull org.fogofwarlabs.sc4j.engine.content.table.PlayerTable<UnitType> units) {
+        return new ProgressUnitCounts(units.getColumn(PlayerProperties.UNIT_COUNT), units.getTypeCount());
     }
 
     /**
-     * Creates a {@link PlayerUnitCounts} instance over the completed unit counts of a progress table.
+     * Creates a {@link PlayerUnitCounts} instance over the native completed unit counts of the unit type player table
+     * ({@link PlayerProperties#COMPLETED_UNIT_COUNT}).
      *
-     * @param progress the progress table
+     * @param units the unit type player table
      * @return the created {@link PlayerUnitCounts} instance
      */
-    public static @NotNull PlayerUnitCounts ofCompletedUnitCounts(@NotNull PlayerProgressTable progress) {
-        return new ProgressUnitCounts(progress, true);
+    public static @NotNull PlayerUnitCounts ofCompletedUnitCounts(@NotNull org.fogofwarlabs.sc4j.engine.content.table.PlayerTable<UnitType> units) {
+        return new ProgressUnitCounts(units.getColumn(PlayerProperties.COMPLETED_UNIT_COUNT), units.getTypeCount());
     }
 
     /**
@@ -205,6 +205,7 @@ public abstract class PlayerUnitCounts implements ContextDwordTable {
     public static @NotNull PlayerUnitCounts ofColumn(@NotNull IntColumn column) {
         return new ColumnUnitCounts(column);
     }
+
 
     /**
      * The number of added unit types the store holds counters for.

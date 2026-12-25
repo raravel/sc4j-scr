@@ -1,8 +1,8 @@
 package org.fogofwarlabs.sc4j.scr.content;
 
 import org.fogofwarlabs.sc4j.base.exception.Exceptions;
-import org.fogofwarlabs.sc4j.engine.content.type.ContentType;
 import org.fogofwarlabs.sc4j.engine.content.type.TechType;
+import org.fogofwarlabs.sc4j.engine.content.type.TypeRegistry;
 import org.jetbrains.annotations.NotNull;
 
 import java.util.List;
@@ -17,11 +17,12 @@ public final class ScrTechs {
      */
     public static final int COUNT = 44;
     /**
-     * The techdata.dat entry that names no tech type, stored as {@link ContentType#NO_INDEX} in the engine tables.
+     * The techdata.dat entry that names no tech type, stored as {@link TypeRegistry#NO_INDEX} in the engine reference columns.
      */
     public static final int NATIVE_NONE = 44;
 
     private static final @NotNull TechType @NotNull [] TYPES = new TechType[COUNT];
+    private static final @NotNull String @NotNull [] NAMES = new String[COUNT];
 
     /**
      * Stim Packs (techdata.dat entry {@code 0}).
@@ -222,16 +223,33 @@ public final class ScrTechs {
     }
 
     /**
+     * Returns the identity name of a techdata.dat entry: the name its content id is made from ({@link ScrContentIds#of}), such as
+     * {@code "Stim Packs"} of {@code scr:stim-packs}. It is not the name the interface shows.
+     *
+     * @param nativeId the techdata.dat entry, from {@code 0} to {@code COUNT - 1}
+     * @return the identity name
+     * @throws IllegalArgumentException if the entry is outside the table
+     */
+    public static @NotNull String getIdentityName(int nativeId) {
+        if (nativeId < 0 || nativeId >= COUNT) {
+            throw Exceptions.newIllegalArgumentException("Invalid techdata.dat entry: {0}", nativeId);
+        }
+
+        return NAMES[nativeId];
+    }
+
+    /**
      * @return every identity in techdata.dat order, as the mod registers them
      */
     public static @NotNull List<@NotNull TechType> getTypes() {
         return TYPE_LIST;
     }
 
-    private static @NotNull TechType create(int nativeId, @NotNull String debugName) {
-        TechType type = new TechType(debugName);
+    private static @NotNull TechType create(int nativeId, @NotNull String identityName) {
+        TechType type = new TechType(ScrContentIds.of(identityName));
 
         TYPES[nativeId] = type;
+        NAMES[nativeId] = identityName;
 
         return type;
     }

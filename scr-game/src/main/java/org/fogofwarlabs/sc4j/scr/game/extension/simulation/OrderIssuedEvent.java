@@ -10,11 +10,13 @@ import org.jetbrains.annotations.Nullable;
  */
 public final class OrderIssuedEvent extends SimulationEvent {
     private final @NotNull SimulationUnit unit;
+
     private final int orderId;
     private final @Nullable SimulationUnit target;
     private final int positionX;
     private final int positionY;
     private final int targetUnitType;
+
     private final boolean queued;
 
     /**
@@ -34,13 +36,15 @@ public final class OrderIssuedEvent extends SimulationEvent {
                             int positionX, int positionY,
                             int targetUnitType,
                             boolean queued) {
-        this.unit           = unit;
+        this.unit = unit;
+
         this.orderId        = orderId;
         this.target         = target;
         this.positionX      = positionX;
         this.positionY      = positionY;
         this.targetUnitType = targetUnitType;
-        this.queued         = queued;
+
+        this.queued = queued;
     }
 
     /**

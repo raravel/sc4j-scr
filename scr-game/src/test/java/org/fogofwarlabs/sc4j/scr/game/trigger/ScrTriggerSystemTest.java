@@ -3,6 +3,7 @@ package org.fogofwarlabs.sc4j.scr.game.trigger;
 import org.fogofwarlabs.sc4j.base.exception.Exceptions;
 import org.fogofwarlabs.sc4j.scr.core.test.ExternalInput;
 import org.fogofwarlabs.sc4j.scr.core.test.RequiresInstallation;
+import org.fogofwarlabs.sc4j.scr.core.test.TestWorkUtils;
 import org.fogofwarlabs.sc4j.scr.data.format.casc.CascStorage;
 import org.fogofwarlabs.sc4j.scr.game.NetworkReplayScenario;
 import org.fogofwarlabs.sc4j.scr.game.frame.GameSpeed;
@@ -26,8 +27,7 @@ import java.util.HexFormat;
 import java.util.Map;
 
 /**
- * Checks trigger registration, execution, waits and failure effects, and that a defeat in a multiplayer session releases the classic trigger
- * list of the player, against the synchronization words of a recorded LAN game.
+ * Checks trigger registration, execution, waits and failure effects, and the release of the classic trigger list of a defeated player.
  */
 final class ScrTriggerSystemTest {
     private static final int FRAME_DURATION = GameSpeed.FASTEST_DURATION;
@@ -64,6 +64,7 @@ final class ScrTriggerSystemTest {
      * The current-player DWORD after the active-player walk ended.
      */
     private static final int WALK_END_PLAYER = 8;
+
     /**
      * The execution flags of a disabled record whose actions run.
      */
@@ -107,6 +108,7 @@ final class ScrTriggerSystemTest {
     private static final int COUNTERS_OFFSET = 0x2CF4;
     private static final int CAPTURE_CASE_COUNT = 64;
     private static final int FIRST_UPDATE_CASE_COUNT = 512;
+
     /**
      * The recording client's player of the defeat test.
      */
@@ -116,15 +118,17 @@ final class ScrTriggerSystemTest {
      */
     private static final int DEFEAT_LAST_FRAME = 4802;
 
-    private static @NotNull TriggerContext createBoundedContext(byte @NotNull [] resource) {
+
+    private static @NotNull ScrTriggerContext createBoundedContext(byte @NotNull [] resource) {
         int[] playerTypes = {PlayerTypes.HUMAN, PlayerTypes.NONE, PlayerTypes.NONE, PlayerTypes.NONE, PlayerTypes.NONE, PlayerTypes.NONE,
                              PlayerTypes.NONE, PlayerTypes.NONE, PlayerTypes.NONE, PlayerTypes.NONE, PlayerTypes.NONE, PlayerTypes.NONE};
-        TriggerContext context = new TriggerContext();
+        ScrTriggerContext context = new ScrTriggerContext();
 
         context.initializeClassicPlayerRecords(TriggerPlayerScenario.createPlayers(playerTypes, new byte[PlayerTable.PLAYABLE_PLAYER_SLOTS]));
         context.initializeEvaluation(PlayerProgressTestUtils.createUnitAccounting(), new PlayerRelations(playerTypes, false, false, false),
-                                     new int[TriggerContext.CONTROL_COUNT]);
+                                     new int[ScrTriggerContext.CONTROL_COUNT]);
         context.loadAllPlayersResource(resource);
+
         ScrTriggerSystem.update(context, FRAME_DURATION, REPLAY_GAME, GAME_PAUSED, TRIGGERS_RUN_WHILE_PAUSED);
 
         return context;
@@ -133,7 +137,7 @@ final class ScrTriggerSystemTest {
 
     @Test
     void update_should_refresh_leaderboard_and_clock_every_sixteen_ungated_calls() {
-        TriggerContext context = new TriggerContext();
+        ScrTriggerContext context = new ScrTriggerContext();
 
         context.initializeClassicPlayerRecords(TriggerPlayerScenario.createPlayers(new int[PlayerTable.PLAYABLE_PLAYER_SLOTS],
                                                                                    new byte[PlayerTable.PLAYABLE_PLAYER_SLOTS]));
@@ -169,7 +173,7 @@ final class ScrTriggerSystemTest {
 
     @Test
     void countdown_display_follows_the_second_tick() {
-        TriggerContext context = new TriggerContext();
+        ScrTriggerContext context = new ScrTriggerContext();
 
         context.initializeClassicPlayerRecords(TriggerPlayerScenario.createPlayers(new int[PlayerTable.PLAYABLE_PLAYER_SLOTS],
                                                                                    new byte[PlayerTable.PLAYABLE_PLAYER_SLOTS]));
@@ -218,7 +222,7 @@ final class ScrTriggerSystemTest {
     void matches_native_melee_trigger_evaluation_cases() throws Exception {
         byte[] resource;
 
-        try (CascStorage storage = CascStorage.open(ExternalInput.INSTALLATION.getPath())) {
+        try (CascStorage storage = CascStorage.open(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute())) {
             resource = storage.readFile(MELEE_TRIGGERS_PATH);
         }
 
@@ -246,11 +250,12 @@ final class ScrTriggerSystemTest {
 
                 UnitAccounting accounting = UnitAccountingAssert.fromCapture(accountingWords);
                 PlayerRelations relations = new PlayerRelations(playerTypes, (caseIndex & 1) != 0, false, false);
-                TriggerContext context = new TriggerContext();
+                ScrTriggerContext context = new ScrTriggerContext();
 
                 context.initializeClassicPlayerRecords(TriggerPlayerScenario.createPlayers(playerTypes, outcomes));
                 context.loadAllPlayersResource(resource);
                 context.initializeEvaluation(accounting, relations, new int[]{0, 0, (caseIndex >> 1) & 1, 0, 0});
+
                 ScrTriggerSystem.update(context, FRAME_DURATION, REPLAY_GAME, 0, 0);
                 ScrTriggerSystem.update(context, FRAME_DURATION, REPLAY_GAME, 0, 0);
 
@@ -287,7 +292,7 @@ final class ScrTriggerSystemTest {
     void matches_native_all_players_record_registration_cases() throws Exception {
         byte[] resource;
 
-        try (CascStorage storage = CascStorage.open(ExternalInput.INSTALLATION.getPath())) {
+        try (CascStorage storage = CascStorage.open(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute())) {
             resource = storage.readFile(MELEE_TRIGGERS_PATH);
         }
 
@@ -301,7 +306,7 @@ final class ScrTriggerSystemTest {
                        PlayerTypes.NEUTRAL, PlayerTypes.PLAYER_LEFT, PlayerTypes.COMPUTER_LEFT};
 
         for (int caseIndex = 0; caseIndex < CAPTURE_CASE_COUNT; caseIndex++) {
-            TriggerContext context = new TriggerContext();
+            ScrTriggerContext context = new ScrTriggerContext();
             int[] playerTypes = new int[PlayerTable.PLAYABLE_PLAYER_SLOTS];
             byte[] outcomes = new byte[PlayerTable.PLAYABLE_PLAYER_SLOTS];
 
@@ -335,7 +340,7 @@ final class ScrTriggerSystemTest {
         int[] values = {0, 1, 42, 43, Integer.MAX_VALUE, Integer.MIN_VALUE, -2, -1};
 
         for (int caseIndex = 0; caseIndex < FIRST_UPDATE_CASE_COUNT; caseIndex++) {
-            TriggerContext context = new TriggerContext();
+            ScrTriggerContext context = new ScrTriggerContext();
 
             for (int player = 0; player < PlayerTable.PLAYABLE_PLAYER_SLOTS; player++) {
                 if (((caseIndex + player) & 1) != 0) {
@@ -344,6 +349,7 @@ final class ScrTriggerSystemTest {
             }
 
             ScrTriggerSystem.update(context, durations[caseIndex % durations.length], REPLAY_GAME, (caseIndex >> 3) & 1, (caseIndex >> 4) & 1);
+
             output.clear();
             output.putInt(context.getCycleCountdown());
             output.putInt(context.getPeriodicCountdown());
@@ -362,7 +368,7 @@ final class ScrTriggerSystemTest {
 
     @Test
     void update_should_keep_first_replay_call_and_stop_at_actual_evaluation() {
-        TriggerContext context = new TriggerContext();
+        ScrTriggerContext context = new ScrTriggerContext();
 
         ScrTriggerSystem.update(context, FRAME_DURATION, REPLAY_GAME, 0, 0);
 
@@ -377,19 +383,20 @@ final class ScrTriggerSystemTest {
 
     @Test
     void update_should_visit_only_eligible_classic_records_and_keep_final_iterator_value() {
-        TriggerContext context = new TriggerContext();
+        ScrTriggerContext context = new ScrTriggerContext();
         int[] playerTypes = {PlayerTypes.HUMAN, PlayerTypes.RESCUE_PASSIVE, PlayerTypes.RESCUE_ACTIVE, PlayerTypes.HUMAN, PlayerTypes.NEUTRAL,
                              PlayerTypes.NONE, PlayerTypes.PLAYER_LEFT, PlayerTypes.COMPUTER_LEFT};
         byte[] outcomes = {1, 0, 0, 0, 0, 0, 0, 0};
 
         context.initializeClassicPlayerRecords(TriggerPlayerScenario.createPlayers(playerTypes, outcomes));
+
         ScrTriggerSystem.update(context, FRAME_DURATION, REPLAY_GAME, 0, 0);
         ScrTriggerSystem.update(context, FRAME_DURATION, REPLAY_GAME, 0, 0);
 
         Assertions.assertEquals(WALK_END_PLAYER, context.getCurrentPlayerIndex());
         Assertions.assertEquals(CYCLE_RELOAD, context.getCycleCountdown());
 
-        TriggerContext nonemptyContext = new TriggerContext();
+        ScrTriggerContext nonemptyContext = new ScrTriggerContext();
 
         outcomes[0] = 0;
         nonemptyContext.initializeClassicPlayerRecords(TriggerPlayerScenario.createPlayers(playerTypes, outcomes));
@@ -398,6 +405,7 @@ final class ScrTriggerSystemTest {
 
         resource[TriggerRecordCodec.OWNERS_OFFSET + TriggerPlayerSelectors.ALL_PLAYERS] = 1;
         nonemptyContext.loadAllPlayersResource(resource);
+
         ScrTriggerSystem.update(nonemptyContext, FRAME_DURATION, REPLAY_GAME, 0, 0);
 
         Assertions.assertThrows(UnsupportedOperationException.class,
@@ -407,12 +415,13 @@ final class ScrTriggerSystemTest {
 
     @Test
     void update_should_expire_unsigned_waits_without_touching_sentinel_or_gated_clocks() {
-        TriggerContext context = new TriggerContext();
+        ScrTriggerContext context = new ScrTriggerContext();
 
         context.beginWait(0, FRAME_DURATION);
         context.beginWait(1, FRAME_DURATION + 1);
         context.beginWait(2, -1);
         context.beginWait(3, Integer.MIN_VALUE);
+
         ScrTriggerSystem.update(context, FRAME_DURATION, REPLAY_GAME, GAME_PAUSED, TRIGGERS_RUN_WHILE_PAUSED);
 
         Assertions.assertFalse(context.isWaiting(0));
@@ -436,7 +445,7 @@ final class ScrTriggerSystemTest {
 
         resource[TriggerRecordCodec.OWNERS_OFFSET + TriggerPlayerSelectors.ALL_PLAYERS] = 1;
 
-        TriggerContext context = createBoundedContext(resource);
+        ScrTriggerContext context = createBoundedContext(resource);
 
         ScrTriggerSystem.update(context, FRAME_DURATION, REPLAY_GAME, GAME_PAUSED, TRIGGERS_RUN_WHILE_PAUSED);
 
@@ -468,7 +477,7 @@ final class ScrTriggerSystemTest {
         input.put(setDeaths + TriggerRecordCodec.ACTION_MODIFIER_FIELD, (byte) TriggerModifiers.SET_TO);
         input.put(TriggerRecordCodec.OWNERS_OFFSET + TriggerPlayerSelectors.ALL_PLAYERS, (byte) 1);
 
-        TriggerContext context = createBoundedContext(resource);
+        ScrTriggerContext context = createBoundedContext(resource);
         int[] counts = new int[2];
 
         context.setExtendedDeathsOperations(new ScrTriggerSystem.ExtendedDeathsOperations() {
@@ -543,7 +552,7 @@ final class ScrTriggerSystemTest {
 
         input.put(TriggerRecordCodec.OWNERS_OFFSET + TriggerPlayerSelectors.ALL_PLAYERS, (byte) 1);
 
-        TriggerContext context = createBoundedContext(resource);
+        ScrTriggerContext context = createBoundedContext(resource);
         int[] stored = new int[1];
         UnsupportedOperationException expected = Exceptions.newUnsupportedOperationException("provider boundary");
 
@@ -611,7 +620,7 @@ final class ScrTriggerSystemTest {
         UnitAccounting accounting = PlayerProgressTestUtils.createUnitAccounting();
         PlayerRelations relations = new PlayerRelations(playerTypes, false, false, false);
         int[] controls = {0x100, Integer.MIN_VALUE, 0x201, 0x12345678, 7};
-        TriggerContext context = new TriggerContext();
+        ScrTriggerContext context = new ScrTriggerContext();
 
         context.initializeEvaluation(accounting, relations, controls);
 
@@ -629,7 +638,7 @@ final class ScrTriggerSystemTest {
         Assertions.assertEquals(-1, context.getLocalPlayer());
         Assertions.assertEquals(0xFF, context.getMultiplayerSession());
         Assertions.assertThrows(IllegalArgumentException.class,
-                                () -> context.initializeEvaluation(accounting, relations, new int[TriggerContext.CONTROL_COUNT - 1]));
+                                () -> context.initializeEvaluation(accounting, relations, new int[ScrTriggerContext.CONTROL_COUNT - 1]));
         Assertions.assertTrue(context.isEvaluationStopped(), "A rejected control array keeps the previous controls.");
         Assertions.assertEquals(-1, context.resultFlags);
         Assertions.assertEquals(0xFF, context.getMultiplayerSession());
@@ -639,7 +648,7 @@ final class ScrTriggerSystemTest {
     @RequiresInstallation
     @Test
     void defeat_releases_player_classic_trigger_list() throws IOException {
-        Path map = ExternalInput.INSTALLATION.resolveFile(ExternalInput.MAPS_FOLDER, ExternalInput.TEST_MAPS_FOLDER, "eud_com.scx");
+        Path map = GameTestResources.getPath(GameTestResources.MAP_EUD_COMPUTER);
 
         Map<Long, Integer> words = NetworkReplayScenario.collectResourceWords(ExternalInput.INSTALLATION.getPath(), map,
                                                                               GameTestResources.REPLAY_EUD_COMPUTER_DEFEAT_DESYNC,

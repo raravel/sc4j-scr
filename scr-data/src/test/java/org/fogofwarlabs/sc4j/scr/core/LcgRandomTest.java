@@ -18,17 +18,20 @@ final class LcgRandomTest {
      * The mask that keeps the 32 state bits of the 64-bit reference computation.
      */
     private static final long STATE_MASK = 0xFFFFFFFFL;
+
     /**
      * The output: state bits 16-30, a value of 15 bits.
      */
     private static final int OUTPUT_SHIFT = 16;
     private static final int OUTPUT_MASK = 0x7FFF;
     private static final int OUTPUT_BITS = 15;
+
     /**
      * The first output and state of the seed {@code 1}.
      */
     private static final int FIRST_OUTPUT = 346;
     private static final int FIRST_STATE = 22695478;
+
     /**
      * The number of calls compared with the reference computation.
      */
@@ -38,6 +41,7 @@ final class LcgRandomTest {
      */
     private static final int RANGE_FROM = 15;
     private static final int RANGE_TO = 100;
+
     /**
      * An enable flag other than {@code 1}, as an EUD write leaves it.
      */
@@ -183,20 +187,39 @@ final class LcgRandomTest {
     }
 
     @Test
-    void set_active_should_write_the_enable_flag_and_return_whether_it_was_set() {
+    void set_active_should_keep_the_enable_flag_and_draws_should_follow_the_enable_flag() {
         LcgRandom random = new LcgRandom(1);
 
         random.setEnabled(EUD_ENABLED_FLAG);
 
-        Assertions.assertTrue(random.isActive());
-        Assertions.assertTrue(random.setActive(false));
-        Assertions.assertEquals(0, random.getEnabled());
-        Assertions.assertEquals(RANGE_FROM, random.nextRange(0, RANGE_FROM, RANGE_TO));
-        Assertions.assertEquals(0, random.getTotalRandomCounts());
+        Assertions.assertFalse(random.isActive());
         Assertions.assertFalse(random.setActive(true));
-        Assertions.assertEquals(1, random.getEnabled());
+        Assertions.assertTrue(random.isActive());
+        Assertions.assertEquals(EUD_ENABLED_FLAG, random.getEnabled());
+
+        random.setEnabled(0);
+
+        Assertions.assertEquals(RANGE_FROM, random.nextRange(RANGE_FROM, RANGE_TO));
+        Assertions.assertEquals(0, random.getTotalRandomCounts());
+        Assertions.assertTrue(random.setActive(false));
+
+        random.setEnabled(1);
+
         Assertions.assertEquals(RANGE_FROM + ((FIRST_OUTPUT * (RANGE_TO - RANGE_FROM + 1)) >>> OUTPUT_BITS),
-                                random.nextRange(0, RANGE_FROM, RANGE_TO));
+                                random.nextRange(RANGE_FROM, RANGE_TO));
+        Assertions.assertEquals(1, random.getTotalRandomCounts());
+        Assertions.assertEquals(0, random.getCallCount(0));
+    }
+
+    @Test
+    void restore_state_should_keep_the_active_flag() {
+        LcgRandom random = new LcgRandom(1);
+        RandomState saved = random.saveState();
+
+        random.setActive(true);
+        random.restoreState(saved);
+
+        Assertions.assertTrue(random.isActive());
     }
 
     @Test

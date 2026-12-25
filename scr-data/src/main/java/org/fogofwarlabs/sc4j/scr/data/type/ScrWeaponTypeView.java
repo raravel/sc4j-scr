@@ -119,8 +119,8 @@ public final class ScrWeaponTypeView {
     private final @NotNull DatColumn label;
     private final @NotNull DatColumn flingyType;
     private final @NotNull DatColumn specialAttack;
-    private final @NotNull DatColumn targetFlags;
 
+    private final @NotNull DatColumn targetFlags;
     private final @NotNull DatColumn minimumRange;
     private final @NotNull DatColumn maximumRange;
 
@@ -160,8 +160,8 @@ public final class ScrWeaponTypeView {
         this.label         = columns.apply(Column.LABEL);
         this.flingyType    = columns.apply(Column.FLINGY_TYPE);
         this.specialAttack = columns.apply(Column.SPECIAL_ATTACK);
-        this.targetFlags   = columns.apply(Column.TARGET_FLAGS);
 
+        this.targetFlags  = columns.apply(Column.TARGET_FLAGS);
         this.minimumRange = columns.apply(Column.MINIMUM_RANGE);
         this.maximumRange = columns.apply(Column.MAXIMUM_RANGE);
 
@@ -200,290 +200,290 @@ public final class ScrWeaponTypeView {
     }
 
     /**
-     * @param weaponTypeIdentifier the weapons.dat entry
+     * @param weaponTypeId the weapons.dat entry
      * @return the stat_txt.tbl string of the weapon name
      */
-    public int getLabel(int weaponTypeIdentifier) {
+    public int getLabel(int weaponTypeId) {
         DatColumn values = this.label;
 
-        return weaponTypeIdentifier >= 0 && weaponTypeIdentifier < values.getLength()
-               ? values.get(weaponTypeIdentifier)
-               : this.overrunReader.read(Column.LABEL, weaponTypeIdentifier);
+        return weaponTypeId >= 0 && weaponTypeId < values.getLength()
+               ? values.get(weaponTypeId)
+               : this.overrunReader.read(Column.LABEL, weaponTypeId);
     }
 
     /**
-     * @param weaponTypeIdentifier the weapons.dat entry
+     * @param weaponTypeId the weapons.dat entry
      * @return the flingy.dat entry of the projectile
      */
-    public int getFlingyType(int weaponTypeIdentifier) {
+    public int getFlingyType(int weaponTypeId) {
         DatColumn values = this.flingyType;
 
-        return weaponTypeIdentifier >= 0 && weaponTypeIdentifier < values.getLength()
-               ? values.get(weaponTypeIdentifier)
-               : this.overrunReader.read(Column.FLINGY_TYPE, weaponTypeIdentifier);
+        return weaponTypeId >= 0 && weaponTypeId < values.getLength()
+               ? values.get(weaponTypeId)
+               : this.overrunReader.read(Column.FLINGY_TYPE, weaponTypeId);
     }
 
     /**
-     * @param weaponTypeIdentifier the weapons.dat entry
+     * @param weaponTypeId the weapons.dat entry
      * @return the unused special attack byte
      */
-    public int getSpecialAttack(int weaponTypeIdentifier) {
+    public int getSpecialAttack(int weaponTypeId) {
         DatColumn values = this.specialAttack;
 
-        return weaponTypeIdentifier >= 0 && weaponTypeIdentifier < values.getLength()
-               ? values.get(weaponTypeIdentifier)
-               : this.overrunReader.read(Column.SPECIAL_ATTACK, weaponTypeIdentifier);
+        return weaponTypeId >= 0 && weaponTypeId < values.getLength()
+               ? values.get(weaponTypeId)
+               : this.overrunReader.read(Column.SPECIAL_ATTACK, weaponTypeId);
     }
 
     /**
-     * @param weaponTypeIdentifier the weapons.dat entry
+     * @param weaponTypeId the weapons.dat entry
      * @return the target flags
      */
-    public int getTargetFlags(int weaponTypeIdentifier) {
+    public int getTargetFlags(int weaponTypeId) {
         DatColumn values = this.targetFlags;
 
-        return weaponTypeIdentifier >= 0 && weaponTypeIdentifier < values.getLength()
-               ? values.get(weaponTypeIdentifier)
-               : this.overrunReader.read(Column.TARGET_FLAGS, weaponTypeIdentifier);
+        return weaponTypeId >= 0 && weaponTypeId < values.getLength()
+               ? values.get(weaponTypeId)
+               : this.overrunReader.read(Column.TARGET_FLAGS, weaponTypeId);
     }
 
     /**
-     * @param weaponTypeIdentifier the weapons.dat entry
+     * @param weaponTypeId the weapons.dat entry
      * @return the minimum range in pixels
      */
-    public int getMinimumRange(int weaponTypeIdentifier) {
+    public int getMinimumRange(int weaponTypeId) {
         DatColumn values = this.minimumRange;
 
-        return weaponTypeIdentifier >= 0 && weaponTypeIdentifier < values.getLength()
-               ? values.get(weaponTypeIdentifier)
-               : this.overrunReader.read(Column.MINIMUM_RANGE, weaponTypeIdentifier);
+        return weaponTypeId >= 0 && weaponTypeId < values.getLength()
+               ? values.get(weaponTypeId)
+               : this.overrunReader.read(Column.MINIMUM_RANGE, weaponTypeId);
     }
 
     /**
-     * @param weaponTypeIdentifier the weapons.dat entry
+     * @param weaponTypeId the weapons.dat entry
      * @return the maximum range in pixels
      */
-    public int getMaximumRange(int weaponTypeIdentifier) {
+    public int getMaximumRange(int weaponTypeId) {
         DatColumn values = this.maximumRange;
 
-        return weaponTypeIdentifier >= 0 && weaponTypeIdentifier < values.getLength()
-               ? values.get(weaponTypeIdentifier)
-               : this.overrunReader.read(Column.MAXIMUM_RANGE, weaponTypeIdentifier);
+        return weaponTypeId >= 0 && weaponTypeId < values.getLength()
+               ? values.get(weaponTypeId)
+               : this.overrunReader.read(Column.MAXIMUM_RANGE, weaponTypeId);
     }
 
     /**
-     * @param weaponTypeIdentifier the weapons.dat entry
+     * @param weaponTypeId the weapons.dat entry
      * @return the upgrades.dat entry that raises the damage
      */
-    public int getDamageUpgrade(int weaponTypeIdentifier) {
+    public int getDamageUpgrade(int weaponTypeId) {
         DatColumn values = this.damageUpgrade;
 
-        return weaponTypeIdentifier >= 0 && weaponTypeIdentifier < values.getLength()
-               ? values.get(weaponTypeIdentifier)
-               : this.overrunReader.read(Column.DAMAGE_UPGRADE, weaponTypeIdentifier);
+        return weaponTypeId >= 0 && weaponTypeId < values.getLength()
+               ? values.get(weaponTypeId)
+               : this.overrunReader.read(Column.DAMAGE_UPGRADE, weaponTypeId);
     }
 
     /**
-     * @param weaponTypeIdentifier the weapons.dat entry
+     * @param weaponTypeId the weapons.dat entry
      * @return the damage type (independent, explosive, concussive, normal, ignore armor)
      */
-    public int getDamageType(int weaponTypeIdentifier) {
+    public int getDamageType(int weaponTypeId) {
         DatColumn values = this.damageType;
 
-        return weaponTypeIdentifier >= 0 && weaponTypeIdentifier < values.getLength()
-               ? values.get(weaponTypeIdentifier)
-               : this.overrunReader.read(Column.DAMAGE_TYPE, weaponTypeIdentifier);
+        return weaponTypeId >= 0 && weaponTypeId < values.getLength()
+               ? values.get(weaponTypeId)
+               : this.overrunReader.read(Column.DAMAGE_TYPE, weaponTypeId);
     }
 
     /**
-     * @param weaponTypeIdentifier the weapons.dat entry
+     * @param weaponTypeId the weapons.dat entry
      * @return the projectile behavior
      */
-    public int getBehavior(int weaponTypeIdentifier) {
+    public int getBehavior(int weaponTypeId) {
         DatColumn values = this.behavior;
 
-        return weaponTypeIdentifier >= 0 && weaponTypeIdentifier < values.getLength()
-               ? values.get(weaponTypeIdentifier)
-               : this.overrunReader.read(Column.BEHAVIOR, weaponTypeIdentifier);
+        return weaponTypeId >= 0 && weaponTypeId < values.getLength()
+               ? values.get(weaponTypeId)
+               : this.overrunReader.read(Column.BEHAVIOR, weaponTypeId);
     }
 
     /**
-     * @param weaponTypeIdentifier the weapons.dat entry
+     * @param weaponTypeId the weapons.dat entry
      * @return the projectile lifetime in frames
      */
-    public int getLifetime(int weaponTypeIdentifier) {
+    public int getLifetime(int weaponTypeId) {
         DatColumn values = this.lifetime;
 
-        return weaponTypeIdentifier >= 0 && weaponTypeIdentifier < values.getLength()
-               ? values.get(weaponTypeIdentifier)
-               : this.overrunReader.read(Column.LIFETIME, weaponTypeIdentifier);
+        return weaponTypeId >= 0 && weaponTypeId < values.getLength()
+               ? values.get(weaponTypeId)
+               : this.overrunReader.read(Column.LIFETIME, weaponTypeId);
     }
 
     /**
-     * @param weaponTypeIdentifier the weapons.dat entry
+     * @param weaponTypeId the weapons.dat entry
      * @return the explosion (hit) type
      */
-    public int getExplosionType(int weaponTypeIdentifier) {
+    public int getExplosionType(int weaponTypeId) {
         DatColumn values = this.explosionType;
 
-        return weaponTypeIdentifier >= 0 && weaponTypeIdentifier < values.getLength()
-               ? values.get(weaponTypeIdentifier)
-               : this.overrunReader.read(Column.EXPLOSION_TYPE, weaponTypeIdentifier);
+        return weaponTypeId >= 0 && weaponTypeId < values.getLength()
+               ? values.get(weaponTypeId)
+               : this.overrunReader.read(Column.EXPLOSION_TYPE, weaponTypeId);
     }
 
     /**
-     * @param weaponTypeIdentifier the weapons.dat entry
+     * @param weaponTypeId the weapons.dat entry
      * @return the inner splash radius in pixels
      */
-    public int getInnerSplashRadius(int weaponTypeIdentifier) {
+    public int getInnerSplashRadius(int weaponTypeId) {
         DatColumn values = this.innerSplashRadius;
 
-        return weaponTypeIdentifier >= 0 && weaponTypeIdentifier < values.getLength()
-               ? values.get(weaponTypeIdentifier)
-               : this.overrunReader.read(Column.INNER_SPLASH_RADIUS, weaponTypeIdentifier);
+        return weaponTypeId >= 0 && weaponTypeId < values.getLength()
+               ? values.get(weaponTypeId)
+               : this.overrunReader.read(Column.INNER_SPLASH_RADIUS, weaponTypeId);
     }
 
     /**
-     * @param weaponTypeIdentifier the weapons.dat entry
+     * @param weaponTypeId the weapons.dat entry
      * @return the medium splash radius in pixels
      */
-    public int getMediumSplashRadius(int weaponTypeIdentifier) {
+    public int getMediumSplashRadius(int weaponTypeId) {
         DatColumn values = this.mediumSplashRadius;
 
-        return weaponTypeIdentifier >= 0 && weaponTypeIdentifier < values.getLength()
-               ? values.get(weaponTypeIdentifier)
-               : this.overrunReader.read(Column.MEDIUM_SPLASH_RADIUS, weaponTypeIdentifier);
+        return weaponTypeId >= 0 && weaponTypeId < values.getLength()
+               ? values.get(weaponTypeId)
+               : this.overrunReader.read(Column.MEDIUM_SPLASH_RADIUS, weaponTypeId);
     }
 
     /**
-     * @param weaponTypeIdentifier the weapons.dat entry
+     * @param weaponTypeId the weapons.dat entry
      * @return the outer splash radius in pixels
      */
-    public int getOuterSplashRadius(int weaponTypeIdentifier) {
+    public int getOuterSplashRadius(int weaponTypeId) {
         DatColumn values = this.outerSplashRadius;
 
-        return weaponTypeIdentifier >= 0 && weaponTypeIdentifier < values.getLength()
-               ? values.get(weaponTypeIdentifier)
-               : this.overrunReader.read(Column.OUTER_SPLASH_RADIUS, weaponTypeIdentifier);
+        return weaponTypeId >= 0 && weaponTypeId < values.getLength()
+               ? values.get(weaponTypeId)
+               : this.overrunReader.read(Column.OUTER_SPLASH_RADIUS, weaponTypeId);
     }
 
     /**
-     * @param weaponTypeIdentifier the weapons.dat entry
+     * @param weaponTypeId the weapons.dat entry
      * @return the base damage
      */
-    public int getDamageAmount(int weaponTypeIdentifier) {
+    public int getDamageAmount(int weaponTypeId) {
         DatColumn values = this.damageAmount;
 
-        return weaponTypeIdentifier >= 0 && weaponTypeIdentifier < values.getLength()
-               ? values.get(weaponTypeIdentifier)
-               : this.overrunReader.read(Column.DAMAGE_AMOUNT, weaponTypeIdentifier);
+        return weaponTypeId >= 0 && weaponTypeId < values.getLength()
+               ? values.get(weaponTypeId)
+               : this.overrunReader.read(Column.DAMAGE_AMOUNT, weaponTypeId);
     }
 
     /**
-     * @param weaponTypeIdentifier the weapons.dat entry
+     * @param weaponTypeId the weapons.dat entry
      * @return the damage added per upgrade level
      */
-    public int getDamageBonus(int weaponTypeIdentifier) {
+    public int getDamageBonus(int weaponTypeId) {
         DatColumn values = this.damageBonus;
 
-        return weaponTypeIdentifier >= 0 && weaponTypeIdentifier < values.getLength()
-               ? values.get(weaponTypeIdentifier)
-               : this.overrunReader.read(Column.DAMAGE_BONUS, weaponTypeIdentifier);
+        return weaponTypeId >= 0 && weaponTypeId < values.getLength()
+               ? values.get(weaponTypeId)
+               : this.overrunReader.read(Column.DAMAGE_BONUS, weaponTypeId);
     }
 
     /**
-     * @param weaponTypeIdentifier the weapons.dat entry
+     * @param weaponTypeId the weapons.dat entry
      * @return the cooldown in frames
      */
-    public int getCooldown(int weaponTypeIdentifier) {
+    public int getCooldown(int weaponTypeId) {
         DatColumn values = this.cooldown;
 
-        return weaponTypeIdentifier >= 0 && weaponTypeIdentifier < values.getLength()
-               ? values.get(weaponTypeIdentifier)
-               : this.overrunReader.read(Column.COOLDOWN, weaponTypeIdentifier);
+        return weaponTypeId >= 0 && weaponTypeId < values.getLength()
+               ? values.get(weaponTypeId)
+               : this.overrunReader.read(Column.COOLDOWN, weaponTypeId);
     }
 
     /**
-     * @param weaponTypeIdentifier the weapons.dat entry
+     * @param weaponTypeId the weapons.dat entry
      * @return the number of projectiles (damage multiplier)
      */
-    public int getDamageFactor(int weaponTypeIdentifier) {
+    public int getDamageFactor(int weaponTypeId) {
         DatColumn values = this.damageFactor;
 
-        return weaponTypeIdentifier >= 0 && weaponTypeIdentifier < values.getLength()
-               ? values.get(weaponTypeIdentifier)
-               : this.overrunReader.read(Column.DAMAGE_FACTOR, weaponTypeIdentifier);
+        return weaponTypeId >= 0 && weaponTypeId < values.getLength()
+               ? values.get(weaponTypeId)
+               : this.overrunReader.read(Column.DAMAGE_FACTOR, weaponTypeId);
     }
 
     /**
-     * @param weaponTypeIdentifier the weapons.dat entry
+     * @param weaponTypeId the weapons.dat entry
      * @return the attack angle in 1/256 turns
      */
-    public int getAttackAngle(int weaponTypeIdentifier) {
+    public int getAttackAngle(int weaponTypeId) {
         DatColumn values = this.attackAngle;
 
-        return weaponTypeIdentifier >= 0 && weaponTypeIdentifier < values.getLength()
-               ? values.get(weaponTypeIdentifier)
-               : this.overrunReader.read(Column.ATTACK_ANGLE, weaponTypeIdentifier);
+        return weaponTypeId >= 0 && weaponTypeId < values.getLength()
+               ? values.get(weaponTypeId)
+               : this.overrunReader.read(Column.ATTACK_ANGLE, weaponTypeId);
     }
 
     /**
-     * @param weaponTypeIdentifier the weapons.dat entry
+     * @param weaponTypeId the weapons.dat entry
      * @return the launch spin (projectile heading offset) as an unsigned byte
      */
-    public int getLaunchSpin(int weaponTypeIdentifier) {
+    public int getLaunchSpin(int weaponTypeId) {
         DatColumn values = this.launchSpin;
 
-        return weaponTypeIdentifier >= 0 && weaponTypeIdentifier < values.getLength()
-               ? values.get(weaponTypeIdentifier)
-               : this.overrunReader.read(Column.LAUNCH_SPIN, weaponTypeIdentifier);
+        return weaponTypeId >= 0 && weaponTypeId < values.getLength()
+               ? values.get(weaponTypeId)
+               : this.overrunReader.read(Column.LAUNCH_SPIN, weaponTypeId);
     }
 
     /**
-     * @param weaponTypeIdentifier the weapons.dat entry
+     * @param weaponTypeId the weapons.dat entry
      * @return the forward launch offset in pixels as an unsigned byte
      */
-    public int getForwardOffset(int weaponTypeIdentifier) {
+    public int getForwardOffset(int weaponTypeId) {
         DatColumn values = this.forwardOffset;
 
-        return weaponTypeIdentifier >= 0 && weaponTypeIdentifier < values.getLength()
-               ? values.get(weaponTypeIdentifier)
-               : this.overrunReader.read(Column.FORWARD_OFFSET, weaponTypeIdentifier);
+        return weaponTypeId >= 0 && weaponTypeId < values.getLength()
+               ? values.get(weaponTypeId)
+               : this.overrunReader.read(Column.FORWARD_OFFSET, weaponTypeId);
     }
 
     /**
-     * @param weaponTypeIdentifier the weapons.dat entry
+     * @param weaponTypeId the weapons.dat entry
      * @return the upward launch offset in pixels as an unsigned byte
      */
-    public int getUpwardOffset(int weaponTypeIdentifier) {
+    public int getUpwardOffset(int weaponTypeId) {
         DatColumn values = this.upwardOffset;
 
-        return weaponTypeIdentifier >= 0 && weaponTypeIdentifier < values.getLength()
-               ? values.get(weaponTypeIdentifier)
-               : this.overrunReader.read(Column.UPWARD_OFFSET, weaponTypeIdentifier);
+        return weaponTypeId >= 0 && weaponTypeId < values.getLength()
+               ? values.get(weaponTypeId)
+               : this.overrunReader.read(Column.UPWARD_OFFSET, weaponTypeId);
     }
 
     /**
-     * @param weaponTypeIdentifier the weapons.dat entry
+     * @param weaponTypeId the weapons.dat entry
      * @return the stat_txt.tbl string shown for an invalid target
      */
-    public int getTargetErrorMessage(int weaponTypeIdentifier) {
+    public int getTargetErrorMessage(int weaponTypeId) {
         DatColumn values = this.targetErrorMessage;
 
-        return weaponTypeIdentifier >= 0 && weaponTypeIdentifier < values.getLength()
-               ? values.get(weaponTypeIdentifier)
-               : this.overrunReader.read(Column.TARGET_ERROR_MESSAGE, weaponTypeIdentifier);
+        return weaponTypeId >= 0 && weaponTypeId < values.getLength()
+               ? values.get(weaponTypeId)
+               : this.overrunReader.read(Column.TARGET_ERROR_MESSAGE, weaponTypeId);
     }
 
     /**
-     * @param weaponTypeIdentifier the weapons.dat entry
+     * @param weaponTypeId the weapons.dat entry
      * @return the icon frame
      */
-    public int getIcon(int weaponTypeIdentifier) {
+    public int getIcon(int weaponTypeId) {
         DatColumn values = this.icon;
 
-        return weaponTypeIdentifier >= 0 && weaponTypeIdentifier < values.getLength()
-               ? values.get(weaponTypeIdentifier)
-               : this.overrunReader.read(Column.ICON, weaponTypeIdentifier);
+        return weaponTypeId >= 0 && weaponTypeId < values.getLength()
+               ? values.get(weaponTypeId)
+               : this.overrunReader.read(Column.ICON, weaponTypeId);
     }
 }

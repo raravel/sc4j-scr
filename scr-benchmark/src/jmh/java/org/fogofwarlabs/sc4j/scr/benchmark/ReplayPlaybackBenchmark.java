@@ -1,6 +1,8 @@
 package org.fogofwarlabs.sc4j.scr.benchmark;
 
 import org.fogofwarlabs.sc4j.base.exception.Exceptions;
+import org.fogofwarlabs.sc4j.base.work.WorkService;
+import org.fogofwarlabs.sc4j.base.work.WorkSettings;
 import org.fogofwarlabs.sc4j.scr.data.format.chk.ChkFile;
 import org.fogofwarlabs.sc4j.scr.data.format.replay.ReplayFile;
 import org.fogofwarlabs.sc4j.scr.game.replay.ReplayRuntime;
@@ -17,11 +19,11 @@ import java.nio.file.Path;
 import java.util.concurrent.TimeUnit;
 
 /**
- * Measures the simulation speed: plays a replay headless in replay mode and reports milliseconds per {@value #FRAMES_PER_OPERATION} frames.
+ * Measures the headless replay simulation in milliseconds per {@value #FRAMES_PER_OPERATION} frames.
  * <p>
- * One operation steps {@value #FRAMES_PER_OPERATION} frames. Replay parsing and game creation run in the setup and are not measured; when fewer than
- * {@value #FRAMES_PER_OPERATION} frames of the replay remain, the setup restarts the replay. The installation comes from the system property
- * {@value #DATA_PROPERTY}; the {@code replay} parameter names the replay files.
+ * One operation steps {@value #FRAMES_PER_OPERATION} frames. Replay parsing and game creation run in the setup and are not measured.
+ * The setup restarts the replay when it has finished or fewer than {@value #FRAMES_PER_OPERATION} frames remain.
+ * The installation comes from the system property {@value #DATA_PROPERTY}; the {@code replay} parameter names the replay files.
  */
 @State(Scope.Benchmark)
 @BenchmarkMode(Mode.AverageTime)
@@ -31,21 +33,24 @@ import java.util.concurrent.TimeUnit;
 @Fork(1)
 public class ReplayPlaybackBenchmark {
     /**
-     * The system property naming the SC:R installation.
+     * The system property naming the StarCraft: Remastered installation.
      */
     public static final @NotNull String DATA_PROPERTY = "sc4j.data";
 
     private static final int FRAMES_PER_OPERATION = 1000;
+    private static final int MAXIMUM_STALLED_STEPS = 10_000;
+
     private static final int VIEWPORT_WIDTH = 640;
     private static final int VIEWPORT_HEIGHT = 480;
     private static final int INSTRUCTION_LIMIT = 100_000;
-    private static final int MAXIMUM_STALLED_STEPS = 10_000;
 
     /**
-     * The replay file to play; set by JMH from the {@code replay} parameter.
+     * The replay file to play, set by JMH from the {@code replay} parameter.
      */
     @Param("")
     public @Nullable String replay;
+
+    private @Nullable WorkService work;
 
     private @Nullable GameData gameData;
     private @Nullable ReplayFile replayFile;
@@ -62,6 +67,8 @@ public class ReplayPlaybackBenchmark {
     public ReplayPlaybackBenchmark() {
         this.replay = null;
 
+        this.work = null;
+
         this.gameData     = null;
         this.replayFile   = null;
         this.mapFile      = null;
@@ -73,7 +80,7 @@ public class ReplayPlaybackBenchmark {
     }
 
     /**
-     * Loads the installed game data and parses the replay.
+     * Creates the work service of the trial, loads the installed data and parses the replay.
      *
      * @throws IOException           if the installation or the replay cannot be read
      * @throws IllegalStateException if the installation property or the replay parameter is not set, or the replay holds no map
@@ -92,7 +99,8 @@ public class ReplayPlaybackBenchmark {
             throw Exceptions.newIllegalStateException("The replay parameter names no file.");
         }
 
-        this.gameData     = GameData.loadFrom(Path.of(installationPath));
+        this.work         = WorkService.create(WorkSettings.createDefault());
+        this.gameData     = GameData.loadFrom(Path.of(installationPath), this.work.getRoot().getCompute());
         this.replayFile   = ReplayFile.parse(Files.readAllBytes(Path.of(replayPath)));
         this.replayFrames = this.replayFile.getHeader().getFrames();
         mapData           = this.replayFile.getMapData();
@@ -105,7 +113,8 @@ public class ReplayPlaybackBenchmark {
     }
 
     /**
-     * Starts the replay from its first frame when fewer than {@value #FRAMES_PER_OPERATION} frames remain.
+     * Starts the replay from its first frame when none runs, the running replay has finished or fewer than
+     * {@value #FRAMES_PER_OPERATION} frames remain. The running replay is closed first with {@link ReplayRuntime#close()}.
      *
      * @throws IOException           if a required installed resource cannot be loaded
      * @throws IllegalStateException if the inputs are not loaded or the replay starts no replay session
@@ -120,13 +129,17 @@ public class ReplayPlaybackBenchmark {
             return;
         }
 
+        if (this.runtime != null) {
+            this.runtime.close();
+        }
+
         ReplayRuntime started = new ReplayRuntime(this.requireReplayFile(),
                                                   this.requireMapFile(),
                                                   this.requireGameData(),
                                                   VIEWPORT_WIDTH, VIEWPORT_HEIGHT,
                                                   INSTRUCTION_LIMIT);
 
-        started.start(0, 0);
+        started.start(0);
 
         this.runtime = started;
         this.game    = started.getGame();
@@ -189,7 +202,7 @@ public class ReplayPlaybackBenchmark {
         while (currentGame.getCurrentFrame() < lastFrame && stalledSteps <= MAXIMUM_STALLED_STEPS) {
             int frame = currentGame.getCurrentFrame();
 
-            currentRuntime.step(0, frame * currentRuntime.getFrameDuration());
+            currentRuntime.step(0);
             stalledSteps = currentGame.getCurrentFrame() == frame ? stalledSteps + 1 : 0;
         }
 
@@ -201,19 +214,34 @@ public class ReplayPlaybackBenchmark {
     }
 
     /**
-     * Closes the installed game data.
+     * Closes the started replay ({@link ReplayRuntime#close()}), the installed data and the work service.
      */
     @TearDown(Level.Trial)
     public void closeInputs() {
+        ReplayRuntime started = this.runtime;
         GameData loaded = this.gameData;
+        WorkService service = this.work;
 
         this.session  = null;
         this.game     = null;
         this.runtime  = null;
         this.gameData = null;
+        this.work     = null;
 
-        if (loaded != null) {
-            loaded.close();
+        try {
+            if (started != null) {
+                started.close();
+            }
+        } finally {
+            try {
+                if (loaded != null) {
+                    loaded.close();
+                }
+            } finally {
+                if (service != null) {
+                    service.close();
+                }
+            }
         }
     }
 }

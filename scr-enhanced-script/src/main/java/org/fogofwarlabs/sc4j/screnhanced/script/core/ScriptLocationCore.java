@@ -1,7 +1,7 @@
 package org.fogofwarlabs.sc4j.screnhanced.script.core;
 
 import org.fogofwarlabs.sc4j.base.exception.Exceptions;
-import org.fogofwarlabs.sc4j.scr.game.trigger.TriggerContext;
+import org.fogofwarlabs.sc4j.scr.game.trigger.ScrTriggerContext;
 import org.fogofwarlabs.sc4j.scr.game.trigger.TriggerLocation;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
@@ -48,13 +48,13 @@ final class ScriptLocationCore {
      */
     void define(@NotNull Scriptable namespace, @NotNull Scriptable global) {
         ScriptCoreUtils.defineFunction(global, namespace, "getCount", 0,
-                                       (context, scope, thisObject, arguments) -> (double) TriggerContext.LOCATION_COUNT);
+                                       (context, scope, thisObject, arguments) -> (double) ScrTriggerContext.LOCATION_COUNT);
         ScriptCoreUtils.defineFunction(global, namespace, "getName", 1,
                                        (context, scope, thisObject, arguments) -> this.findName(ScriptCoreUtils.readLocationId(arguments, 0)));
         ScriptCoreUtils.defineFunction(global, namespace, "findByName", 1, (context, scope, thisObject, arguments) -> {
             String name = ScriptCoreUtils.readString(arguments, 0);
 
-            for (int id = 0; id < TriggerContext.LOCATION_COUNT; id++) {
+            for (int id = 0; id < ScrTriggerContext.LOCATION_COUNT; id++) {
                 if (name.equals(this.findName(id))) {
                     return (double) id;
                 }

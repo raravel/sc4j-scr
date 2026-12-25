@@ -37,7 +37,7 @@ final class TriggerEventsTest {
 
         events.add(TriggerEvents.EUD_FAILURE_NOTICE, FAILED_REGION_NOTICE, FAILURE_CODE, 0);
 
-        // The failure stops the game: later client updates present the queue again without a trigger update in between.
+        // Presents the queue twice without a trigger update in between.
         events.present(presenter);
         events.present(presenter);
 

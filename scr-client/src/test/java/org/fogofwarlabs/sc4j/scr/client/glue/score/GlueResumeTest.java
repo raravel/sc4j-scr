@@ -23,7 +23,7 @@ final class GlueResumeTest {
     private static final @NotNull Path FOLDERLESS_MAP = Path.of("solo.scm");
     private static final @NotNull String NEXT_MAP_NAME = "chain2.scx";
     private static final @NotNull String OTHER_MAP_NAME = "x.scm";
-    private static final @NotNull Path REPLAY = Path.of("replays", "LastReplay.rep");
+    private static final @NotNull Path REPLAY = Path.of("maps", "Replays", "LastReplay.rep");
 
     @Test
     void create_after_fatal_notice_should_show_the_main_menu_after_a_game_without_network() {

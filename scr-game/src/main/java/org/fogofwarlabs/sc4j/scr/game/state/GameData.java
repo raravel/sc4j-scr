@@ -1,18 +1,20 @@
 package org.fogofwarlabs.sc4j.scr.game.state;
 
 import org.fogofwarlabs.sc4j.base.exception.Exceptions;
-import org.fogofwarlabs.sc4j.base.io.AuditedResourceUtils;
+import org.fogofwarlabs.sc4j.base.work.ComputeLane;
 import org.fogofwarlabs.sc4j.engine.animation.AnimationLibrary;
 import org.fogofwarlabs.sc4j.engine.animation.AnimationProgram;
 import org.fogofwarlabs.sc4j.engine.content.table.GameContent;
+import org.fogofwarlabs.sc4j.engine.content.type.MotionProfile;
 import org.fogofwarlabs.sc4j.engine.game.GameDefinition;
-import org.fogofwarlabs.sc4j.engine.spatial.SearchCounter;
+import org.fogofwarlabs.sc4j.engine.state.snapshot.SnapshotContributor;
+import org.fogofwarlabs.sc4j.engine.state.snapshot.StateSnapshotReader;
+import org.fogofwarlabs.sc4j.engine.state.snapshot.StateSnapshotWriter;
 import org.fogofwarlabs.sc4j.scr.content.*;
 import org.fogofwarlabs.sc4j.scr.content.load.ScrContentImporter;
 import org.fogofwarlabs.sc4j.scr.content.table.ScrDatBindingUtils;
 import org.fogofwarlabs.sc4j.scr.content.table.ScrDatKind;
 import org.fogofwarlabs.sc4j.scr.data.format.casc.CascStorage;
-import org.fogofwarlabs.sc4j.scr.data.format.casc.SoundPathResolver;
 import org.fogofwarlabs.sc4j.scr.data.format.dat.*;
 import org.fogofwarlabs.sc4j.scr.data.format.image.GrpFile;
 import org.fogofwarlabs.sc4j.scr.data.format.image.PcxIndexedImage;
@@ -32,6 +34,7 @@ import org.fogofwarlabs.sc4j.scr.game.sprite.script.load.ScrIscriptOffsets;
 import org.fogofwarlabs.sc4j.scr.game.terrain.Foliage;
 import org.fogofwarlabs.sc4j.scr.game.trigger.eud.NativeCodeConstants;
 import org.fogofwarlabs.sc4j.scr.game.unit.Unit;
+import org.fogofwarlabs.sc4j.scr.game.unit.finder.SearchCounter;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
@@ -40,7 +43,6 @@ import java.lang.invoke.MethodHandles;
 import java.lang.invoke.VarHandle;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.util.Arrays;
 import java.util.HashMap;
@@ -48,16 +50,18 @@ import java.util.Locale;
 import java.util.Map;
 
 /**
- * Holds the loaded game data: the DAT tables with their typed tables, the iscript, the string tables and the installed
- * resources the simulation and the presentation read.
+ * Holds the loaded game data: the DAT tables with their typed tables, the iscript, the string tables and the installed resources the simulation
+ * and the presentation read.
  * <p>
- * Loaded once from the CASC storage ({@link #load}) and shared by all simulations. A game works on its own copy
- * ({@link #createGameCopy(GameContent)}): DAT tables with the installed fields and native memory layout over the game's
- * engine content, which is the only store of the game's DAT values, so EUD, map settings, saved games and the typed
- * tables all read and write the content. The copy shares the storage, scripts, images and resource caches with the
- * installed data.
+ * Loaded once from the CASC storage ({@link #load}) and shared by all simulations. Its DAT tables are what the content of its game definition is
+ * imported from ({@link #registerContent}). A game works on its own copy ({@link #createGameCopy(GameContent)}): DAT tables with the installed
+ * fields and native memory layout over the game's engine content, the only store of the game's DAT values. EUD, map settings, saved games and
+ * the typed tables read and write that content. The copy shares the storage, scripts, images and resource caches with the installed data.
+ * <p>
+ * The state snapshot holds the DAT values of a game copy through its engine content, and the values the copy keeps outside it through
+ * {@link #writeSnapshot}.
  */
-public final class GameData implements AutoCloseable {
+public final class GameData implements AutoCloseable, SnapshotContributor {
     /**
      * The installation directory of the game executable, relative to the install root.
      */
@@ -68,7 +72,7 @@ public final class GameData implements AutoCloseable {
     public static final @NotNull String EXECUTABLE_FILE_NAME = "StarCraft.exe";
 
     /**
-     * The file name prefixes of the eight classic tilesets, in tileset index order.
+     * The file name prefixes of the eight tilesets, in tileset index order.
      */
     private static final @NotNull String @NotNull [] TILESET_NAMES = {
             "badlands",
@@ -80,10 +84,6 @@ public final class GameData implements AutoCloseable {
             "ice",
             "twilight"
     };
-    /**
-     * The size of a terrain palette ({@code .wpe}): {@code 256} four-byte colors.
-     */
-    private static final int TERRAIN_PALETTE_SIZE = 1024;
     /**
      * The overlay tables of an image, attack through shield ({@link ScrImageTypeView#OVERLAY_ATTACK} and following).
      */
@@ -117,10 +117,6 @@ public final class GameData implements AutoCloseable {
      */
     private static final int DAMAGE_OVERLAY_COUNT_PER_POSITION = 2;
     /**
-     * The initial replay label texts.
-     */
-    private static final int INITIAL_LABEL_COUNT = 4;
-    /**
      * The mask of a BYTE value.
      */
     private static final int BYTE_MASK = 0xFF;
@@ -135,11 +131,12 @@ public final class GameData implements AutoCloseable {
      * Closes the opened storage if loading fails. The returned instance owns the storage and closes it when closed.
      *
      * @param gameRoot the game installation directory accepted by {@link CascStorage#open}
+     * @param compute  the compute lane that inflates the chunks of large storage files in parallel
      * @return the created {@link GameData} instance
      * @throws IOException if the storage cannot be opened or a table cannot be loaded
      */
-    public static @NotNull GameData loadFrom(@NotNull Path gameRoot) throws IOException {
-        CascStorage storage = CascStorage.open(gameRoot);
+    public static @NotNull GameData loadFrom(@NotNull Path gameRoot, @NotNull ComputeLane compute) throws IOException {
+        CascStorage storage = CascStorage.open(gameRoot, compute);
 
         try {
             return load(storage);
@@ -189,23 +186,28 @@ public final class GameData implements AutoCloseable {
         return gameData;
     }
 
-    /* Storage and tables. */
     private final @NotNull CascStorage storage;
     /**
      * The installed data this game copy is made from, or {@code null} for the installed data itself.
      */
     private final @Nullable GameData installed;
+
     /**
-     * The definition of the games of the installed data, built on first use ({@link #getGameDefinition()}); always
-     * {@code null} in a game copy.
+     * The definition of the games of the installed data: the run's definition ({@link #setGameDefinition}), or the one built on first use
+     * ({@link #getGameDefinition()}); always {@code null} in a game copy.
      */
     private @Nullable GameDefinition gameDefinition;
     /**
-     * The unit types a mod adds after the native ones, open until the game definition is built; a game copy shares the installed data's.
+     * Whether the content of the installed data is registered in a game definition ({@link #registerContent}).
+     */
+    private boolean contentRegistered;
+
+    /**
+     * The unit types a mod adds after the native ones, open until the content is registered; a game copy shares the installed data's.
      */
     private final @NotNull ScrAddedUnitTypes addedUnitTypes;
     /**
-     * The images, sprites, flingy entries and scripts a mod adds after the native ones, open until the game definition is built; a game copy
+     * The images, sprites, flingy entries and scripts a mod adds after the native ones, open until the content is registered; a game copy
      * shares the installed data's.
      */
     private final @NotNull ScrAddedGraphics addedGraphics;
@@ -229,9 +231,9 @@ public final class GameData implements AutoCloseable {
     private final @NotNull ScrUpgradeTypeView upgradeTypes;
     private final @NotNull ScrTechTypeView techTypes;
     private final @NotNull ScrSoundTypeView soundTypes;
+
     private final @NotNull ScrFlingyProperties flingyProperties;
 
-    /* Scripts, strings and shared resources. */
     /**
      * The iscript of the games: the installed file, replaced once by the file with the added scripts when the game definition is built.
      */
@@ -242,10 +244,20 @@ public final class GameData implements AutoCloseable {
     private @NotNull ScrIscriptOffsets iscriptOffsets;
     private @NotNull AnimationLibrary iscriptLibrary;
     private @NotNull AnimationProgram iscriptProgram;
+
     private final @NotNull TblFile imagesTbl;
-    private @Nullable TblFile soundNames;
-    private @Nullable SoundPathResolver soundPaths;
     private final @NotNull Map<Integer, GrpFile> grpCache;
+
+    /**
+     * The files of this game copy that win over the installed and mod files of the same path ({@link #putGameFile}), by path; empty in the
+     * installed data.
+     */
+    private final @NotNull Map<String, byte[]> gameFiles;
+    /**
+     * The GRPs of {@link #gameFiles} parsed so far, by path.
+     */
+    private final @NotNull Map<String, GrpFile> gameGrps;
+
     /**
      * The type-7 code constants, snapshot records and Storm archive records of the installed executable
      * ({@code x86_64/StarCraft.exe} next to the storage), read once; unknown when the executable is missing or another
@@ -253,19 +265,22 @@ public final class GameData implements AutoCloseable {
      */
     private final @NotNull NativeCodeConstants codeConstants;
 
-    /* Image overlays. */
     private final int @NotNull [] imageDamageOverlayCounts;
     /**
      * The installed data whose damage-overlay bytes a game's copy starts from, or {@code null} for the installed data
      * itself.
      */
     private final @Nullable GameData imageDamageOverlayBase;
+
     /**
      * The overlay resources by image and overlay table, loaded on first use.
      */
     private final byte @NotNull [] @Nullable [] imageOverlayResources;
+    /**
+     * The overlay resources read by path ({@link #readOverlayResource}), loaded on first use.
+     */
+    private final @NotNull Map<String, byte[]> overlayResourceFiles;
 
-    /* Process-wide caches shared by the game copies. */
     private final @Nullable TerrainTileset @NotNull [] terrainTilesets;
     /**
      * The race sound preload lists ({@link SoundPreloadListUtils}), built once from {@code rez/sfx.json} and shared by the game
@@ -273,18 +288,16 @@ public final class GameData implements AutoCloseable {
      */
     private final byte @NotNull [] @Nullable [] @NotNull [] soundPreloadLists;
     /**
-     * The unit finder search counter of the process: the counter belongs to the client process, not to a game; it starts at zero with the
-     * process and no game start resets it (the finder reset clears only the stamps), so the local interface queries and every earlier game of
-     * the process move it. The installed data is loaded once per client process and every game copy shares it; data loaded afresh is a fresh
-     * process.
+     * The unit finder search counter of the client process, shared by every game copy: it starts at zero with the installed data and no game
+     * start resets it.
      */
     private final @NotNull SearchCounter unitFinderSearchCounter;
 
-    /* Caches of this instance, read on first use. */
     /**
      * The player color tables ({@link #getPlayerColorTables()}).
      */
     private int @Nullable [] @NotNull [] playerColorTables;
+
     private byte @Nullable [] foliageDefinitions;
     private byte @Nullable [] foliageAnimation;
     private final byte @NotNull [] @Nullable [] foliageDistributions;
@@ -318,9 +331,12 @@ public final class GameData implements AutoCloseable {
                      @NotNull DatTable sfxdata,
                      @NotNull IscriptFile iscript,
                      @NotNull TblFile imagesTbl) {
-        this.storage        = storage;
-        this.installed      = null;
-        this.gameDefinition = null;
+        this.storage   = storage;
+        this.installed = null;
+
+        this.gameDefinition    = null;
+        this.contentRegistered = false;
+
         this.addedUnitTypes = new ScrAddedUnitTypes();
         this.addedGraphics  = ScrAddedGraphics.create(iscript);
 
@@ -349,18 +365,23 @@ public final class GameData implements AutoCloseable {
         this.iscript        = iscript;
         this.iscriptOffsets = ScrIscriptOffsets.create(iscript);
         this.iscriptLibrary = new ScrIscriptImporter(iscript, this.iscriptOffsets).importLibrary();
-        this.iscriptProgram = this.iscriptLibrary.getPrograms().getFirst();
-        this.imagesTbl      = imagesTbl;
-        this.soundNames     = null;
-        this.soundPaths     = null;
-        this.grpCache       = new HashMap<>();
-        this.codeConstants  = new NativeCodeConstants();
+        this.iscriptProgram = this.iscriptLibrary.getPrograms().get(ScrIscriptImporter.PROGRAM_ID);
+
+        this.imagesTbl = imagesTbl;
+        this.grpCache  = new HashMap<>();
+
+        this.gameFiles = new HashMap<>();
+        this.gameGrps  = new HashMap<>();
+
+        this.codeConstants = new NativeCodeConstants();
 
         this.codeConstants.loadExecutable(storage.getInstallRoot().resolve(EXECUTABLE_DIRECTORY).resolve(EXECUTABLE_FILE_NAME));
 
         this.imageDamageOverlayCounts = new int[ImagesDat.IMAGE_COUNT];
         this.imageDamageOverlayBase   = null;
-        this.imageOverlayResources    = new byte[ImagesDat.IMAGE_COUNT * OVERLAY_TABLE_COUNT][];
+
+        this.imageOverlayResources = new byte[ImagesDat.IMAGE_COUNT * OVERLAY_TABLE_COUNT][];
+        this.overlayResourceFiles  = new HashMap<>();
 
         Arrays.fill(this.imageDamageOverlayCounts, -1);
 
@@ -368,7 +389,8 @@ public final class GameData implements AutoCloseable {
         this.soundPreloadLists       = new byte[1][][];
         this.unitFinderSearchCounter = new SearchCounter();
 
-        this.playerColorTables    = null;
+        this.playerColorTables = null;
+
         this.foliageDefinitions   = null;
         this.foliageAnimation     = null;
         this.foliageDistributions = new byte[TILESET_NAMES.length][];
@@ -376,8 +398,9 @@ public final class GameData implements AutoCloseable {
     }
 
     /**
-     * Creates a {@link GameData} instance for one game: DAT tables over the game's engine content that start with the
-     * values of the base data's tables, sharing the storage, scripts, images and resource caches of the base data.
+     * Creates a {@link GameData} instance for one game: DAT tables over the game's engine content, sharing the storage, scripts, images and resource
+     * caches of the base data. A copy of the installed data keeps the content's values, which its definition imported from the installed tables; a
+     * copy of a game copy starts with the values of that game's tables.
      *
      * @param base    the data the copy is made from
      * @param content the engine content of the game, the store of the copy's DAT values
@@ -385,9 +408,12 @@ public final class GameData implements AutoCloseable {
     private GameData(@NotNull GameData base, @NotNull GameContent content) {
         GameData installedData = base.installed == null ? base : base.installed;
 
-        this.storage        = base.storage;
-        this.installed      = installedData;
-        this.gameDefinition = null;
+        this.storage   = base.storage;
+        this.installed = installedData;
+
+        this.gameDefinition    = null;
+        this.contentRegistered = false;
+
         this.addedUnitTypes = installedData.addedUnitTypes;
         this.addedGraphics  = installedData.addedGraphics;
 
@@ -401,15 +427,17 @@ public final class GameData implements AutoCloseable {
         this.techdata = ScrDatBindingUtils.bind(ScrDatKind.TECHDATA, content, installedData.techdata);
         this.sfxdata  = ScrDatBindingUtils.bind(ScrDatKind.SOUNDS, content, installedData.sfxdata);
 
-        this.units.copyValuesFrom(base.units);
-        this.weapons.copyValuesFrom(base.weapons);
-        this.flingy.copyValuesFrom(base.flingy);
-        this.sprites.copyValuesFrom(base.sprites);
-        this.images.copyValuesFrom(base.images);
-        this.orders.copyValuesFrom(base.orders);
-        this.upgrades.copyValuesFrom(base.upgrades);
-        this.techdata.copyValuesFrom(base.techdata);
-        this.sfxdata.copyValuesFrom(base.sfxdata);
+        if (base.installed != null) {
+            this.units.copyValuesFrom(base.units);
+            this.weapons.copyValuesFrom(base.weapons);
+            this.flingy.copyValuesFrom(base.flingy);
+            this.sprites.copyValuesFrom(base.sprites);
+            this.images.copyValuesFrom(base.images);
+            this.orders.copyValuesFrom(base.orders);
+            this.upgrades.copyValuesFrom(base.upgrades);
+            this.techdata.copyValuesFrom(base.techdata);
+            this.sfxdata.copyValuesFrom(base.sfxdata);
+        }
 
         this.unitTypes    = UnitsDat.createTypeTable(this.units, ScrDatBindingUtils.bindTraitColumns(content),
                                                      ScrDatBindingUtils.bindAddedColumns(ScrDatKind.UNITS, content),
@@ -423,22 +451,27 @@ public final class GameData implements AutoCloseable {
         this.techTypes    = TechdataDat.createTypeTable(this.techdata);
         this.soundTypes   = SfxdataDat.createTypeTable(this.sfxdata);
 
-        this.flingyProperties = new ScrFlingyProperties(this.flingyTypes, content.getMotionProfiles());
+        this.flingyProperties = new ScrFlingyProperties(this.flingyTypes, content.getTable(MotionProfile.KIND));
 
         this.iscript        = base.iscript;
         this.iscriptOffsets = base.iscriptOffsets;
         this.iscriptLibrary = base.iscriptLibrary;
         this.iscriptProgram = base.iscriptProgram;
-        this.imagesTbl      = base.imagesTbl;
-        this.soundNames     = base.soundNames;
-        this.soundPaths     = base.soundPaths;
-        this.grpCache       = base.grpCache;
-        this.codeConstants  = base.codeConstants;
+
+        this.imagesTbl = base.imagesTbl;
+        this.grpCache  = base.grpCache;
+
+        this.gameFiles = new HashMap<>();
+        this.gameGrps  = new HashMap<>();
+
+        this.codeConstants = base.codeConstants;
 
         // A game's own table for EUD writes, read through to the installed bytes until written.
         this.imageDamageOverlayCounts = new int[ImagesDat.IMAGE_COUNT];
         this.imageDamageOverlayBase   = base.imageDamageOverlayBase == null ? base : base.imageDamageOverlayBase;
-        this.imageOverlayResources    = base.imageOverlayResources;
+
+        this.imageOverlayResources = base.imageOverlayResources;
+        this.overlayResourceFiles  = base.overlayResourceFiles;
 
         Arrays.fill(this.imageDamageOverlayCounts, -1);
 
@@ -446,7 +479,8 @@ public final class GameData implements AutoCloseable {
         this.soundPreloadLists       = base.soundPreloadLists;
         this.unitFinderSearchCounter = base.unitFinderSearchCounter;
 
-        this.playerColorTables    = null;
+        this.playerColorTables = null;
+
         this.foliageDefinitions   = null;
         this.foliageAnimation     = null;
         this.foliageDistributions = new byte[TILESET_NAMES.length][];
@@ -517,9 +551,9 @@ public final class GameData implements AutoCloseable {
     }
 
     /**
-     * Returns the unit types a mod adds after the native {@code units.dat} entries. The registration is open until the game definition is built
-     * ({@link #getGameDefinition()}), so a mod adds its types right after loading the data; a game copy returns the installed data's types. A
-     * game copy's unit type table ({@link #getUnitTypes()}) reads them from the ids {@link ScrAddedUnitTypes#FIRST_ID} on.
+     * Returns the unit types a mod adds after the native {@code units.dat} entries. The registration is open until the content is registered
+     * ({@link #registerContent}, {@link #getGameDefinition()}), so a mod adds its types right after loading the data; a game copy returns the
+     * installed data's types. A game copy's unit type table ({@link #getUnitTypes()}) reads them from the ids {@link ScrAddedUnitTypes#FIRST_ID} on.
      *
      * @return the added unit types
      */
@@ -528,10 +562,10 @@ public final class GameData implements AutoCloseable {
     }
 
     /**
-     * Returns the images, sprites, flingy entries and iscript scripts a mod adds after the native ones. The registration is open until the game
-     * definition is built ({@link #getGameDefinition()}), so a mod adds its entries right after loading the data, as it adds its unit types; a game
-     * copy returns the installed data's entries. A game copy's image, sprite and flingy tables read them from the first added id on, and the
-     * iscript of the games ({@link #getIscript()}) holds the added scripts once the definition is built.
+     * Returns the images, sprites, flingy entries and iscript scripts a mod adds after the native ones. The registration is open until the content
+     * is registered ({@link #registerContent}, {@link #getGameDefinition()}), so a mod adds its entries right after loading the data, as it adds
+     * its unit types; a game copy returns the installed data's entries. A game copy's image, sprite and flingy tables read them from the first
+     * added id on, and the iscript of the games ({@link #getIscript()}) holds the added scripts once the content is registered.
      *
      * @return the added graphics
      */
@@ -552,9 +586,8 @@ public final class GameData implements AutoCloseable {
     }
 
     /**
-     * Returns the native unit type whose per-type rules apply to a unit: the base type ({@link #getBaseType(int)}) of its type. The computer
-     * player reads the type of a unit through this for every per-type rule (comparisons, switches, per-type lists), so it handles an added unit
-     * as a unit of its base type; the values of the unit type table stay the unit's own.
+     * Returns the native unit type whose per-type rules apply to a unit: the base type ({@link #getBaseType(int)}) of its type. The values of
+     * the unit type table stay the unit's own.
      *
      * @param unit the unit
      * @return the native unit type of the per-type rules
@@ -658,8 +691,7 @@ public final class GameData implements AutoCloseable {
     }
 
     /**
-     * @return the flingy type values of the units for the engine motion algorithm: over {@link #getFlingyTypes()} and, in a game copy, the
-     * accelerating turn column of its content
+     * @return the flingy type values for the engine motion algorithm, over {@link #getFlingyTypes()} and a game copy's accelerating turn column
      */
     public @NotNull ScrFlingyProperties getFlingyProperties() {
         return this.flingyProperties;
@@ -722,11 +754,20 @@ public final class GameData implements AutoCloseable {
     }
 
     /**
-     * @return the iscript as an animation library: one program with a position for every iscript offset
-     * ({@link #getIscriptOffsets()}), the 28 animation kinds and one animation set per script identifier
+     * Returns the iscript as an animation library: one program with a position for every iscript offset ({@link #getIscriptOffsets()}), the 28
+     * animation kinds and one animation set per script ID.
+     *
+     * @return the iscript animation library
      */
     public @NotNull AnimationLibrary getIscriptLibrary() {
         return this.iscriptLibrary;
+    }
+
+    /**
+     * @return the image file names ({@code images.tbl}), the GRP and overlay paths the {@code images.dat} entries name
+     */
+    public @NotNull TblFile getImageNames() {
+        return this.imagesTbl;
     }
 
     /**
@@ -737,15 +778,6 @@ public final class GameData implements AutoCloseable {
     }
 
     /**
-     * Sets the locale and audio set for {@link #readSound(int)}. Presentation only; the simulation never reads sounds.
-     *
-     * @param soundPaths the resolver, or {@code null} for the plain {@code sound/} root
-     */
-    public void setSoundPaths(@Nullable SoundPathResolver soundPaths) {
-        this.soundPaths = soundPaths;
-    }
-
-    /**
      * @return the code constants of the installed executable ({@link NativeCodeConstants#isKnown()} tells whether it was read)
      */
     public @NotNull NativeCodeConstants getCodeConstants() {
@@ -753,13 +785,12 @@ public final class GameData implements AutoCloseable {
     }
 
     /**
-     * Returns the definition of the games of the installed data: the SC:R simulation ({@link Game#register}) and the
-     * content imported from the installed DAT tables, the added unit types ({@link #getAddedUnitTypes()}) and the added graphics
-     * ({@link #getAddedGraphics()}), both closed by the build. The installed data builds it once, on first use, after its requirement indices are
-     * built, and first replaces its iscript with the one holding the added scripts; its game copies return the same instance.
+     * Returns the definition of the games of the installed data: the SC:R simulation ({@link Game#register}) and the content of the data
+     * ({@link #registerContent}). It is the run's definition when one is set ({@link #setGameDefinition}); otherwise the installed data builds
+     * one on first use, after its requirement indices are built. Its game copies return the same instance.
      *
      * @return the game definition
-     * @throws IllegalStateException if the added scripts cannot be assembled
+     * @throws IllegalStateException if the content is registered in a definition that is not set yet, or the added scripts cannot be assembled
      */
     public @NotNull GameDefinition getGameDefinition() {
         GameData source = this.installed;
@@ -772,15 +803,71 @@ public final class GameData implements AutoCloseable {
             GameDefinition definition = this.gameDefinition;
 
             if (definition == null) {
-                this.applyAddedScripts();
+                if (this.contentRegistered) {
+                    throw Exceptions.newIllegalStateException("The content is registered in a game definition that is not set yet.");
+                }
 
-                definition = Game.createDefinition(this);
-
+                definition          = Game.createDefinition(this);
                 this.gameDefinition = definition;
             }
 
             return definition;
         }
+    }
+
+    /**
+     * Registers the content of the installed data in an open game definition: the content imported from the installed DAT tables, the added
+     * unit types ({@link #getAddedUnitTypes()}) and the added graphics ({@link #getAddedGraphics()}), both closed by the registration, and the
+     * SC:R per-player and damage layer content ({@link Game#registerContent}). The installed data first replaces its iscript with the one
+     * holding the added scripts. Its games use the definition built from the builder once it is set ({@link #setGameDefinition}).
+     *
+     * @param definition the open definition of the run, with the SC:R simulation registered ({@link Game#register})
+     * @throws IllegalStateException if this is a game copy, the content is registered already, or the added scripts cannot be assembled
+     */
+    public synchronized void registerContent(GameDefinition.@NotNull Builder definition) {
+        if (this.installed != null) {
+            throw Exceptions.newIllegalStateException("A game copy registers no content.");
+        }
+
+        if (this.contentRegistered) {
+            throw Exceptions.newIllegalStateException("The content is registered already.");
+        }
+
+        this.applyAddedScripts();
+
+        Game.registerContent(this, definition.getContent());
+
+        this.contentRegistered = true;
+    }
+
+    /**
+     * Sets the definition of the games of the installed data: the run's definition built from the builder the content was registered in
+     * ({@link #registerContent}). Setting the same definition again changes nothing.
+     *
+     * @param definition the built definition of the run
+     * @throws IllegalStateException    if this is a game copy, or the content is not registered or the games use another definition
+     * @throws IllegalArgumentException if the definition does not hold the animations of the registered content
+     */
+    public synchronized void setGameDefinition(@NotNull GameDefinition definition) {
+        if (this.installed != null) {
+            throw Exceptions.newIllegalStateException("A game copy takes the installed data's definition.");
+        }
+
+        GameDefinition current = this.gameDefinition;
+
+        if (current == definition) {
+            return;
+        }
+
+        if (current != null || !this.contentRegistered) {
+            throw Exceptions.newIllegalStateException("The definition is not built from the registered content of the data.");
+        }
+
+        if (definition.getContentDefinition().getAnimations() != this.iscriptLibrary) {
+            throw Exceptions.newIllegalArgumentException("The definition does not hold the animations of the registered content.");
+        }
+
+        this.gameDefinition = definition;
     }
 
     /**
@@ -805,7 +892,7 @@ public final class GameData implements AutoCloseable {
         this.iscript        = scripts;
         this.iscriptOffsets = ScrIscriptOffsets.create(scripts);
         this.iscriptLibrary = new ScrIscriptImporter(scripts, this.iscriptOffsets).importLibrary();
-        this.iscriptProgram = this.iscriptLibrary.getPrograms().getFirst();
+        this.iscriptProgram = this.iscriptLibrary.getPrograms().get(ScrIscriptImporter.PROGRAM_ID);
     }
 
     /**
@@ -816,29 +903,28 @@ public final class GameData implements AutoCloseable {
     }
 
     /**
-     * Creates a {@link GameData} instance with the DAT memory of one game outside a running game: DAT tables over a new
-     * engine content of the game definition ({@link #getGameDefinition()}), which start with this instance's values and
-     * which EUD, map settings and saved games can write. This instance is not modified. A game creates its own copy over
-     * its engine content ({@link #createGameCopy(GameContent)}).
+     * Creates a {@link GameData} instance with the DAT memory of one game outside a running game: DAT tables over a new engine content of the
+     * game definition ({@link #getGameDefinition()}), which start with this instance's values and which EUD, map settings and saved games can
+     * write. This instance is not modified. A game creates its own copy over its engine content ({@link #createGameCopy(GameContent)}).
      *
      * @return the created {@link GameData} instance
      */
     public @NotNull GameData createGameCopy() {
-        return new GameData(this, GameContent.create(this.getGameDefinition().getContent(), ScrContentImporter.PLAYER_COUNT));
+        return new GameData(this, GameContent.create(this.getGameDefinition().getContentDefinition(), ScrContentImporter.PLAYER_COUNT));
     }
 
     /**
-     * Creates a {@link GameData} instance with the DAT memory of one game: DAT tables over the game's engine content, which
-     * start with this instance's values. Storage, scripts, images and resource caches are shared with this instance, and
-     * this instance is not modified. Only the instance created by {@link #load(CascStorage)} owns the storage and may be
-     * closed.
+     * Creates a {@link GameData} instance with the DAT memory of one game: DAT tables over the game's engine content, which start with this
+     * instance's values. A copy of the installed data takes them from the content, whose definition holds the installed values; a copy of a game
+     * copy writes that game's values into the content. Storage, scripts, images and resource caches are shared with this instance, and this
+     * instance is not modified. Only the instance created by {@link #load(CascStorage)} owns the storage and may be closed.
      *
      * @param content the engine content of the game, created from {@link #getGameDefinition()}
      * @return the created {@link GameData} instance
      * @throws IllegalArgumentException if the content was created from another definition
      */
     public @NotNull GameData createGameCopy(@NotNull GameContent content) {
-        if (content.getDefinition() != this.getGameDefinition().getContent()) {
+        if (content.getDefinition() != this.getGameDefinition().getContentDefinition()) {
             throw Exceptions.newIllegalArgumentException("The content was not created from the definition of this game data.");
         }
 
@@ -905,28 +991,7 @@ public final class GameData implements AutoCloseable {
     }
 
     /**
-     * Reads the installed WPE bytes without renderer alpha replacement or player remapping.
-     *
-     * @param tileset the classic tileset index
-     * @return the {@code 1024} original palette bytes
-     * @throws IOException if the tileset or palette extent is invalid
-     */
-    public byte @NotNull [] loadTerrainPalette(int tileset) throws IOException {
-        if (tileset < 0 || tileset >= TILESET_NAMES.length) {
-            throw Exceptions.newIOException("Unsupported terrain palette index: {0}", tileset);
-        }
-
-        byte[] palette = this.storage.readFile("tileset/" + TILESET_NAMES[tileset] + ".wpe");
-
-        if (palette.length != TERRAIN_PALETTE_SIZE) {
-            throw Exceptions.newIOException("The terrain palette must hold {0} bytes, not {1}.", TERRAIN_PALETTE_SIZE, palette.length);
-        }
-
-        return palette;
-    }
-
-    /**
-     * Loads and caches the classic terrain flag tables for a map tileset.
+     * Loads and caches the terrain flag tables of a map tileset.
      *
      * @param tileset the tileset index from {@code 0} through {@code 7}
      * @return the shared terrain tables
@@ -948,15 +1013,15 @@ public final class GameData implements AutoCloseable {
     }
 
     /**
-     * Creates a {@link Foliage} instance used before map-unit loading and grid population.
+     * Creates a {@link Foliage} instance for a map, before the map units are created and the foliage grid is populated.
      * <p>
-     * Loads the {@code 60}-byte foliage definitions and the selected tileset distribution, requiring matching definition counts.
-     * Rendering resources and the later procedural grid are outside this context.
+     * Reads the foliage definitions ({@code 60}-byte records), the foliage animation and the distribution and terrain groups of the tileset
+     * once and keeps them; the definition counts must match.
      *
-     * @param mapWidth the original unsigned WORD map width
+     * @param mapWidth the unsigned WORD map width
      * @param tileset  the map tileset index
-     * @return the created {@link Foliage} instance, enabled, with the earlier cleared grid
-     * @throws IOException if the required files or their extents are unsupported
+     * @return the created {@link Foliage} instance, enabled, with a cleared grid
+     * @throws IOException if the tileset is unsupported, a file cannot be read, or the data has an unsupported size or content
      */
     public @NotNull Foliage createFoliage(int mapWidth, int tileset) throws IOException {
         if (tileset < 0 || tileset >= TILESET_NAMES.length) {
@@ -1021,13 +1086,30 @@ public final class GameData implements AutoCloseable {
 
     /**
      * Loads and caches the GRP referenced by the given {@code images.dat} entry. An added image ({@link #getAddedGraphics()}) reads the SD frames
-     * of its mod files, or the installed GRP of its base image when the mod gives none.
+     * of its mod files, or the installed GRP of its base image when the mod gives none. A file this game was given at the image's frames path
+     * ({@link #putGameFile}, {@link #getFramesPath}) wins over both.
      *
      * @param imageTypeId the {@code images.dat} index or added image id
      * @return the parsed GRP file
      * @throws IOException if the path cannot be resolved or the GRP cannot be decoded
      */
     public @NotNull GrpFile getGrpFile(int imageTypeId) throws IOException {
+        if (!this.gameFiles.isEmpty()) {
+            String path = this.getFramesPath(imageTypeId);
+            byte[] contents = this.gameFiles.get(path);
+
+            if (contents != null) {
+                GrpFile frames = this.gameGrps.get(path);
+
+                if (frames == null) {
+                    frames = GrpFile.parse(contents);
+                    this.gameGrps.put(path, frames);
+                }
+
+                return frames;
+            }
+        }
+
         GrpFile grpFile = this.grpCache.get(imageTypeId);
 
         if (grpFile != null) {
@@ -1048,6 +1130,43 @@ public final class GameData implements AutoCloseable {
     }
 
     /**
+     * Returns the path of the frames an image reads ({@link #getGrpFile}): the GRP path of a native image ({@link #getGrpPath}), the frames path
+     * of the mod files of an added image, or the frames path of its base image when the mod gives none.
+     *
+     * @param imageTypeId the {@code images.dat} index or added image id
+     * @return the storage path or mod file path
+     * @throws IOException if the image string index is invalid or does not reference a GRP
+     */
+    public @NotNull String getFramesPath(int imageTypeId) throws IOException {
+        if (this.addedGraphics.containsImage(imageTypeId)) {
+            ScrAddedImage added = this.addedGraphics.getImage(imageTypeId);
+
+            return added.getGraphics() == null ? this.getFramesPath(added.getBaseImage()) : added.getGraphics().getFramesPath();
+        }
+
+        return this.getGrpPath(imageTypeId);
+    }
+
+    /**
+     * Gives this game a file that wins over the installed file or the mod file of the same path in the game's reads of image frames
+     * ({@link #getGrpFile}, by {@link #getFramesPath}) and of overlay positions ({@link #getImageOverlayOffset},
+     * {@link #getImageDamageOverlayCount}); a later file of the path replaces it. An image created before keeps the frames it was created with,
+     * so the file is given before the game creates an image that reads it. The other games of the installed data read their own files.
+     *
+     * @param path     the storage path ({@code unit/...}) or mod file path
+     * @param contents the file contents, kept and not changed afterwards
+     * @throws IllegalStateException if this is the installed data
+     */
+    public void putGameFile(@NotNull String path, byte @NotNull [] contents) {
+        if (this.installed == null) {
+            throw Exceptions.newIllegalStateException("The installed data takes no file of a game.");
+        }
+
+        this.gameFiles.put(path, contents);
+        this.gameGrps.remove(path);
+    }
+
+    /**
      * Sets a damage-overlay byte of this game, as an EUD write to its damage-overlay table does.
      *
      * @param imageTypeId the {@code images.dat} index
@@ -1062,15 +1181,17 @@ public final class GameData implements AutoCloseable {
      * <p>
      * The byte counts the first {@code 22} coordinate pairs of the first damage-overlay frame that differ from
      * {@code (127, 127)}, then stores twice that count. A zero {@code images.dat} reference represents an absent resource and
-     * yields zero.
+     * yields zero. A file this game was given at the damage overlay's path ({@link #putGameFile}) wins over the installed one. An added image
+     * of a game counts the damage overlay its game's {@code images.dat} values name.
      *
-     * @param imageTypeId the {@code images.dat} index
+     * @param imageTypeId the {@code images.dat} index or added image id
      * @return twice the number of present damage-overlay positions, from {@code 0} through {@code 44}
      * @throws IOException if the referenced table string or coordinate data is invalid
      */
     public int getImageDamageOverlayCount(int imageTypeId) throws IOException {
         if (this.addedGraphics.containsImage(imageTypeId)) {
-            return this.getImageDamageOverlayCount(this.addedGraphics.getOverlayImage(imageTypeId));
+            return this.installed == null ? this.getImageDamageOverlayCount(this.addedGraphics.getOverlayImage(imageTypeId))
+                                          : this.countDamageOverlay(imageTypeId);
         }
 
         int count = this.imageDamageOverlayCounts[imageTypeId];
@@ -1079,46 +1200,103 @@ public final class GameData implements AutoCloseable {
             return count;
         }
 
-        if (this.imageDamageOverlayBase != null) {
+        if (this.imageDamageOverlayBase != null && !this.hasGameOverlay(imageTypeId, ScrImageTypeView.OVERLAY_DAMAGE)) {
             return this.imageDamageOverlayBase.getImageDamageOverlayCount(imageTypeId);
         }
 
-        int resourceIndex = this.imageTypes.getDamageOverlay(imageTypeId);
-
-        count = 0;
-
-        if (resourceIndex != 0) {
-            int stringIndex = resourceIndex - 1;
-
-            if (stringIndex < 0 || stringIndex >= this.imagesTbl.getStringCount()) {
-                throw Exceptions.newIOException("Invalid damage-overlay string index for image {0}: {1}", imageTypeId, stringIndex);
-            }
-
-            String path = "unit/" + this.imagesTbl.getString(stringIndex).replace('\\', '/');
-            byte[] contents = this.storage.readFile(path);
-
-            if (contents.length < OVERLAY_HEADER_SIZE + OVERLAY_FRAME_OFFSET_SIZE) {
-                throw Exceptions.newIOException("Damage-overlay data lacks its first frame offset: {0}", path);
-            }
-
-            long frameOffset = Integer.toUnsignedLong(ByteBuffer.wrap(contents).order(ByteOrder.LITTLE_ENDIAN).getInt(OVERLAY_HEADER_SIZE));
-
-            if (frameOffset + DAMAGE_OVERLAY_POSITIONS * OVERLAY_POSITION_SIZE > contents.length) {
-                throw Exceptions.newIOException("Damage-overlay data lacks 22 first-frame positions: {0}", path);
-            }
-
-            for (int positionIndex = 0; positionIndex < DAMAGE_OVERLAY_POSITIONS; positionIndex++) {
-                int offset = (int) frameOffset + positionIndex * OVERLAY_POSITION_SIZE;
-
-                if (contents[offset] != ABSENT_OVERLAY_COORDINATE || contents[offset + 1] != ABSENT_OVERLAY_COORDINATE) {
-                    count += DAMAGE_OVERLAY_COUNT_PER_POSITION;
-                }
-            }
-        }
+        count = this.countDamageOverlay(imageTypeId);
 
         this.imageDamageOverlayCounts[imageTypeId] = count;
 
         return count;
+    }
+
+    /**
+     * Checks whether this game was given the file of an overlay resource of an image ({@link #putGameFile}).
+     *
+     * @throws IOException if the referenced table string is invalid
+     */
+    private boolean hasGameOverlay(int imageTypeId, int overlayType) throws IOException {
+        return !this.gameFiles.isEmpty() && this.imageTypes.getOverlay(imageTypeId, overlayType) != 0 &&
+               this.gameFiles.containsKey(this.getOverlayPath(imageTypeId, overlayType));
+    }
+
+    /**
+     * Counts the damage-overlay byte of an image from the damage overlay its {@code images.dat} values name.
+     *
+     * @return twice the number of present damage-overlay positions, {@code 0} for an image without a damage overlay
+     * @throws IOException if the referenced table string or coordinate data is invalid
+     */
+    private int countDamageOverlay(int imageTypeId) throws IOException {
+        if (this.imageTypes.getDamageOverlay(imageTypeId) == 0) {
+            return 0;
+        }
+
+        String path = this.getOverlayPath(imageTypeId, ScrImageTypeView.OVERLAY_DAMAGE);
+        byte[] contents = this.readOverlayResource(path);
+
+        if (contents.length < OVERLAY_HEADER_SIZE + OVERLAY_FRAME_OFFSET_SIZE) {
+            throw Exceptions.newIOException("Damage-overlay data lacks its first frame offset: {0}", path);
+        }
+
+        long frameOffset = Integer.toUnsignedLong(ByteBuffer.wrap(contents).order(ByteOrder.LITTLE_ENDIAN).getInt(OVERLAY_HEADER_SIZE));
+
+        if (frameOffset + DAMAGE_OVERLAY_POSITIONS * OVERLAY_POSITION_SIZE > contents.length) {
+            throw Exceptions.newIOException("Damage-overlay data lacks 22 first-frame positions: {0}", path);
+        }
+
+        int count = 0;
+
+        for (int positionIndex = 0; positionIndex < DAMAGE_OVERLAY_POSITIONS; positionIndex++) {
+            int offset = (int) frameOffset + positionIndex * OVERLAY_POSITION_SIZE;
+
+            if (contents[offset] != ABSENT_OVERLAY_COORDINATE || contents[offset + 1] != ABSENT_OVERLAY_COORDINATE) {
+                count += DAMAGE_OVERLAY_COUNT_PER_POSITION;
+            }
+        }
+
+        return count;
+    }
+
+    /**
+     * Returns the storage path of an overlay resource of an image, after its {@code images.dat} values.
+     *
+     * @throws IOException if the image has no resource for the overlay table or its string index is invalid
+     */
+    private @NotNull String getOverlayPath(int imageTypeId, int overlayType) throws IOException {
+        int stringIndex = this.imageTypes.getOverlay(imageTypeId, overlayType) - 1;
+
+        if (stringIndex < 0) {
+            throw Exceptions.newIOException("Image {0} has no overlay table {1}.", imageTypeId, overlayType);
+        }
+
+        if (stringIndex >= this.imagesTbl.getStringCount()) {
+            throw Exceptions.newIOException("Invalid image-overlay string index for image {0}: {1}", imageTypeId, stringIndex);
+        }
+
+        return "unit/" + this.imagesTbl.getString(stringIndex).replace('\\', '/');
+    }
+
+    /**
+     * Reads an overlay resource by path: a file this game was given ({@link #putGameFile}), else the installed file, read once and kept.
+     *
+     * @throws IOException if the file cannot be read
+     */
+    private byte @NotNull [] readOverlayResource(@NotNull String path) throws IOException {
+        byte[] contents = this.gameFiles.get(path);
+
+        if (contents != null) {
+            return contents;
+        }
+
+        contents = this.overlayResourceFiles.get(path);
+
+        if (contents == null) {
+            contents = this.storage.readFile(path);
+            this.overlayResourceFiles.put(path, contents);
+        }
+
+        return contents;
     }
 
     /**
@@ -1136,35 +1314,6 @@ public final class GameData implements AutoCloseable {
 
             return this.soundPreloadLists[0][race];
         }
-    }
-
-    /**
-     * Reads an original sound file selected by {@code sfxdata.dat} and {@code sfxdata.tbl}.
-     *
-     * @param soundId the sound table identifier
-     * @return the actual WAV resource bytes
-     * @throws IOException if the table entry or resource is unavailable
-     */
-    public byte @NotNull [] readSound(int soundId) throws IOException {
-        if (soundId < 0 || soundId >= SfxdataDat.SOUND_COUNT) {
-            throw Exceptions.newIOException("Invalid sound identifier: {0}", soundId);
-        }
-
-        if (this.soundNames == null) {
-            this.soundNames = TblFile.parse(this.storage.readFile("arr/sfxdata.tbl"));
-        }
-
-        int stringIndex = this.soundTypes.getFile(soundId) - 1;
-
-        if (stringIndex < 0 || stringIndex >= this.soundNames.getStringCount()) {
-            throw Exceptions.newIOException("Invalid sound filename index: {0}", stringIndex);
-        }
-
-        if (this.soundPaths != null) {
-            return this.soundPaths.read(this.soundNames.getString(stringIndex));
-        }
-
-        return this.storage.readFile("sound/" + this.soundNames.getString(stringIndex).replace('\\', '/'));
     }
 
     /**
@@ -1186,10 +1335,11 @@ public final class GameData implements AutoCloseable {
      * Reads one signed coordinate pair from an image overlay resource.
      * <p>
      * The frame offset DWORD and the coordinate pair are read wherever they lie in the resource: neither the frame count nor the position count of
-     * the resource bounds the frame or the position.
+     * the resource bounds the frame or the position. A file this game was given at the resource's path ({@link #putGameFile}) wins over the
+     * installed one. An added image of a game without own offsets of the table reads the resource its game's {@code images.dat} values name.
      *
-     * @param imageTypeId  the {@code images.dat} index
-     * @param overlayType  the original overlay table index from attack {@code 0} through shield {@code 5}
+     * @param imageTypeId  the {@code images.dat} index or added image id
+     * @param overlayType  the overlay table index from attack {@code 0} through shield {@code 5}
      * @param frameIndex   the actual image frame index
      * @param overlayIndex the coordinate pair within that frame
      * @return the horizontal signed WORD in the low half and vertical signed WORD in the high half
@@ -1213,25 +1363,24 @@ public final class GameData implements AutoCloseable {
                 }
             }
 
-            return this.getImageOverlayOffset(added.getBaseImage(), overlayType, frameIndex, overlayIndex);
+            if (this.installed == null) {
+                return this.getImageOverlayOffset(added.getBaseImage(), overlayType, frameIndex, overlayIndex);
+            }
         }
 
-        int resourceIndex = imageTypeId * OVERLAY_TABLE_COUNT + overlayType;
-        byte[] contents = this.imageOverlayResources[resourceIndex];
+        byte[] contents;
 
-        if (contents == null) {
-            int stringIndex = this.imageTypes.getOverlay(imageTypeId, overlayType) - 1;
+        if (this.addedGraphics.containsImage(imageTypeId) || this.hasGameOverlay(imageTypeId, overlayType)) {
+            contents = this.readOverlayResource(this.getOverlayPath(imageTypeId, overlayType));
+        } else {
+            int resourceIndex = imageTypeId * OVERLAY_TABLE_COUNT + overlayType;
 
-            if (stringIndex < 0) {
-                throw Exceptions.newIOException("Image {0} has no overlay table {1}.", imageTypeId, overlayType);
+            contents = this.imageOverlayResources[resourceIndex];
+
+            if (contents == null) {
+                contents                                  = this.storage.readFile(this.getOverlayPath(imageTypeId, overlayType));
+                this.imageOverlayResources[resourceIndex] = contents;
             }
-
-            if (stringIndex >= this.imagesTbl.getStringCount()) {
-                throw Exceptions.newIOException("Invalid image-overlay string index for image {0}: {1}", imageTypeId, stringIndex);
-            }
-
-            contents                                  = this.storage.readFile("unit/" + this.imagesTbl.getString(stringIndex).replace('\\', '/'));
-            this.imageOverlayResources[resourceIndex] = contents;
         }
 
         long frameOffsetPosition = OVERLAY_HEADER_SIZE + (long) frameIndex * OVERLAY_FRAME_OFFSET_SIZE;
@@ -1252,153 +1401,85 @@ public final class GameData implements AutoCloseable {
     }
 
     /**
-     * Loads the audited SD observer overlay subscriber-node metadata.
+     * Reads the subscriber node of the SD observer overlay resource ({@code SD/rez/BroadcastObserver.ui.json}).
      *
-     * @return the parsed node before dialog callbacks
-     * @throws IOException if the resource cannot be read
+     * @return the parsed observer overlay
+     * @throws IOException                   if the resource cannot be read
+     * @throws UnsupportedOperationException if the resource differs from the expected one
      */
     public @NotNull ObserverOverlay loadObserverOverlay() throws IOException {
         return ObserverOverlay.parse(this.storage.readFile("SD/rez/BroadcastObserver.ui.json"));
     }
 
     /**
-     * Loads the audited default SD status-button panel definition.
+     * Reads one of the two installed AI script files.
      *
-     * @return the complete verified JSON resource, before node construction
-     * @throws IOException                   if the resource cannot be read
-     * @throws UnsupportedOperationException if the installed resource is unaudited
-     */
-    public byte @NotNull [] loadStatusButtonDefinition() throws IOException {
-        return AuditedResourceUtils.require(this.storage.readFile("SD/rez/statbtndefault.ui.json"),
-                                            "45d884ca0a1c62c563c9a8ae9baff532508a1237189467ae9deceead451dc855",
-                                            "Unaudited status-button definition");
-    }
-
-    /**
-     * Loads the SD status-button panel of replay playback, whose resource name has the {@code n} suffix.
-     *
-     * @return the complete verified JSON resource, before node construction
-     * @throws IOException                   if the resource cannot be read
-     * @throws UnsupportedOperationException if the installed resource is unaudited
-     */
-    public byte @NotNull [] loadReplayStatusButtonDefinition() throws IOException {
-        return AuditedResourceUtils.require(this.storage.readFile("SD/rez/statbtnn.ui.json"),
-                                            "8df31d833042d1bbd10570c034a23526e1e9bc570522698f7c1823bd1d0b8568",
-                                            "Unaudited replay status-button definition");
-    }
-
-    /**
-     * Loads the installed SD replay progress textures for all three console races.
-     * <p>
-     * Original resource identifiers {@code 23} and {@code 24} resolve to the full and empty bars. The installed DDS payloads replace the
-     * original PCX names. Loading the complete bundle does not select a console race or execute the host progress painter.
-     *
-     * @return full and empty DDS payloads in Zerg, Terran and Protoss order
-     * @throws IOException                   if an installed texture cannot be read
-     * @throws UnsupportedOperationException if a texture differs from the audited SD asset
-     */
-    public byte @NotNull [] @NotNull [] loadReplayProgressResources() throws IOException {
-        String[] consoleRaces = {"zerg", "terran", "protoss"};
-        String[] resourceNames = {"pbrfull", "pbrempt"};
-        String[] resourceDigests = {
-                "6d7f3464429d7744bb88475d65476dd0ee2dbad855d97b55e76c0a96953ab92c",
-                "c09418f1815c57116152007c7ed22fccb2bbfdf9b0e868d321a8dd4dcbbecbe2"
-        };
-        byte[][] resources = new byte[consoleRaces.length * resourceNames.length][];
-
-        for (int raceIndex = 0; raceIndex < consoleRaces.length; raceIndex++) {
-            for (int resourceIndex = 0; resourceIndex < resourceNames.length; resourceIndex++) {
-                String path = "SD/game/consoles/" + consoleRaces[raceIndex] + "/" + resourceNames[resourceIndex] + ".DDS";
-                byte[] contents = this.storage.readFile(path);
-                String actualDigest = AuditedResourceUtils.computeSha256(contents);
-
-                if (!actualDigest.equals(resourceDigests[resourceIndex])) {
-                    throw Exceptions.newUnsupportedOperationException("Unaudited replay progress texture: {0}, {1}", path, actualDigest);
-                }
-
-                resources[raceIndex * resourceNames.length + resourceIndex] = contents;
-            }
-        }
-
-        return resources;
-    }
-
-    /**
-     * Loads the audited SD statistics panel definition.
-     *
-     * @return the complete verified JSON resource
-     * @throws IOException if the resource cannot be read
-     */
-    public byte @NotNull [] loadStatisticsPanelDefinition() throws IOException {
-        return AuditedResourceUtils.require(this.storage.readFile("SD/rez/statdata.ui.json"),
-                                            "91ab528ba760c255e970fe7b2e04c1ca311883ea6ee45c1f552492b7b9d93d09",
-                                            "Unaudited statistics-panel definition");
-    }
-
-    /**
-     * Reads one of the two installed computer strategy bytecode resources.
-     *
-     * @param expansionScripts {@code true} to read {@code bwscript.bin} instead of {@code aiscript.bin}
-     * @return the complete original resource
-     * @throws IOException if the installed resource cannot be read
+     * @param expansionScripts {@code true} to read {@code bwscript.bin}, {@code false} to read {@code aiscript.bin}
+     * @return the file bytes
+     * @throws IOException if the installed file cannot be read
      */
     public byte @NotNull [] readComputerScripts(boolean expansionScripts) throws IOException {
         return this.storage.readFile(expansionScripts ? "scripts/bwscript.bin" : "scripts/aiscript.bin");
     }
 
     /**
-     * Loads the twelve replay label values from the audited English resources.
+     * Writes this part of the simulation state.
      * <p>
-     * Numeric identifiers use the one-based JSON lookup of the string table; named values come from the English
-     * {@code gluAll.json} dictionary. This bounded projection rejects different resource versions and does not infer the
-     * original client's selected locale.
+     * Writes whether the damage-overlay table of this game copy holds a value of its own, then the table if it does. The DAT tables and the
+     * files this game was given ({@link #putGameFile}) are not written.
      *
-     * @return the byte strings for {@code 609}, {@code scoreTIME_s}, {@code 60C}, {@code gameSPEED}, seven speed names and {@code 60A}
-     * @throws IOException                   if either installed resource cannot be read
-     * @throws UnsupportedOperationException if a resource differs from the audited English asset
+     * @param writer the writer of the snapshot
+     * @throws IllegalStateException if this is the installed data
      */
-    public byte @NotNull [] @NotNull [] loadReplayLabelsLocalization() throws IOException {
-        byte[] indexedContents = this.storage.readFile("locales/enUS/Assets/rez/stat_txt.json");
-        byte[] namedContents = this.storage.readFile("locales/enUS/Assets/rez/gluAll.json");
-        String indexedDigest = AuditedResourceUtils.computeSha256(indexedContents);
-        String namedDigest = AuditedResourceUtils.computeSha256(namedContents);
-
-        if (!indexedDigest.equals("94dd1c99158b2c11cb20758e7c09fa925a1ab936165b9517acdc8ff8d6e41713") ||
-            !namedDigest.equals("c7360bd51ec77fd297e2cc31d6434f731963ad6940adac70ed859323ce226d1f")) {
-            throw Exceptions.newUnsupportedOperationException("Unaudited English replay localization: {0}, {1}", indexedDigest, namedDigest);
+    @Override
+    public void writeSnapshot(@NotNull StateSnapshotWriter writer) {
+        if (this.installed == null) {
+            throw Exceptions.newIllegalStateException("The installed data holds no state of a game.");
         }
 
-        String[] values = {"Replay Progress", "Elapsed Time: %s", "Seeking To: %s", "Speed:",
-                           "Slowest", "Slower", "Slow", "Normal", "Fast", "Faster", "Fastest", "Paused"};
-        byte[][] localizedText = new byte[values.length][];
+        boolean ownCounts = false;
 
-        for (int index = 0; index < values.length; index++) {
-            localizedText[index] = values[index].getBytes(StandardCharsets.US_ASCII);
+        for (int count : this.imageDamageOverlayCounts) {
+            if (count >= 0) {
+                ownCounts = true;
+
+                break;
+            }
         }
 
-        return localizedText;
+        writer.writeBoolean(ownCounts);
+
+        if (ownCounts) {
+            writer.writeInts(this.imageDamageOverlayCounts);
+        }
     }
 
     /**
-     * Loads the four initial replay label texts from the audited English RC3 dictionary. These are the resource values
-     * before the first replay label update.
+     * Reads this part of the simulation state back, replacing the current values.
      *
-     * @return the texts for label identifiers {@code -45}, {@code -46}, {@code -47} and {@code -48}
-     * @throws IOException                   if the installed dictionary cannot be read
-     * @throws UnsupportedOperationException if the dictionary differs from the audited English asset
+     * @param reader the reader of the snapshot
+     * @throws IOException           if the snapshot ends early or its values do not fit this part
+     * @throws IllegalStateException if this is the installed data
      */
-    public byte @NotNull [] @NotNull [] loadReplayLabelInitialText() throws IOException {
-        AuditedResourceUtils.require(this.storage.readFile("locales/enUS/Assets/rez/RC3.json"),
-                                     "e640520a392c6c817d9258220b990dc7ff8cfd0c69424f912be1962a8f3d07f1",
-                                     "Unaudited English replay initial text");
-
-        byte[][] initialText = new byte[INITIAL_LABEL_COUNT][];
-
-        for (int index = 0; index < initialText.length; index++) {
-            initialText[index] = "<<PLACEHOLDER>>".getBytes(StandardCharsets.US_ASCII);
+    @Override
+    public void readSnapshot(@NotNull StateSnapshotReader reader) throws IOException {
+        if (this.installed == null) {
+            throw Exceptions.newIllegalStateException("The installed data holds no state of a game.");
         }
 
-        return initialText;
+        if (!reader.readBoolean()) {
+            Arrays.fill(this.imageDamageOverlayCounts, -1);
+
+            return;
+        }
+
+        reader.readInts(this.imageDamageOverlayCounts);
+
+        for (int count : this.imageDamageOverlayCounts) {
+            if (count < -1 || count > BYTE_MASK) {
+                throw Exceptions.newIOException("Invalid damage-overlay value {0} in the state snapshot.", count);
+            }
+        }
     }
 
     /**

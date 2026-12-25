@@ -17,6 +17,7 @@
   ],
   "website": "https://github.com/fogofwarlabs/sc4j",
   "images": {"icon": "meta/icon.png", "banner": "meta/banner.png"},
+  "engineDefaults": {"gameFrameLimit": 300, "menuFrameLimit": 100},
   "settings": [
     {
       "key": "gameFolder",
@@ -27,10 +28,10 @@
         "en": "The folder where StarCraft: Remastered is installed",
         "ko": "스타크래프트: 리마스터가 설치된 폴더"
       },
-      "check": {"contains": [".build.info", "x86_64/StarCraft.exe"]},
+      "check": {"contains": [".build.info"], "containsAny": ["x86_64/StarCraft.exe", "x86_64/StarCraft.app/Contents/MacOS/StarCraft"]},
       "message": {
-        "en": "Not a StarCraft: Remastered folder (no .build.info or x86_64/StarCraft.exe)",
-        "ko": "스타크래프트: 리마스터 폴더가 아님 (.build.info 또는 x86_64/StarCraft.exe 없음)"
+        "en": "Not a StarCraft: Remastered folder",
+        "ko": "스타크래프트: 리마스터 폴더가 아님"
       },
       "detect": {"uninstallEntries": ["StarCraft"], "programFolders": ["StarCraft"]},
       "shared": "starcraft-remastered"
@@ -39,9 +40,14 @@
       "key": "locale",
       "type": "choice",
       "options": ["enUS", "deDE", "esES", "esMX", "frFR", "itIT", "jaJP", "koKR", "plPL", "ptBR", "ruRU", "zhCN", "zhTW"],
+      "localeDefault": true,
       "default": "enUS",
-      "systemDefault": true,
       "label": {"en": "Text language", "ko": "텍스트 언어"}
     }
+  ],
+  "folders": [
+    {"id": "maps", "path": "maps", "label": {"en": "Open maps folder", "ko": "맵 폴더 열기"}},
+    {"id": "replays", "path": "maps/Replays", "label": {"en": "Open replays folder", "ko": "리플레이 폴더 열기"}},
+    {"id": "saves", "path": "maps/Save", "label": {"en": "Open saved games folder", "ko": "저장 게임 폴더 열기"}}
   ]
 }

@@ -6,12 +6,12 @@ import org.jetbrains.annotations.NotNull;
 /**
  * Configures how a {@link Recorder} observes frames.
  * <p>
- * The default polls the frame counter in a busy loop (a zero polling interval) and samples a selected frame as soon as
- * the counter changes. A positive polling interval trades missed frames for less CPU time.
+ * The default polls the frame counter in a busy loop (a zero polling interval) and samples a selected frame after the
+ * counter changes and the frame's trigger pass ends. A positive polling interval trades missed frames for less CPU time.
  * <p>
- * In strict mode every observed frame is written, a frame whose samples cannot be read consistently is written as
- * torn, and the coverage requirements forbid gaps. In gap-tolerant mode an inconsistent frame is dropped: missed and
- * dropped frames are simply absent from the recording.
+ * In strict mode a frame whose samples cannot be read consistently is written as torn, and the coverage requirements
+ * forbid gaps. In gap-tolerant mode an inconsistent frame is dropped: missed and dropped frames are absent from the
+ * recording.
  */
 public final class CaptureOptions {
     private static final long MAXIMUM_POLLING_INTERVAL_NANOSECONDS = 1_000_000_000;

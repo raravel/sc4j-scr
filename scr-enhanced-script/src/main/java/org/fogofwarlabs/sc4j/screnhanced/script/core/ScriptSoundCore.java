@@ -2,7 +2,7 @@ package org.fogofwarlabs.sc4j.screnhanced.script.core;
 
 import org.fogofwarlabs.sc4j.scr.content.ScrUnitIds;
 import org.fogofwarlabs.sc4j.scr.data.format.dat.SfxdataDat;
-import org.fogofwarlabs.sc4j.scr.game.presentation.SoundEvents;
+import org.fogofwarlabs.sc4j.scr.game.presentation.UnitSounds;
 import org.jetbrains.annotations.NotNull;
 import org.mozilla.javascript.Context;
 import org.mozilla.javascript.Scriptable;
@@ -15,7 +15,7 @@ import java.util.List;
  * peer, local code only on the local machine. They change no game state.
  * <p>
  * {@code playAt(soundId, x, y)} plays a sound of {@code sfxdata.dat}, from {@code 0} to {@value SfxdataDat#SOUND_COUNT} minus one, at a map
- * position as an animation script plays its sounds ({@link SoundEvents#add}, without a source unit): the interface plays it by its distance from
+ * position as an animation script plays its sounds ({@link UnitSounds#add}, without a source unit): the interface plays it by its distance from
  * the screen, louder the nearer it is, whether the players see the position or not. The game plays the sounds of a game loop iteration after it,
  * so a sound of local code, which runs between the iterations, waits for the next frame start ({@link #playLocalSounds()}).
  */
@@ -62,7 +62,7 @@ final class ScriptSoundCore {
 
                 this.localSounds.add(sound);
             } else {
-                this.getSoundEvents().add(soundId, x, y, ScrUnitIds.NONE);
+                this.getSoundEvents().playAtPosition(soundId, x, y);
             }
 
             return Context.getUndefinedValue();
@@ -73,16 +73,16 @@ final class ScriptSoundCore {
      * Plays the sounds local code played since the previous call, in order, with the sounds of the current game loop iteration.
      */
     void playLocalSounds() {
-        SoundEvents events = this.getSoundEvents();
+        UnitSounds events = this.getSoundEvents();
 
         for (int[] sound : this.localSounds) {
-            events.add(sound[SOUND_ID], sound[SOUND_X], sound[SOUND_Y], ScrUnitIds.NONE);
+            events.playAtPosition(sound[SOUND_ID], sound[SOUND_X], sound[SOUND_Y]);
         }
 
         this.localSounds.clear();
     }
 
-    private @NotNull SoundEvents getSoundEvents() {
-        return this.scriptGame.getGame().getInterfaceLink().getSoundEvents();
+    private @NotNull UnitSounds getSoundEvents() {
+        return this.scriptGame.getGame().getUnitSounds();
     }
 }

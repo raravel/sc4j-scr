@@ -19,7 +19,6 @@ final class MpqArchiveLocaleTest {
     private static final byte @NotNull [] SCENARIO = "VER \u0002\u0000\u0000\u0000Í\u0000".getBytes(StandardCharsets.ISO_8859_1);
     private static final byte @NotNull [] OTHER_SCENARIO = "VER \u0002\u0000\u0000\u0000?\u0000".getBytes(StandardCharsets.ISO_8859_1);
 
-    private static final int ARCHIVE_SIZE = 4096;
     private static final int MPQ_MAGIC = 0x1A51504D;
     private static final int HEADER_SIZE = 32;
     private static final int HEADER_SIZE_FIELD = 4;
@@ -29,6 +28,8 @@ final class MpqArchiveLocaleTest {
     private static final int BLOCK_TABLE_POSITION_FIELD = 20;
     private static final int HASH_TABLE_SIZE_FIELD = 24;
     private static final int BLOCK_TABLE_SIZE_FIELD = 28;
+
+    private static final int ARCHIVE_SIZE = 4096;
     private static final int HASH_TABLE_POSITION = 0x100;
     private static final int BLOCK_TABLE_POSITION = 0x200;
     private static final int FIRST_DATA_POSITION = 0x300;
@@ -57,6 +58,7 @@ final class MpqArchiveLocaleTest {
 
         putProbedEntry(hashTable, 0, MpqArchiveScenario.createHashEntry(SCENARIO_NAME, NEUTRAL_LOCALE, 0));
         putProbedEntry(hashTable, 1, MpqArchiveScenario.createHashEntry(SCENARIO_NAME, ENGLISH_LOCALE, 1));
+
         MpqArchiveScenario.putInts(archive, HASH_TABLE_POSITION, MpqArchiveScenario.encrypt(hashTable, MpqCryptoUtils.hashKey("(hash table)")));
 
         int stored = putStoredFile(archive, FIRST_DATA_POSITION, SCENARIO);
@@ -149,6 +151,7 @@ final class MpqArchiveLocaleTest {
         putProbedEntry(hashTable, 0, MpqArchiveScenario.createHashEntry(SCENARIO_NAME, NEUTRAL_LOCALE, 0));
         putProbedEntry(hashTable, 1, MpqArchiveScenario.createHashEntry(SCENARIO_NAME, GERMAN_LOCALE, 1));
         putProbedEntry(hashTable, 2, MpqArchiveScenario.createHashEntry(SCENARIO_NAME, NEUTRAL_LOCALE, 2));
+
         MpqArchiveScenario.putInts(archive, HASH_TABLE_POSITION, MpqArchiveScenario.encrypt(hashTable, MpqCryptoUtils.hashKey("(hash table)")));
 
         int stored = putStoredFile(archive, FIRST_DATA_POSITION, OTHER_SCENARIO);

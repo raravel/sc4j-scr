@@ -2,8 +2,9 @@ package org.fogofwarlabs.sc4j.scr.render.hd;
 
 import org.fogofwarlabs.sc4j.scr.core.test.ExternalInput;
 import org.fogofwarlabs.sc4j.scr.core.test.RequiresInstallation;
+import org.fogofwarlabs.sc4j.scr.core.test.TestWorkUtils;
 import org.fogofwarlabs.sc4j.scr.data.format.casc.CascStorage;
-import org.fogofwarlabs.sc4j.scr.data.resource.ScrResourceProvider;
+import org.fogofwarlabs.sc4j.scr.render.RenderInstallationTestUtils;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 
@@ -19,11 +20,13 @@ final class HdFoliageTest {
      * A Jungle dirt tile (CV5 group {@code 2}, megatile {@code 5}) whose foliage table entry has a spawn chance.
      */
     private static final int DIRT_TILE = 0x24;
+
     /**
      * The width and height of the placed map in tiles.
      */
     private static final int MAP_SIZE = 64;
     private static final int GAME_SEED = 12345;
+
     /**
      * The record flags of a visible foliage, a placed anchor and a blocked tile.
      */
@@ -33,8 +36,8 @@ final class HdFoliageTest {
 
     @Test
     void foliage_is_the_same_for_the_same_seed_and_keeps_its_invariants() throws IOException {
-        try (CascStorage storage = CascStorage.open(ExternalInput.INSTALLATION.getPath())) {
-            HdRenderAssets assets = HdRenderAssets.load(ScrResourceProvider.borrow(storage), JUNGLE_TILESET, HdRenderAssets.Quality.HD);
+        try (CascStorage storage = CascStorage.open(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute())) {
+            HdRenderAssets assets = RenderInstallationTestUtils.loadHdAssets(storage, JUNGLE_TILESET, HdRenderAssets.Quality.HD);
             HdFoliage first = assets.loadFoliage();
             HdFoliage second = assets.loadFoliage();
 

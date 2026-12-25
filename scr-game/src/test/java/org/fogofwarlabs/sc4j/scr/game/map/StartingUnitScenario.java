@@ -1,6 +1,5 @@
 package org.fogofwarlabs.sc4j.scr.game.map;
 
-import org.fogofwarlabs.sc4j.scr.core.LcgRandom;
 import org.fogofwarlabs.sc4j.scr.data.format.terrain.TerrainTileset;
 import org.fogofwarlabs.sc4j.scr.game.ai.UnitStrengthTable;
 import org.fogofwarlabs.sc4j.scr.game.player.PlayerTable;
@@ -44,14 +43,16 @@ public final class StartingUnitScenario {
      * The seed the foliage is populated with.
      */
     private static final int FOLIAGE_SEED = 0x12345678;
+
     /**
      * The tiles of one terrain tile group.
      */
     private static final int TILES_PER_GROUP = 16;
     /**
-     * The miniature tiles of one terrain tile.
+     * The minitiles of one megatile.
      */
     private static final int MINIATURES_PER_TILE = 16;
+
     /**
      * The image and order pool entries the scenario reserves per unit.
      */
@@ -72,19 +73,19 @@ public final class StartingUnitScenario {
         TerrainTileset terrain = gameData.getTerrainTileset(0);
         int walkableTile = -1;
 
-        for (int tileIdentifier = 0; tileIdentifier < terrain.getGroupCount() * TILES_PER_GROUP; tileIdentifier++) {
-            if (TerrainTileset.isCreepTile(tileIdentifier)) {
+        for (int tileId = 0; tileId < terrain.getGroupCount() * TILES_PER_GROUP; tileId++) {
+            if (TerrainTileset.isCreepTile(tileId)) {
                 continue;
             }
 
             boolean walkable = true;
 
             for (int miniatureIndex = 0; miniatureIndex < MINIATURES_PER_TILE; miniatureIndex++) {
-                walkable &= (terrain.getMiniatureFlags(tileIdentifier, miniatureIndex) & TerrainTileset.MINI_TILE_WALKABLE) != 0;
+                walkable &= (terrain.getMiniatureFlags(tileId, miniatureIndex) & TerrainTileset.MINI_TILE_WALKABLE) != 0;
             }
 
             if (walkable) {
-                walkableTile = tileIdentifier;
+                walkableTile = tileId;
 
                 break;
             }
@@ -106,7 +107,7 @@ public final class StartingUnitScenario {
 
         GameMapScenario.setOverlays(map, new int[MAP_SIZE * MAP_SIZE]);
 
-        Game game = Game.create(gameData, map, new LcgRandom(RANDOM_SEED));
+        Game game = Game.create(gameData, map, RANDOM_SEED);
 
         game.getUnitSystem().initializeUnitPool(capacity);
         game.getSpriteSystem().initializeSpritePool(capacity);
@@ -125,7 +126,7 @@ public final class StartingUnitScenario {
 
         Assertions.assertNotNull(registryPool);
 
-        game.getUnitSystem().setUnitRegistry(new UnitRegistry(registryPool));
+        game.getUnitRegistrySystem().setRegistry(new UnitRegistry(registryPool));
         game.getPathSystem().setTerrainContours(TerrainContours.create(map, terrain));
         game.setUnitStrengthTable(new UnitStrengthTable(gameData.getUnitTypes(), gameData.getWeaponTypes()));
 

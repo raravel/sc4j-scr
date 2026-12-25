@@ -10,15 +10,10 @@ import org.jetbrains.annotations.NotNull;
 import java.util.Arrays;
 
 /**
- * A generic host region over a Remastered global table of DWORDs or WORDs: reads and writes copy the host bytes, so an
- * EUD write changes the table the game reads.
+ * A generic host region over a native global table of DWORDs or WORDs: reads and writes copy the host bytes, so an
+ * EUD write changes the table the game reads. A write-ignored region keeps the table unchanged.
  */
 public final class ClassicHostTableRegion implements ClassicRegion {
-    /**
-     * The mask of the low WORD.
-     */
-    private static final int WORD_MASK = 0xFFFF;
-
     /**
      * The classic address of the flee distances.
      */
@@ -30,11 +25,15 @@ public final class ClassicHostTableRegion implements ClassicRegion {
     public static final int @NotNull [] REQUIREMENT_SCRIPTS = {0x514CF8, 0x514A48, 0x514908, 0x5145C0, 0x514178};
     /**
      * The classic address of the per-speed timeouts (one DWORD per game speed, write-ignored). Outside a multiplayer
-     * session every entry is {@code 1000}; in one they come from the network provider's latency and the speed's frame
+     * game every entry is {@code 1000}; in one they come from the network provider's latency and the speed's frame
      * duration, at least {@code 1000}.
      */
     public static final int SPEED_TIMEOUTS = 0x51CE70;
 
+    /**
+     * The mask of the low WORD.
+     */
+    private static final int WORD_MASK = 0xFFFF;
     /**
      * The single-player value of every per-speed timeout.
      */
@@ -53,12 +52,12 @@ public final class ClassicHostTableRegion implements ClassicRegion {
      * @return the created {@link ClassicHostTableRegion} instance
      */
     public static @NotNull ClassicHostTableRegion createWriteIgnoredRegion(int base, int @NotNull [] table) {
-        return new ClassicHostTableRegion(base, table, Integer.BYTES, table.length * Integer.BYTES, true);
+        return new ClassicHostTableRegion(base, table.length * Integer.BYTES, table, Integer.BYTES, true);
     }
 
     /**
-     * Creates a {@link ClassicHostTableRegion} instance for the write-ignored per-speed timeouts {@link #SPEED_TIMEOUTS} of a game outside a
-     * multiplayer session.
+     * Creates a {@link ClassicHostTableRegion} instance for the write-ignored per-speed timeouts {@link #SPEED_TIMEOUTS} outside a
+     * multiplayer game.
      *
      * @return the created {@link ClassicHostTableRegion} instance, every entry {@code 1000}
      */
@@ -67,7 +66,7 @@ public final class ClassicHostTableRegion implements ClassicRegion {
 
         Arrays.fill(timeouts, SINGLE_PLAYER_TIMEOUT);
 
-        return new ClassicHostTableRegion(SPEED_TIMEOUTS, timeouts, Integer.BYTES, GameSpeed.SPEED_COUNT * Integer.BYTES, true);
+        return new ClassicHostTableRegion(SPEED_TIMEOUTS, GameSpeed.SPEED_COUNT * Integer.BYTES, timeouts, Integer.BYTES, true);
     }
 
     /**
@@ -88,11 +87,8 @@ public final class ClassicHostTableRegion implements ClassicRegion {
                                                           String.format("0x%X", REQUIREMENT_SCRIPT_SIZES[index]));
             }
 
-            regions[index] = new ClassicHostTableRegion(REQUIREMENT_SCRIPTS[index],
-                                                        scripts[index],
-                                                        Short.BYTES,
-                                                        REQUIREMENT_SCRIPT_SIZES[index],
-                                                        false);
+            regions[index] = new ClassicHostTableRegion(REQUIREMENT_SCRIPTS[index], REQUIREMENT_SCRIPT_SIZES[index],
+                                                        scripts[index], Short.BYTES, false);
         }
 
         return regions;
@@ -100,9 +96,10 @@ public final class ClassicHostTableRegion implements ClassicRegion {
 
 
     private final int base;
+    private final int size;
+
     private final int @NotNull [] table;
     private final int elementSize;
-    private final int size;
     private final boolean writeIgnored;
 
 
@@ -113,14 +110,15 @@ public final class ClassicHostTableRegion implements ClassicRegion {
      * @param table the live host table, one DWORD per element
      */
     public ClassicHostTableRegion(int base, int @NotNull [] table) {
-        this(base, table, Integer.BYTES, table.length * Integer.BYTES, false);
+        this(base, table.length * Integer.BYTES, table, Integer.BYTES, false);
     }
 
-    private ClassicHostTableRegion(int base, int @NotNull [] table, int elementSize, int size, boolean writeIgnored) {
-        this.base         = base;
+    private ClassicHostTableRegion(int base, int size, int @NotNull [] table, int elementSize, boolean writeIgnored) {
+        this.base = base;
+        this.size = size;
+
         this.table        = table;
         this.elementSize  = elementSize;
-        this.size         = size;
         this.writeIgnored = writeIgnored;
     }
 
@@ -142,7 +140,8 @@ public final class ClassicHostTableRegion implements ClassicRegion {
     }
 
     /**
-     * Tells whether the address space accepts writes without calling the region or changing its state.
+     * Tells whether the address space accepts writes without calling the region or changing its state. The answer stays the same for the
+     * life of the region; the address space reads it when the region is added.
      *
      * @return {@code true} if writes are ignored, {@code false} otherwise
      */

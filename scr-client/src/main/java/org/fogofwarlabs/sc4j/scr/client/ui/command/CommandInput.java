@@ -1,18 +1,21 @@
 package org.fogofwarlabs.sc4j.scr.client.ui.command;
 
+import org.fogofwarlabs.sc4j.engine.client.command.CommandIssuer;
 import org.fogofwarlabs.sc4j.scr.client.ui.console.ConsoleModel;
-import org.fogofwarlabs.sc4j.scr.client.ui.input.HotkeyProfile;
 import org.fogofwarlabs.sc4j.scr.client.ui.status.StatusPanel;
 import org.fogofwarlabs.sc4j.scr.client.world.ScrGameView;
 import org.fogofwarlabs.sc4j.scr.content.ScrOrderIds;
 import org.fogofwarlabs.sc4j.scr.content.ScrTechIds;
 import org.fogofwarlabs.sc4j.scr.data.format.replay.*;
+import org.fogofwarlabs.sc4j.scr.data.type.button.ButtonAction;
+import org.fogofwarlabs.sc4j.scr.data.type.button.ButtonDefinition;
 import org.fogofwarlabs.sc4j.scr.game.extension.ScrButtonInput;
 import org.fogofwarlabs.sc4j.scr.game.extension.ScrGamePlugin;
 import org.fogofwarlabs.sc4j.scr.game.order.UnitOrderEligibility;
 import org.fogofwarlabs.sc4j.scr.game.order.UnitSelection;
 import org.fogofwarlabs.sc4j.scr.game.player.PlayerTable;
 import org.fogofwarlabs.sc4j.scr.game.presentation.CommandErrorEvents;
+import org.fogofwarlabs.sc4j.scr.game.replay.ScrCommandType;
 import org.fogofwarlabs.sc4j.scr.game.state.GameCheats;
 import org.fogofwarlabs.sc4j.scr.game.unit.Unit;
 import org.fogofwarlabs.sc4j.scr.game.unit.UnitPool;
@@ -24,9 +27,11 @@ import org.jetbrains.annotations.Nullable;
 import java.util.Objects;
 
 /**
- * Turns command-card actions and map clicks into encoded commands or local interface changes.
- * Production and per-unit gates run before action dispatch and report local errors through the configured output.
- * Selection publication and command submission follow their existing order; targeting and placement modes clear after submission.
+ * Turns command card actions and map clicks into native commands or local interface changes. The commands go as SC:R command types through
+ * the console's {@link ScrCommandIssuer}; a map click goes through the engine {@link CommandIssuer} that issues it.
+ * <p>
+ * The production gate and the unit gates run before an action is sent and report local errors through the feedback output
+ * ({@link #setFeedbackOutput}). A submitted targeting or placement click ends its mode.
  */
 public final class CommandInput {
     /**
@@ -34,9 +39,14 @@ public final class CommandInput {
      */
     public static final int NO_UNIT_TYPE = 0xe4;
     /**
-     * stat_txt {@code 874} "Not enough life remaining."
+     * The {@code stat_txt} id {@code 874}: "Not enough life remaining."
      */
     public static final int NOT_ENOUGH_LIFE = 874;
+    /**
+     * The {@code stat_txt} id of feedback without a status line text.
+     */
+    public static final int NO_TEXT = 0;
+
     /**
      * Status panel controls {@code 2..6}: the production queue slots {@code 0..4}.
      */
@@ -53,6 +63,7 @@ public final class CommandInput {
      * Status panel control {@code 17}: the egg's unit or the add-on under construction.
      */
     public static final int EGG_ADDON_CONTROL = 17;
+
     /**
      * The status view mode of a research in progress.
      */
@@ -67,14 +78,12 @@ public final class CommandInput {
     private static final int OBSCURED_TARGET_ORDER = 2;
 
     private static final int UNIT_HANDLE_BYTES = Integer.BYTES;
+
     /**
-     * Unit energy and technology costs compare with eight fractional bits.
-     */
-    private static final int ENERGY_FRACTION_BITS = 8;
-    /**
-     * The Stim Packs test: more than {@code 10} hit points.
+     * The Stim Packs test: more than {@code 10} hit points ({@code 0xA00} in 1/256 hit points).
      */
     private static final int STIM_MINIMUM_HIT_POINTS = 0xA00;
+
     /**
      * The landing error sound (SND_Z_CANT_LAND_THERE) + race.
      */
@@ -83,6 +92,10 @@ public final class CommandInput {
      * The placement error sound (key invalidBuildLocation, SND_Z_BUILD_INTERRUPTED) + race.
      */
     private static final @NotNull String BUILD_ERROR_SOUND = "SND_Z_BUILD_INTERRUPTED";
+    /**
+     * The sound of an accepted placement (SND_Z_THUNK) + the race of the placed type.
+     */
+    private static final @NotNull String PLACEMENT_SOUND = "SND_Z_THUNK";
 
     private static final int @NotNull [] @Nullable [] TECHNOLOGY_ORDERS = {
             null, {115, 115, 115}, {122, 122, 122}, {132, 132, 132}, {139, 139, 139}, null, {141, 141, 141}, {143, 143, 143},
@@ -92,31 +105,17 @@ public final class CommandInput {
     };
 
     /**
-     * Receives encoded commands.
+     * Receives the local player's command feedback: the error of a failed gate or click and the sound of an accepted placement.
      */
-    public interface CommandSink {
+    public interface FeedbackOutput {
         /**
-         * Submits a command of the local player.
+         * Shows a status line text and plays a race sound (no unit, so no talking portrait and no alert).
          *
-         * @param player  the local player slot
-         * @param opcode  the command opcode
-         * @param payload the command payload without the opcode
+         * @param statTextId the one-based {@code stat_txt} id, or {@link CommandInput#NO_TEXT} for the sound alone
+         * @param soundName  the sfx name of the Zerg sound
+         * @param race       the race added to the sfx id, {@code 0} Zerg through {@code 2} Protoss, {@code 4} for a type without a playable race
          */
-        void submit(int player, int opcode, byte @NotNull [] payload);
-    }
-
-    /**
-     * Receives the error of a failed gate; called only for the local player's buttons.
-     */
-    public interface ErrorOutput {
-        /**
-         * Shows an error: the status line text and the race sound (no unit, so no talking portrait and no alert).
-         *
-         * @param statTextIdentifier the one-based {@code stat_txt} id
-         * @param soundName          the sfx name of the Zerg sound
-         * @param race               the race added to the sfx id, {@code 0} Zerg through {@code 2} Protoss
-         */
-        void showError(int statTextIdentifier, @NotNull String soundName, int race);
+        void show(int statTextId, @NotNull String soundName, int race);
     }
 
     /**
@@ -179,27 +178,40 @@ public final class CommandInput {
         };
     }
 
+
     private final @NotNull ConsoleModel console;
-    private final @NotNull CommandSink sink;
+    private final @NotNull ScrCommandIssuer issuer;
+
+    private final @NotNull ScrCommandType<ReplayValueCommand> unloadType;
+    private final @NotNull ScrCommandType<ReplayTargetCommand> targetedOrderType;
+    private final @NotNull ScrCommandType<ReplayBuildCommand> buildType;
+    private final @NotNull ScrCommandType<ReplayTargetCommand> rightClickType;
+    private final @NotNull ScrCommandType<ReplaySelectionCommand> selectType;
 
     private @Nullable ReplayControls replayControls;
     private @Nullable Runnable acknowledgement;
-    private @Nullable ErrorOutput errorOutput;
+    private @Nullable FeedbackOutput feedbackOutput;
     private @Nullable InterfaceActions interfaceActions;
 
     /**
      * Creates a {@link CommandInput} instance for one console.
      *
      * @param console the console whose command card is pressed
-     * @param sink    where produced commands are submitted
+     * @param issuer  the issuer of the console's commands
      */
-    public CommandInput(@NotNull ConsoleModel console, @NotNull CommandSink sink) {
+    public CommandInput(@NotNull ConsoleModel console, @NotNull ScrCommandIssuer issuer) {
         this.console = console;
-        this.sink    = sink;
+        this.issuer  = issuer;
+
+        this.unloadType        = issuer.getCommandType(ReplayCommandIds.UNLOAD_121, ReplayCommandCodecs.UNLOAD_121);
+        this.targetedOrderType = issuer.getCommandType(ReplayCommandIds.TARGETED_ORDER_121, ReplayCommandCodecs.TARGETED_ORDER_121);
+        this.buildType         = issuer.getCommandType(ReplayCommandIds.BUILD, ReplayCommandCodecs.BUILD);
+        this.rightClickType    = issuer.getCommandType(ReplayCommandIds.RIGHT_CLICK_121, ReplayCommandCodecs.RIGHT_CLICK_121);
+        this.selectType        = issuer.getCommandType(ReplayCommandIds.SELECT_121, ReplayCommandCodecs.SELECT_121);
 
         this.replayControls   = null;
         this.acknowledgement  = null;
-        this.errorOutput      = null;
+        this.feedbackOutput   = null;
         this.interfaceActions = null;
     }
 
@@ -213,12 +225,12 @@ public final class CommandInput {
     }
 
     /**
-     * Sets where gate errors are shown.
+     * Sets where command feedback is shown.
      *
-     * @param errorOutput the error output, or {@code null}
+     * @param feedbackOutput the feedback output, or {@code null}
      */
-    public void setErrorOutput(@Nullable ErrorOutput errorOutput) {
-        this.errorOutput = errorOutput;
+    public void setFeedbackOutput(@Nullable FeedbackOutput feedbackOutput) {
+        this.feedbackOutput = feedbackOutput;
     }
 
     /**
@@ -283,7 +295,7 @@ public final class CommandInput {
      * Presses a command card slot with the mouse.
      *
      * @param slot   the slot from {@code 0} through {@code 8}
-     * @param queued whether the command is queued (shift)
+     * @param queued whether the command is queued (Shift)
      * @return the effect of the press
      */
     public @NotNull Result pressSlot(int slot, boolean queued) {
@@ -295,7 +307,7 @@ public final class CommandInput {
      * plugin consumes runs no action.
      *
      * @param slot   the slot from {@code 0} through {@code 8}
-     * @param queued whether the command is queued (shift)
+     * @param queued whether the command is queued (Shift)
      * @param hotkey whether a hotkey pressed the slot, else the mouse
      * @return the effect of the press
      */
@@ -321,52 +333,23 @@ public final class CommandInput {
     }
 
     /**
-     * Finds the first enabled command-card slot whose active-profile hotkey matches the lowercased character.
+     * Activates the production queue, research or upgrade and egg or add-on status controls through command card actions.
+     * A replay ignores the input; a queue slot cancels its queue index, and a disabled egg cannot cancel its morph.
      *
-     * @param profile   the active hotkey profile
-     * @param character the typed character
-     * @return the slot, or {@code -1}
-     */
-    public int findHotkeySlot(@NotNull HotkeyProfile profile, char character) {
-        CommandCard card = this.console.getCommandCard();
-        char wanted = Character.toLowerCase(character);
-
-        for (int slot = 0; slot < CommandCard.SLOT_COUNT; slot++) {
-            ButtonDefinition button = card.getButton(slot);
-
-            if (button == null || card.getState(slot) != CommandCard.ENABLED) {
-                continue;
-            }
-
-            String text = button.getEnabledText();
-            char hotkey = text == null ? profile.getHotkey(this.console.getView(), button.getEnabledString()) : text.isEmpty() ? 0 : text.charAt(0);
-
-            if (Character.toLowerCase(hotkey) == wanted) {
-                return slot;
-            }
-        }
-
-        return -1;
-    }
-
-    /**
-     * Activates production-queue, research/upgrade and egg/add-on status controls through command-card actions.
-     * Replay input is ignored; queue slots choose their cancellation index and disabled eggs cannot cancel construction.
-     *
-     * @param identifier the status panel control id
+     * @param id         the status panel control id
      * @param statusMode the status view mode
      * @return the effect
      */
-    public @NotNull Result activateStatusControl(int identifier, int statusMode) {
+    public @NotNull Result activateStatusControl(int id, int statusMode) {
         if (this.console.getPerspective() == CommandCard.Perspective.NATIVE_REPLAY) {
             return Result.IGNORED;
         }
 
-        if (identifier >= FIRST_QUEUE_CONTROL && identifier <= LAST_QUEUE_CONTROL) {
-            return this.sendCommand(ButtonAction.CANCEL_LAST, identifier - FIRST_QUEUE_CONTROL, false);
+        if (id >= FIRST_QUEUE_CONTROL && id <= LAST_QUEUE_CONTROL) {
+            return this.sendCommand(ButtonAction.CANCEL_LAST, id - FIRST_QUEUE_CONTROL, false);
         }
 
-        if (identifier == RESEARCH_CONTROL) {
+        if (id == RESEARCH_CONTROL) {
             if (statusMode == RESEARCH_MODE) {
                 return this.sendCommand(ButtonAction.CANCEL_RESEARCH, 0, false);
             }
@@ -378,7 +361,7 @@ public final class CommandInput {
             return Result.IGNORED;
         }
 
-        if (identifier == EGG_ADDON_CONTROL) {
+        if (id == EGG_ADDON_CONTROL) {
             Unit active = this.console.getSelection().getActiveUnit();
 
             if (active == null) {
@@ -402,8 +385,8 @@ public final class CommandInput {
     }
 
     /**
-     * Unloads one unit from the selected transport, bunker or Nydus canal: the cargo slot click of the status panel (event
-     * {@code 14/2}) sends command {@code 0x62} with the loaded unit's handle (no sound, no queueing).
+     * Unloads one unit from the selected transport, bunker or Nydus canal: the cargo slot click of the status panel sends the Unload command
+     * ({@code 0x62}) with the loaded unit's handle (no sound, no queueing). A selection without an active unit of the shown player sends nothing.
      *
      * @param loaded the loaded unit
      * @return the effect
@@ -417,32 +400,17 @@ public final class CommandInput {
         }
 
         ReplayValueCommand command = new ReplayValueCommand(pool.getHandle(loaded.getIndex()), UNIT_HANDLE_BYTES);
-        byte[] payload = ReplayCommandCodecs.encode(ReplayCommandCodecs.UNLOAD_121, command);
 
-        this.sink.submit(this.console.getPlayer(), ReplayCommandIds.UNLOAD_121, payload);
+        this.issuer.submit(this.unloadType, command);
 
         return Result.COMMAND;
     }
 
     /**
-     * Presses and releases the first enabled matching hotkey slot immediately.
-     * The interactive held-hotkey path uses HotkeyPress to defer release.
-     *
-     * @param profile   the active hotkey profile
-     * @param character the typed character
-     * @param queued    whether the command is queued (shift)
-     * @return the effect of the press
-     */
-    public @NotNull Result pressHotkey(@NotNull HotkeyProfile profile, char character, boolean queued) {
-        int slot = this.findHotkeySlot(profile, character);
-
-        return slot < 0 ? Result.IGNORED : this.pressSlot(slot, queued, true);
-    }
-
-    /**
-     * Encodes and submits a targeting click, using the order fog-type rule, then clears the targeting mode. The targeting of a script target
+     * Submits a targeting click, using the order fog-type rule, then clears the targeting mode. The targeting of a plugin target
      * button hands the target to the game plugins instead ({@link ScrGamePlugin#onButtonInput}): a target a plugin consumes keeps the mode.
      *
+     * @param issuer    the issuer of the click
      * @param positionX the target map x coordinate
      * @param positionY the target map y coordinate
      * @param target    the clicked unit, or {@code null} for a ground target
@@ -451,12 +419,13 @@ public final class CommandInput {
      * @return the effect of the click
      * @throws NullPointerException if the world was built without game data
      */
-    public @NotNull Result clickTarget(int positionX, int positionY, @Nullable Unit target, int fogType, boolean queued) {
+    public @NotNull Result clickTarget(@NotNull CommandIssuer issuer,
+                                       int positionX, int positionY, @Nullable Unit target, int fogType, boolean queued) {
         InterfaceMode mode = this.console.getMode();
-        ScrButtonInput scriptButton = mode.getScriptButton();
+        ScrButtonInput pluginButton = mode.getPluginButton();
 
-        if (scriptButton != null) {
-            if (this.console.getView().deliverButtonInput(scriptButton.createTargeted(positionX, positionY, target, queued))) {
+        if (pluginButton != null) {
+            if (this.console.getView().deliverButtonInput(pluginButton.createTargeted(positionX, positionY, target, queued))) {
                 return Result.INTERFACE;
             }
 
@@ -474,54 +443,48 @@ public final class CommandInput {
         ReplayTargetCommand command = ReplayTargetCommand.createTargetedOrder(positionX, positionY,
                                                                               this.getTargetHandle(target), UNIT_HANDLE_BYTES,
                                                                               this.getTargetFogType(order, fogType), order, queued ? 1 : 0);
-        byte[] payload = ReplayCommandCodecs.encode(ReplayCommandCodecs.TARGETED_ORDER_121, command);
 
-        this.sink.submit(this.console.getPlayer(), ReplayCommandIds.TARGETED_ORDER_121, payload);
+        issuer.submit(this.targetedOrderType, command);
         mode.clear();
 
         return Result.COMMAND;
     }
 
     /**
-     * Encodes and submits the active placement order, tile coordinates and unit type, then clears placement.
-     * Unsupported placement actions are ignored.
+     * Plays the placement sound of the placed type's race ({@link UnitRacesUtils#getSupplyRace}), then submits the active placement order, tile
+     * coordinates and unit type and clears placement. Unsupported placement actions are ignored.
      *
-     * @param tileX the left footprint tile
-     * @param tileY the top footprint tile
+     * @param issuer the issuer of the click
+     * @param tileX  the left footprint tile
+     * @param tileY  the top footprint tile
      * @return the effect of the click
+     * @throws NullPointerException if the world was built without game data and a feedback output is set
      */
-    public @NotNull Result clickPlacement(int tileX, int tileY) {
+    public @NotNull Result clickPlacement(@NotNull CommandIssuer issuer, int tileX, int tileY) {
         InterfaceMode mode = this.console.getMode();
         int unitType = mode.getPlacementType();
+        int order = mode.getPlacementOrder();
 
-        if (unitType < 0) {
+        if (unitType < 0 || order < 0) {
             return Result.IGNORED;
         }
 
-        int order = switch (mode.getPlacementAction()) {
-            case ZERG_BUILD -> ScrOrderIds.DRONE_START_BUILD;
-            case TERRAN_BUILD -> ScrOrderIds.PLACE_BUILDING;
-            case PROTOSS_BUILD -> ScrOrderIds.PLACE_PROTOSS_BUILDING;
-            case BUILD_ADDON -> ScrOrderIds.PLACE_ADDON;
-            case LAND -> ScrOrderIds.BUILDING_LAND;
-            default -> -1;
-        };
+        if (this.feedbackOutput != null) {
+            int race = UnitRacesUtils.getSupplyRace(this.console.getView().requireGameData().getUnitTypes(), unitType);
 
-        if (order < 0) {
-            return Result.IGNORED;
+            this.feedbackOutput.show(NO_TEXT, PLACEMENT_SOUND, race);
         }
 
-        byte[] payload = ReplayCommandCodecs.encode(ReplayCommandCodecs.BUILD, new ReplayBuildCommand(order, tileX, tileY, unitType));
-
-        this.sink.submit(this.console.getPlayer(), ReplayCommandIds.BUILD, payload);
+        issuer.submit(this.buildType, new ReplayBuildCommand(order, tileX, tileY, unitType));
         mode.clear();
 
         return Result.COMMAND;
     }
 
     /**
-     * Encodes and submits a right-click position, target handle, fog type and queue flag.
+     * Submits a right-click position, target handle, fog type and queue flag.
      *
+     * @param issuer    the issuer of the click
      * @param positionX the map x coordinate
      * @param positionY the map y coordinate
      * @param target    the clicked unit, or {@code null}
@@ -529,19 +492,19 @@ public final class CommandInput {
      * @param queued    whether the order is queued
      * @return {@link Result#COMMAND}
      */
-    public @NotNull Result rightClick(int positionX, int positionY, @Nullable Unit target, int fogType, boolean queued) {
+    public @NotNull Result rightClick(@NotNull CommandIssuer issuer,
+                                      int positionX, int positionY, @Nullable Unit target, int fogType, boolean queued) {
         ReplayTargetCommand command = ReplayTargetCommand.createRightClick(positionX, positionY,
                                                                            this.getTargetHandle(target), UNIT_HANDLE_BYTES,
                                                                            fogType, queued ? 1 : 0);
-        byte[] payload = ReplayCommandCodecs.encode(ReplayCommandCodecs.RIGHT_CLICK_121, command);
 
-        this.sink.submit(this.console.getPlayer(), ReplayCommandIds.RIGHT_CLICK_121, payload);
+        issuer.submit(this.rightClickType, command);
 
         return Result.COMMAND;
     }
 
     /**
-     * Sends a selection ({@code 0x63}) of up to twelve units; the local selection shows them at once
+     * Sends a Select command ({@code 0x63}) of up to twelve units; the local selection shows them at once
      * ({@link ConsoleModel#showPendingSelection}).
      *
      * @param units the units to select
@@ -560,11 +523,10 @@ public final class CommandInput {
             handles[index] = Integer.toUnsignedLong(pool.getHandle(units[index].getIndex()));
         }
 
-        byte[] payload = ReplayCommandCodecs.encode(ReplayCommandCodecs.SELECT_121,
-                                                    ReplaySelectionCommand.create(SelectionRequest.Operation.REPLACE, UNIT_HANDLE_BYTES, handles));
+        ReplaySelectionCommand command = ReplaySelectionCommand.create(SelectionRequest.Operation.REPLACE, UNIT_HANDLE_BYTES, handles);
 
         this.console.showPendingSelection(units);
-        this.sink.submit(this.console.getPlayer(), ReplayCommandIds.SELECT_121, payload);
+        this.issuer.submit(this.selectType, command);
 
         return Result.COMMAND;
     }
@@ -596,7 +558,15 @@ public final class CommandInput {
                 yield Result.INTERFACE;
             }
             case PLACEMENT -> {
-                mode.startPlacement(action, value);
+                Unit active = this.console.getSelection().getActiveUnit();
+                int unitType = value;
+
+                if (action == ButtonAction.PLACE_BEACON) {
+                    // A flag beacon places a beacon of its own type; without an active unit the mode stays normal.
+                    unitType = active != null ? active.getUnitId() : -1;
+                }
+
+                mode.startPlacement(action, unitType, active);
 
                 yield Result.INTERFACE;
             }
@@ -614,9 +584,9 @@ public final class CommandInput {
                 case SELECT_LARVA -> this.interfaceActions == null ? Result.IGNORED : this.interfaceActions.selectLarva();
                 default -> Result.IGNORED;
             };
-            case SCRIPT -> Result.INTERFACE;
-            case SCRIPT_TARGET -> {
-                mode.startScriptTargeting(press);
+            case PLUGIN -> Result.INTERFACE;
+            case PLUGIN_TARGET -> {
+                mode.startPluginTargeting(press);
 
                 yield Result.INTERFACE;
             }
@@ -645,7 +615,7 @@ public final class CommandInput {
      * Unloads the selected transports. A grounded building as the active unit sends Unload All at once; any other active unit
      * enters MoveUnload targeting for its unit, ground and obscured targets, and the targeting click sends the order.
      *
-     * @param queued whether the command is queued (shift)
+     * @param queued whether the command is queued (Shift)
      * @return {@link Result#COMMAND} for a grounded building, {@link Result#INTERFACE} otherwise
      */
     private @NotNull Result unloadAll(boolean queued) {
@@ -708,17 +678,17 @@ public final class CommandInput {
                                                                         positionX, positionY);
         Unit active = this.console.getSelection().getActiveUnit();
 
-        if (click.getError() != CommandErrorEvents.NO_ERROR_TEXT && this.errorOutput != null && active != null &&
+        if (click.getError() != CommandErrorEvents.NO_ERROR_TEXT && this.feedbackOutput != null && active != null &&
             active.getOwnerIndex() == this.console.getPlayer()) {
-            this.errorOutput.showError(click.getError(), click.getSound(), click.getRace());
+            this.feedbackOutput.show(click.getError(), click.getSound(), click.getRace());
         }
 
         return click;
     }
 
     private void showTargetError(TargetValidation.@NotNull Outcome outcome) {
-        if (outcome.getError() != CommandErrorEvents.NO_ERROR_TEXT && this.errorOutput != null) {
-            this.errorOutput.showError(outcome.getError(), TargetValidation.CANT_ATTACK_SOUND, outcome.getRace());
+        if (outcome.getError() != CommandErrorEvents.NO_ERROR_TEXT && this.feedbackOutput != null) {
+            this.feedbackOutput.show(outcome.getError(), TargetValidation.CANT_ATTACK_SOUND, outcome.getRace());
         }
     }
 
@@ -758,7 +728,7 @@ public final class CommandInput {
                 continue;
             }
 
-            int cost = view.requireGameData().getTechTypes().getEnergyCost(technology) << ENERGY_FRACTION_BITS;
+            int cost = UnitQueries.toStoredPoints(view.requireGameData().getTechTypes().getEnergyCost(technology));
 
             if (unlimited || unit.getEnergy() >= cost) {
                 return true;
@@ -767,13 +737,13 @@ public final class CommandInput {
 
         Unit active = selection.getActiveUnit();
 
-        if (this.errorOutput != null && active != null && active.getOwnerIndex() == this.console.getPlayer()) {
+        if (this.feedbackOutput != null && active != null && active.getOwnerIndex() == this.console.getPlayer()) {
             int race = UnitRacesUtils.getSupplyRace(view.requireGameData().getUnitTypes(), active.getUnitId());
 
             if (action == ButtonAction.STIM_PACKS) {
-                this.errorOutput.showError(NOT_ENOUGH_LIFE, TargetValidation.ERROR_SOUND, race);
+                this.feedbackOutput.show(NOT_ENOUGH_LIFE, TargetValidation.ERROR_SOUND, race);
             } else {
-                this.errorOutput.showError(TargetValidation.NOT_ENOUGH_ENERGY + race, TargetValidation.NEED_ENERGY_SOUND, race);
+                this.feedbackOutput.show(TargetValidation.NOT_ENOUGH_ENERGY + race, TargetValidation.NEED_ENERGY_SOUND, race);
             }
         }
 
@@ -783,21 +753,21 @@ public final class CommandInput {
     /**
      * Reports a local placement error with the active unit race and the landing or build error sound.
      *
-     * @param statTextIdentifier the one-based {@code stat_txt} id
-     * @param land               whether the placement is a landing
+     * @param statTextId the one-based {@code stat_txt} id
+     * @param land       whether the placement is a landing
      * @return {@code true} if a local-player error was reported, {@code false} otherwise
      * @throws NullPointerException if the world was built without game data
      */
-    public boolean showPlacementError(int statTextIdentifier, boolean land) {
+    public boolean showPlacementError(int statTextId, boolean land) {
         Unit active = this.console.getSelection().getActiveUnit();
 
-        if (this.errorOutput == null || active == null || active.getOwnerIndex() != this.console.getPlayer()) {
+        if (this.feedbackOutput == null || active == null || active.getOwnerIndex() != this.console.getPlayer()) {
             return false;
         }
 
         int race = UnitRacesUtils.getDisplayRace(this.console.getView().requireGameData().getUnitTypes(), active.getUnitId());
 
-        this.errorOutput.showError(statTextIdentifier, land ? LAND_ERROR_SOUND : BUILD_ERROR_SOUND, race);
+        this.feedbackOutput.show(statTextId, land ? LAND_ERROR_SOUND : BUILD_ERROR_SOUND, race);
 
         return true;
     }
@@ -817,10 +787,10 @@ public final class CommandInput {
             return true;
         }
 
-        if (this.errorOutput != null && owner == this.console.getPlayer()) {
+        if (this.feedbackOutput != null && owner == this.console.getPlayer()) {
             int race = failure.getSoundRace(UnitRacesUtils.getSupplyRace(view.requireGameData().getUnitTypes(), unitType), this.console.getRace());
 
-            this.errorOutput.showError(failure.getTextIdentifier(race), failure.getSoundName(), race);
+            this.feedbackOutput.show(failure.getTextId(race), failure.getSoundName(), race);
         }
 
         return false;
@@ -832,37 +802,44 @@ public final class CommandInput {
         }
 
         int opcode = action.getOpcode();
-        byte[] payload = switch (action) {
-            case STOP,
-                 HOLD_POSITION,
-                 SIEGE,
-                 UNSIEGE,
-                 BURROW,
-                 UNBURROW,
-                 RETURN_CARGO,
-                 UNLOAD_ALL,
-                 CLOAK,
-                 DECLOAK -> ReplayCommandCodecs.encodeValue(opcode, queued ? 1 : 0);
-            case TRAIN, UNIT_MORPH, BUILDING_MORPH, CANCEL_LAST, RESEARCH, UPGRADE -> ReplayCommandCodecs.encodeValue(opcode, value);
-            case LIFT_OFF -> {
-                Unit active = this.console.getSelection().getActiveUnit();
 
-                if (active == null) {
-                    yield null;
-                }
-
-                yield ReplayCommandCodecs.encode(ReplayCommandCodecs.LIFT_OFF, new ReplayPositionCommand(active.getPositionX(), active.getPositionY()));
-            }
-            default -> new byte[0];
-        };
-
-        if (payload == null || opcode < 0) {
+        if (opcode < 0) {
             return Result.IGNORED;
         }
 
-        this.sink.submit(this.console.getPlayer(), opcode, payload);
+        if (action == ButtonAction.LIFT_OFF) {
+            Unit active = this.console.getSelection().getActiveUnit();
+
+            if (active == null) {
+                return Result.IGNORED;
+            }
+
+            this.issuer.submit(this.issuer.getCommandType(opcode, ReplayCommandCodecs.LIFT_OFF),
+                               new ReplayPositionCommand(active.getPositionX(), active.getPositionY()));
+
+            return Result.COMMAND;
+        }
+
+        switch (action) {
+            case STOP, HOLD_POSITION,
+                 SIEGE, UNSIEGE,
+                 BURROW, UNBURROW,
+                 RETURN_CARGO, UNLOAD_ALL,
+                 CLOAK, DECLOAK -> this.submitValue(opcode, queued ? 1 : 0);
+            case TRAIN, UNIT_MORPH, BUILDING_MORPH, CANCEL_LAST, RESEARCH, UPGRADE -> this.submitValue(opcode, value);
+            default -> this.issuer.submit(this.issuer.getCommandType(opcode, ReplayRawCommand.CODEC), ReplayRawCommand.EMPTY);
+        }
 
         return Result.COMMAND;
+    }
+
+    /**
+     * Submits a command whose payload is one value, in the width of its type's codec.
+     */
+    private void submitValue(int typeId, int value) {
+        ReplayValueCommand.Codec codec = ReplayCommandCodecs.requireValueCodec(typeId);
+
+        this.issuer.submit(this.issuer.getCommandType(typeId, codec), codec.create(value));
     }
 
     /**

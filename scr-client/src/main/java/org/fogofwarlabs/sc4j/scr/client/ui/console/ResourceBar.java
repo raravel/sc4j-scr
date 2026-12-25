@@ -13,14 +13,14 @@ import java.util.List;
 /**
  * Builds resource counters from right to left: available race supplies, gas, then minerals.
  * <p>
- * Mineral and gas counts are signed 32-bit values that start at {@code 0} when the bar is created and approach their current targets on each counting
- * tick ({@link #calculateShownValue}). Supply shows the low WORD of the used and available half-supply counters rounded up to whole units
- * ({@link #calculateShownSupply}), skips a race whose available WORD is {@code 0}, and changes its color code when the shown used supply exceeds the
- * shown available supply.
+ * Mineral and gas counts are signed 32-bit values that start at {@code 0} when the bar is created and approach their current targets on each
+ * interface tick ({@link #calculateShownValue}). Supply shows the low WORD of the used and available half-supply counters rounded up to whole
+ * units ({@link #calculateShownSupply}), skips a race whose available WORD is {@code 0}, and changes its colour code when the shown used supply
+ * exceeds the shown available supply.
  */
 public final class ResourceBar {
     /**
-     * The period of the counting timer in milliseconds.
+     * The period of the interface timer that advances the counts, in milliseconds.
      */
     public static final int TICK_INTERVAL = 20;
 
@@ -46,7 +46,7 @@ public final class ResourceBar {
      */
     private static final int FIRST_COUNTER_CONTROL = 1;
     /**
-     * The text between the used and the available supply: the default color code, then the slash.
+     * The text between the used and the available supply: the default colour code, then the slash.
      */
     private static final @NotNull String SUPPLY_SEPARATOR = "\u0001/";
 
@@ -63,7 +63,7 @@ public final class ResourceBar {
          *
          * @param control the {@code statres} control id
          * @param icon    the {@code icons} frame
-         * @param text    the text with color codes
+         * @param text    the text with colour codes
          */
         Counter(int control, int icon, @NotNull String text) {
             this.control = control;
@@ -74,7 +74,7 @@ public final class ResourceBar {
         /**
          * @return the {@code statres} control id
          */
-        public int getControlIdentifier() {
+        public int getControlId() {
             return this.control;
         }
 
@@ -86,7 +86,7 @@ public final class ResourceBar {
         }
 
         /**
-         * @return the text with color codes
+         * @return the text with colour codes
          */
         public @NotNull String getText() {
             return this.text;
@@ -95,7 +95,7 @@ public final class ResourceBar {
 
 
     /**
-     * Moves a shown resource count one counting tick toward its target.
+     * Moves a shown resource count one interface tick toward its target.
      * <p>
      * The difference wraps as a 32-bit value. A non-zero difference moves the count by the difference divided by {@code 16}, truncated toward zero,
      * plus one step in the direction of the difference.
@@ -143,8 +143,8 @@ public final class ResourceBar {
     }
 
     /**
-     * Advances the shown mineral and gas counts by one interface-timer tick, at most once per pump. Each count approaches its last target
-     * as {@link #calculateShownValue} does.
+     * Advances the shown mineral and gas counts by one interface tick. The interface timer calls it at most once per pump. Each count
+     * approaches its last target as {@link #calculateShownValue} does.
      */
     public void tick() {
         this.shownMinerals = calculateShownValue(this.shownMinerals, this.targetMinerals);

@@ -117,14 +117,14 @@ public interface GlueNavigator {
     void exit();
 
     /**
-     * Shows an open popup over the current screen as the top modal scene of the glue's scene stack, which updates and draws it.
+     * Shows an open popup over the current screen as the top popup of the glue, which updates and draws it.
      *
      * @param popup the open popup
      */
     void addPopup(@NotNull GlueScreen popup);
 
     /**
-     * Closes a popup shown with {@link #addPopup}; does nothing if the scene stack closed it already.
+     * Closes a popup shown with {@link #addPopup}; does nothing if the glue closed it already.
      *
      * @param popup the popup
      */

@@ -46,7 +46,7 @@ public final class StarCraftLayout {
     public static final int UNIT_ORDER_STATE_OFFSET = 0x6A;
     public static final int UNIT_ORDER_TARGET_X_OFFSET = 0x78;
     public static final int UNIT_ORDER_TARGET_Y_OFFSET = 0x7A;
-    public static final int UNIT_ORDER_TARGET_IDENTIFIER_OFFSET = 0x80;
+    public static final int UNIT_ORDER_TARGET_ID_OFFSET = 0x80;
     public static final int UNIT_SHIELDS_OFFSET = 0x88;
     public static final int UNIT_TYPE_OFFSET = 0x8C;
     public static final int UNIT_AUTO_TARGET_OFFSET = 0xB8;

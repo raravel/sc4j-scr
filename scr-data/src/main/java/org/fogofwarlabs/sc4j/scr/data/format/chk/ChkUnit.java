@@ -62,7 +62,7 @@ public final class ChkUnit {
     private final int unitId;
 
     /**
-     * The relation type WORD, kept with the {@code UNIT} record layout although no SC4J code reads it.
+     * The relation type WORD of the record; no getter returns it.
      */
     private final int relationType;
 
@@ -74,9 +74,7 @@ public final class ChkUnit {
     private final int hitPointsPercent;
     private final int shieldPointsPercent;
     private final int energyPercent;
-
     private final long resourceAmount;
-
     private final int hangarCount;
 
     private final int stateFlags;
@@ -130,10 +128,8 @@ public final class ChkUnit {
         this.hitPointsPercent    = hitPointsPercent;
         this.shieldPointsPercent = shieldPointsPercent;
         this.energyPercent       = energyPercent;
-
-        this.resourceAmount = resourceAmount;
-
-        this.hangarCount = hangarCount;
+        this.resourceAmount      = resourceAmount;
+        this.hangarCount         = hangarCount;
 
         this.stateFlags = stateFlags;
 

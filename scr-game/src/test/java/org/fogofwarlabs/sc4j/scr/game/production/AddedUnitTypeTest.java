@@ -1,15 +1,18 @@
 package org.fogofwarlabs.sc4j.scr.game.production;
 
 import org.fogofwarlabs.sc4j.base.exception.IgnoreException;
+import org.fogofwarlabs.sc4j.engine.action.ActionRequest;
 import org.fogofwarlabs.sc4j.engine.content.type.UnitType;
 import org.fogofwarlabs.sc4j.scr.content.*;
 import org.fogofwarlabs.sc4j.scr.core.test.ExternalInput;
 import org.fogofwarlabs.sc4j.scr.core.test.RequiresInstallation;
+import org.fogofwarlabs.sc4j.scr.core.test.TestWorkUtils;
 import org.fogofwarlabs.sc4j.scr.data.format.dat.UnitsDat;
 import org.fogofwarlabs.sc4j.scr.data.format.replay.*;
 import org.fogofwarlabs.sc4j.scr.data.type.ScrUnitTypeView;
 import org.fogofwarlabs.sc4j.scr.data.type.constant.UnitTypeFlags;
 import org.fogofwarlabs.sc4j.scr.game.ai.UnitStrengthTable;
+import org.fogofwarlabs.sc4j.scr.game.order.UnitSelection;
 import org.fogofwarlabs.sc4j.scr.game.player.Player;
 import org.fogofwarlabs.sc4j.scr.game.player.PlayerTechnology;
 import org.fogofwarlabs.sc4j.scr.game.player.PlayerUnitAvailability;
@@ -36,14 +39,12 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Checks a unit type added after the native {@code units.dat} entries: a copy of the Terran Marine trained at a Command Center, read through
- * the game's tables, trained from a written and parsed replay that plays back with equal state hashes, fighting, and refused by the native-only
- * paths.
+ * Checks a Marine copy added after the native {@code units.dat} entries in the game tables, replays, fights, orders and native-only paths.
  */
 @RequiresInstallation
 final class AddedUnitTypeTest {
     /**
-     * The values the test registration changes: free, without supply and quickly trained, so the replay's player always trains it.
+     * The values the test registration changes: free, without supply and quickly trained.
      */
     private static final int ADDED_MINERAL_COST = 0;
     private static final int ADDED_SUPPLY_REQUIRED = 0;
@@ -70,23 +71,27 @@ final class AddedUnitTypeTest {
     private static final int FIGHT_OFFSET_Y = 96;
     private static final int FIGHT_DISTANCE = 32;
     private static final int FIGHT_FRAMES = 240;
-    private static final int CREATION_TAG_OWNER_SHIFT = 8;
+
     /**
-     * The computer game: added units of the computer below its town center, and the human player's waves of added units and Marines that
-     * attack-move to the computer's town center, with Stim Packs researched by both players.
+     * The army size, the unit spacing, the wave count and the frames per wave of the computer game.
      */
     private static final int ARMY_SIZE = 6;
     private static final int ARMY_SPACING = 24;
     private static final int WAVE_COUNT = 4;
     private static final int WAVE_FRAMES = 900;
 
+    /**
+     * The shift of the owner in the creation tag of a created unit.
+     */
+    private static final int CREATION_TAG_OWNER_SHIFT = 8;
+
     private static @Nullable GameData gameData;
     private static int addedId;
 
     @BeforeAll
     static void loadGameData() throws IOException {
-        GameData installedData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath());
-        ScrAddedUnitType trooper = new ScrAddedUnitType.Builder(new UnitType(ADDED_NAME), ADDED_NAME, ScrUnits.TERRAN_MARINE,
+        GameData installedData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute());
+        ScrAddedUnitType trooper = new ScrAddedUnitType.Builder(new UnitType(ScrContentIds.of(ADDED_NAME)), ADDED_NAME, ScrUnits.TERRAN_MARINE,
                                                                 installedData.getUnits())
                 .setRequirementType(ScrUnits.TERRAN_SCV)
                 .setValue(UnitsDat.MINERAL_COST, ADDED_MINERAL_COST)
@@ -135,14 +140,14 @@ final class AddedUnitTypeTest {
         ReplayRuntime runtime = RunningGameScenario.createRuntime(replay, requireGameData());
         List<Long> hashes = new ArrayList<>();
 
-        runtime.start(0, 0);
+        runtime.start(0);
 
         Game game = runtime.getGame();
 
         while (game.getCurrentFrame() < lastFrame) {
-            Assertions.assertTrue(runtime.step(0, game.getCurrentFrame() * runtime.getFrameDuration()));
+            Assertions.assertTrue(runtime.step(0));
 
-            hashes.add(game.computeStateHash());
+            hashes.add(game.getEngineGame().computeStateHash());
         }
 
         runtimes.add(runtime);
@@ -243,6 +248,7 @@ final class AddedUnitTypeTest {
                                                ReplayCommandCodecs.encode(ReplaySelectionCommand.createCodec(selectType), select)));
                 commands.add(new ReplayCommand(TRAIN_FRAME, firstSelection.getPlayerId(), ReplayCommandIds.TRAIN,
                                                ReplayCommandCodecs.encodeValue(ReplayCommandIds.TRAIN, addedId)));
+
                 injected = true;
             }
 
@@ -308,10 +314,10 @@ final class AddedUnitTypeTest {
             });
 
             for (int frame = 0; frame < WAVE_FRAMES; frame++) {
-                Assertions.assertTrue(runtime.step(0, game.getCurrentFrame() * runtime.getFrameDuration()));
+                Assertions.assertTrue(runtime.step(0));
                 Assertions.assertNull(runtime.getFailure());
 
-                hashes.add(game.computeStateHash());
+                hashes.add(game.getEngineGame().computeStateHash());
             }
         }
 
@@ -420,7 +426,7 @@ final class AddedUnitTypeTest {
         int addedHitPoints = added.getHitPoints();
 
         for (int frame = 0; frame < FIGHT_FRAMES && !enemy.isDestroyed() && !added.isDestroyed(); frame++) {
-            Assertions.assertTrue(runtime.step(0, game.getCurrentFrame() * runtime.getFrameDuration()));
+            Assertions.assertTrue(runtime.step(0));
         }
 
         UnitAccounting accounting = game.getPlayerTable().requireUnitAccounting();
@@ -432,12 +438,65 @@ final class AddedUnitTypeTest {
     }
 
     @Test
+    void added_unit_has_its_content_type_and_engine_owner_in_the_unit_lifecycle() throws IOException {
+        GameData installedData = requireGameData();
+        ReplayRuntime runtime = RunningGameScenario.start(installedData);
+        Game game = runtime.getGame();
+        Sprite base = findBaseSprite(game);
+        UnitType addedType = installedData.getAddedUnitTypes().get(addedId).getType();
+
+        RunningGameScenario.runInCommandDispatch(runtime, () -> {
+            Unit added = createUnit(game, addedId, base.getX(), base.getY() + FIGHT_OFFSET_Y, RunningGameScenario.HUMAN);
+
+            Assertions.assertTrue(added.isInGame());
+            Assertions.assertSame(addedType, added.getType());
+            Assertions.assertSame(game.getEngineGame().getPlayer(RunningGameScenario.HUMAN), added.getOwner());
+
+            added.setUnitId(ScrUnitIds.TERRAN_MARINE);
+
+            Assertions.assertSame(ScrUnits.TERRAN_MARINE, added.getType());
+
+            added.setUnitId(addedId);
+
+            Assertions.assertSame(addedType, added.getType());
+        });
+    }
+
+    @Test
+    void added_unit_in_a_selection_takes_the_attack_move_order_of_its_base_type() throws IOException {
+        ReplayRuntime runtime = RunningGameScenario.start(requireGameData());
+        Game game = runtime.getGame();
+        Sprite base = findBaseSprite(game);
+        UnitSelection selection = game.requireSelection();
+        ActionRequest request = ActionRequest.of(game.getEngineGame().getPlayer(RunningGameScenario.HUMAN));
+        int attackMove = game.requireGameData().getUnitTypes().getAttackMoveOrder(ScrUnitIds.TERRAN_MARINE);
+
+        RunningGameScenario.runInCommandDispatch(runtime, () -> {
+            Unit added = createUnit(game, addedId, base.getX(), base.getY() + FIGHT_OFFSET_Y, RunningGameScenario.HUMAN);
+
+            selection.select(game, RunningGameScenario.HUMAN, new Unit[]{added});
+
+            Assertions.assertSame(added, selection.getSelectedUnit(RunningGameScenario.HUMAN, 0));
+            Assertions.assertTrue(game.getUnitCommands().order(request,
+                                                               ScrOrderIds.ATTACK_DEFAULT,
+                                                               base.getX(), base.getY(),
+                                                               null,
+                                                               ScrUnitIds.NONE,
+                                                               false,
+                                                               RunningGameScenario.INSTRUCTION_LIMIT));
+            Assertions.assertEquals(attackMove, added.getPrimaryOrder());
+            Assertions.assertNull(added.getOrderTargetUnit());
+            Assertions.assertEquals(Unit.USER_ACTION_COMMANDED, added.getUserActionFlags() & Unit.USER_ACTION_COMMANDED);
+        });
+    }
+
+    @Test
     void native_only_paths_refuse_or_ignore_the_added_type() throws IOException {
         GameData installedData = requireGameData();
         ReplayRuntime runtime = RunningGameScenario.start(installedData);
         Game game = runtime.getGame();
         GameData data = game.requireGameData();
-        PlayerUnitAvailability availability = new PlayerUnitAvailability(game.getEngineGame().getContent().getProgress());
+        PlayerUnitAvailability availability = new PlayerUnitAvailability(game.getEngineGame().getContent().getPlayerTable(UnitType.KIND));
         Sprite base = findBaseSprite(game);
 
         Assertions.assertNull(ScrNativeIds.unitOf(addedId));
@@ -450,15 +509,15 @@ final class AddedUnitTypeTest {
 
         Assertions.assertTrue(installedData.getAddedUnitTypes().isFrozen());
         Assertions.assertThrows(IllegalStateException.class,
-                                () -> installedData.getAddedUnitTypes().add(new ScrAddedUnitType.Builder(new UnitType("Late"), "Late",
-                                                                                                         ScrUnits.TERRAN_MARINE,
+                                () -> installedData.getAddedUnitTypes().add(new ScrAddedUnitType.Builder(new UnitType(ScrContentIds.of("Late")),
+                                                                                                         "Late", ScrUnits.TERRAN_MARINE,
                                                                                                          installedData.getUnits()).build()));
         Assertions.assertThrows(IllegalArgumentException.class,
-                                () -> new ScrAddedUnitType.Builder(new UnitType("Barracks copy"), "Barracks copy", ScrUnits.TERRAN_BARRACKS,
-                                                                   installedData.getUnits()));
+                                () -> new ScrAddedUnitType.Builder(new UnitType(ScrContentIds.of("Barracks copy")), "Barracks copy",
+                                                                   ScrUnits.TERRAN_BARRACKS, installedData.getUnits()));
         Assertions.assertThrows(IllegalArgumentException.class,
-                                () -> new ScrAddedUnitType.Builder(new UnitType("Goliath copy"), "Goliath copy", ScrUnits.TERRAN_GOLIATH,
-                                                                   installedData.getUnits()));
+                                () -> new ScrAddedUnitType.Builder(new UnitType(ScrContentIds.of("Goliath copy")), "Goliath copy",
+                                                                   ScrUnits.TERRAN_GOLIATH, installedData.getUnits()));
 
         RunningGameScenario.runInCommandDispatch(runtime, () -> {
             Unit added = createUnit(game, addedId, base.getX(), base.getY() + FIGHT_OFFSET_Y, RunningGameScenario.HUMAN);

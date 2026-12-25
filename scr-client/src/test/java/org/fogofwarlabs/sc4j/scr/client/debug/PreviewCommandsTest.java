@@ -14,7 +14,8 @@ final class PreviewCommandsTest {
     private static final @NotNull String LIVE_GAME_REFUSAL = "Not available in a live game; it works in the replay viewer.";
 
     /**
-     * {@code /preview} replaces I, Backspace, [ ], M, J, K, Enter and T.
+     * {@code /preview} chooses, plays and steps the animation of the selected placement, steps and mirrors its GRP frame and is refused without
+     * a selected placement or in a live game.
      */
     @Test
     void preview_command_inspects_placement_image() {

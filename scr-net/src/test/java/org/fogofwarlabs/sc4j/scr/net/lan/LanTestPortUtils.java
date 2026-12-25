@@ -9,9 +9,8 @@ import java.net.InetAddress;
 import java.net.SocketException;
 
 /**
- * Opens the UDP game ports of the LAN tests that run several clients on this computer on free ports the system assigns, so tests of several
- * builds that run at once never need the same port. A port another process takes between the search and the bind is replaced by another free
- * port.
+ * Opens the UDP game ports of the LAN tests that run several clients on this computer on free ports the system assigns.
+ * A port another process takes between the search and the bind is replaced by another free port.
  */
 final class LanTestPortUtils {
     /**

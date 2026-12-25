@@ -1,20 +1,21 @@
 package org.fogofwarlabs.sc4j.scr.client.glue;
 
-import org.fogofwarlabs.sc4j.engine.resource.dialog.DialogControl;
+import org.fogofwarlabs.sc4j.engine.client.ui.definition.ControlDefinition;
 import org.fogofwarlabs.sc4j.scr.client.ui.dialog.ScrControl;
 import org.jetbrains.annotations.NotNull;
 
 import java.util.List;
 
 /**
- * Holds the runtime state of one glue {@code FLCBTN}: its videos of both definition modes and its hover level, which its hover timer
- * moves toward full while the pointer is on the button. The screen attaches it at open and its procedure painter draws it.
+ * Holds the runtime state of one glue {@code FLCBTN}: its videos of both definition modes and its hover level, which moves toward full
+ * while the pointer is on the button.
  */
 final class GlueFlicButton extends ScrControl {
     private static final int HIGHLIGHT_STEP = 15;
     private static final int HIGHLIGHT_MAXIMUM = 100;
 
     private final @NotNull List<GlueVideo> videos;
+
     private int level;
 
     /**
@@ -23,11 +24,12 @@ final class GlueFlicButton extends ScrControl {
      * @param definition the {@code FLCBTN} definition
      * @param videos     the videos of its {@code FLC} children with content, in child order
      */
-    GlueFlicButton(@NotNull DialogControl definition, @NotNull List<GlueVideo> videos) {
+    GlueFlicButton(@NotNull ControlDefinition definition, @NotNull List<GlueVideo> videos) {
         super(definition);
 
         this.videos = videos;
-        this.level  = 0;
+
+        this.level = 0;
     }
 
     /**
@@ -45,8 +47,8 @@ final class GlueFlicButton extends ScrControl {
     }
 
     /**
-     * Advances the hover timer: the hover level moves {@code 15} toward {@code 100} while the button is hovered, else toward
-     * {@code 0}, and the fading videos follow.
+     * Advances the hover timer: the hover level moves {@code 0.15} toward {@code 1} while the button is hovered, otherwise toward {@code 0}, and
+     * the fading videos follow.
      */
     void tick() {
         boolean hovered = this.isHovered();

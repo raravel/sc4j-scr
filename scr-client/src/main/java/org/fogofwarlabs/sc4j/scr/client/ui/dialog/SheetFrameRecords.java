@@ -1,6 +1,6 @@
 package org.fogofwarlabs.sc4j.scr.client.ui.dialog;
 
-import org.fogofwarlabs.sc4j.scr.data.format.casc.CascStorage;
+import org.fogofwarlabs.sc4j.scr.data.resource.ScrResourceProvider;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
@@ -33,20 +33,21 @@ public final class SheetFrameRecords {
     private static final int HEADER_SIZE = 6;
     private static final int RECORD_SIZE = 8;
     private static final int FIELDS = 4;
+
     private static final @NotNull String DDS_SUFFIX = ".dds.grp";
     private static final @NotNull String CLASSIC_SUFFIX = ".grp";
 
-    private final @NotNull CascStorage storage;
+    private final @NotNull ScrResourceProvider resources;
     private final @NotNull Map<String, int[]> records;
 
     /**
      * Creates a {@link SheetFrameRecords} instance.
      *
-     * @param storage the installed game storage
+     * @param resources the resource provider of the installation
      */
-    public SheetFrameRecords(@NotNull CascStorage storage) {
-        this.storage = storage;
-        this.records = new HashMap<>();
+    public SheetFrameRecords(@NotNull ScrResourceProvider resources) {
+        this.resources = resources;
+        this.records   = new HashMap<>();
     }
 
     /**
@@ -76,7 +77,7 @@ public final class SheetFrameRecords {
         String classicPath = ddsPath.substring(0, ddsPath.length() - DDS_SUFFIX.length()) + CLASSIC_SUFFIX;
 
         try {
-            byte[] data = this.storage.readFile(classicPath);
+            byte[] data = this.resources.readFile(classicPath);
             int count = Byte.toUnsignedInt(data[0]) | Byte.toUnsignedInt(data[1]) << Byte.SIZE;
             int[] all = new int[FIELDS * count];
 

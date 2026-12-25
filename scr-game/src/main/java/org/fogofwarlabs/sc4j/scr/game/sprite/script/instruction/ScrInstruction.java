@@ -3,7 +3,6 @@ package org.fogofwarlabs.sc4j.scr.game.sprite.script.instruction;
 import org.fogofwarlabs.sc4j.base.exception.Exceptions;
 import org.fogofwarlabs.sc4j.engine.animation.AnimationContext;
 import org.fogofwarlabs.sc4j.engine.animation.AnimationInstruction;
-import org.fogofwarlabs.sc4j.engine.animation.InstructionBudget;
 import org.fogofwarlabs.sc4j.scr.data.format.iscript.IscriptInstruction;
 import org.fogofwarlabs.sc4j.scr.game.unit.Unit;
 import org.jetbrains.annotations.NotNull;
@@ -26,20 +25,18 @@ public abstract class ScrInstruction extends AnimationInstruction {
      * @return the image, sprite, unit and game of the update
      */
     protected static @NotNull ScrImageTarget getTarget(@NotNull AnimationContext context) {
-        return (ScrImageTarget) context.getTarget();
+        return (ScrImageTarget) context.getAnimated();
     }
 
     /**
-     * Returns the number of instructions a part of the game that this instruction calls may run, as the interpreter passes
-     * it on: what the budget of a bounded update still allows, or no bound.
+     * Returns the number of instructions that a routine called by this instruction may run: the rest of the budget of a bounded
+     * update, or no bound.
      *
      * @param context the running animation of the image
-     * @return the remaining budget, or {@link Integer#MAX_VALUE} for an unbounded update
+     * @return the remaining budget, {@link Integer#MAX_VALUE} for an unbounded update
      */
     protected static int getRemainingInstructions(@NotNull AnimationContext context) {
-        InstructionBudget budget = context.getInstructionBudget();
-
-        return budget == null ? Integer.MAX_VALUE : budget.getRemaining();
+        return context.getInstructionBudget().getRemaining();
     }
 
 
@@ -77,12 +74,11 @@ public abstract class ScrInstruction extends AnimationInstruction {
     /**
      * Fails if a bounded update meets this instruction and does not run it ({@link ScrPreviewSupport}).
      *
-     * @param context the running animation of the image
-     * @param target  the image, sprite, unit and game of the update
+     * @param target the image, sprite, unit and game of the update
      * @throws UnsupportedOperationException if the update is bounded and does not run the instruction
      */
-    protected final void checkPreviewSupport(@NotNull AnimationContext context, @NotNull ScrImageTarget target) {
-        if (context.getInstructionBudget() != null && !this.previewSupport.isSupported(target.getUnit() != null)) {
+    protected final void checkPreviewSupport(@NotNull ScrImageTarget target) {
+        if (target.getExecution() != null && !this.previewSupport.isSupported(target.getUnit() != null)) {
             throw Exceptions.newUnsupportedOperationException("Image preview does not support {0} for image {1} at offset {2}",
                                                               this.decoded.getName(),
                                                               target.getImage().getImageTypeId(),

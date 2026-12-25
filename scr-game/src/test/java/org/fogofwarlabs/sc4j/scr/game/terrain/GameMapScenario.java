@@ -11,25 +11,24 @@ public final class GameMapScenario {
     private static final int WORD_MASK = 0xFFFF;
     private static final int TILE_VARIANTS_PER_GROUP = 16;
     private static final int MAXIMUM_TILE_GROUPS = 2048;
-    private static final int FIRST_TERRAIN_TILE_IDENTIFIER = 32;
+    private static final int FIRST_TERRAIN_TILE_ID = 32;
 
     /**
-     * Finds an installed tile with the requested height at the given miniature position using the existing raw height API. Raw height megatiles
-     * outside VF4 are omitted; no match returns {@code -1}, which the behavior test must reject.
+     * Finds an installed tile with the requested height at the given miniature position. Raw height megatiles outside VF4 are skipped.
      *
      * @param terrain   the borrowed terrain resources
      * @param positionX the horizontal pixel position
      * @param positionY the vertical pixel position
      * @param height    the required miniature height
-     * @return the first represented tile identifier, or {@code -1} if none exists
+     * @return the first represented tile ID, or {@code -1} if none exists
      */
     public static int findTileAtHeight(@NotNull TerrainTileset terrain, int positionX, int positionY, int height) {
         int limit = Math.min(terrain.getGroupCount(), MAXIMUM_TILE_GROUPS) * TILE_VARIANTS_PER_GROUP;
 
-        for (int tileIdentifier = FIRST_TERRAIN_TILE_IDENTIFIER; tileIdentifier < limit; tileIdentifier++) {
+        for (int tileId = FIRST_TERRAIN_TILE_ID; tileId < limit; tileId++) {
             try {
-                if (terrain.getTerrainHeight(tileIdentifier, positionX, positionY) == height) {
-                    return tileIdentifier;
+                if (terrain.getTerrainHeight(tileId, positionX, positionY) == height) {
+                    return tileId;
                 }
             } catch (IllegalArgumentException exception) {
                 continue;
@@ -51,19 +50,19 @@ public final class GameMapScenario {
     }
 
     /**
-     * Sets every overlay identifier after validating their extent and range; the overlays are initialized first when the map has none.
+     * Sets every overlay ID after validating their extent and range. A map without overlays has them initialized first.
      *
-     * @param map             the map receiving the identifiers
-     * @param tileIdentifiers the overlay identifiers
-     * @throws IllegalArgumentException if the requested overlay extent differs from the map or an identifier does not fit a WORD
+     * @param map     the map receiving the IDs
+     * @param tileIds the overlay IDs
+     * @throws IllegalArgumentException if the requested overlay extent differs from the map or an ID does not fit a WORD
      */
-    public static void setOverlays(@NotNull GameMap map, int @NotNull [] tileIdentifiers) {
-        if (tileIdentifiers.length != (long) map.getWidth() * map.getHeight()) {
+    public static void setOverlays(@NotNull GameMap map, int @NotNull [] tileIds) {
+        if (tileIds.length != (long) map.getWidth() * map.getHeight()) {
             throw Exceptions.newIllegalArgumentException("Fixture overlays do not match the map extent.");
         }
 
-        for (int identifier : tileIdentifiers) {
-            if (identifier < 0 || identifier > WORD_MASK) {
+        for (int id : tileIds) {
+            if (id < 0 || id > WORD_MASK) {
                 throw Exceptions.newIllegalArgumentException("Fixture overlay identifier is outside the WORD range.");
             }
         }
@@ -72,8 +71,8 @@ public final class GameMapScenario {
             map.initializeOverlayTiles();
         }
 
-        for (int tileIndex = 0; tileIndex < tileIdentifiers.length; tileIndex++) {
-            map.restoreOverlayTileIdentifier(tileIndex, tileIdentifiers[tileIndex]);
+        for (int tileIndex = 0; tileIndex < tileIds.length; tileIndex++) {
+            map.restoreOverlayTileId(tileIndex, tileIds[tileIndex]);
         }
     }
 

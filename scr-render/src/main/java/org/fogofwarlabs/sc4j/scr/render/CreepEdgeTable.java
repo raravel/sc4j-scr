@@ -29,6 +29,7 @@ final class CreepEdgeTable {
     private static final int NEIGHBOR_TOP_RIGHT = 0x20;
     private static final int NEIGHBOR_TOP = 0x40;
     private static final int NEIGHBOR_TOP_LEFT = 0x80;
+
     /**
      * The neighbor pairs that both have to hold creep to mark a corner edge.
      */
@@ -36,6 +37,7 @@ final class CreepEdgeTable {
     private static final int TOP_RIGHT_NEIGHBORS = NEIGHBOR_TOP_RIGHT | NEIGHBOR_TOP;
     private static final int BOTTOM_RIGHT_NEIGHBORS = NEIGHBOR_BOTTOM_RIGHT | NEIGHBOR_BOTTOM;
     private static final int BOTTOM_LEFT_NEIGHBORS = NEIGHBOR_BOTTOM | NEIGHBOR_BOTTOM_LEFT;
+
     /**
      * The edge mask bits: the four corners, the top and bottom sides, and both corners of a diagonal.
      */
@@ -46,6 +48,7 @@ final class CreepEdgeTable {
     private static final int EDGE_BOTTOM = 0x10;
     private static final int EDGE_BOTTOM_RIGHT = 0x20;
     private static final int EDGE_DIAGONAL = 0x40;
+
     /**
      * The edge pairs of the two diagonals, either of which adds {@link #EDGE_DIAGONAL}.
      */
@@ -126,13 +129,13 @@ final class CreepEdgeTable {
             edgeMasks[neighbors] = mask;
         }
 
-        int[] identifiers = new int[EDGE_MASKS];
-        int nextIdentifier = 0;
+        int[] ids = new int[EDGE_MASKS];
+        int nextId = 0;
 
-        for (int mask = 0; mask < identifiers.length; mask++) {
+        for (int mask = 0; mask < ids.length; mask++) {
             for (int edgeMask : edgeMasks) {
                 if (edgeMask == mask) {
-                    identifiers[mask] = nextIdentifier++;
+                    ids[mask] = nextId++;
 
                     break;
                 }
@@ -140,7 +143,7 @@ final class CreepEdgeTable {
         }
 
         for (int neighbors = 0; neighbors < NEIGHBOR_MASKS; neighbors++) {
-            FRAMES[neighbors] = identifiers[edgeMasks[neighbors]];
+            FRAMES[neighbors] = ids[edgeMasks[neighbors]];
         }
     }
 
@@ -174,6 +177,7 @@ final class CreepEdgeTable {
     static int getFrame(int neighborMask) {
         return FRAMES[neighborMask & ALL_NEIGHBORS];
     }
+
 
     private CreepEdgeTable() {
     }

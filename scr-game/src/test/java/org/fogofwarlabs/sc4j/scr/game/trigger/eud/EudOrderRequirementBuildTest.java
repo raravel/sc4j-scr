@@ -5,6 +5,7 @@ import org.fogofwarlabs.sc4j.scr.content.ScrRaceIds;
 import org.fogofwarlabs.sc4j.scr.content.ScrUnitIds;
 import org.fogofwarlabs.sc4j.scr.core.test.ExternalInput;
 import org.fogofwarlabs.sc4j.scr.core.test.RequiresInstallation;
+import org.fogofwarlabs.sc4j.scr.core.test.TestWorkUtils;
 import org.fogofwarlabs.sc4j.scr.data.format.chk.ChkFile;
 import org.fogofwarlabs.sc4j.scr.data.format.mpq.MpqArchive;
 import org.fogofwarlabs.sc4j.scr.data.format.replay.ReplayBuildCommand;
@@ -36,8 +37,7 @@ import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 
 /**
- * Checks that the build command tests a construction order with its {@code orders.dat} requirement script: an SCV may place a building as a Probe
- * does once an EUD write names the SCV in the PlaceProtossBuilding script, as the triggers of EUD maps do for walls an SCV warps in.
+ * Verifies that the build command tests a construction order with its {@code orders.dat} requirement script, which an EUD write can change.
  */
 @RequiresInstallation
 final class EudOrderRequirementBuildTest {
@@ -75,7 +75,7 @@ final class EudOrderRequirementBuildTest {
     private static @Nullable GameData gameData;
 
     /**
-     * A live melee game of the human Terran player against a Terran computer on the installed Bottleneck.
+     * A live melee game of the human Terran player against a Terran computer player on the installed Bottleneck.
      */
     private static final class TerranGame {
         private final @NotNull LiveGame live;
@@ -93,7 +93,9 @@ final class EudOrderRequirementBuildTest {
             this.runtime = ReplayRuntime.createLiveGame(this.live.getReplay(), ChkFile.parseTolerant(mapData), gameData, this.live.getLocalPlayer(),
                                                         RunningGameScenario.VIEWPORT_WIDTH, RunningGameScenario.VIEWPORT_HEIGHT,
                                                         RunningGameScenario.INSTRUCTION_LIMIT);
-            this.runtime.start(0, 0);
+
+            this.runtime.start(0);
+
             this.game   = this.runtime.getGame();
             this.player = this.live.getLocalPlayer();
 
@@ -106,7 +108,7 @@ final class EudOrderRequirementBuildTest {
 
                 this.live.exchangeTurn(current);
 
-                Assertions.assertTrue(this.runtime.step(GameSpeed.FASTEST_DURATION, current * GameSpeed.FASTEST_DURATION));
+                Assertions.assertTrue(this.runtime.step(GameSpeed.FASTEST_DURATION));
                 Assertions.assertNull(this.runtime.getFailure());
             }
         }
@@ -202,7 +204,7 @@ final class EudOrderRequirementBuildTest {
 
     @BeforeAll
     static void loadGameData() throws IOException {
-        gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath());
+        gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute());
     }
 
     @AfterAll
@@ -211,6 +213,7 @@ final class EudOrderRequirementBuildTest {
             gameData.close();
         }
     }
+
 
     @Test
     void scv_cannot_place_a_building_as_a_probe_with_the_installed_order_script() throws IOException {

@@ -7,14 +7,16 @@ import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 
 /**
- * Checks which values name a player and the slot each player id maps to after the records changed.
+ * Checks which values name a player and the slot each network player ID maps to after the records changed.
  */
 final class PlayerSlotsTest {
     private static final int RECORDS = PlayerTable.PLAYABLE_PLAYER_SLOTS + PlayerTable.OBSERVER_SLOTS;
+
     private static final int HOST_PLAYER = 0;
     private static final int JOINER_PLAYER = 1;
     private static final int ABSENT_PLAYER = 2;
     private static final int OBSERVER_PLAYER = PlayerTable.FIRST_OBSERVER_SLOT + 1;
+
     private static final int HOST_SLOT = 0;
     private static final int RELEASED_SLOT = 1;
     private static final int JOINER_SLOT = 2;
@@ -23,13 +25,14 @@ final class PlayerSlotsTest {
      */
     private static final int OBSERVER_SLOT = 9;
     private static final int FIRST_GAME_RECORD_AFTER_PLAYERS = PlayerTable.PLAYABLE_PLAYER_SLOTS;
+    /**
+     * The slot of a network player ID that no record holds.
+     */
+    private static final int NO_SLOT = -1;
+
     private static final @NotNull String HOST_NAME = "host";
     private static final @NotNull String JOINER_NAME = "joiner";
     private static final @NotNull String OBSERVER_NAME = "observer";
-    /**
-     * The slot of a player id that no record holds.
-     */
-    private static final int NO_SLOT = -1;
 
     /**
      * Creates the game records of a lobby whose only player is the host in its slot.
@@ -47,6 +50,7 @@ final class PlayerSlotsTest {
 
         return records;
     }
+
 
     @Test
     void update_should_map_a_player_who_joined_again_to_the_slot_it_holds_and_not_the_released_one() {
@@ -92,18 +96,18 @@ final class PlayerSlotsTest {
     }
 
     @Test
-    void is_player_identifier_should_accept_only_player_and_observer_ids() {
+    void is_player_id_should_accept_only_player_and_observer_ids() {
         int lastObserver = PlayerTable.FIRST_OBSERVER_SLOT + PlayerTable.OBSERVER_SLOTS - 1;
 
-        Assertions.assertTrue(PlayerSlots.isPlayerIdentifier(HOST_PLAYER));
-        Assertions.assertTrue(PlayerSlots.isPlayerIdentifier(PlayerTable.PLAYABLE_PLAYER_SLOTS - 1));
-        Assertions.assertTrue(PlayerSlots.isPlayerIdentifier(PlayerTable.FIRST_OBSERVER_SLOT));
-        Assertions.assertTrue(PlayerSlots.isPlayerIdentifier(lastObserver));
+        Assertions.assertTrue(PlayerSlots.isPlayerId(HOST_PLAYER));
+        Assertions.assertTrue(PlayerSlots.isPlayerId(PlayerTable.PLAYABLE_PLAYER_SLOTS - 1));
+        Assertions.assertTrue(PlayerSlots.isPlayerId(PlayerTable.FIRST_OBSERVER_SLOT));
+        Assertions.assertTrue(PlayerSlots.isPlayerId(lastObserver));
 
-        Assertions.assertFalse(PlayerSlots.isPlayerIdentifier(-1));
-        Assertions.assertFalse(PlayerSlots.isPlayerIdentifier(PlayerTable.PLAYABLE_PLAYER_SLOTS), "the ids 8..11 name no one");
-        Assertions.assertFalse(PlayerSlots.isPlayerIdentifier(RECORDS - 1));
-        Assertions.assertFalse(PlayerSlots.isPlayerIdentifier(lastObserver + 1));
+        Assertions.assertFalse(PlayerSlots.isPlayerId(-1));
+        Assertions.assertFalse(PlayerSlots.isPlayerId(PlayerTable.PLAYABLE_PLAYER_SLOTS), "the ids 8..11 name no one");
+        Assertions.assertFalse(PlayerSlots.isPlayerId(RECORDS - 1));
+        Assertions.assertFalse(PlayerSlots.isPlayerId(lastObserver + 1));
     }
 
     @Test

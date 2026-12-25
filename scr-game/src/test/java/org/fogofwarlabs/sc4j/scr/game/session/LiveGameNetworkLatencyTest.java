@@ -3,6 +3,7 @@ package org.fogofwarlabs.sc4j.scr.game.session;
 import org.fogofwarlabs.sc4j.scr.content.ScrRaceIds;
 import org.fogofwarlabs.sc4j.scr.core.test.ExternalInput;
 import org.fogofwarlabs.sc4j.scr.core.test.RequiresInstallation;
+import org.fogofwarlabs.sc4j.scr.core.test.TestWorkUtils;
 import org.fogofwarlabs.sc4j.scr.data.format.chk.ChkFile;
 import org.fogofwarlabs.sc4j.scr.data.format.replay.ReplayCommandIds;
 import org.fogofwarlabs.sc4j.scr.game.replay.ReplayRuntime;
@@ -43,19 +44,19 @@ final class LiveGameNetworkLatencyTest {
     void latency_command_raises_turns_in_transit_and_is_not_recorded() throws IOException {
         byte[] mapData = LiveSessionScenario.readBottleneckScenario();
 
-        try (GameData gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath())) {
+        try (GameData gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute())) {
             LiveGame game = new LiveGame(MeleeGameSetup.createUseMapSettings(mapData, PLAYER_NAME, ScrRaceIds.TERRAN, 0, MATCHED_PROFILE_SPEED),
                                          GAME_SEED);
             LiveSessionScenario.Loopback network = new LiveSessionScenario.Loopback();
 
-            game.attachNetwork(network, TURNS_IN_TRANSIT, true);
+            game.attachNetwork(network, TURNS_IN_TRANSIT);
 
             ReplayRuntime live = ReplayRuntime.createLiveGame(game.getReplay(), ChkFile.parseTolerant(mapData), gameData,
                                                               game.getLocalPlayer(),
                                                               RunningGameScenario.VIEWPORT_WIDTH, RunningGameScenario.VIEWPORT_HEIGHT,
                                                               RunningGameScenario.INSTRUCTION_LIMIT);
 
-            live.start(0, 0);
+            live.start(0);
             game.startSession(live.getGame(), live.getFrameTiming());
 
             Assertions.assertEquals(0, game.getLatency(), "every game starts at Low");
@@ -66,11 +67,11 @@ final class LiveGameNetworkLatencyTest {
 
             iteration = this.runUntilLatency(game, live, iteration, LiveGame.MAXIMUM_LATENCY);
 
-            List<int[]> notices = game.takeLatencyNotices();
+            List<LatencyNotice> notices = live.takeLatencyNotices();
 
             Assertions.assertEquals(1, notices.size());
-            Assertions.assertEquals(game.getLocalPlayer(), notices.getFirst()[0]);
-            Assertions.assertEquals(EXTRA_HIGH_LATENCY, notices.getFirst()[1]);
+            Assertions.assertEquals(game.getLocalPlayer(), notices.getFirst().getSlot());
+            Assertions.assertEquals(EXTRA_HIGH_LATENCY, notices.getFirst().getLatency());
 
             iteration = LiveSessionScenario.runIterations(game, live, iteration, 3);
 
@@ -80,11 +81,12 @@ final class LiveGameNetworkLatencyTest {
             game.getOutgoingTurn().queue(new byte[]{ReplayCommandIds.LATENCY, (byte) (SILENT_LATENCY_BIT | 1)});
             this.runUntilLatency(game, live, iteration, 1);
 
-            Assertions.assertTrue(game.takeLatencyNotices().isEmpty(), "a silent command names nobody");
+            Assertions.assertTrue(live.takeLatencyNotices().isEmpty(), "a silent command names nobody");
             Assertions.assertTrue(game.getHistory().stream().noneMatch(command -> command.getTypeId() == LATENCY_COMMAND_TYPE),
                                   "Latency is not recorded");
         }
     }
+
 
     /**
      * Runs until the session reaches the requested latency.
@@ -101,7 +103,8 @@ final class LiveGameNetworkLatencyTest {
         while (game.getLatency() != latency) {
             Assertions.assertTrue(iteration < first + MAXIMUM_WAIT_ITERATIONS, "the command arrives with its turn");
 
-            LiveSessionScenario.exchangeTurnAndStep(game, live, iteration++);
+            LiveSessionScenario.exchangeTurnAndStep(game, live);
+            iteration++;
         }
 
         return iteration;

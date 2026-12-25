@@ -1,12 +1,13 @@
 package org.fogofwarlabs.sc4j.scr.game.production;
 
-import org.fogofwarlabs.sc4j.scr.content.ScrOrderIds;
-import org.fogofwarlabs.sc4j.scr.content.ScrTechIds;
-import org.fogofwarlabs.sc4j.scr.content.ScrUnitIds;
-import org.fogofwarlabs.sc4j.scr.content.ScrUpgradeIds;
-import org.fogofwarlabs.sc4j.scr.core.LcgRandom;
+import org.fogofwarlabs.sc4j.engine.action.ActionRequest;
+import org.fogofwarlabs.sc4j.engine.action.ActionVerdict;
+import org.fogofwarlabs.sc4j.engine.action.PlayerActions;
+import org.fogofwarlabs.sc4j.scr.content.*;
 import org.fogofwarlabs.sc4j.scr.core.test.ExternalInput;
 import org.fogofwarlabs.sc4j.scr.core.test.RequiresInstallation;
+import org.fogofwarlabs.sc4j.scr.core.test.TestWorkUtils;
+import org.fogofwarlabs.sc4j.scr.data.format.replay.ReplayCommandIds;
 import org.fogofwarlabs.sc4j.scr.data.format.replay.SelectionRequest;
 import org.fogofwarlabs.sc4j.scr.game.frame.GameFrame;
 import org.fogofwarlabs.sc4j.scr.game.frame.GameFrameScenario;
@@ -15,6 +16,7 @@ import org.fogofwarlabs.sc4j.scr.game.order.UnitSelection;
 import org.fogofwarlabs.sc4j.scr.game.player.Player;
 import org.fogofwarlabs.sc4j.scr.game.player.PlayerTypes;
 import org.fogofwarlabs.sc4j.scr.game.player.UnitAccounting;
+import org.fogofwarlabs.sc4j.scr.game.replay.NativeCommandScenario;
 import org.fogofwarlabs.sc4j.scr.game.sprite.Sprite;
 import org.fogofwarlabs.sc4j.scr.game.sprite.SpriteImage;
 import org.fogofwarlabs.sc4j.scr.game.sprite.SpriteScenario;
@@ -39,8 +41,7 @@ import org.junit.jupiter.api.Test;
 import java.io.IOException;
 
 /**
- * Checks the build prerequisites of producers, and the build, train and morph requests of a selected producer and their resource, queue and order
- * effects.
+ * Checks the build prerequisites of producers and the train, morph and Cancel Train requests of a selected producer with their previews.
  */
 @RequiresInstallation
 final class UnitProductionTest {
@@ -48,12 +49,13 @@ final class UnitProductionTest {
      * The tileset of the test maps.
      */
     private static final int TILESET = 0;
+
     /**
      * The command player of the test, the owner of the test units.
      */
     private static final int PLAYER = 0;
     /**
-     * The player identifier of the test player.
+     * The network player ID of the test player.
      */
     private static final int PLAYER_ID = 0;
     /**
@@ -67,24 +69,25 @@ final class UnitProductionTest {
 
     private static final int MAP_DIMENSION = 8;
     private static final int MAP_TILE_COUNT = MAP_DIMENSION * MAP_DIMENSION;
-    private static final int UNIT_CAPACITY = 2;
+    private static final int UNIT_CAPACITY = 3;
     private static final int ORDER_CAPACITY = 8;
     private static final int INSTRUCTION_LIMIT = 512;
     private static final int PRODUCER_POSITION = 128;
     private static final int MOVE_TARGET_POSITION = 160;
 
     /**
-     * The unit pool indexes of the producer and of the second Larva in the pool, and of the units created outside the pool: a prerequisite building
-     * or a current build unit, and the Overlord of the morph test.
+     * The unit pool slots of the producer and of the second Larva, of a free slot that holds a prerequisite building or a current build unit,
+     * and of the Overlord of the morph tests.
      */
     private static final int PRODUCER_POOL_INDEX = 1;
     private static final int SECOND_LARVA_POOL_INDEX = 2;
-    private static final int DETACHED_UNIT_POOL_INDEX = 2;
+    private static final int FREE_UNIT_POOL_INDEX = 2;
     private static final int OVERLORD_POOL_INDEX = 3;
 
     private static final int ZERG_RACE = 0;
     private static final int TERRAN_RACE = 1;
     private static final int PROTOSS_RACE = 2;
+
     private static final int LOCAL_PLAYER_INDEX = 8;
     private static final int HANDLE_WIDTH_BYTES = 2;
 
@@ -100,10 +103,17 @@ final class UnitProductionTest {
     private static final int EMPTY_QUEUE_TYPE = 228;
     private static final int LAST_QUEUE_INDEX = 4;
     private static final int FREE_QUEUE_SLOTS = 3;
+    /**
+     * The recorded slots of the Cancel Train checks: an empty queue slot and the last occupied one.
+     */
+    private static final int EMPTY_CANCEL_SLOT = 2;
+    private static final int LAST_OCCUPIED_CANCEL_SLOT = 254;
+
     private static final int STALE_SECONDARY_STATE = 9;
     private static final int RETAINED_SECONDARY_STATE = 7;
     private static final int TRAIN_ORDER = 38;
     private static final int ZERG_UNIT_MORPH_ORDER = 42;
+
     private static final int LARVA_TYPE = 35;
     private static final int DRONE_TYPE = 41;
     private static final int LURKER_TYPE = 103;
@@ -112,16 +122,12 @@ final class UnitProductionTest {
     private static final int MACHINE_SHOP_X = 260;
     private static final int MACHINE_SHOP_Y = 216;
     private static final int COMMAND_CENTER_POSITION = 500;
-    /**
-     * The pool index of the completed prerequisite that the accounting of the construction game counts.
-     */
-    private static final int PREREQUISITE_POOL_INDEX = 7;
 
     private static @Nullable GameData gameData;
 
     @BeforeAll
     static void loadGameData() throws IOException {
-        gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath());
+        gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute());
     }
 
     @AfterAll
@@ -131,8 +137,9 @@ final class UnitProductionTest {
         }
     }
 
+
     private static @NotNull Game createState(int workerType) {
-        Game game = Game.create(gameData, new GameMap(MAP_DIMENSION, MAP_DIMENSION, TILESET, new int[MAP_TILE_COUNT]), new LcgRandom(0));
+        Game game = Game.create(gameData, new GameMap(MAP_DIMENSION, MAP_DIMENSION, TILESET, new int[MAP_TILE_COUNT]), 0);
 
         game.getUnitSystem().initializeUnitPool(UNIT_CAPACITY);
 
@@ -148,7 +155,7 @@ final class UnitProductionTest {
         producer.setOwnerIndex(PLAYER);
         producer.setStatus(UnitStatusFlags.COMPLETED | UnitStatusFlags.GROUNDED_BUILDING);
         producer.setPrimaryOrder(ScrOrderIds.NOTHING);
-        producer.setSprite(SpriteScenario.createSprite(0, PRODUCER_POSITION, PRODUCER_POSITION, 0));
+        producer.setSprite(SpriteScenario.createUnitSprite(game, 0, PRODUCER_POSITION, PRODUCER_POSITION, 0));
         producer.setFirstBuildQueueType(ScrUnitIds.NONE);
         producer.setSecondBuildQueueType(ScrUnitIds.NONE);
         producer.setThirdBuildQueueType(ScrUnitIds.NONE);
@@ -178,7 +185,29 @@ final class UnitProductionTest {
 
         selection.execute(game, new SelectionRequest(SelectionRequest.Operation.REPLACE, HANDLE_WIDTH_BYTES, new long[]{handle}), PLAYER);
 
+        for (int poolIndex = pool.getFirstFreeIndex(); poolIndex != 0; poolIndex = pool.getFirstFreeIndex()) {
+            pool.commitInitializedUnit(pool.getUnit(poolIndex));
+        }
+
         return game;
+    }
+
+    /**
+     * Creates the frame of a game, prepared with the instruction limit of the tests, and sets it on the game.
+     *
+     * @param game the game
+     * @return the created frame
+     * @throws IOException if the tileset cannot be read
+     */
+    private static @NotNull GameFrame createFrame(@NotNull Game game) throws IOException {
+        Assertions.assertNotNull(gameData);
+
+        GameFrame frame = GameFrameScenario.createFrame(game, gameData);
+
+        frame.prepare(0, frame.getViewport(), INSTRUCTION_LIMIT);
+        game.setFrame(frame);
+
+        return frame;
     }
 
     private static @NotNull Unit createProducer(int unitType, int status) {
@@ -203,10 +232,9 @@ final class UnitProductionTest {
         Assertions.assertNotNull(gameData);
 
         Game game = createState(ScrUnitIds.ZERG_DRONE);
-        GameFrame frame = GameFrameScenario.createFrame(gameData);
+        GameFrame frame = createFrame(game);
 
         frame.getVisibility().setCheatFlags(cheatFlags);
-        game.setFrame(frame);
         game.initializeOrderPool(ORDER_CAPACITY);
         game.getPlayerTable().setPlayerTechnology(PlayerProgressTestUtils.createPlayerTechnology(true));
         game.getPlayerTable().setPlayerUpgrades(PlayerProgressTestUtils.createPlayerUpgrades(true));
@@ -226,7 +254,7 @@ final class UnitProductionTest {
         image.setAnimationType(IscriptExecutor.ANIMATION_BUILT);
         sprite.setMainImage(image);
 
-        Unit overlord = UnitTestUtils.createUnit(OVERLORD_POOL_INDEX);
+        Unit overlord = pool.getUnit(OVERLORD_POOL_INDEX);
 
         overlord.setUnitId(ScrUnitIds.ZERG_OVERLORD);
         overlord.setOwnerIndex(PLAYER);
@@ -279,7 +307,7 @@ final class UnitProductionTest {
             Assertions.assertFalse(game.getUnitProduction().canBuild(probe, unitType));
         }
 
-        Unit prerequisite = UnitTestUtils.createUnit(DETACHED_UNIT_POOL_INDEX);
+        Unit prerequisite = pool.getUnit(FREE_UNIT_POOL_INDEX);
 
         prerequisite.setOwnerIndex(PLAYER);
         prerequisite.setUnitId(ScrUnitIds.PROTOSS_STARGATE);
@@ -313,7 +341,6 @@ final class UnitProductionTest {
         Player player = game.getPlayerTable().getPlayer(PLAYER);
 
         Assertions.assertNotNull(player);
-
         Assertions.assertEquals(INITIAL_MINERALS, player.getMinerals());
         Assertions.assertEquals(EMPTY_QUEUE_TYPE, probe.getFirstBuildQueueType());
         Assertions.assertEquals(0, game.getRandom().getTotalRandomCounts());
@@ -328,19 +355,23 @@ final class UnitProductionTest {
             Assertions.assertNotNull(pool);
 
             Unit producer = pool.getUnit(PRODUCER_POOL_INDEX);
+            PlayerActions actions = game.getEngineGame().getPlayerActions();
+            ActionRequest train = NativeCommandScenario.createRequest(game, PLAYER, ReplayCommandIds.TRAIN);
 
             producer.setBuildQueueIndex(LAST_QUEUE_INDEX);
             producer.setSecondaryOrderState(STALE_SECONDARY_STATE);
-            producer.setCurrentBuildUnit(UnitTestUtils.createUnit(DETACHED_UNIT_POOL_INDEX));
+            producer.setCurrentBuildUnit(pool.getUnit(FREE_UNIT_POOL_INDEX));
 
-            Assertions.assertTrue(game.getUnitProduction().train(PLAYER, workerType));
+            Assertions.assertSame(ActionVerdict.ALLOWED, actions.checkTraining(train, producer, ScrUnits.get(workerType)));
+            Assertions.assertEquals(EMPTY_QUEUE_TYPE, producer.getFifthBuildQueueType());
+            Assertions.assertEquals(STALE_SECONDARY_STATE, producer.getSecondaryOrderState());
+            Assertions.assertTrue(game.getUnitProduction().train(train, workerType));
 
             Assertions.assertEquals(workerType, producer.getFifthBuildQueueType());
 
             Player player = game.getPlayerTable().getPlayer(PLAYER);
 
             Assertions.assertNotNull(player);
-
             Assertions.assertEquals(MINERALS_AFTER_TRAINING, player.getMinerals());
             Assertions.assertEquals(TRAIN_ORDER, producer.getSecondaryOrder());
             Assertions.assertEquals(0, producer.getSecondaryOrderState());
@@ -348,21 +379,27 @@ final class UnitProductionTest {
 
             producer.setSecondaryOrderState(RETAINED_SECONDARY_STATE);
 
-            Unit target = UnitTestUtils.createUnit(DETACHED_UNIT_POOL_INDEX);
+            Unit target = pool.getUnit(FREE_UNIT_POOL_INDEX);
 
             producer.setCurrentBuildUnit(target);
 
-            Assertions.assertTrue(game.getUnitProduction().train(PLAYER, workerType));
+            Assertions.assertTrue(game.getUnitProduction().train(train, workerType));
 
             Assertions.assertEquals(workerType, producer.getFirstBuildQueueType());
             Assertions.assertEquals(RETAINED_SECONDARY_STATE, producer.getSecondaryOrderState());
             Assertions.assertSame(target, producer.getCurrentBuildUnit());
 
             for (int remaining = 0; remaining < FREE_QUEUE_SLOTS; remaining++) {
-                Assertions.assertTrue(game.getUnitProduction().train(PLAYER, workerType));
+                Assertions.assertTrue(game.getUnitProduction().train(train, workerType));
             }
 
-            Assertions.assertFalse(game.getUnitProduction().train(PLAYER, workerType));
+            ActionVerdict fullPreview = actions.checkTraining(train, producer, ScrUnits.get(workerType));
+            ActionVerdict fullExecution = actions.train(train, producer, ScrUnits.get(workerType));
+
+            Assertions.assertFalse(fullPreview.isAllowed());
+            Assertions.assertSame(fullPreview.getReason(), fullExecution.getReason());
+            Assertions.assertSame(fullPreview.getRequirement(), fullExecution.getRequirement());
+            Assertions.assertFalse(game.getUnitProduction().train(train, workerType));
 
             Assertions.assertEquals(MINERALS_WITH_FULL_QUEUE, player.getMinerals());
             Assertions.assertEquals(0, game.getRandom().getTotalRandomCounts());
@@ -370,9 +407,10 @@ final class UnitProductionTest {
     }
 
     @Test
-    void morph_should_morph_larvae_in_selection_order_until_resources_run_out() {
+    void morph_should_morph_larvae_in_selection_order_until_resources_run_out() throws IOException {
         Game game = createState(ScrUnitIds.ZERG_DRONE);
 
+        createFrame(game);
         game.initializeOrderPool(ORDER_CAPACITY);
 
         UnitPool pool = game.getUnitSystem().getUnitPool();
@@ -386,7 +424,7 @@ final class UnitProductionTest {
         second.setOwnerIndex(PLAYER);
         second.setStatus(UnitStatusFlags.COMPLETED);
         second.setPrimaryOrder(ScrOrderIds.LARVA);
-        second.setSprite(SpriteScenario.createSprite(0, PRODUCER_POSITION, PRODUCER_POSITION, 0));
+        second.setSprite(SpriteScenario.createUnitSprite(game, 0, PRODUCER_POSITION, PRODUCER_POSITION, 0));
         second.setFirstBuildQueueType(ScrUnitIds.NONE);
         second.setSecondBuildQueueType(ScrUnitIds.NONE);
         second.setThirdBuildQueueType(ScrUnitIds.NONE);
@@ -405,7 +443,7 @@ final class UnitProductionTest {
             mainImageSprite.setMainImage(image);
         }
 
-        Unit overlord = UnitTestUtils.createUnit(OVERLORD_POOL_INDEX);
+        Unit overlord = pool.getUnit(OVERLORD_POOL_INDEX);
 
         overlord.setUnitId(ScrUnitIds.ZERG_OVERLORD);
         overlord.setOwnerIndex(PLAYER);
@@ -434,10 +472,16 @@ final class UnitProductionTest {
 
         Assertions.assertNotNull(player);
 
+        PlayerActions actions = game.getEngineGame().getPlayerActions();
+        ActionRequest morph = NativeCommandScenario.createRequest(game, PLAYER, ReplayCommandIds.UNIT_MORPH);
+
         player.setMinerals(WORKER_MINERAL_COST);
         game.getOrders().queueFront(second, ScrOrderIds.MOVE, null, MOVE_TARGET_POSITION, MOVE_TARGET_POSITION, ScrUnitIds.NONE);
 
-        Assertions.assertTrue(game.getUnitProduction().morph(PLAYER, ScrUnitIds.ZERG_DRONE, INSTRUCTION_LIMIT));
+        Assertions.assertSame(ActionVerdict.ALLOWED, actions.checkTraining(morph, second, ScrUnits.ZERG_DRONE));
+        Assertions.assertEquals(EMPTY_QUEUE_TYPE, second.getFirstBuildQueueType());
+        Assertions.assertEquals(WORKER_MINERAL_COST, player.getMinerals());
+        Assertions.assertTrue(game.getUnitProduction().morph(morph, ScrUnitIds.ZERG_DRONE));
         Assertions.assertEquals(ZERG_UNIT_MORPH_ORDER, second.getPrimaryOrder());
         Assertions.assertEquals(DRONE_TYPE, second.getFirstBuildQueueType());
         Assertions.assertEquals(LARVA_TYPE, second.getUnitId());
@@ -446,17 +490,21 @@ final class UnitProductionTest {
         OrderPool ordersAfterMorph = game.getOrderPool();
 
         Assertions.assertNotNull(ordersAfterMorph);
-
         Assertions.assertEquals(0, ordersAfterMorph.getAllocatedCount());
         Assertions.assertEquals(EMPTY_QUEUE_TYPE, first.getFirstBuildQueueType());
 
         Assertions.assertEquals(0, player.getMinerals());
 
-        Assertions.assertFalse(game.getUnitProduction().morph(PLAYER, ScrUnitIds.ZERG_DRONE, INSTRUCTION_LIMIT));
+        ActionVerdict poorPreview = actions.checkTraining(morph, first, ScrUnits.ZERG_DRONE);
+
+        Assertions.assertSame(ActionVerdict.BUSY, actions.checkTraining(morph, second, ScrUnits.ZERG_DRONE));
+        Assertions.assertSame(ActionVerdict.Reason.MISSING_RESOURCE, poorPreview.getReason());
+        Assertions.assertSame(ScrResources.MINERALS, poorPreview.getResourceKind());
+        Assertions.assertFalse(game.getUnitProduction().morph(morph, ScrUnitIds.ZERG_DRONE));
 
         player.setMinerals(WORKER_MINERAL_COST);
 
-        Assertions.assertTrue(game.getUnitProduction().morph(PLAYER, ScrUnitIds.ZERG_DRONE, INSTRUCTION_LIMIT));
+        Assertions.assertTrue(game.getUnitProduction().morph(morph, ScrUnitIds.ZERG_DRONE));
 
         Assertions.assertEquals(ZERG_UNIT_MORPH_ORDER, first.getPrimaryOrder());
         Assertions.assertEquals(DRONE_TYPE, first.getFirstBuildQueueType());
@@ -468,22 +516,23 @@ final class UnitProductionTest {
     @Test
     void morph_should_accept_lurker_aspect_without_research_only_under_medieval_man() throws IOException {
         Game refused = createHydraliskState(0);
-        UnitPool refusedPool = refused.getUnitSystem().getUnitPool();
+        Unit refusedHydralisk = refused.getUnitSystem().requireUnitPool().getUnit(PRODUCER_POOL_INDEX);
+        ActionRequest refusedMorph = NativeCommandScenario.createRequest(refused, PLAYER, ReplayCommandIds.UNIT_MORPH);
 
-        Assertions.assertNotNull(refusedPool);
-
-        Assertions.assertFalse(refused.getUnitProduction().morph(PLAYER, ScrUnitIds.ZERG_LURKER, INSTRUCTION_LIMIT),
-                               "Lurker Aspect is not researched.");
-        Assertions.assertEquals(EMPTY_QUEUE_TYPE, refusedPool.getUnit(PRODUCER_POOL_INDEX).getFirstBuildQueueType());
+        Assertions.assertSame(ActionVerdict.Reason.MISSING_REQUIREMENT,
+                              refused.getEngineGame().getPlayerActions().checkTraining(refusedMorph, refusedHydralisk, ScrUnits.ZERG_LURKER)
+                                     .getReason());
+        Assertions.assertFalse(refused.getUnitProduction().morph(refusedMorph, ScrUnitIds.ZERG_LURKER), "Lurker Aspect is not researched.");
+        Assertions.assertEquals(EMPTY_QUEUE_TYPE, refusedHydralisk.getFirstBuildQueueType());
 
         Game accepted = createHydraliskState(GameCheats.MEDIEVAL_MAN);
-        UnitPool acceptedPool = accepted.getUnitSystem().getUnitPool();
+        Unit hydralisk = accepted.getUnitSystem().requireUnitPool().getUnit(PRODUCER_POOL_INDEX);
+        ActionRequest acceptedMorph = NativeCommandScenario.createRequest(accepted, PLAYER, ReplayCommandIds.UNIT_MORPH);
 
-        Assertions.assertNotNull(acceptedPool);
-
-        Unit hydralisk = acceptedPool.getUnit(PRODUCER_POOL_INDEX);
-
-        Assertions.assertTrue(accepted.getUnitProduction().morph(PLAYER, ScrUnitIds.ZERG_LURKER, INSTRUCTION_LIMIT));
+        Assertions.assertSame(ActionVerdict.ALLOWED,
+                              accepted.getEngineGame().getPlayerActions().checkTraining(acceptedMorph, hydralisk, ScrUnits.ZERG_LURKER));
+        Assertions.assertEquals(EMPTY_QUEUE_TYPE, hydralisk.getFirstBuildQueueType());
+        Assertions.assertTrue(accepted.getUnitProduction().morph(acceptedMorph, ScrUnitIds.ZERG_LURKER));
         Assertions.assertEquals(ZERG_UNIT_MORPH_ORDER, hydralisk.getPrimaryOrder());
         Assertions.assertEquals(LURKER_TYPE, hydralisk.getFirstBuildQueueType());
     }
@@ -502,13 +551,14 @@ final class UnitProductionTest {
             producer.setPrimaryOrderState(Unit.DIE_STATE_DESTROYED);
 
             Assertions.assertFalse(workerType == ScrUnitIds.ZERG_DRONE
-                                   ? game.getUnitProduction().morph(PLAYER, workerType, INSTRUCTION_LIMIT)
-                                   : game.getUnitProduction().train(PLAYER, workerType));
+                                   ? game.getUnitProduction().morph(NativeCommandScenario.createRequest(game, PLAYER, ReplayCommandIds.UNIT_MORPH),
+                                                                    workerType)
+                                   : game.getUnitProduction().train(NativeCommandScenario.createRequest(game, PLAYER, ReplayCommandIds.TRAIN),
+                                                                    workerType));
 
             Player player = game.getPlayerTable().getPlayer(PLAYER);
 
             Assertions.assertNotNull(player);
-
             Assertions.assertEquals(INITIAL_MINERALS, player.getMinerals());
             Assertions.assertEquals(EMPTY_QUEUE_TYPE, producer.getFirstBuildQueueType());
         }
@@ -522,6 +572,8 @@ final class UnitProductionTest {
         Assertions.assertNotNull(pool);
 
         Unit producer = pool.getUnit(PRODUCER_POOL_INDEX);
+        PlayerActions actions = game.getEngineGame().getPlayerActions();
+        ActionRequest train = NativeCommandScenario.createRequest(game, PLAYER, ReplayCommandIds.TRAIN);
 
         Player player = game.getPlayerTable().getPlayer(PLAYER);
 
@@ -529,13 +581,18 @@ final class UnitProductionTest {
 
         player.setMinerals(WORKER_MINERAL_COST - 1);
 
-        Assertions.assertFalse(game.getUnitProduction().train(PLAYER, ScrUnitIds.PROTOSS_PROBE));
+        ActionVerdict poorPreview = actions.checkTraining(train, producer, ScrUnits.PROTOSS_PROBE);
+
+        Assertions.assertSame(ActionVerdict.Reason.MISSING_RESOURCE, poorPreview.getReason());
+        Assertions.assertSame(ScrResources.MINERALS, poorPreview.getResourceKind());
+        Assertions.assertFalse(game.getUnitProduction().train(train, ScrUnitIds.PROTOSS_PROBE));
         Assertions.assertEquals(EMPTY_QUEUE_TYPE, producer.getFirstBuildQueueType());
 
         player.setMinerals(WORKER_MINERAL_COST);
         producer.setLockdownTimer(1);
 
-        Assertions.assertFalse(game.getUnitProduction().train(PLAYER, ScrUnitIds.PROTOSS_PROBE));
+        Assertions.assertSame(ActionVerdict.Reason.MISSING_REQUIREMENT, actions.checkTraining(train, producer, ScrUnits.PROTOSS_PROBE).getReason());
+        Assertions.assertFalse(game.getUnitProduction().train(train, ScrUnitIds.PROTOSS_PROBE));
 
         producer.setLockdownTimer(0);
 
@@ -547,19 +604,49 @@ final class UnitProductionTest {
 
         accounting.updateCompleted(producer, gameData.getUnitTypes(), -1, false, null);
 
-        Assertions.assertFalse(game.getUnitProduction().train(PLAYER, ScrUnitIds.PROTOSS_PROBE));
+        ActionVerdict supplyPreview = actions.checkTraining(train, producer, ScrUnits.PROTOSS_PROBE);
+
+        Assertions.assertSame(ActionVerdict.Reason.MISSING_CAPACITY, supplyPreview.getReason());
+        Assertions.assertSame(ScrCapacityKinds.SUPPLY, supplyPreview.getCapacityKind());
+        Assertions.assertFalse(game.getUnitProduction().train(train, ScrUnitIds.PROTOSS_PROBE));
 
         Assertions.assertEquals(WORKER_MINERAL_COST, player.getMinerals());
         Assertions.assertEquals(EMPTY_QUEUE_TYPE, producer.getFirstBuildQueueType());
 
         accounting.updateCompleted(producer, gameData.getUnitTypes(), 1, false, null);
 
-        Assertions.assertTrue(game.getUnitProduction().train(PLAYER, ScrUnitIds.PROTOSS_PROBE));
+        Assertions.assertSame(ActionVerdict.ALLOWED, actions.checkTraining(train, producer, ScrUnits.PROTOSS_PROBE));
+        Assertions.assertEquals(WORKER_MINERAL_COST, player.getMinerals());
+        Assertions.assertTrue(game.getUnitProduction().train(train, ScrUnitIds.PROTOSS_PROBE));
+    }
+
+    @Test
+    void cancel_should_give_the_preview_of_the_cancel_train_command_the_verdict_of_its_execution() throws IOException {
+        Game game = createState(ScrUnitIds.TERRAN_SCV);
+        Unit producer = game.getUnitSystem().requireUnitPool().getUnit(PRODUCER_POOL_INDEX);
+        Player player = game.getPlayerTable().requirePlayer(PLAYER);
+        PlayerActions actions = game.getEngineGame().getPlayerActions();
+        ActionRequest train = NativeCommandScenario.createRequest(game, PLAYER, ReplayCommandIds.TRAIN);
+        ActionRequest cancel = NativeCommandScenario.createRequest(game, PLAYER, ReplayCommandIds.CANCEL_TRAIN);
+
+        createFrame(game);
+
+        Assertions.assertTrue(game.getUnitProduction().train(train, ScrUnitIds.TERRAN_SCV));
+        Assertions.assertTrue(game.getUnitProduction().train(train, ScrUnitIds.TERRAN_SCV));
+        Assertions.assertSame(ActionVerdict.INVALID_TARGET, actions.cancel(cancel.getPreview(), producer, EMPTY_CANCEL_SLOT));
+        Assertions.assertSame(ActionVerdict.INVALID_TARGET, actions.cancel(cancel, producer, EMPTY_CANCEL_SLOT));
+        Assertions.assertSame(ActionVerdict.ALLOWED, actions.cancel(cancel.getPreview(), producer, LAST_OCCUPIED_CANCEL_SLOT));
+        Assertions.assertEquals(ScrUnitIds.TERRAN_SCV, producer.getSecondBuildQueueType());
+        Assertions.assertEquals(MINERALS_AFTER_TRAINING - WORKER_MINERAL_COST, player.getMinerals());
+        Assertions.assertSame(ActionVerdict.ALLOWED, actions.cancel(cancel, producer, LAST_OCCUPIED_CANCEL_SLOT));
+        Assertions.assertEquals(EMPTY_QUEUE_TYPE, producer.getSecondBuildQueueType());
+        Assertions.assertEquals(ScrUnitIds.TERRAN_SCV, producer.getFirstBuildQueueType());
+        Assertions.assertEquals(MINERALS_AFTER_TRAINING, player.getMinerals());
     }
 
     @Test
     void can_build_should_follow_drone_prerequisites_with_burrowed_extractor_exception() {
-        Game game = Game.create(gameData, new GameMap(MAP_DIMENSION, MAP_DIMENSION, TILESET, new int[MAP_TILE_COUNT]), new LcgRandom(0));
+        Game game = Game.create(gameData, new GameMap(MAP_DIMENSION, MAP_DIMENSION, TILESET, new int[MAP_TILE_COUNT]), 0);
         UnitAccounting accounting = PlayerProgressTestUtils.createUnitAccounting();
 
         accounting.initializeForGame(null);
@@ -591,7 +678,7 @@ final class UnitProductionTest {
 
     @Test
     void can_build_should_reject_busy_hatchery_morphs_and_tank_production_without_machine_shop() {
-        Game game = Game.create(gameData, new GameMap(MAP_DIMENSION, MAP_DIMENSION, TILESET, new int[MAP_TILE_COUNT]), new LcgRandom(0));
+        Game game = Game.create(gameData, new GameMap(MAP_DIMENSION, MAP_DIMENSION, TILESET, new int[MAP_TILE_COUNT]), 0);
         UnitAccounting accounting = PlayerProgressTestUtils.createUnitAccounting();
 
         accounting.initializeForGame(null);
@@ -671,7 +758,8 @@ final class UnitProductionTest {
         Assertions.assertFalse(game.getUnitProduction().canBuild(commandCenter, ScrUnitIds.TERRAN_COMSAT_STATION));
 
         int prerequisiteType = ScrUnitIds.TERRAN_ACADEMY;
-        Unit prerequisite = UnitTestUtils.createUnit(PREREQUISITE_POOL_INDEX);
+        UnitPool pool = game.getUnitSystem().requireUnitPool();
+        Unit prerequisite = pool.getUnit(pool.getFirstFreeIndex());
 
         prerequisite.setOwnerIndex(ProductionScenario.PLAYER);
         prerequisite.setUnitId(prerequisiteType);

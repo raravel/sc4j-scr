@@ -1,6 +1,8 @@
 package org.fogofwarlabs.sc4j.scr.game.sprite.script;
 
 import org.fogofwarlabs.sc4j.base.exception.Exceptions;
+import org.fogofwarlabs.sc4j.engine.state.snapshot.StateSnapshotReader;
+import org.fogofwarlabs.sc4j.engine.state.snapshot.StateSnapshotWriter;
 import org.fogofwarlabs.sc4j.scr.data.format.iscript.IscriptFile;
 import org.fogofwarlabs.sc4j.scr.data.format.iscript.IscriptHeader;
 import org.fogofwarlabs.sc4j.scr.game.movement.FlingyMotionUtils;
@@ -35,7 +37,7 @@ public final class IscriptMotionPrediction {
 
     private final @NotNull IscriptModeOneInterpreter interpreter;
 
-    private int scriptIdentifier;
+    private int scriptId;
     private int animation;
 
     /**
@@ -44,13 +46,14 @@ public final class IscriptMotionPrediction {
     public IscriptMotionPrediction() {
         this.interpreter = new IscriptModeOneInterpreter();
 
-        this.scriptIdentifier = 0;
-        this.animation        = 0;
+        this.scriptId  = 0;
+        this.animation = 0;
     }
 
     /**
-     * Predicts the positions of a moving unit: switches a copy of its main image script to the Walking animation, then turns the unit toward its
-     * movement waypoint and moves it frame by frame with the speed the mode-one script yields, sampling the position every {@code frameCount} frames.
+     * Predicts the positions of a moving unit: switches a copy of its main image's iscript state to the Walking animation, then turns the
+     * unit toward its movement waypoint and moves it frame by frame with the speed the mode-one script yields, sampling the
+     * position every {@code frameCount} frames.
      *
      * @param game             the game, whose random generator the script draws
      * @param unit             the moving unit
@@ -74,8 +77,8 @@ public final class IscriptMotionPrediction {
 
         IscriptModeOneInterpreter interpreter = this.interpreter;
 
-        this.scriptIdentifier = image.getScriptIdentifier();
-        this.animation        = image.getAnimationType();
+        this.scriptId  = image.getScriptId();
+        this.animation = image.getAnimationType();
         interpreter.start(image.getProgramCounter(), image.getReturnAddress(), image.getWait(), instructionLimit);
 
         IscriptFile script = game.requireGameData().getIscript();
@@ -93,14 +96,14 @@ public final class IscriptMotionPrediction {
             if (this.animation != IscriptExecutor.ANIMATION_WALKING) {
                 this.animation = IscriptExecutor.ANIMATION_WALKING;
 
-                IscriptHeader header = script.findHeader(this.scriptIdentifier);
+                IscriptHeader header = script.findHeader(this.scriptId);
 
                 if (header == null) {
                     throw Exceptions.newIllegalStateException("Native prediction could not resolve the retained script header.");
                 }
 
                 if (header.getType() >= IscriptExecutor.ANIMATION_WALKING) {
-                    interpreter.setProgramCounter(script.getAnimationOffset(this.scriptIdentifier, IscriptExecutor.ANIMATION_WALKING));
+                    interpreter.setProgramCounter(script.getAnimationOffset(this.scriptId, IscriptExecutor.ANIMATION_WALKING));
 
                     if (interpreter.getProgramCounter() != 0) {
                         interpreter.clearReturnAddress();
@@ -151,13 +154,36 @@ public final class IscriptMotionPrediction {
     }
 
     /**
+     * Writes the retained scratch state: the script ID, the animation, then the interpreter's program counter, return address and wait byte.
+     *
+     * @param writer the writer of the snapshot
+     */
+    public void writeSnapshot(@NotNull StateSnapshotWriter writer) {
+        writer.writeInt(this.scriptId);
+        writer.writeInt(this.animation);
+        this.interpreter.writeSnapshot(writer);
+    }
+
+    /**
+     * Reads the scratch state written by {@link #writeSnapshot} back, replacing the current values.
+     *
+     * @param reader the reader of the snapshot
+     * @throws IOException if the snapshot ends early
+     */
+    public void readSnapshot(@NotNull StateSnapshotReader reader) throws IOException {
+        this.scriptId  = reader.readInt();
+        this.animation = reader.readInt();
+        this.interpreter.readSnapshot(reader);
+    }
+
+    /**
      * Mixes the retained scratch state into a state hash.
      *
      * @param hash the hash so far
      * @return the updated hash
      */
     public int computeStateHash(int hash) {
-        hash = hash * HASH_MULTIPLIER + this.scriptIdentifier;
+        hash = hash * HASH_MULTIPLIER + this.scriptId;
         hash = hash * HASH_MULTIPLIER + this.interpreter.getProgramCounter();
         hash = hash * HASH_MULTIPLIER + this.interpreter.getReturnAddress();
         hash = hash * HASH_MULTIPLIER + this.animation;

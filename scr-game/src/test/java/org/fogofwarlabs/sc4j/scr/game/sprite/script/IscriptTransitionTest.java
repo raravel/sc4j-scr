@@ -4,6 +4,7 @@ import org.fogofwarlabs.sc4j.base.exception.Exceptions;
 import org.fogofwarlabs.sc4j.scr.core.LcgRandom;
 import org.fogofwarlabs.sc4j.scr.core.test.ExternalInput;
 import org.fogofwarlabs.sc4j.scr.core.test.RequiresInstallation;
+import org.fogofwarlabs.sc4j.scr.core.test.TestWorkUtils;
 import org.fogofwarlabs.sc4j.scr.data.format.iscript.IscriptInstruction;
 import org.fogofwarlabs.sc4j.scr.game.sprite.Sprite;
 import org.fogofwarlabs.sc4j.scr.game.sprite.SpriteImage;
@@ -36,6 +37,7 @@ final class IscriptTransitionTest {
      * The wait set before a request; an ignored request keeps it.
      */
     private static final int RETAINED_WAIT = 17;
+
     /**
      * The largest animation byte.
      */
@@ -44,8 +46,9 @@ final class IscriptTransitionTest {
      * The range of the animation byte, by which a request wraps.
      */
     private static final int ANIMATION_BYTE_RANGE = 256;
+
     /**
-     * A script identifier that no iscript uses.
+     * A script ID that no iscript uses.
      */
     private static final int MISSING_SCRIPT = 99999;
     /**
@@ -56,6 +59,11 @@ final class IscriptTransitionTest {
      * The instruction limit of a single instruction.
      */
     private static final int SINGLE_INSTRUCTION_LIMIT = 1;
+    /**
+     * An instruction limit that is not positive.
+     */
+    private static final int INVALID_INSTRUCTION_LIMIT = 0;
+
     /**
      * The GndAttkInit animation.
      */
@@ -88,6 +96,7 @@ final class IscriptTransitionTest {
      * The IsWorking animation.
      */
     private static final int IS_WORKING_ANIMATION = 19;
+
     /**
      * The iscript whose attack entries start with a {@code playfram} and a {@code wait}.
      */
@@ -120,6 +129,7 @@ final class IscriptTransitionTest {
      * The program counter advance over the {@code playfram} and the {@code wait} at an animation entry.
      */
     private static final int ENTRY_ADVANCE = 5;
+
     /**
      * The iscript whose Init entry is a {@code playfram} and a {@code wait 1}, and whose Death entry reaches {@code end}.
      */
@@ -144,6 +154,11 @@ final class IscriptTransitionTest {
      * The frame base before the Init restart.
      */
     private static final int FRAME_BASE = 7;
+    /**
+     * The frame index of the image after the Init restart.
+     */
+    private static final int RESTARTED_FRAME = 0;
+
     /**
      * The iscript whose Death entry is a sound instruction.
      */
@@ -188,18 +203,7 @@ final class IscriptTransitionTest {
      * The image count of the sounding sprite: its only image.
      */
     private static final int SINGLE_IMAGE_COUNT = 1;
-    /**
-     * The frame index of the image after the Init restart.
-     */
-    private static final int RESTARTED_FRAME = 0;
-    /**
-     * An instruction limit that is not positive.
-     */
-    private static final int INVALID_INSTRUCTION_LIMIT = 0;
-    /**
-     * The image flag of an image that runs every animation of its script.
-     */
-    private static final int USES_FULL_ISCRIPT_FLAG = 0x10;
+
     /**
      * The width and height of the test map in tiles.
      */
@@ -216,6 +220,7 @@ final class IscriptTransitionTest {
      * The seed of the game random generator and of the expected random generator.
      */
     private static final int RANDOM_SEED = 0;
+
     /**
      * The sprite type of the owning sprites, which the animation requests do not depend on.
      */
@@ -224,12 +229,16 @@ final class IscriptTransitionTest {
      * The image type of the requesting images, which the animation requests do not depend on.
      */
     private static final int IMAGE_TYPE = 0;
+    /**
+     * The image flag of an image that runs every animation of its script.
+     */
+    private static final int USES_FULL_ISCRIPT_FLAG = 0x10;
 
     private static @Nullable GameData gameData;
 
     @BeforeAll
     static void loadGameData() throws IOException {
-        gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath());
+        gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute());
     }
 
     @AfterAll
@@ -242,7 +251,7 @@ final class IscriptTransitionTest {
 
     @Test
     void run_image_preview_animation_should_ignore_non_init_non_death_without_full_iscript() {
-        Game game = Game.create(gameData, new GameMap(MAP_DIMENSION, MAP_DIMENSION, TILESET, new int[MAP_TILE_COUNT]), new LcgRandom(RANDOM_SEED));
+        Game game = Game.create(gameData, new GameMap(MAP_DIMENSION, MAP_DIMENSION, TILESET, new int[MAP_TILE_COUNT]), RANDOM_SEED);
         Sprite sprite = SpriteScenario.createSprite(game, SPRITE_TYPE, 0, 0, 0);
         SpriteImage image = SpriteScenario.createImage(game, IMAGE_TYPE, 0, 0);
 
@@ -264,7 +273,7 @@ final class IscriptTransitionTest {
 
     @Test
     void run_image_preview_animation_should_ignore_repeated_death_walking_and_working() {
-        Game game = Game.create(gameData, new GameMap(MAP_DIMENSION, MAP_DIMENSION, TILESET, new int[MAP_TILE_COUNT]), new LcgRandom(RANDOM_SEED));
+        Game game = Game.create(gameData, new GameMap(MAP_DIMENSION, MAP_DIMENSION, TILESET, new int[MAP_TILE_COUNT]), RANDOM_SEED);
         Sprite sprite = SpriteScenario.createSprite(game, SPRITE_TYPE, 0, 0, 0);
         SpriteImage image = SpriteScenario.createImage(game, IMAGE_TYPE, 0, 0);
 
@@ -293,7 +302,7 @@ final class IscriptTransitionTest {
 
     @Test
     void run_image_preview_animation_should_remap_attack_repeat_when_attack_category_differs() throws IOException {
-        Game game = Game.create(gameData, new GameMap(MAP_DIMENSION, MAP_DIMENSION, TILESET, new int[MAP_TILE_COUNT]), new LcgRandom(RANDOM_SEED));
+        Game game = Game.create(gameData, new GameMap(MAP_DIMENSION, MAP_DIMENSION, TILESET, new int[MAP_TILE_COUNT]), RANDOM_SEED);
         Sprite sprite = SpriteScenario.createSprite(game, SPRITE_TYPE, 0, 0, 0);
         SpriteImage image = SpriteScenario.createImage(game, IMAGE_TYPE, 0, 0);
 
@@ -345,7 +354,7 @@ final class IscriptTransitionTest {
 
     @Test
     void run_image_preview_animation_should_restart_init_and_permit_death_without_full_iscript() throws IOException {
-        Game game = Game.create(gameData, new GameMap(MAP_DIMENSION, MAP_DIMENSION, TILESET, new int[MAP_TILE_COUNT]), new LcgRandom(RANDOM_SEED));
+        Game game = Game.create(gameData, new GameMap(MAP_DIMENSION, MAP_DIMENSION, TILESET, new int[MAP_TILE_COUNT]), RANDOM_SEED);
         Sprite sprite = SpriteScenario.createSprite(game, SPRITE_TYPE, 0, 0, 0);
         SpriteImage image = SpriteScenario.createImage(game, IMAGE_TYPE, 0, 0);
 
@@ -371,7 +380,7 @@ final class IscriptTransitionTest {
 
     @Test
     void run_image_preview_animation_should_emit_death_sound_then_continue_at_next_instruction() throws IOException {
-        Game game = Game.create(gameData, new GameMap(MAP_DIMENSION, MAP_DIMENSION, TILESET, new int[MAP_TILE_COUNT]), new LcgRandom(RANDOM_SEED));
+        Game game = Game.create(gameData, new GameMap(MAP_DIMENSION, MAP_DIMENSION, TILESET, new int[MAP_TILE_COUNT]), RANDOM_SEED);
         Sprite sprite = SpriteScenario.createSprite(game, SPRITE_TYPE, 0, 0, 0);
         SpriteImage image = SpriteScenario.createImage(game, IMAGE_TYPE, 0, 0);
 
@@ -389,8 +398,9 @@ final class IscriptTransitionTest {
             case PLAY_SOUND_OPCODE -> operands[PLAY_SOUND_OPERAND];
             case PLAY_RANDOM_SOUND_OPCODE -> operands[RANDOM_SOUND_FIRST_OPERAND +
                                                       expectedRandom.next(SOUND_RANDOM_SOURCE) % operands[RANDOM_SOUND_COUNT_OPERAND]];
-            case PLAY_SOUND_BETWEEN_OPCODE -> operands[SOUND_RANGE_FIRST_OPERAND] + expectedRandom.next(SOUND_RANGE_RANDOM_SOURCE) %
-                                                                                    (operands[SOUND_RANGE_LAST_OPERAND] - operands[SOUND_RANGE_FIRST_OPERAND] + 1);
+            case PLAY_SOUND_BETWEEN_OPCODE -> operands[SOUND_RANGE_FIRST_OPERAND] +
+                                              expectedRandom.next(SOUND_RANGE_RANDOM_SOURCE) %
+                                              (operands[SOUND_RANGE_LAST_OPERAND] - operands[SOUND_RANGE_FIRST_OPERAND] + 1);
             default -> throw Exceptions.newAssertionError("The captured Death entry must remain a sound instruction.");
         };
 
@@ -401,15 +411,15 @@ final class IscriptTransitionTest {
 
         Assertions.assertTrue(exception.getMessage().contains("instruction limit"));
         Assertions.assertEquals(entryOffset + gameData.getIscript().getInstructionSize(entryOffset), image.getProgramCounter());
-        Assertions.assertEquals(SOUND_EVENT_COUNT, game.getInterfaceLink().getSoundEvents().getCount());
-        Assertions.assertEquals(expectedSound, game.getInterfaceLink().getSoundEvents().getSoundId(FIRST_EVENT));
+        Assertions.assertEquals(SOUND_EVENT_COUNT, game.getUnitSounds().getCount());
+        Assertions.assertEquals(expectedSound, game.getUnitSounds().getValues(FIRST_EVENT).getSoundId());
         Assertions.assertEquals(SINGLE_IMAGE_COUNT, sprite.getImages().size());
         Assertions.assertEquals(expectedRandom.getTotalRandomCounts(), game.getRandom().getTotalRandomCounts());
     }
 
     @Test
     void limited_invocation_resumes_at_its_first_unexecuted_instruction() throws IOException {
-        Game game = Game.create(gameData, new GameMap(MAP_DIMENSION, MAP_DIMENSION, TILESET, new int[MAP_TILE_COUNT]), new LcgRandom(RANDOM_SEED));
+        Game game = Game.create(gameData, new GameMap(MAP_DIMENSION, MAP_DIMENSION, TILESET, new int[MAP_TILE_COUNT]), RANDOM_SEED);
         Sprite sprite = SpriteScenario.createSprite(game, SPRITE_TYPE, 0, 0, 0);
         SpriteImage image = SpriteScenario.createImage(game, IMAGE_TYPE, 0, 0);
 

@@ -11,6 +11,7 @@ import java.util.List;
 public final class AiSample implements Sample {
     private final int regionCount;
     private final long clock;
+
     private final @NotNull List<AiPlayerState> players;
     private final @NotNull List<AiUnitState> units;
 
@@ -25,8 +26,9 @@ public final class AiSample implements Sample {
     public AiSample(int regionCount, long clock, @NotNull List<AiPlayerState> players, @NotNull List<AiUnitState> units) {
         this.regionCount = regionCount;
         this.clock       = clock;
-        this.players     = List.copyOf(players);
-        this.units       = List.copyOf(units);
+
+        this.players = List.copyOf(players);
+        this.units   = List.copyOf(units);
     }
 
 

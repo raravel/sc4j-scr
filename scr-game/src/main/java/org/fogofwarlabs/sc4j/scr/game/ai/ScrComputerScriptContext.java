@@ -1,7 +1,6 @@
 package org.fogofwarlabs.sc4j.scr.game.ai;
 
 import org.fogofwarlabs.sc4j.base.exception.Exceptions;
-import org.fogofwarlabs.sc4j.engine.computer.ComputerScriptContext;
 import org.fogofwarlabs.sc4j.engine.player.Player;
 import org.fogofwarlabs.sc4j.scr.game.state.Game;
 import org.jetbrains.annotations.NotNull;
@@ -10,8 +9,7 @@ import org.jetbrains.annotations.Nullable;
 /**
  * Holds the running script record of the aiscript interpreter ({@link ComputerScripts}) for the instruction it executes: the computer-player
  * phase, the record, its owner and program, the iscript budget of the update, and the opcode with the program counter of its BYTE. The
- * interpreter keeps one context and fills it when it starts a record ({@link #begin}) and before each opcode ({@link #setInstruction}), so
- * the dispatch allocates nothing.
+ * interpreter keeps one context and fills it when it starts a record ({@link #begin}) and before each opcode ({@link #setInstruction}).
  */
 final class ScrComputerScriptContext implements ComputerScriptContext {
     private final @NotNull Game game;

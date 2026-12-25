@@ -3,6 +3,7 @@ package org.fogofwarlabs.sc4j.scr.game.combat;
 import org.fogofwarlabs.sc4j.scr.content.ScrUnitIds;
 import org.fogofwarlabs.sc4j.scr.core.test.ExternalInput;
 import org.fogofwarlabs.sc4j.scr.core.test.RequiresInstallation;
+import org.fogofwarlabs.sc4j.scr.core.test.TestWorkUtils;
 import org.fogofwarlabs.sc4j.scr.data.format.terrain.TerrainTileset;
 import org.fogofwarlabs.sc4j.scr.game.replay.ReplayRuntime;
 import org.fogofwarlabs.sc4j.scr.game.sprite.Sprite;
@@ -28,18 +29,20 @@ final class ProjectileGroundHeightTest {
     private static final int CREATION_POSITION_X = 3560;
     private static final int CREATION_POSITION_Y = 2160;
     private static final int TARGET_DISTANCE_TILES = 3;
+
     private static final int LOW_GROUND_HEIGHT = 0;
     /**
-     * The native miss chance, out of {@code 256}, against a target on higher ground.
+     * The miss chance, out of {@code 256}, against a target on higher ground.
      */
     private static final int MISS_CHANCE_COVERED = 119;
-    /**
-     * The tile identifier of creep variant {@code 0}.
-     */
-    private static final int CREEP_TILE_IDENTIFIER = 0x10;
 
     /**
-     * Sets the required low and high terrain under two genuine, completed ground units.
+     * The tile ID of creep variant {@code 0}.
+     */
+    private static final int CREEP_TILE_ID = 0x10;
+
+    /**
+     * Sets low terrain under the source and high terrain without cover under the target, two completed ground units.
      *
      * @param game    the initialized world
      * @param terrain the borrowed terrain
@@ -66,10 +69,10 @@ final class ProjectileGroundHeightTest {
         Assertions.assertTrue(sourceTile >= 0 && targetTile >= 0, "Installed terrain must represent the required miniature heights.");
         Assertions.assertTrue(map.hasOverlayTiles());
 
-        map.restoreTileIdentifier(sourceIndex, sourceTile);
-        map.restoreTileIdentifier(targetIndex, targetTile);
-        map.restoreOverlayTileIdentifier(sourceIndex, 0);
-        map.restoreOverlayTileIdentifier(targetIndex, 0);
+        map.restoreTileId(sourceIndex, sourceTile);
+        map.restoreTileId(targetIndex, targetTile);
+        map.restoreOverlayTileId(sourceIndex, 0);
+        map.restoreOverlayTileId(targetIndex, 0);
         map.restoreTileFlags(targetIndex, map.getTileFlags(targetIndex) & ~MapTileFlags.PROVIDES_COVER);
 
         Assertions.assertEquals(0, game.getProjectilePhase().getDodgeChance(target));
@@ -89,7 +92,7 @@ final class ProjectileGroundHeightTest {
 
     @Test
     void get_miss_chance_should_read_sprite_height_before_unit_position_storage() throws IOException {
-        try (GameData data = GameData.loadFrom(ExternalInput.INSTALLATION.getPath())) {
+        try (GameData data = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute())) {
             ReplayRuntime runtime = RunningGameScenario.start(data);
             TerrainTileset terrain = data.getTerrainTileset(runtime.getGame().getMap().getTileset());
 
@@ -123,7 +126,7 @@ final class ProjectileGroundHeightTest {
 
     @Test
     void get_miss_chance_should_compare_ground_height_of_terrain_retained_below_creep() throws IOException {
-        try (GameData data = GameData.loadFrom(ExternalInput.INSTALLATION.getPath())) {
+        try (GameData data = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute())) {
             ReplayRuntime runtime = RunningGameScenario.start(data);
             TerrainTileset terrain = data.getTerrainTileset(runtime.getGame().getMap().getTileset());
 
@@ -151,7 +154,7 @@ final class ProjectileGroundHeightTest {
                 map.retainTerrainUnderCreep(targetIndex);
                 map.setCreepVariant(targetIndex, 0);
 
-                Assertions.assertEquals(CREEP_TILE_IDENTIFIER, map.getTileIdentifier(targetIndex));
+                Assertions.assertEquals(CREEP_TILE_ID, map.getTileId(targetIndex));
                 Assertions.assertEquals(MISS_CHANCE_COVERED, game.getProjectilePhase().getMissChance(source, target));
             });
         }
@@ -159,7 +162,7 @@ final class ProjectileGroundHeightTest {
 
     @Test
     void get_miss_chance_should_skip_ground_height_cover_comparison_when_attacker_flies() throws IOException {
-        try (GameData data = GameData.loadFrom(ExternalInput.INSTALLATION.getPath())) {
+        try (GameData data = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute())) {
             ReplayRuntime runtime = RunningGameScenario.start(data);
 
             RunningGameScenario.runInCommandDispatch(runtime, () -> {

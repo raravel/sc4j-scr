@@ -6,9 +6,12 @@ import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 
 /**
- * Checks cheat-text hashing, flag toggling, rejected variants and the C runtime generator reseed of a check.
+ * Checks cheat text hashing, flag toggling, rejected variants and the generator reseed of a cheat check.
  */
 final class CheatCodesUtilsTest {
+    /**
+     * A flag that no cheat toggles.
+     */
     private static final int UNRELATED_FLAG = 0x10000;
     /**
      * The flag of the Power Overwhelming cheat.
@@ -22,12 +25,15 @@ final class CheatCodesUtilsTest {
      * The result of a text that is no cheat.
      */
     private static final long NOT_A_CHEAT = -1L;
+
     /**
-     * The cheat table hashes of the Show Me The Money and the Noglues cheats and of the Radio Free Zerg text, which leaves the flags unchanged.
+     * The cheat table hashes of the Show Me The Money and the Noglues cheats and of the Radio Free Zerg text, which leaves the flags
+     * unchanged.
      */
     private static final long SHOW_ME_THE_MONEY_HASH = 0x6e26e2b87fe014ccL;
     private static final long NOGLUES_HASH = 0x1ad0844966459a95L;
     private static final long RADIO_FREE_ZERG_HASH = 0x8fbb39123ce4870cL;
+
     /**
      * The generator state before a check, the time of the check and the key draws a check makes.
      */
@@ -38,6 +44,7 @@ final class CheatCodesUtilsTest {
     private static long apply(@NotNull String text, int currentFlags) {
         return CheatCodesUtils.apply(text, currentFlags, new RuntimeRandom(GAME_GENERATOR_STATE), CHECK_TIME);
     }
+
 
     @Test
     void apply_should_toggle_each_known_cheat_flag() {

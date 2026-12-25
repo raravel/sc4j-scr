@@ -4,7 +4,6 @@ import org.fogofwarlabs.sc4j.scr.client.ClientReplayScenario;
 import org.fogofwarlabs.sc4j.scr.client.ClientSession;
 import org.fogofwarlabs.sc4j.scr.content.ScrOrderIds;
 import org.fogofwarlabs.sc4j.scr.content.ScrUnitIds;
-import org.fogofwarlabs.sc4j.scr.core.LcgRandom;
 import org.fogofwarlabs.sc4j.scr.core.test.RequiresInstallation;
 import org.fogofwarlabs.sc4j.scr.data.type.constant.SpriteIds;
 import org.fogofwarlabs.sc4j.scr.game.player.PlayerTable;
@@ -27,7 +26,7 @@ import java.util.Map;
 import java.util.stream.IntStream;
 
 /**
- * Checks the sprite order key, the collected tile rows and sprites, and the order in which sprites are drawn.
+ * Verifies the sprite order key, the collected tile rows and sprites, and the order in which sprites are drawn.
  * <p>
  * The key test pins the packed key layout, which is the contract: pointer picking and selection replacement compare the packed values, so the layout
  * decides which sprite is drawn later, picked or kept.
@@ -37,21 +36,25 @@ final class SpriteDrawOrderTest {
     private static final int SMALL_MAP_HEIGHT = 64;
     private static final int VIEW_HEIGHT = 480;
     private static final int TILE_SIZE = 32;
+
     private static final int GROUND_ELEVATION = 4;
     private static final int CONSTRUCTING_ELEVATION = 5;
     private static final int AIR_ELEVATION = 12;
     private static final int HIGH_ELEVATION = 20;
     private static final int WRAPPED_ELEVATION = 32;
     private static final int NEGATIVE_ELEVATION = -1;
+
     private static final int NEGATIVE_POSITION = 0x8000;
     private static final int POSITION_SHIFT = 13;
     private static final int FLAG_SHIFT = 5;
     private static final int RESERVED_SHIFT = 9;
     private static final int TURRET_FLAG = 0x10;
+
     private static final int ALL_PLAYERS_VISION = 0xFF;
     private static final int FIRST_PLAYER_VISION = 0x01;
     private static final int FOURTH_PLAYER_VISION = 0x08;
     private static final int FOURTH_PLAYER = 3;
+
     /**
      * A {@code sprites.dat} entry outside the ranges a replay always draws.
      */
@@ -76,6 +79,7 @@ final class SpriteDrawOrderTest {
      * The last {@code sprites.dat} entry of the high range a replay always draws.
      */
     private static final int LAST_HIGH_REPLAY_SPRITE = 0x1DF;
+
     private static final int SMALL_POOL_CAPACITY = 4;
     private static final int ORDER_POOL_CAPACITY = 16;
     private static final int ROW_POOL_CAPACITY = 8;
@@ -99,7 +103,7 @@ final class SpriteDrawOrderTest {
      * @return the vision of the game view
      */
     private static @NotNull LocalVision createGameVision(int mask) {
-        Game game = Game.create(null, new GameMap(1, 1, 0, new int[1]), new LcgRandom(0));
+        Game game = Game.create(null, new GameMap(1, 1, 0, new int[1]), 0);
 
         game.getLocalVision().setComparisonMask(mask);
 
@@ -113,7 +117,7 @@ final class SpriteDrawOrderTest {
      * @return the vision of the replay view
      */
     private static @NotNull LocalVision createReplayVision(boolean revealed) {
-        Game game = Game.create(null, new GameMap(1, 1, 0, new int[1]), new LcgRandom(0));
+        Game game = Game.create(null, new GameMap(1, 1, 0, new int[1]), 0);
 
         game.setReplayPlayback(true);
         game.getLocalVision().acceptDialog(FIRST_PLAYER_VISION, revealed);
@@ -295,6 +299,7 @@ final class SpriteDrawOrderTest {
     @Test
     void collect_should_start_four_rows_above_the_camera_row() {
         SpritePool pool = new SpritePool(ROW_POOL_CAPACITY);
+
         // Row 5 is five rows above the camera row.
         createLinkedSprite(pool, 5, 5 * TILE_SIZE + 16, GROUND_ELEVATION, 0);
 

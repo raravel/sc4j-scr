@@ -2,17 +2,17 @@ package org.fogofwarlabs.sc4j.scr.game.order;
 
 import org.fogofwarlabs.sc4j.scr.content.ScrOrderIds;
 import org.fogofwarlabs.sc4j.scr.content.ScrUnitIds;
-import org.fogofwarlabs.sc4j.scr.core.LcgRandom;
 import org.fogofwarlabs.sc4j.scr.core.test.ExternalInput;
 import org.fogofwarlabs.sc4j.scr.core.test.RequiresInstallation;
+import org.fogofwarlabs.sc4j.scr.core.test.TestWorkUtils;
 import org.fogofwarlabs.sc4j.scr.data.format.replay.ReplayGameVersion;
 import org.fogofwarlabs.sc4j.scr.game.order.OrderPool.Order;
 import org.fogofwarlabs.sc4j.scr.game.state.Game;
 import org.fogofwarlabs.sc4j.scr.game.state.GameData;
 import org.fogofwarlabs.sc4j.scr.game.state.GameRulesVersion;
 import org.fogofwarlabs.sc4j.scr.game.terrain.GameMap;
-import org.fogofwarlabs.sc4j.scr.game.test.UnitTestUtils;
 import org.fogofwarlabs.sc4j.scr.game.unit.Unit;
+import org.fogofwarlabs.sc4j.scr.game.unit.UnitPoolScenario;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 import org.junit.jupiter.api.AfterAll;
@@ -28,14 +28,16 @@ import java.io.IOException;
 @RequiresInstallation
 final class QueuedOrderCapacityTest {
     /**
-     * The highlighted Move orders that a test unit queues, the capacity of the highlighted queue.
+     * The number of highlighted Move orders a test unit queues, equal to the highlighted queue capacity.
      */
     private static final int QUEUED_ORDER_COUNT = 8;
     private static final int ORDER_CAPACITY = 100;
+
     /**
      * The target position of the replacing order.
      */
     private static final int TARGET_POSITION = 10;
+
     /**
      * The build number of the old replay of kind {@code 5}.
      */
@@ -46,7 +48,7 @@ final class QueuedOrderCapacityTest {
 
     @BeforeAll
     static void loadGameData() throws IOException {
-        gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath());
+        gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute());
     }
 
     @AfterAll
@@ -56,8 +58,9 @@ final class QueuedOrderCapacityTest {
         }
     }
 
+
     private static @NotNull Game createGame(@NotNull GameRulesVersion rules) {
-        Game game = Game.create(gameData, new GameMap(1, 1, 0, new int[1]), new LcgRandom(0));
+        Game game = Game.create(gameData, new GameMap(1, 1, 0, new int[1]), 0);
 
         game.initializeOrderPool(ORDER_CAPACITY);
         game.setRulesVersion(rules);
@@ -73,7 +76,7 @@ final class QueuedOrderCapacityTest {
      * @return the created {@link Unit} instance
      */
     private static @NotNull Unit createUnit(@NotNull Game game, int currentOrder) {
-        Unit unit = UnitTestUtils.createUnit(1);
+        Unit unit = UnitPoolScenario.createUnit(game, 1);
 
         unit.setPrimaryOrder(currentOrder);
 

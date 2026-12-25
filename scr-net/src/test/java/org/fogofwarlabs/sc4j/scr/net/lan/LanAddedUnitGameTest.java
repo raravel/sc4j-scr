@@ -4,6 +4,7 @@ import org.fogofwarlabs.sc4j.engine.content.type.UnitType;
 import org.fogofwarlabs.sc4j.scr.content.*;
 import org.fogofwarlabs.sc4j.scr.core.test.ExternalInput;
 import org.fogofwarlabs.sc4j.scr.core.test.RequiresInstallation;
+import org.fogofwarlabs.sc4j.scr.core.test.TestWorkUtils;
 import org.fogofwarlabs.sc4j.scr.data.format.chk.ChkFile;
 import org.fogofwarlabs.sc4j.scr.data.format.dat.UnitsDat;
 import org.fogofwarlabs.sc4j.scr.data.format.mpq.MpqArchive;
@@ -25,6 +26,8 @@ import org.fogofwarlabs.sc4j.scr.game.state.Game;
 import org.fogofwarlabs.sc4j.scr.game.state.GameData;
 import org.fogofwarlabs.sc4j.scr.game.unit.Unit;
 import org.fogofwarlabs.sc4j.scr.game.unit.UnitPool;
+import org.fogofwarlabs.sc4j.scr.net.room.RoomGameOptions;
+import org.fogofwarlabs.sc4j.scr.net.room.ScrGameRoom;
 import org.jetbrains.annotations.NotNull;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
@@ -42,14 +45,16 @@ import java.nio.file.Path;
 final class LanAddedUnitGameTest {
     private static final int PLAYERS = 2;
     private static final int HOST_CLIENT = 0;
+
     private static final int LATENCY = 2;
     private static final int TURNS_IN_TRANSIT = 3;
     private static final int FRAME_MILLISECONDS = 42;
+
     private static final int VIEWPORT_WIDTH = 640;
     private static final int VIEWPORT_HEIGHT = 480;
+
     private static final int INSTRUCTION_LIMIT = 100_000;
     private static final int ITERATION_LIMIT = 400_000;
-    private static final int STATE_GAME = 9;
 
     private static final @NotNull String MAP_NAME = "(2)Bottleneck.scm";
     private static final @NotNull String SCENARIO = "staredit\\scenario.chk";
@@ -65,13 +70,15 @@ final class LanAddedUnitGameTest {
     private static final int TITAN_MINERAL_COST = 0;
     private static final int TITAN_GAS_COST = 0;
     private static final int TITAN_BUILD_TIME = 120;
+
     /**
-     * The frame each client sends a Drone to build an Extractor, which keeps the player from being defeated once its Hatchery is a unit, the frame
-     * each client morphs its Hatchery, and the frames the game runs.
+     * The frame each client sends a Drone to build an Extractor (the building the player keeps after the morph), the frame each client morphs
+     * its Hatchery, and the frames the game runs.
      */
     private static final int EXTRACTOR_FRAME = 5;
     private static final int MORPH_FRAME = 300;
     private static final int FRAMES = 700;
+
     /**
      * The selection command of one unit: the unit count, then the handle.
      */
@@ -175,7 +182,7 @@ final class LanAddedUnitGameTest {
         byte[] mapFile = Files.readAllBytes(mapPath);
         byte[] mapData = MpqArchive.open(mapPath).readFile(SCENARIO);
         ChkFile scenario = ChkFile.parseTolerant(mapData);
-        LanGameOptions options = LanGameOptions.MELEE;
+        RoomGameOptions options = RoomGameOptions.MELEE;
         InMemoryLanScenario network = new InMemoryLanScenario(PLAYERS);
         LanLobby.Setup setup = LanLobby.Setup.create(scenario, options,
                                                      "host",
@@ -211,7 +218,7 @@ final class LanAddedUnitGameTest {
             for (LanLobby lobby : lan.lobbies) {
                 Assertions.assertNotNull(lobby);
 
-                if (lobby.getState() != STATE_GAME) {
+                if (lobby.getState() != ScrGameRoom.State.GAME) {
                     return false;
                 }
             }
@@ -219,9 +226,9 @@ final class LanAddedUnitGameTest {
             return true;
         });
 
-        try (GameData data = GameData.loadFrom(ExternalInput.INSTALLATION.getPath())) {
+        try (GameData data = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute())) {
             int titanId = data.getAddedUnitTypes().add(
-                    new ScrAddedUnitType.Builder(new UnitType(TITAN_NAME), TITAN_NAME, ScrUnits.ZERG_ULTRALISK, data.getUnits())
+                    new ScrAddedUnitType.Builder(new UnitType(ScrContentIds.of(TITAN_NAME)), TITAN_NAME, ScrUnits.ZERG_ULTRALISK, data.getUnits())
                             .setValue(UnitsDat.MINERAL_COST, TITAN_MINERAL_COST)
                             .setValue(UnitsDat.GAS_COST, TITAN_GAS_COST)
                             .setValue(UnitsDat.BUILD_TIME, TITAN_BUILD_TIME)
@@ -229,6 +236,7 @@ final class LanAddedUnitGameTest {
                             .setRequirementScript(new ScrRequirementScript.Builder().requireProducer(ScrUnits.ZERG_HATCHERY).requireNotBusy().build())
                             .build()
             );
+
             Client[] clients = new Client[PLAYERS];
 
             for (int index = 0; index < PLAYERS; index++) {
@@ -237,9 +245,9 @@ final class LanAddedUnitGameTest {
                 Assertions.assertNotNull(lobby);
 
                 MeleeGameSetup gameSetup = lobby.createGameSetup(mapData, GameSpeed.FASTEST, true);
-                LiveGame live = new LiveGame(gameSetup, lobby.getSeed(), network.sessions[index].getLocalIdentifier());
+                LiveGame live = new LiveGame(gameSetup, lobby.getSeed(), network.sessions[index].getLocalId());
 
-                live.attachNetwork(new LanTurnTransport(network.sessions[index], network::deliver), TURNS_IN_TRANSIT, false);
+                live.attachNetwork(new LanTurnTransport(network.sessions[index], network::deliver), TURNS_IN_TRANSIT);
 
                 ReplayRuntime runtime = ReplayRuntime.createLiveGame(live.getReplay(), scenario,
                                                                      data,
@@ -249,7 +257,7 @@ final class LanAddedUnitGameTest {
 
                 runtime.setSourceFile(GameSourceFile.create(mapPath, mapFile));
                 live.setSyncSource(runtime.getGame(), () -> 0);
-                runtime.start(0, network.now);
+                runtime.start(0);
 
                 Assertions.assertNull(runtime.getFailure());
 
@@ -287,7 +295,7 @@ final class LanAddedUnitGameTest {
                         continue;
                     }
 
-                    client.runtime.step(FRAME_MILLISECONDS, network.now);
+                    client.runtime.step(FRAME_MILLISECONDS);
 
                     Assertions.assertNull(client.runtime.getFailure(),
                                           () -> "frame " + client.game.getCurrentFrame() + ": " + client.runtime.getFailure());

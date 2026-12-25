@@ -46,8 +46,10 @@ public final class SaveGameRoundTripScenario {
     static final class Result {
         private final @NotNull List<String> differingParts;
         private final boolean resavedIdentically;
+
         private final int firstHashMismatchFrame;
         private final int firstContinuationMismatchFrame;
+
         private final int savedBytes;
 
         /**
@@ -57,18 +59,20 @@ public final class SaveGameRoundTripScenario {
          * @param resavedIdentically             whether repeated load and save produced identical bytes
          * @param firstHashMismatchFrame         the first hash mismatch frame
          * @param firstContinuationMismatchFrame the first continuation mismatch frame
-         * @param savedBytes                     the original serialized file length
+         * @param savedBytes                     the byte length of the saved file
          */
         private Result(@NotNull List<String> differingParts,
                        boolean resavedIdentically,
                        int firstHashMismatchFrame,
                        int firstContinuationMismatchFrame,
                        int savedBytes) {
-            this.differingParts                 = differingParts;
-            this.resavedIdentically             = resavedIdentically;
+            this.differingParts     = differingParts;
+            this.resavedIdentically = resavedIdentically;
+
             this.firstHashMismatchFrame         = firstHashMismatchFrame;
             this.firstContinuationMismatchFrame = firstContinuationMismatchFrame;
-            this.savedBytes                     = savedBytes;
+
+            this.savedBytes = savedBytes;
         }
 
         /**
@@ -79,8 +83,7 @@ public final class SaveGameRoundTripScenario {
         }
 
         /**
-         * @return the first frame whose state hashes differ between the game loaded from the saved file and the game loaded from its re-save, or
-         * {@code -1} if none differs
+         * @return the first frame whose state hashes differ between the loaded game and its re-save, or {@code -1} if none differs
          */
         int getFirstHashMismatchFrame() {
             return this.firstHashMismatchFrame;
@@ -233,7 +236,7 @@ public final class SaveGameRoundTripScenario {
                                                   RunningGameScenario.VIEWPORT_WIDTH, RunningGameScenario.VIEWPORT_HEIGHT,
                                                   RunningGameScenario.INSTRUCTION_LIMIT);
 
-        runtime.start(0, 0);
+        runtime.start(0);
 
         if (runtime.getFailure() != null) {
             throw Exceptions.newIllegalStateException(runtime.getFailure(), "The replay did not start.");
@@ -291,7 +294,7 @@ public final class SaveGameRoundTripScenario {
                                               ReplayWriter.encodeVersionBlock(GameRulesVersion.CURRENT_BUILD, 0),
                                               ReplayWriter.CURRENT_FIX_FLAGS);
 
-        loaded.markSavedGameStart();
+        loaded.markSavedGameStart(file);
 
         ReplayRuntime runtime = new ReplayRuntime(loaded,
                                                   ChkFile.parseTolerant(mapData),
@@ -299,7 +302,7 @@ public final class SaveGameRoundTripScenario {
                                                   RunningGameScenario.VIEWPORT_WIDTH, RunningGameScenario.VIEWPORT_HEIGHT,
                                                   RunningGameScenario.INSTRUCTION_LIMIT);
 
-        runtime.start(0, 0);
+        runtime.start(0);
 
         if (runtime.getFailure() != null) {
             throw Exceptions.newIllegalStateException(runtime.getFailure(), "The saved game did not start.");
@@ -331,11 +334,11 @@ public final class SaveGameRoundTripScenario {
      * @return {@code true} if a frame was advanced, {@code false} otherwise
      */
     static boolean stepFrame(@NotNull ReplayRuntime runtime) {
-        return runtime.step(0, runtime.getGame().getCurrentFrame() * runtime.getFrameDuration());
+        return runtime.step(0);
     }
 
     /**
-     * Advances the runtime and its optional live session in the original callback order.
+     * Steps a game one frame: through the live callback when one is given, or one replay runtime step otherwise.
      *
      * @param runtime the game runtime
      * @param live    the live session, or {@code null}
@@ -411,13 +414,13 @@ public final class SaveGameRoundTripScenario {
                 break;
             }
 
-            long firstHash = first.getRuntime().getGame().computeStateHash();
+            long firstHash = first.getRuntime().getGame().getEngineGame().computeStateHash();
 
-            if (continuationMismatchFrame < 0 && saved.getGame().computeStateHash() != firstHash) {
+            if (continuationMismatchFrame < 0 && saved.getGame().getEngineGame().computeStateHash() != firstHash) {
                 continuationMismatchFrame = saved.getGame().getCurrentFrame();
             }
 
-            if (second.getRuntime().getGame().computeStateHash() != firstHash) {
+            if (second.getRuntime().getGame().getEngineGame().computeStateHash() != firstHash) {
                 hashMismatchFrame = first.getRuntime().getGame().getCurrentFrame();
 
                 break;
@@ -428,10 +431,10 @@ public final class SaveGameRoundTripScenario {
     }
 
     /**
-     * Lists the saved parts in which two save files differ.
+     * Lists the saved parts in which two saved games differ.
      *
-     * @param expected the first save file
-     * @param actual   the second save file
+     * @param expected the first saved game
+     * @param actual   the second saved game
      * @return the names of the differing parts, in file order
      */
     static @NotNull List<String> findDifferingParts(byte @NotNull [] expected, byte @NotNull [] actual) {
@@ -453,7 +456,7 @@ public final class SaveGameRoundTripScenario {
      *
      * @param runtime the game runtime
      * @param live    the live session, or {@code null}
-     * @return the serialized save file bytes
+     * @return the saved game bytes
      */
     private static byte @NotNull [] write(@NotNull ReplayRuntime runtime, @Nullable LiveGame live) {
         SaveGameDescription description = createDescription(live != null && live.isNetworkGame(), "round trip");

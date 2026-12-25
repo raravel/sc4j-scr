@@ -1,6 +1,8 @@
 package org.fogofwarlabs.sc4j.scr.game.path;
 
 import org.fogofwarlabs.sc4j.base.exception.Exceptions;
+import org.fogofwarlabs.sc4j.engine.state.snapshot.StateSnapshotReader;
+import org.fogofwarlabs.sc4j.engine.state.snapshot.StateSnapshotWriter;
 import org.fogofwarlabs.sc4j.scr.data.format.terrain.TerrainTileset;
 import org.fogofwarlabs.sc4j.scr.data.type.ScrUnitTypeView;
 import org.fogofwarlabs.sc4j.scr.game.sprite.Sprite;
@@ -15,6 +17,7 @@ import org.fogofwarlabs.sc4j.scr.game.unit.finder.UnitSpatialIndex;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
+import java.io.IOException;
 import java.util.Arrays;
 
 /**
@@ -197,6 +200,36 @@ public final class LocalPathSearch {
         return RegionPathSearch.calculateDistance(firstHorizontal, secondHorizontal, firstVertical, secondVertical);
     }
 
+    /**
+     * Adds every value of an array to a diagnostic hash.
+     *
+     * @param hash   the previous hash
+     * @param values the values
+     * @return the updated hash
+     */
+    static int hashInts(int hash, int @NotNull [] values) {
+        for (int value : values) {
+            hash = HASH_MULTIPLIER * hash + value;
+        }
+
+        return hash;
+    }
+
+    /**
+     * Adds every flag of an array to a diagnostic hash.
+     *
+     * @param hash  the previous hash
+     * @param flags the flags
+     * @return the updated hash
+     */
+    private static int hashBooleans(int hash, boolean @NotNull [] flags) {
+        for (boolean flag : flags) {
+            hash = HASH_MULTIPLIER * hash + (flag ? 1 : 0);
+        }
+
+        return hash;
+    }
+
 
     private final int @NotNull [] horizontalBoundaries;
     private final int @NotNull [] bandRecords;
@@ -324,54 +357,109 @@ public final class LocalPathSearch {
     }
 
     /**
-     * Adds the represented retained local search scratch to a diagnostic hash.
+     * Writes the retained search state: the band map and every record of the visited-rectangle coverage, every node, the heap, the movement
+     * collision controls and the state of the obstacle collector ({@link PathObstacleCollector#writeSnapshot}).
+     *
+     * @param writer the writer of the snapshot
+     */
+    public void writeSnapshot(@NotNull StateSnapshotWriter writer) {
+        writer.writeInt(this.bandCount);
+        writer.writeInts(this.horizontalBoundaries);
+        writer.writeInts(this.bandRecords);
+        writer.writeInts(this.records);
+
+        writer.writeInt(this.nodeCount);
+        writer.writeInts(this.positions);
+        writer.writeInts(this.regions);
+        writer.writeInts(this.directions);
+        writer.writeInts(this.depths);
+        writer.writeInts(this.parents);
+        writer.writeInts(this.heuristics);
+        writer.writeInts(this.costs);
+        writer.writeInts(this.totals);
+        writer.writeBooleans(this.neighboring);
+        writer.writeBooleans(this.nextRegion);
+        writer.writeBooleans(this.terminal);
+        writer.writeBooleans(this.closed);
+
+        writer.writeInt(this.heapCount);
+        writer.writeInts(this.heap);
+
+        writer.writeBoolean(this.movementContextKnown);
+        writer.writeBoolean(this.includeMoving);
+        writer.writeInt(this.selectedUnitIndex);
+
+        this.obstacleCollector.writeSnapshot(writer);
+    }
+
+    /**
+     * Reads the retained search state written by {@link #writeSnapshot} back, replacing the current values.
+     *
+     * @param reader the reader of the snapshot
+     * @throws IOException if the snapshot ends early or holds other capacities
+     */
+    public void readSnapshot(@NotNull StateSnapshotReader reader) throws IOException {
+        this.bandCount = reader.readInt();
+        reader.readInts(this.horizontalBoundaries);
+        reader.readInts(this.bandRecords);
+        reader.readInts(this.records);
+
+        this.nodeCount = reader.readInt();
+        reader.readInts(this.positions);
+        reader.readInts(this.regions);
+        reader.readInts(this.directions);
+        reader.readInts(this.depths);
+        reader.readInts(this.parents);
+        reader.readInts(this.heuristics);
+        reader.readInts(this.costs);
+        reader.readInts(this.totals);
+        reader.readBooleans(this.neighboring);
+        reader.readBooleans(this.nextRegion);
+        reader.readBooleans(this.terminal);
+        reader.readBooleans(this.closed);
+
+        this.heapCount = reader.readInt();
+        reader.readInts(this.heap);
+
+        this.movementContextKnown = reader.readBoolean();
+        this.includeMoving        = reader.readBoolean();
+        this.selectedUnitIndex    = reader.readInt();
+
+        this.obstacleCollector.readSnapshot(reader);
+    }
+
+    /**
+     * Adds the retained search state written by {@link #writeSnapshot} to a diagnostic hash, every value in the same order.
      *
      * @param hash the previous hash
      * @return the updated hash
      */
     public int computeStateHash(int hash) {
-        hash = hash * HASH_MULTIPLIER + (this.movementContextKnown ? 1 : 0);
-        hash = hash * HASH_MULTIPLIER + (this.includeMoving ? 1 : 0);
-        hash = hash * HASH_MULTIPLIER + this.selectedUnitIndex;
-        hash = hash * HASH_MULTIPLIER + this.bandCount;
+        hash = HASH_MULTIPLIER * hash + this.bandCount;
+        hash = hashInts(hash, this.horizontalBoundaries);
+        hash = hashInts(hash, this.bandRecords);
+        hash = hashInts(hash, this.records);
 
-        for (int index = 0; index <= this.bandCount; index++) {
-            hash = hash * HASH_MULTIPLIER + this.horizontalBoundaries[index];
-        }
+        hash = HASH_MULTIPLIER * hash + this.nodeCount;
+        hash = hashInts(hash, this.positions);
+        hash = hashInts(hash, this.regions);
+        hash = hashInts(hash, this.directions);
+        hash = hashInts(hash, this.depths);
+        hash = hashInts(hash, this.parents);
+        hash = hashInts(hash, this.heuristics);
+        hash = hashInts(hash, this.costs);
+        hash = hashInts(hash, this.totals);
+        hash = hashBooleans(hash, this.neighboring);
+        hash = hashBooleans(hash, this.nextRegion);
+        hash = hashBooleans(hash, this.terminal);
+        hash = hashBooleans(hash, this.closed);
 
-        for (int band = 0; band < this.bandCount; band++) {
-            int record = this.bandRecords[band] * RECORD_SIZE;
+        hash = HASH_MULTIPLIER * hash + this.heapCount;
+        hash = hashInts(hash, this.heap);
 
-            hash = hash * HASH_MULTIPLIER + this.records[record];
-
-            for (int interval = 0; interval < this.records[record]; interval++) {
-                hash = hash * HASH_MULTIPLIER + this.records[record + FIRST_INTERVAL + INTERVAL_SIZE * interval];
-                hash = hash * HASH_MULTIPLIER + this.records[record + FIRST_INTERVAL_END + INTERVAL_SIZE * interval];
-            }
-        }
-
-        hash = hash * HASH_MULTIPLIER + this.nodeCount;
-
-        for (int index = 0; index < this.nodeCount; index++) {
-            hash = hash * HASH_MULTIPLIER + this.positions[index];
-            hash = hash * HASH_MULTIPLIER + this.regions[index];
-            hash = hash * HASH_MULTIPLIER + this.directions[index];
-            hash = hash * HASH_MULTIPLIER + this.depths[index];
-            hash = hash * HASH_MULTIPLIER + this.parents[index];
-            hash = hash * HASH_MULTIPLIER + this.heuristics[index];
-            hash = hash * HASH_MULTIPLIER + this.costs[index];
-            hash = hash * HASH_MULTIPLIER + this.totals[index];
-            hash = hash * HASH_MULTIPLIER + (this.neighboring[index] ? 1 : 0);
-            hash = hash * HASH_MULTIPLIER + (this.nextRegion[index] ? 1 : 0);
-            hash = hash * HASH_MULTIPLIER + (this.terminal[index] ? 1 : 0);
-            hash = hash * HASH_MULTIPLIER + (this.closed[index] ? 1 : 0);
-        }
-
-        hash = hash * HASH_MULTIPLIER + this.heapCount;
-
-        for (int index = HEAP_ROOT; index <= this.heapCount; index++) {
-            hash = hash * HASH_MULTIPLIER + this.heap[index];
-        }
+        hash = HASH_MULTIPLIER * hash + (this.movementContextKnown ? 1 : 0);
+        hash = HASH_MULTIPLIER * hash + (this.includeMoving ? 1 : 0);
+        hash = HASH_MULTIPLIER * hash + this.selectedUnitIndex;
 
         return this.obstacleCollector.computeStateHash(hash);
     }
@@ -386,8 +474,7 @@ public final class LocalPathSearch {
      * @param request       the request with the source and destination positions
      * @param continueRoute whether the request continues its stored region route
      * @return {@code true} if the search produced a route, {@code false} otherwise
-     * @throws UnsupportedOperationException if the terrain contours, the unit spatial index, the movement collision controls or the target's sprite
-     *                                       are missing
+     * @throws UnsupportedOperationException if the terrain contours, the unit spatial index, the movement collision controls or the target's sprite are missing
      * @throws NullPointerException          if the world was built without game data
      */
     boolean search(@NotNull Game game, @NotNull Unit unit, @NotNull PathRequest request, boolean continueRoute) {

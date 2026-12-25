@@ -34,7 +34,7 @@ final class ProviderPacketTest {
         Assertions.assertEquals(0xABCD, parsed.getAcknowledgement());
         Assertions.assertEquals(TURN_CLASS, parsed.getType());
         Assertions.assertEquals(0, parsed.getSubtype());
-        Assertions.assertEquals(7, parsed.getSenderIdentifier());
+        Assertions.assertEquals(7, parsed.getSenderId());
         Assertions.assertEquals(0, parsed.getFlags());
         Assertions.assertArrayEquals(HexFormat.of().parseHex("153412"), parsed.getPayloadBytes());
     }
@@ -54,7 +54,7 @@ final class ProviderPacketTest {
 
         Assertions.assertEquals(0xFFFF, parsed.getSequence());
         Assertions.assertEquals(0xFFFF, parsed.getAcknowledgement());
-        Assertions.assertEquals(0xFF, parsed.getSenderIdentifier());
+        Assertions.assertEquals(0xFF, parsed.getSenderId());
         Assertions.assertArrayEquals(payload, parsed.getPayloadBytes());
     }
 
@@ -129,7 +129,7 @@ final class ProviderPacketTest {
             Assertions.assertEquals(0x5A, packet.getFlags());
             Assertions.assertEquals(7, packet.getSequence());
             Assertions.assertEquals(9, packet.getAcknowledgement());
-            Assertions.assertEquals(3, packet.getSenderIdentifier());
+            Assertions.assertEquals(3, packet.getSenderId());
             Assertions.assertEquals(0, packet.getPayloadBytes().length);
         }
     }

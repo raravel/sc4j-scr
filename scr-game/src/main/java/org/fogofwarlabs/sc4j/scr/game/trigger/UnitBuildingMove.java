@@ -86,19 +86,12 @@ public final class UnitBuildingMove {
     }
 
     /**
-     * Moves a grounded building.
-     * <ol>
-     *     <li>Only a completed building moves.</li>
-     *     <li>The target is kept inside the map by the unit dimensions and snapped to the tile grid by the placement
-     *     box.</li>
-     *     <li>The site must pass the trigger move placement test and the bounds test.</li>
-     *     <li>A Terran building leaves its add-on, cancels an add-on under construction; an add-on leaves its
-     *     parent.</li>
-     *     <li>Detach, move and refresh; a Terran building then connects to an add-on at its new site.</li>
-     *     <li>Creep: the old position stops providing; a creep spreader spreads under itself, provides again and takes
-     *     secondary order SpreadCreep; a creep-requiring building fills its footprint and provides.</li>
-     *     <li>The building power refresh is requested.</li>
-     * </ol>
+     * Moves a completed grounded building. The target is kept inside the map by the unit dimensions and snapped to the tile grid by the
+     * placement box; a site that fails the trigger move placement test or the bounds test leaves the building in place.
+     * <p>
+     * A Terran building leaves its add-on and cancels an add-on under construction, an add-on leaves its parent, and at the new site a Terran
+     * building connects to an add-on. The old position stops providing creep; a creep spreader spreads under itself, provides again and takes
+     * the secondary order SpreadCreep, and a creep-requiring building fills its footprint and provides. A building power refresh is requested.
      *
      * @param building         the grounded building
      * @param positionX        the requested X (the location center)
@@ -129,7 +122,7 @@ public final class UnitBuildingMove {
         int tileX = (short) (targetX / TerrainTileset.TILE_SIZE - halfWidth / TerrainTileset.TILE_SIZE);
         int tileY = (short) (targetY / TerrainTileset.TILE_SIZE - halfHeight / TerrainTileset.TILE_SIZE);
 
-        if (this.game.getUnitPlacement().evaluateTriggerMove(building.getOwnerIndex(), type, tileX, tileY) != 0) {
+        if (this.game.getUnitPlacement().evaluateTriggerSite(building.getOwnerIndex(), type, tileX, tileY) != 0) {
             return;
         }
 

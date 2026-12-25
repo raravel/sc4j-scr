@@ -5,10 +5,10 @@ import org.jetbrains.annotations.NotNull;
 import java.nio.ByteBuffer;
 
 /**
- * Retains the uninterpreted BYTE and WORD payloads of computer saved records for their fixed typed pool identities.
+ * Keeps the BYTE and WORD fields of the saved computer records that the game does not read, by pool index of the town, military, guard and
+ * building pools.
  * <p>
- * These values are saved-format metadata. They are preserved through represented load, save and pool reuse without
- * interpreting them as gameplay state or retaining a second memory image.
+ * The values are kept through load, save and pool reuse.
  */
 public final class ComputerSaveMetadata {
     private static final int SAVED_TOWN_SIZE = 0x1CC;
@@ -28,7 +28,7 @@ public final class ComputerSaveMetadata {
     private final short @NotNull [] buildingWords;
 
     /**
-     * Creates a {@link ComputerSaveMetadata} instance for the existing typed pool capacities.
+     * Creates a {@link ComputerSaveMetadata} instance for the capacities of the computer pools.
      *
      * @param townCount     the town capacity
      * @param militaryCount the military record capacity
@@ -44,18 +44,18 @@ public final class ComputerSaveMetadata {
     }
 
     /**
-     * Reads the payload of a successfully restored town record.
+     * Reads the kept field of a restored town record.
      *
      * @param data   the saved section, little-endian
      * @param offset the saved record offset
-     * @param index  the typed pool index
+     * @param index  the pool index
      */
     public void readTown(@NotNull ByteBuffer data, int offset, int index) {
         this.townBytes[index] = data.get(offset + SAVED_TOWN_BYTE);
     }
 
     /**
-     * Writes the retained town payloads after the section's ordinary fields have been written.
+     * Writes the kept town fields after the section's other fields are written.
      *
      * @param data the saved section, little-endian
      */
@@ -66,20 +66,20 @@ public final class ComputerSaveMetadata {
     }
 
     /**
-     * Clears the payload when a free town's ordinary fields are cleared for saving.
+     * Clears the kept field when a free town's other fields are cleared for saving.
      *
-     * @param index the typed pool index
+     * @param index the pool index
      */
     public void clearFreeTown(int index) {
         this.townBytes[index] = 0;
     }
 
     /**
-     * Reads the payloads of a successfully restored military record.
+     * Reads the kept fields of a restored military record.
      *
      * @param data   the saved section, little-endian
      * @param offset the saved record offset
-     * @param index  the typed pool index
+     * @param index  the pool index
      */
     public void readMilitary(@NotNull ByteBuffer data, int offset, int index) {
         this.militaryBytes[index] = data.get(offset + SAVED_MILITARY_BYTE);
@@ -87,7 +87,7 @@ public final class ComputerSaveMetadata {
     }
 
     /**
-     * Writes the retained military payloads after the section's ordinary fields have been written.
+     * Writes the kept military fields after the section's other fields are written.
      *
      * @param data the saved section, little-endian
      */
@@ -101,9 +101,9 @@ public final class ComputerSaveMetadata {
     }
 
     /**
-     * Clears the payloads when a free military record's ordinary fields are cleared for saving.
+     * Clears the kept fields when a free military record's other fields are cleared for saving.
      *
-     * @param index the typed pool index
+     * @param index the pool index
      */
     public void clearFreeMilitary(int index) {
         this.militaryBytes[index] = 0;
@@ -111,18 +111,18 @@ public final class ComputerSaveMetadata {
     }
 
     /**
-     * Reads the payload of a successfully restored guard record.
+     * Reads the kept field of a restored guard record.
      *
      * @param data   the saved section, little-endian
      * @param offset the saved record offset
-     * @param index  the typed pool index
+     * @param index  the pool index
      */
     public void readGuard(@NotNull ByteBuffer data, int offset, int index) {
         this.guardWords[index] = data.getShort(offset + SAVED_GUARD_WORD);
     }
 
     /**
-     * Writes the retained guard payloads, including free records, after the section's ordinary fields have been written.
+     * Writes the kept guard fields, including free records, after the section's other fields are written.
      *
      * @param data the saved section, little-endian
      */
@@ -133,18 +133,18 @@ public final class ComputerSaveMetadata {
     }
 
     /**
-     * Reads the payload of a successfully restored building record.
+     * Reads the kept field of a restored building record.
      *
      * @param data   the saved section, little-endian
      * @param offset the saved record offset
-     * @param index  the typed pool index
+     * @param index  the pool index
      */
     public void readBuilding(@NotNull ByteBuffer data, int offset, int index) {
         this.buildingWords[index] = data.getShort(offset + SAVED_BUILDING_WORD);
     }
 
     /**
-     * Writes the retained building payloads, including free records, after the section's ordinary fields have been written.
+     * Writes the kept building fields, including free records, after the section's other fields are written.
      *
      * @param data the saved section, little-endian
      */

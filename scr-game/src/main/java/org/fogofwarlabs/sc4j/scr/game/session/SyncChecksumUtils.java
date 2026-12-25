@@ -20,9 +20,9 @@ import org.fogofwarlabs.sc4j.scr.game.unit.UnitStatusFlags;
 import org.jetbrains.annotations.NotNull;
 
 /**
- * Computes the network Sync hashes and drawing checks from the retained game state.
+ * Computes the hashes and the visibility checks of the Sync records from the game state.
  * <p>
- * Resource and active-unit hashes alternate, and each record combines its kind hash with a tile row and slot masks.
+ * Resource and active-unit hashes alternate, and each record combines its kind hash with a tile row hash and the slot masks.
  */
 public final class SyncChecksumUtils {
     /**
@@ -31,7 +31,7 @@ public final class SyncChecksumUtils {
      */
     public static final int SLOT_MASKS = 0x10100;
     /**
-     * The tile flag bit left out of the row hash.
+     * The mask of the tile flags in the row hash: every bit but {@code 0x40000000}.
      */
     public static final int TILE_FLAG_MASK = 0xBFFFFFFF;
 
@@ -50,12 +50,15 @@ public final class SyncChecksumUtils {
 
     private static final int HASH_ROTATION = 3;
     private static final int FOLD_ROTATION = 1;
+
     private static final int BYTE_MASK = 0xFF;
     private static final int WORD_MASK = 0xFFFF;
+
     private static final int FIRST_EXCLUDED_SPECIAL_TYPE = ScrUnitIds.SPECIAL_FLOOR_MISSILE_TRAP;
     private static final int LAST_EXCLUDED_SPECIAL_TYPE = ScrUnitIds.SPECIAL_RIGHT_WALL_FLAME_TRAP;
     private static final int DARK_SWARM_TYPE = ScrUnitIds.SPELL_DARK_SWARM;
     private static final int DISRUPTION_WEB_TYPE = ScrUnitIds.SPELL_DISRUPTION_WEB;
+
     private static final int DETECTION_STATUS_SHIFT = Byte.SIZE;
     private static final int DETECTION_STATUS_MASK = (UnitStatusFlags.REQUIRES_DETECTOR | UnitStatusFlags.CLOAKED) >>> DETECTION_STATUS_SHIFT;
 
@@ -132,7 +135,7 @@ public final class SyncChecksumUtils {
     }
 
     /**
-     * Computes a tile row hash after masking its excluded flag and rotating each accumulated value.
+     * Computes the hash of one tile row: the tile flags of the row, masked with {@link #TILE_FLAG_MASK}.
      *
      * @param map the map
      * @param row the row, taken modulo the map height
@@ -236,7 +239,7 @@ public final class SyncChecksumUtils {
     }
 
     /**
-     * Computes the masked visibility fold from the first drawn row through the bounded row window.
+     * Folds the visibility bytes of up to {@link #FOLD_ROWS} rows from the first row, masked with the player bit, into one byte.
      *
      * @param rows     the row bytes ({@link #calculateVisibilityRows})
      * @param firstRow the first row

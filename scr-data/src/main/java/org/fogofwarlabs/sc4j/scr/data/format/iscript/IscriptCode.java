@@ -10,9 +10,10 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * Holds one block of iscript code in the native instruction encoding ({@link IscriptOpcodes}), with named labels inside the block. A block is
- * placed at an offset of the WORD offset space when a file is assembled ({@link #encode(int)}); a {@code goto} to a label then holds the label's
- * offset. Every other branch operand is an absolute offset, so code may also jump into the installed scripts.
+ * Holds one block of iscript code in the native instruction encoding ({@link IscriptOpcodes}), with named labels inside the block.
+ * <p>
+ * {@link #encode(int)} places the block at an offset of the WORD offset space; a {@code goto} to a label then holds the label's offset. Every
+ * other branch operand is an absolute offset.
  */
 public final class IscriptCode {
     private static final int BYTE_MASK = 0xFF;
@@ -23,6 +24,7 @@ public final class IscriptCode {
     public static final class Builder {
         private final @NotNull ByteArrayOutputStream output;
         private final @NotNull Map<String, Integer> labels;
+
         private final @NotNull List<Integer> fixupPositions;
         private final @NotNull List<String> fixupLabels;
 
@@ -30,8 +32,9 @@ public final class IscriptCode {
          * Creates a {@link Builder} instance with an empty block.
          */
         public Builder() {
-            this.output         = new ByteArrayOutputStream();
-            this.labels         = new HashMap<>();
+            this.output = new ByteArrayOutputStream();
+            this.labels = new HashMap<>();
+
             this.fixupPositions = new ArrayList<>();
             this.fixupLabels    = new ArrayList<>();
         }
@@ -110,14 +113,17 @@ public final class IscriptCode {
         }
     }
 
+
     private final byte @NotNull [] bytes;
     private final @NotNull Map<String, Integer> labels;
+
     private final int @NotNull [] fixups;
     private final int @NotNull [] targets;
 
     private IscriptCode(byte @NotNull [] bytes, @NotNull Map<String, Integer> labels, int @NotNull [] fixups, int @NotNull [] targets) {
-        this.bytes   = bytes;
-        this.labels  = labels;
+        this.bytes  = bytes;
+        this.labels = labels;
+
         this.fixups  = fixups;
         this.targets = targets;
     }

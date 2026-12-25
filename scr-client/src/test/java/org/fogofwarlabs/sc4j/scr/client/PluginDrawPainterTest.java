@@ -2,6 +2,8 @@ package org.fogofwarlabs.sc4j.scr.client;
 
 import org.fogofwarlabs.sc4j.engine.client.render.Canvas;
 import org.fogofwarlabs.sc4j.engine.client.render.Texture;
+import org.fogofwarlabs.sc4j.engine.client.render.TextureFormat;
+import org.fogofwarlabs.sc4j.engine.client.render.TextureSampling;
 import org.fogofwarlabs.sc4j.engine.resource.graphics.Picture;
 import org.fogofwarlabs.sc4j.engine.resource.graphics.PixelLayer;
 import org.fogofwarlabs.sc4j.scr.game.extension.ScrDrawList;
@@ -9,6 +11,7 @@ import org.jetbrains.annotations.NotNull;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 
+import java.nio.ByteBuffer;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -68,6 +71,28 @@ final class PluginDrawPainterTest {
                 @Override
                 public int getHeight() {
                     return height;
+                }
+
+                @Override
+                public @NotNull TextureFormat getFormat() {
+                    return TextureFormat.RGBA8;
+                }
+
+                @Override
+                public @NotNull TextureSampling getSampling() {
+                    return TextureSampling.PICTURE;
+                }
+
+                @Override
+                public void setSampling(@NotNull TextureSampling sampling) {
+                }
+
+                @Override
+                public void write(int x, int y, int width, int height, @NotNull ByteBuffer texels) {
+                }
+
+                @Override
+                public void writeRows(int top, int bottom, int @NotNull [] pixels) {
                 }
 
                 @Override

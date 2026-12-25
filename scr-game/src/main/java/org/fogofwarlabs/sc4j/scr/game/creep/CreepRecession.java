@@ -1,12 +1,15 @@
 package org.fogofwarlabs.sc4j.scr.game.creep;
 
 import org.fogofwarlabs.sc4j.base.exception.Exceptions;
+import org.fogofwarlabs.sc4j.engine.state.snapshot.StateSnapshotReader;
+import org.fogofwarlabs.sc4j.engine.state.snapshot.StateSnapshotWriter;
 import org.fogofwarlabs.sc4j.scr.data.format.terrain.TerrainTileset;
 import org.fogofwarlabs.sc4j.scr.game.state.Game;
 import org.fogofwarlabs.sc4j.scr.game.terrain.GameMap;
 import org.fogofwarlabs.sc4j.scr.game.terrain.MapTileFlags;
 import org.jetbrains.annotations.NotNull;
 
+import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.util.Arrays;
 
@@ -90,12 +93,12 @@ public final class CreepRecession {
     private static final int HASH_MULTIPLIER = 31;
 
     /**
-     * Counts neighboring tiles whose tile identifiers belong to the creep group.
+     * Counts neighboring tiles whose tile IDs belong to the creep group.
      *
      * @param map        the terrain
      * @param horizontal the tile column
      * @param vertical   the tile row
-     * @return the number of the eight neighbors whose tile identifier belongs to the creep tile group
+     * @return the number of the eight neighbors whose tile ID belongs to the creep tile group
      */
     static int countNeighboringCreepTiles(@NotNull GameMap map, int horizontal, int vertical) {
         int count = 0;
@@ -105,7 +108,7 @@ public final class CreepRecession {
             int neighborY = vertical + NEIGHBOR_VERTICAL[direction];
 
             if (neighborX >= 0 && neighborX < map.getWidth() && neighborY >= 0 && neighborY < map.getHeight() &&
-                TerrainTileset.isCreepTile(map.getTileIdentifier(neighborX, neighborY))) {
+                TerrainTileset.isCreepTile(map.getTileId(neighborX, neighborY))) {
                 count++;
             }
         }
@@ -117,6 +120,7 @@ public final class CreepRecession {
     private final int @NotNull [] bucketCounts;
 
     private final boolean recordsRepresented;
+
     private final int @NotNull [] listHeads;
     /**
      * The next (older) record of each record's list, or {@code -1}.
@@ -126,6 +130,7 @@ public final class CreepRecession {
      * The previous (newer) record of each record's list, or {@code -1}.
      */
     private final int @NotNull [] previousRecords;
+
     /**
      * The next record of each record's tile hash bucket, or {@code -1}.
      */
@@ -134,6 +139,7 @@ public final class CreepRecession {
      * The previous record of each record's tile hash bucket, or {@code -1}.
      */
     private final int @NotNull [] previousHashRecords;
+
     /**
      * The tile column and row BYTEs of each record, kept after the record is freed.
      */
@@ -144,6 +150,7 @@ public final class CreepRecession {
      */
     private final int @NotNull [] recordNeighbors;
     private final int @NotNull [] recordTiles;
+
     /**
      * The tile hash buckets ({@code (row * BUCKET_ROW_FACTOR + column) & BUCKET_MASK}).
      */
@@ -171,18 +178,22 @@ public final class CreepRecession {
         this.countdown    = countdown;
         this.bucketCounts = bucketCounts.clone();
 
-        this.recordsRepresented  = Arrays.stream(bucketCounts).allMatch(count -> (count & WORD_MASK) == 0);
-        this.listHeads           = new int[LIST_COUNT];
-        this.nextRecords         = new int[RECORD_COUNT];
-        this.previousRecords     = new int[RECORD_COUNT];
+        this.recordsRepresented = Arrays.stream(bucketCounts).allMatch(count -> (count & WORD_MASK) == 0);
+
+        this.listHeads       = new int[LIST_COUNT];
+        this.nextRecords     = new int[RECORD_COUNT];
+        this.previousRecords = new int[RECORD_COUNT];
+
         this.nextHashRecords     = new int[RECORD_COUNT];
         this.previousHashRecords = new int[RECORD_COUNT];
-        this.recordColumns       = new int[RECORD_COUNT];
-        this.recordRows          = new int[RECORD_COUNT];
-        this.recordNeighbors     = new int[RECORD_COUNT];
-        this.recordTiles         = new int[RECORD_COUNT];
-        this.bucketHeads         = new int[BUCKET_COUNT];
-        this.tileRecords         = new int[0];
+
+        this.recordColumns   = new int[RECORD_COUNT];
+        this.recordRows      = new int[RECORD_COUNT];
+        this.recordNeighbors = new int[RECORD_COUNT];
+        this.recordTiles     = new int[RECORD_COUNT];
+
+        this.bucketHeads = new int[BUCKET_COUNT];
+        this.tileRecords = new int[0];
 
         this.freeHead  = -1;
         this.freeCount = 0;
@@ -346,8 +357,6 @@ public final class CreepRecession {
 
         this.ensureTileRecords(map);
 
-        // The free head leaves the free list, takes the tile and joins its neighbor list and the front of its tile hash
-        // bucket.
         int record = this.freeHead;
 
         this.unlinkFree(record);
@@ -420,7 +429,7 @@ public final class CreepRecession {
                 continue;
             }
 
-            if (!TerrainTileset.isCreepTile(map.getTileIdentifier(neighborX, neighborY)) ||
+            if (!TerrainTileset.isCreepTile(map.getTileId(neighborX, neighborY)) ||
                 (map.getTileFlags(neighborX, neighborY) & MapTileFlags.CREEP_RECEDING) == 0) {
                 continue;
             }
@@ -547,9 +556,9 @@ public final class CreepRecession {
     }
 
     /**
-     * Folds every retained counter and the receding tiles in list order into a diagnostic hash.
+     * Folds every retained counter and the receding tiles in list order into a state hash.
      *
-     * @param hash the preceding diagnostic hash
+     * @param hash the preceding state hash
      * @return the hash including every retained counter and the receding tiles in list order
      */
     public int computeStateHash(int hash) {
@@ -569,6 +578,64 @@ public final class CreepRecession {
         return hash;
     }
 
+    /**
+     * Writes the recession into a state snapshot: the countdown and the list counts, whether the records are represented, the list heads, the
+     * list links, hash links, columns, rows, lists and tiles of every record, the tile hash buckets and the tile-to-record array, then the free
+     * list head and the free count.
+     *
+     * @param writer the writer of the snapshot
+     */
+    public void writeSnapshot(@NotNull StateSnapshotWriter writer) {
+        writer.writeInt(this.countdown);
+        writer.writeInts(this.bucketCounts);
+
+        writer.writeBoolean(this.recordsRepresented);
+        writer.writeInts(this.listHeads);
+        writer.writeInts(this.nextRecords);
+        writer.writeInts(this.previousRecords);
+        writer.writeInts(this.nextHashRecords);
+        writer.writeInts(this.previousHashRecords);
+        writer.writeInts(this.recordColumns);
+        writer.writeInts(this.recordRows);
+        writer.writeInts(this.recordNeighbors);
+        writer.writeInts(this.recordTiles);
+        writer.writeInts(this.bucketHeads);
+        writer.writeInts(this.tileRecords);
+
+        writer.writeInt(this.freeHead);
+        writer.writeInt(this.freeCount);
+    }
+
+    /**
+     * Reads the recession that {@link #writeSnapshot} wrote back, replacing the current values.
+     *
+     * @param reader the reader of the snapshot
+     * @throws IOException if the snapshot ends early, holds a record array of another length or differs in whether the records are represented
+     */
+    public void readSnapshot(@NotNull StateSnapshotReader reader) throws IOException {
+        this.countdown = reader.readInt();
+        reader.readInts(this.bucketCounts);
+
+        if (reader.readBoolean() != this.recordsRepresented) {
+            throw Exceptions.newIOException("The state snapshot and the game differ in whether the creep recession has records.");
+        }
+
+        reader.readInts(this.listHeads);
+        reader.readInts(this.nextRecords);
+        reader.readInts(this.previousRecords);
+        reader.readInts(this.nextHashRecords);
+        reader.readInts(this.previousHashRecords);
+        reader.readInts(this.recordColumns);
+        reader.readInts(this.recordRows);
+        reader.readInts(this.recordNeighbors);
+        reader.readInts(this.recordTiles);
+        reader.readInts(this.bucketHeads);
+        this.tileRecords = reader.readIntArray();
+
+        this.freeHead  = reader.readInt();
+        this.freeCount = reader.readInt();
+    }
+
     private void requireRecords() {
         if (!this.recordsRepresented) {
             throw Exceptions.newUnsupportedOperationException("Counter-only creep recession has no linked records.");
@@ -582,6 +649,7 @@ public final class CreepRecession {
             }
 
             this.tileRecords = new int[map.getTileCount()];
+
             Arrays.fill(this.tileRecords, -1);
         }
     }
@@ -623,6 +691,8 @@ public final class CreepRecession {
 
     /**
      * Pushes a record onto the free list; it keeps its tile column and row.
+     *
+     * @param record the record index
      */
     private void release(int record) {
         int head = this.freeHead;
@@ -642,6 +712,8 @@ public final class CreepRecession {
 
     /**
      * Takes a record off the free list.
+     *
+     * @param record the record index
      */
     private void unlinkFree(int record) {
         int next = this.nextRecords[record];

@@ -1,13 +1,13 @@
 package org.fogofwarlabs.sc4j.scr.game.replay;
 
 import org.fogofwarlabs.sc4j.base.exception.Exceptions;
-import org.fogofwarlabs.sc4j.engine.command.CommandRecorder;
 import org.fogofwarlabs.sc4j.engine.command.CommandType;
-import org.fogofwarlabs.sc4j.engine.controller.ControllerCommandSource;
-import org.fogofwarlabs.sc4j.engine.controller.ControllerSource;
-import org.fogofwarlabs.sc4j.scr.core.LcgRandom;
+import org.fogofwarlabs.sc4j.engine.session.ReplayPlayer;
+import org.fogofwarlabs.sc4j.engine.simulation.Simulation;
+import org.fogofwarlabs.sc4j.engine.simulation.TickRecorder;
 import org.fogofwarlabs.sc4j.scr.core.test.ExternalInput;
 import org.fogofwarlabs.sc4j.scr.core.test.RequiresInstallation;
+import org.fogofwarlabs.sc4j.scr.core.test.TestWorkUtils;
 import org.fogofwarlabs.sc4j.scr.data.format.casc.CascStorage;
 import org.fogofwarlabs.sc4j.scr.data.format.chk.ChkFile;
 import org.fogofwarlabs.sc4j.scr.data.format.replay.ReplayCommand;
@@ -27,14 +27,13 @@ import org.fogofwarlabs.sc4j.scr.game.player.PlayerTypes;
 import org.fogofwarlabs.sc4j.scr.game.player.ProductionStatistics;
 import org.fogofwarlabs.sc4j.scr.game.presentation.InterfaceLink;
 import org.fogofwarlabs.sc4j.scr.game.session.OutgoingTurnBuffer;
-import org.fogofwarlabs.sc4j.scr.game.sprite.SpriteEffectPool;
 import org.fogofwarlabs.sc4j.scr.game.state.Game;
 import org.fogofwarlabs.sc4j.scr.game.state.GameData;
 import org.fogofwarlabs.sc4j.scr.game.terrain.GameMap;
 import org.fogofwarlabs.sc4j.scr.game.test.GameTestResources;
 import org.fogofwarlabs.sc4j.scr.game.test.ReplayFileScenario;
 import org.fogofwarlabs.sc4j.scr.game.test.RunningGameScenario;
-import org.fogofwarlabs.sc4j.scr.game.trigger.TriggerContext;
+import org.fogofwarlabs.sc4j.scr.game.trigger.ScrTriggerContext;
 import org.fogofwarlabs.sc4j.scr.game.unit.UnitPool;
 import org.fogofwarlabs.sc4j.scr.game.visibility.MapVisibility;
 import org.jetbrains.annotations.NotNull;
@@ -47,30 +46,35 @@ import java.nio.ByteOrder;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.*;
+import java.util.function.LongSupplier;
 import java.util.stream.Collectors;
 
 /**
- * Tests replay command dispatch and failure boundaries, the turn exchange of replay playback with the viewer's controls and its Sync commands, the
- * end of playback at a recorded or received Restart Game command, and the executed and pending commands of a replay run.
+ * Verifies how a {@link ReplaySession} dispatches recorded commands, fails, exchanges turns with the viewer's controls and Sync commands, and
+ * ends at a Restart Game command.
  */
 final class ReplaySessionTest {
     /**
      * The frame of {@link GameTestResources#REPLAY_ZVZ_HEARTBREAK_RIDGE} whose seven chat commands overflow the replay command buffer and run after
-     * their loading call, so the seventh does not run.
+     * their loading call, without the seventh.
      */
     private static final int DEFERRED_OVERFLOW_FRAME = 2976;
+
     /**
      * A frame counter value written over the counter before a step, as an EUD write can.
      */
     private static final int WRITTEN_FRAME = 500;
+
     /**
      * A Replay Seek target before the end of the fixture replays.
      */
     private static final int SEEK_TARGET_BEFORE_END = 5;
+
     /**
      * The commands of a network game's startup turn among the fixture's three frame-0 commands.
      */
     private static final int STARTUP_TURN_COMMANDS = 2;
+
     /**
      * A Select command of one unit that a map queues into the outgoing turn.
      */
@@ -80,6 +84,7 @@ final class ReplaySessionTest {
      */
     private static final int @NotNull [] QUEUED_REPLAY_SPEED = {0x56, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00};
     private static final int SLOWER_SPEED = 1;
+
     /**
      * The speed setting of a replay's speed configuration at the session start (Fast).
      */
@@ -97,6 +102,7 @@ final class ReplaySessionTest {
     private static final int PRESSES_PAST_MAXIMUM_FACTOR = 6;
     private static final int PRESSES_TO_FACTOR_ONE = 3;
     private static final int PRESSES_PAST_SLOWEST_SPEED = 10;
+
     /**
      * A silent Latency command that sets the high latency: one extra turn in transit.
      */
@@ -151,11 +157,13 @@ final class ReplaySessionTest {
      */
     private static final int SYNC_COMMAND_TYPE = 0x37;
     private static final int SYNC_COMMAND_LENGTH = 7;
+
     /**
      * The command types of the Pause and the Replay Speed commands.
      */
     private static final int PAUSE_COMMAND_TYPE = 0x10;
     private static final int REPLAY_SPEED_COMMAND_TYPE = 0x56;
+
     /**
      * The fastest speed setting.
      */
@@ -166,6 +174,7 @@ final class ReplaySessionTest {
     private static final int SLOWEST_FRAME_DURATION = 167;
     private static final int SLOWER_FRAME_DURATION = 111;
     private static final int FASTEST_FRAME_DURATION = 42;
+
     /**
      * The record byte of the queued Sync command after the session start (record 1) and after the first game loop (record 2), whose kind is
      * {@code 0} in replay playback.
@@ -173,6 +182,7 @@ final class ReplaySessionTest {
     private static final int RECORD_BYTE_OFFSET = 1;
     private static final int FIRST_RECORD_BYTE = 0x10;
     private static final int SECOND_RECORD_BYTE = 0x20;
+
     /**
      * The Sync command native replay playback holds in the outgoing turn after frames 0, 1 and 2 of
      * {@link GameTestResources#REPLAY_TOP_RIGHT_START} and after frames 0, 2 and 3 of {@link GameTestResources#REPLAY_EUD_WORM_GROWING}.
@@ -245,7 +255,7 @@ final class ReplaySessionTest {
      */
     private static @NotNull Game createGame(boolean ready) {
         // The map keeps expanded terrain flags, which the Sync records of replay playback hash.
-        Game state = Game.create(null, new GameMap(1, 1, 0, new int[1], new int[1]), new LcgRandom(FIXTURE_SEED));
+        Game state = Game.create(null, new GameMap(1, 1, 0, new int[1], new int[1]), FIXTURE_SEED);
 
         state.getRandom().setEnabled(0);
 
@@ -276,28 +286,26 @@ final class ReplaySessionTest {
     /**
      * Creates a {@link ReplayFrameRunner} instance for the supplied world and fixture contexts.
      * <p>
-     * The deliberately absent frame contexts stop execution before a game phase runs.
+     * The fixture frame contexts stop execution before a game phase runs.
      *
      * @param state the fixture world
      * @return the created {@link ReplayFrameRunner} instance, bound to the supplied world and fixture contexts
      * @throws IOException if the terrain fixture cannot be parsed
      */
     private static @NotNull ReplayFrameRunner createFrameRunner(@NotNull Game state) throws IOException {
-        UnitPhase.Context units = new UnitPhase.Context(UnitPhase.INITIAL_PRIMARY_REDISTRIBUTION_TIMER,
-                                                        UnitPhase.INITIAL_SECONDARY_REDISTRIBUTION_TIMER);
+        UnitPhase.Context units = new UnitPhase.Context(UnitPhase.INITIAL_PRIMARY_REDISTRIBUTION_TIMER, UnitPhase.INITIAL_SECONDARY_REDISTRIBUTION_TIMER);
         TerrainTileset terrain = TerrainTileset.parse(new byte[TERRAIN_GROUPS_SIZE], new byte[TERRAIN_MINIATURE_FLAGS_SIZE]);
         GameFrame frame = new GameFrame(units, new UnitMovement.Context(0, 0), new ProjectilePhase.Context(),
-                                        new SpriteEffectPool(1), new MapVisibility(terrain, new int[MAP_VISIBILITY_CONTROL_COUNT]));
+                                        state.getSpriteSystem(), new MapVisibility(terrain, new int[MAP_VISIBILITY_CONTROL_COUNT]));
 
-        return new ReplayFrameRunner(state, frame, units, new TriggerContext(), GameSpeed.createPristineReplay(),
-                                     GameSpeed.FASTEST, false, false, false,
+        return new ReplayFrameRunner(state, frame, new ScrTriggerContext(), GameSpeed.createPristineReplay(),
+                                     GameSpeed.FASTEST, false,
                                      new int[]{0, 0, RunningGameScenario.VIEWPORT_WIDTH, RunningGameScenario.VIEWPORT_HEIGHT},
                                      FRAME_RUNNER_INSTRUCTION_LIMIT, 1, 0, 0);
     }
 
     /**
-     * Supplies the eight player records with the network ids {@code 0..7}, so that a command executor resolves the issuers of the recorded commands
-     * and of the received turns.
+     * Sets the eight playable player records with the network player IDs {@code 0..7}, which the issuers of the fixture commands carry.
      *
      * @param state the fixture world
      */
@@ -359,18 +367,6 @@ final class ReplaySessionTest {
     }
 
     /**
-     * Presses a viewer control and runs the paused game loops whose turn steps send its command and run it.
-     *
-     * @param session the replay playback session
-     * @param control the control
-     */
-    private static void pressControl(@NotNull ReplaySession session, @NotNull Runnable control) {
-        control.run();
-        session.stepPaused();
-        session.stepPaused();
-    }
-
-    /**
      * Plays a replay with the local interface inputs and code constants a viewer supplies and reads the Sync command of its
      * outgoing turn after each of its first frames.
      *
@@ -390,14 +386,14 @@ final class ReplaySessionTest {
 
         NetworkReplayScenario.copyCodeConstants(state, installation);
         NetworkReplayScenario.prepare(state);
-        runtime.start(0, 0);
+        runtime.start(0);
 
         Assertions.assertNull(runtime.getFailure());
 
         OutgoingTurnBuffer turn = state.getInterfaceLink().getOutgoingTurn();
 
         while (state.getCurrentFrame() < frames) {
-            Assertions.assertTrue(runtime.step(0, state.getCurrentFrame() * runtime.getFrameDuration()), () -> String.valueOf(runtime.getFailure()));
+            Assertions.assertTrue(runtime.step(0), () -> String.valueOf(runtime.getFailure()));
 
             StringBuilder command = new StringBuilder();
 
@@ -409,6 +405,67 @@ final class ReplaySessionTest {
         }
 
         return commands;
+    }
+
+
+    /**
+     * The replay player of each session a test plays ({@link #play}).
+     */
+    private final @NotNull Map<@NotNull ReplaySession, @NotNull ReplayPlayer> players;
+
+    /**
+     * Creates a {@link ReplaySessionTest} instance without played sessions.
+     */
+    ReplaySessionTest() {
+        this.players = new IdentityHashMap<>();
+    }
+
+    /**
+     * Returns the engine replay player of a session, created at the first use over a simulation of the session's game.
+     *
+     * @param session the session
+     * @return the player
+     */
+    private @NotNull ReplayPlayer play(@NotNull ReplaySession session) {
+        return this.players.computeIfAbsent(session, played -> played.createPlayer(new Simulation(played.getGame().getEngineGame())));
+    }
+
+    /**
+     * Runs the next game loop with a frame through the session's player, as the replay runtime steps.
+     *
+     * @param session          the session
+     * @param elapsedHostTicks the measured host ticks of the frame
+     * @return {@code true} if a frame ran and the game did not end, {@code false} otherwise
+     */
+    private boolean step(@NotNull ReplaySession session, int elapsedHostTicks) {
+        session.clearExecutedCommands();
+        session.setElapsedHostTicks(elapsedHostTicks);
+
+        return this.play(session).runTick() && session.getGame().getEnd() == null;
+    }
+
+    /**
+     * Runs a game loop of the paused viewer through the session's player, a held paused tick without a frame.
+     *
+     * @param session the session
+     * @return {@code true} if the loop ran and the game did not end, {@code false} otherwise
+     */
+    private boolean stepPaused(@NotNull ReplaySession session) {
+        session.clearExecutedCommands();
+
+        return this.play(session).runPausedTick() && session.getGame().getEnd() == null;
+    }
+
+    /**
+     * Presses a viewer control and runs the paused game loops whose turn steps send its command and run it.
+     *
+     * @param session the replay playback session
+     * @param control the control
+     */
+    private void pressControl(@NotNull ReplaySession session, @NotNull Runnable control) {
+        control.run();
+        this.stepPaused(session);
+        this.stepPaused(session);
     }
 
 
@@ -432,11 +489,11 @@ final class ReplaySessionTest {
                                                   replay,
                                                   (currentState, command) -> Assertions.fail("Unready world dispatched."),
                                                   createFrameRunner(state));
-        long before = state.computeStateHash();
+        long before = state.getEngineGame().computeStateHash();
 
-        Assertions.assertThrows(UnsupportedOperationException.class, () -> session.step(GameSpeed.FASTEST_DURATION));
+        Assertions.assertThrows(UnsupportedOperationException.class, () -> this.step(session, GameSpeed.FASTEST_DURATION));
         Assertions.assertEquals(0, session.getNextCommandIndex());
-        Assertions.assertEquals(before, state.computeStateHash());
+        Assertions.assertEquals(before, state.getEngineGame().computeStateHash());
     }
 
     @Test
@@ -455,7 +512,7 @@ final class ReplaySessionTest {
                                                   },
                                                   createFrameRunner(state));
 
-        Assertions.assertThrows(UnsupportedOperationException.class, () -> session.step(GameSpeed.FASTEST_DURATION));
+        Assertions.assertThrows(UnsupportedOperationException.class, () -> this.step(session, GameSpeed.FASTEST_DURATION));
         Assertions.assertEquals(replay.getCommands(), delivered);
         Assertions.assertEquals(STARTUP_COMMAND_COUNT, session.getNextCommandIndex());
         Assertions.assertEquals(STARTUP_COMMAND_COUNT, state.getRandom().getTotalRandomCounts());
@@ -467,14 +524,14 @@ final class ReplaySessionTest {
         Assertions.assertNotNull(statisticsAfterFrameFailure);
         Assertions.assertEquals(2, statisticsAfterFrameFailure.getSampleCount());
 
-        long interruptedHash = state.computeStateHash();
+        long interruptedHash = state.getEngineGame().computeStateHash();
 
-        Assertions.assertThrows(IllegalStateException.class, () -> session.step(GameSpeed.FASTEST_DURATION));
-        Assertions.assertEquals(interruptedHash, state.computeStateHash());
+        Assertions.assertThrows(IllegalStateException.class, () -> this.step(session, GameSpeed.FASTEST_DURATION));
+        Assertions.assertEquals(interruptedHash, state.getEngineGame().computeStateHash());
     }
 
     @Test
-    void step_should_keep_successful_commands_and_retry_only_the_failing_command() throws IOException {
+    void step_should_keep_successful_commands_and_fail_the_tick_at_the_failing_command() throws IOException {
         ReplayFile replay = createReplay(REPLAY_FRAMES);
         Game state = createGame(true);
         List<ReplayCommand> attempts = new ArrayList<>();
@@ -493,20 +550,23 @@ final class ReplaySessionTest {
                                                   },
                                                   createFrameRunner(state));
 
-        for (int attempt = 0; attempt < 2; attempt++) {
-            Assertions.assertSame(failure, Assertions.assertThrows(IllegalStateException.class, () -> session.step(GameSpeed.FASTEST_DURATION)));
-            Assertions.assertEquals(1, session.getNextCommandIndex());
-            Assertions.assertEquals(0, state.getCurrentFrame());
-            Assertions.assertEquals(0, state.getRandom().getEnabled());
-            Assertions.assertEquals(2 + attempt, state.getRandom().getTotalRandomCounts());
+        Assertions.assertSame(failure, Assertions.assertThrows(IllegalStateException.class, () -> this.step(session, GameSpeed.FASTEST_DURATION)));
+        Assertions.assertEquals(1, session.getNextCommandIndex());
+        Assertions.assertEquals(0, state.getCurrentFrame());
+        Assertions.assertEquals(0, state.getRandom().getEnabled());
+        Assertions.assertEquals(2, state.getRandom().getTotalRandomCounts());
+        Assertions.assertTrue(this.play(session).getSimulation().isFailed(), "a failed command fails the tick");
 
-            ProductionStatistics statisticsAfterCommandFailure = state.getPlayerTable().getProductionStatistics();
+        ProductionStatistics statisticsAfterCommandFailure = state.getPlayerTable().getProductionStatistics();
 
-            Assertions.assertNotNull(statisticsAfterCommandFailure);
-            Assertions.assertEquals(1, statisticsAfterCommandFailure.getSampleCount());
-        }
+        Assertions.assertNotNull(statisticsAfterCommandFailure);
+        Assertions.assertEquals(1, statisticsAfterCommandFailure.getSampleCount());
 
-        Assertions.assertEquals(List.of(replay.getCommands().get(0), replay.getCommands().get(1), replay.getCommands().get(1)), attempts);
+        long failedHash = state.getEngineGame().computeStateHash();
+
+        Assertions.assertThrows(IllegalStateException.class, () -> this.step(session, GameSpeed.FASTEST_DURATION));
+        Assertions.assertEquals(failedHash, state.getEngineGame().computeStateHash());
+        Assertions.assertEquals(List.of(replay.getCommands().get(0), replay.getCommands().get(1)), attempts);
     }
 
     @Test
@@ -528,7 +588,7 @@ final class ReplaySessionTest {
 
         state.storeCurrentFrame(WRITTEN_FRAME);
 
-        Assertions.assertThrows(UnsupportedOperationException.class, () -> session.step(GameSpeed.FASTEST_DURATION));
+        Assertions.assertThrows(UnsupportedOperationException.class, () -> this.step(session, GameSpeed.FASTEST_DURATION));
         Assertions.assertEquals(List.of(1, 1, 1), commandTurns, "The commands of a step see the turns counted before it.");
         Assertions.assertEquals(2, state.getTurnCount(), "The step counts its turn after the commands, before the frame runs.");
     }
@@ -545,7 +605,7 @@ final class ReplaySessionTest {
 
         session.setStartupTurnCommandCount(() -> STARTUP_TURN_COMMANDS);
 
-        Assertions.assertThrows(UnsupportedOperationException.class, () -> session.step(GameSpeed.FASTEST_DURATION));
+        Assertions.assertThrows(UnsupportedOperationException.class, () -> this.step(session, GameSpeed.FASTEST_DURATION));
         Assertions.assertEquals(List.of(0, 0, 1), commandTurns, "The startup turn's two commands see 0, the frame's command 1.");
         Assertions.assertEquals(2, state.getTurnCount(), "The startup turn step and the frame's turn step.");
         Assertions.assertEquals(replay.getCommands(), session.getExecutedCommands());
@@ -575,7 +635,7 @@ final class ReplaySessionTest {
 
         turn.setLength(OutgoingTurnBuffer.SYNC_COMMAND_LENGTH + QUEUED_COMMAND.length);
 
-        Assertions.assertThrows(UnsupportedOperationException.class, () -> session.step(GameSpeed.FASTEST_DURATION));
+        Assertions.assertThrows(UnsupportedOperationException.class, () -> this.step(session, GameSpeed.FASTEST_DURATION));
         Assertions.assertTrue(isSameCommands(replay.getCommands(), delivered), "The sent turn's command does not run in replay playback.");
         Assertions.assertEquals(SYNC_COMMAND_LENGTH, turn.getLength(), "The turn step sent the turn and queued the Sync command.");
         Assertions.assertEquals(SYNC_COMMAND_TYPE, turn.readByte(0));
@@ -596,7 +656,7 @@ final class ReplaySessionTest {
         Assertions.assertEquals(FIRST_RECORD_BYTE, turn.readByte(RECORD_BYTE_OFFSET), "The session start queues record 1.");
 
         // The first game loop runs the startup turn step (record 2) and the frame's turn step (record 3); the frame itself fails in this world.
-        Assertions.assertThrows(UnsupportedOperationException.class, () -> session.step(GameSpeed.FASTEST_DURATION));
+        Assertions.assertThrows(UnsupportedOperationException.class, () -> this.step(session, GameSpeed.FASTEST_DURATION));
         Assertions.assertEquals(SECOND_RECORD_BYTE, turn.readByte(RECORD_BYTE_OFFSET), "The frame's turn step queued the record before its own.");
     }
 
@@ -619,7 +679,7 @@ final class ReplaySessionTest {
 
         turn.setLength(OutgoingTurnBuffer.SYNC_COMMAND_LENGTH + QUEUED_REPLAY_SPEED.length);
 
-        Assertions.assertThrows(UnsupportedOperationException.class, () -> session.step(GameSpeed.FASTEST_DURATION));
+        Assertions.assertThrows(UnsupportedOperationException.class, () -> this.step(session, GameSpeed.FASTEST_DURATION));
         Assertions.assertEquals(SLOWER_SPEED, runner.getFrameTiming().getSpeedIndex(),
                                 "The startup turn step sent the command and the step's turn step ran it.");
         Assertions.assertEquals(SLOWER_FRAME_DURATION, runner.getFrameTiming().getFrameDuration());
@@ -646,17 +706,17 @@ final class ReplaySessionTest {
         Assertions.assertEquals(REPLAY_SPEED_COMMAND_TYPE, turn.readByte(OutgoingTurnBuffer.SYNC_COMMAND_LENGTH),
                                 "The command waits in the outgoing turn, where EUD reads see it.");
         Assertions.assertEquals(START_SPEED, timing.getSpeedIndex());
-        Assertions.assertTrue(session.stepPaused());
+        Assertions.assertTrue(this.stepPaused(session));
         Assertions.assertEquals(START_SPEED + 1, timing.getSpeedIndex());
         Assertions.assertEquals(0, state.getCurrentFrame(), "A paused game loop runs no frame.");
         Assertions.assertEquals(2, state.getTurnCount(), "It runs the startup turn step and its own turn step.");
 
         session.playOrPause();
-        session.stepPaused();
+        this.stepPaused(session);
 
         Assertions.assertFalse(playback.isPlaybackPaused(), "The command is in transit for one turn step.");
 
-        session.stepPaused();
+        this.stepPaused(session);
 
         Assertions.assertTrue(playback.isPlaybackPaused());
         Assertions.assertEquals(1, timing.getMode());
@@ -674,33 +734,33 @@ final class ReplaySessionTest {
         }, runner);
         GameSpeed timing = runner.getFrameTiming();
 
-        pressControl(session, session::increaseSpeed);
-        pressControl(session, session::increaseSpeed);
+        this.pressControl(session, session::increaseSpeed);
+        this.pressControl(session, session::increaseSpeed);
 
         Assertions.assertEquals(FASTEST_SPEED, timing.getSpeedIndex());
         Assertions.assertEquals(FASTEST_FRAME_DURATION, timing.getFrameDuration());
 
         for (int press = 0; press < PRESSES_PAST_MAXIMUM_FACTOR; press++) {
-            pressControl(session, session::increaseSpeed);
+            this.pressControl(session, session::increaseSpeed);
         }
 
         Assertions.assertEquals(MAXIMUM_FACTOR, timing.getFactor(), "The factor stops at 16.");
         Assertions.assertEquals(MAXIMUM_FACTOR_FRAME_DURATION, timing.getFrameDuration());
         Assertions.assertEquals(MAXIMUM_FACTOR_COMMAND_INTERVAL, timing.getCommandInterval());
 
-        pressControl(session, session::decreaseSpeed);
+        this.pressControl(session, session::decreaseSpeed);
 
         Assertions.assertEquals(MAXIMUM_FACTOR / 2, timing.getFactor(), "Slow Down first halves the factor at Fastest.");
 
         for (int press = 0; press < PRESSES_TO_FACTOR_ONE; press++) {
-            pressControl(session, session::decreaseSpeed);
+            this.pressControl(session, session::decreaseSpeed);
         }
 
         Assertions.assertEquals(1, timing.getFactor());
         Assertions.assertEquals(FASTEST_SPEED, timing.getSpeedIndex());
 
         for (int press = 0; press < PRESSES_PAST_SLOWEST_SPEED; press++) {
-            pressControl(session, session::decreaseSpeed);
+            this.pressControl(session, session::decreaseSpeed);
         }
 
         Assertions.assertEquals(0, timing.getSpeedIndex());
@@ -722,10 +782,32 @@ final class ReplaySessionTest {
         ReplaySession session = new ReplaySession(state, replay, executor, createFrameRunner(state));
 
         session.setPlaybackControl(playback);
-        pressControl(session, () -> session.seek(WRITTEN_FRAME));
-        pressControl(session, () -> session.seek(SEEK_TARGET_BEFORE_END));
+        this.pressControl(session, () -> session.seek(WRITTEN_FRAME));
+        this.pressControl(session, () -> session.seek(SEEK_TARGET_BEFORE_END));
 
         Assertions.assertEquals(List.of(REPLAY_FRAMES, SEEK_TARGET_BEFORE_END), playback.getSeekTargets());
+    }
+
+    @Test
+    void replay_seek_command_runs_as_the_local_player_whose_record_holds_another_network_id() throws IOException {
+        ReplayFile replay = createReplay(REPLAY_FRAMES);
+        Game state = createGame(true);
+        RecordingPlaybackControl playback = new RecordingPlaybackControl();
+        ReplayCommandExecutor executor = new ReplayCommandExecutor(RunningGameScenario.INSTRUCTION_LIMIT, REPLAY_FRAMES);
+
+        for (int slot = 0; slot < PlayerTable.PLAYABLE_PLAYER_SLOTS; slot++) {
+            state.getPlayerTable().setPlayer(slot, new Player(slot, slot + 1, PlayerTypes.HUMAN, 0, 0));
+        }
+
+        state.setReplayPlayback(true);
+        executor.setPlaybackControl(playback);
+
+        ReplaySession session = new ReplaySession(state, replay, executor, createFrameRunner(state));
+
+        session.setPlaybackControl(playback);
+        this.pressControl(session, () -> session.seek(SEEK_TARGET_BEFORE_END));
+
+        Assertions.assertEquals(List.of(SEEK_TARGET_BEFORE_END), playback.getSeekTargets(), "No record holds the local player's network id 0.");
     }
 
     @Test
@@ -743,7 +825,7 @@ final class ReplaySessionTest {
         turn.queue(PAUSE_COMMAND);
         turn.queue(SELECT_COMMAND);
         session.increaseSpeed();
-        session.stepPaused();
+        this.stepPaused(session);
 
         Assertions.assertEquals(replay.getCommands().size() + 1, delivered.size());
         Assertions.assertEquals(PAUSE_COMMAND_TYPE, delivered.getLast().getTypeId(), "The Pause command before the Select command runs.");
@@ -763,15 +845,15 @@ final class ReplaySessionTest {
 
         // The first loop's startup turn step sends the command and its own turn step runs it; the second loop sends two turns.
         state.getInterfaceLink().getOutgoingTurn().queue(SILENT_HIGH_LATENCY_COMMAND);
-        session.stepPaused();
-        session.stepPaused();
+        this.stepPaused(session);
+        this.stepPaused(session);
         session.increaseSpeed();
-        session.stepPaused();
-        session.stepPaused();
+        this.stepPaused(session);
+        this.stepPaused(session);
 
         Assertions.assertEquals(START_SPEED, runner.getFrameTiming().getSpeedIndex(), "Two turns are in transit.");
 
-        session.stepPaused();
+        this.stepPaused(session);
 
         Assertions.assertEquals(START_SPEED + 1, runner.getFrameTiming().getSpeedIndex());
     }
@@ -788,11 +870,11 @@ final class ReplaySessionTest {
 
         state.getInterfaceLink().getOutgoingTurn().queue(RESTART_GAME_COMMAND);
 
-        Assertions.assertFalse(session.stepPaused(), "The startup turn step sends the command and the loop's turn step runs it.");
+        Assertions.assertFalse(this.stepPaused(session), "The startup turn step sends the command and the loop's turn step runs it.");
         Assertions.assertTrue(session.isEnded());
         Assertions.assertFalse(session.isFinished());
-        Assertions.assertFalse(session.step(GameSpeed.FASTEST_DURATION), "The ended game runs no frame.");
-        Assertions.assertFalse(session.stepPaused());
+        Assertions.assertFalse(this.step(session, GameSpeed.FASTEST_DURATION), "The ended game runs no frame.");
+        Assertions.assertFalse(this.stepPaused(session));
         Assertions.assertEquals(0, state.getCurrentFrame());
         Assertions.assertEquals(0, session.getLastCompletedFrame());
     }
@@ -807,13 +889,13 @@ final class ReplaySessionTest {
 
         ReplaySession session = new ReplaySession(state, replay, new ReplayCommandExecutor(), createFrameRunner(state));
 
-        Assertions.assertFalse(session.step(GameSpeed.FASTEST_DURATION), "The command's game loop runs no frame.");
+        Assertions.assertFalse(this.step(session, GameSpeed.FASTEST_DURATION), "The command's game loop runs no frame.");
         Assertions.assertTrue(session.isEnded());
         Assertions.assertFalse(session.isFinished());
         Assertions.assertEquals(1, state.getCommandDispatchMarkerCount(), "The Keep Alive after the command still runs.");
         Assertions.assertEquals(replay.getCommands().size(), session.getNextCommandIndex());
         Assertions.assertEquals(2, state.getTurnCount(), "The startup turn step and the loop's turn step still count.");
-        Assertions.assertFalse(session.step(GameSpeed.FASTEST_DURATION), "The ended game runs no further game loop.");
+        Assertions.assertFalse(this.step(session, GameSpeed.FASTEST_DURATION), "The ended game runs no further game loop.");
         Assertions.assertEquals(2, state.getTurnCount());
         Assertions.assertEquals(0, state.getCurrentFrame());
         Assertions.assertEquals(0, session.getLastCompletedFrame());
@@ -826,11 +908,11 @@ final class ReplaySessionTest {
         ReplaySession session = new ReplaySession(state, replay, (currentState, command) -> {
         }, createFrameRunner(state));
 
-        Assertions.assertThrows(UnsupportedOperationException.class, () -> session.step(GameSpeed.FASTEST_DURATION));
+        Assertions.assertThrows(UnsupportedOperationException.class, () -> this.step(session, GameSpeed.FASTEST_DURATION));
         Assertions.assertEquals(1, state.getCurrentFrame());
         Assertions.assertEquals(0, session.getLastCompletedFrame());
         Assertions.assertFalse(session.isFinished());
-        Assertions.assertThrows(IllegalStateException.class, () -> session.step(GameSpeed.FASTEST_DURATION));
+        Assertions.assertThrows(IllegalStateException.class, () -> this.step(session, GameSpeed.FASTEST_DURATION));
     }
 
     @RequiresInstallation
@@ -844,7 +926,7 @@ final class ReplaySessionTest {
 
         Assertions.assertNotNull(mapData);
 
-        try (GameData gameData = GameData.load(CascStorage.open(ExternalInput.INSTALLATION.getPath()))) {
+        try (GameData gameData = GameData.load(CascStorage.open(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute()))) {
             ReplayRuntime runtime = new ReplayRuntime(replay,
                                                       ChkFile.parseTolerant(mapData),
                                                       gameData,
@@ -873,7 +955,7 @@ final class ReplaySessionTest {
                 public void onAfterCommand(@NotNull Game game, @NotNull ReplayCommand command) {
                 }
             });
-            runtime.start(0, 0);
+            runtime.start(0);
 
             ReplaySession session = runtime.getSession();
 
@@ -884,7 +966,7 @@ final class ReplaySessionTest {
                 ReplayCommand pendingCommand = session.getPendingCommand();
 
                 handledCommands.clear();
-                Assertions.assertTrue(runtime.step(0, frame * runtime.getFrameDuration()), "frame " + frame);
+                Assertions.assertTrue(runtime.step(0), "frame " + frame);
 
                 List<ReplayCommand> executedCommands = session.getExecutedCommands();
 
@@ -909,9 +991,8 @@ final class ReplaySessionTest {
     void replay_playback_queues_the_sync_commands_of_native_replay_playback() throws IOException {
         Path installation = ExternalInput.INSTALLATION.getPath();
 
-        try (GameData gameData = GameData.load(CascStorage.open(installation))) {
-            List<String> worm = new ArrayList<>(readSyncCommands(gameData, installation, GameTestResources.REPLAY_EUD_WORM_GROWING,
-                                                                 WORM_SYNC_FRAMES));
+        try (GameData gameData = GameData.load(CascStorage.open(installation, TestWorkUtils.getCompute()))) {
+            List<String> worm = new ArrayList<>(readSyncCommands(gameData, installation, GameTestResources.REPLAY_EUD_WORM_GROWING, WORM_SYNC_FRAMES));
 
             worm.remove(WORM_TORN_SAMPLE_INDEX);
 
@@ -922,43 +1003,25 @@ final class ReplaySessionTest {
     }
 
     @Test
-    void get_controller_should_name_the_source_of_the_recorded_stream() throws IOException {
-        ReplayFile replay = createReplay(REPLAY_FRAMES);
-        Game live = createGame(true);
-        Game playback = createGame(true);
-
-        playback.setReplayPlayback(true);
-
-        ReplaySession liveSession = new ReplaySession(live, replay, (currentState, command) -> {
-        }, createFrameRunner(live));
-        ReplaySession playbackSession = new ReplaySession(playback, replay, (currentState, command) -> {
-        }, createFrameRunner(playback));
-
-        Assertions.assertEquals(ControllerSource.HUMAN, liveSession.getController().getSource());
-        Assertions.assertEquals(ControllerSource.REPLAY, playbackSession.getController().getSource());
-
-        liveSession.setControllerSource(ControllerSource.NETWORK);
-
-        Assertions.assertEquals(ControllerSource.NETWORK, liveSession.getController().getSource());
-    }
-
-    @Test
-    void set_command_source_should_hand_every_record_over_once_through_the_given_source() throws IOException {
+    void step_should_hand_every_record_once_to_the_recorder_of_the_simulation() throws IOException {
         ReplayFile replay = createReplay(REPLAY_FRAMES);
         Game state = createGame(true);
         List<ReplayCommand> delivered = new ArrayList<>();
         List<Object> recorded = new ArrayList<>();
+        List<Integer> recordedTicks = new ArrayList<>();
         ReplaySession session = new ReplaySession(state, replay, (currentState, command) -> delivered.add(command), createFrameRunner(state));
-        ControllerCommandSource source = new ControllerCommandSource(List.of(session.getController()));
+        Simulation simulation = new Simulation(state.getEngineGame(), session);
 
-        source.setRecorder(new CommandRecorder() {
+        simulation.setRecorder(new TickRecorder() {
             /**
-             * Called at the command point of a game loop, before the loop's commands.
+             * Called once per recorded tick, before the tick's commands.
              *
-             * @param game the game, in its state after the previous loop
+             * @param tick     the tick
+             * @param tickHash supplies the shared state hash before the tick's commands ({@link Simulation#computeSharedTickHash()})
              */
             @Override
-            public void startLoop(org.fogofwarlabs.sc4j.engine.game.@NotNull Game game) {
+            public void recordTick(int tick, @NotNull LongSupplier tickHash) {
+                recordedTicks.add(tick);
             }
 
             /**
@@ -975,14 +1038,10 @@ final class ReplaySessionTest {
             }
         });
 
-        Assertions.assertThrows(IllegalArgumentException.class, () -> session.setCommandSource(new ControllerCommandSource(List.of())));
-
-        session.setCommandSource(source);
-
-        Assertions.assertSame(source, session.getCommandSource());
-        Assertions.assertNull(state.getEngineGame().getFrameRunner().getCommandSource(), "the engine frame asks no command source");
-        Assertions.assertThrows(UnsupportedOperationException.class, () -> session.step(GameSpeed.FASTEST_DURATION));
+        Assertions.assertSame(session, simulation.getInputs());
+        Assertions.assertThrows(UnsupportedOperationException.class, simulation::tick);
         Assertions.assertEquals(replay.getCommands(), delivered);
-        Assertions.assertEquals(replay.getCommands(), recorded, "every record went through the given source once");
+        Assertions.assertEquals(replay.getCommands(), recorded, "every record went to the recorder once, at the command point");
+        Assertions.assertEquals(List.of(0), recordedTicks);
     }
 }

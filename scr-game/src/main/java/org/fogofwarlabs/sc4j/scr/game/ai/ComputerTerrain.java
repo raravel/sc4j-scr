@@ -1,6 +1,8 @@
 package org.fogofwarlabs.sc4j.scr.game.ai;
 
 import org.fogofwarlabs.sc4j.base.exception.Exceptions;
+import org.fogofwarlabs.sc4j.engine.state.snapshot.StateSnapshotReader;
+import org.fogofwarlabs.sc4j.engine.state.snapshot.StateSnapshotWriter;
 import org.fogofwarlabs.sc4j.scr.content.ScrUnitIds;
 import org.fogofwarlabs.sc4j.scr.game.path.PathSystem;
 import org.fogofwarlabs.sc4j.scr.game.player.PlayerRelations;
@@ -18,6 +20,7 @@ import org.fogofwarlabs.sc4j.scr.game.unit.finder.UnitSpatialIndex;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
+import java.io.IOException;
 import java.util.Arrays;
 
 /**
@@ -110,7 +113,7 @@ public final class ComputerTerrain {
 
     /**
      * The unit query buffer, one entry more than the unit capacity ({@link UnitSpatialIndex#getQueryCapacity()}); the first
-     * query sizes it, because the unit pool is created after this system.
+     * query sizes it.
      */
     private int @NotNull [] regionUnits;
     private final int @NotNull [] visitedRegions;
@@ -120,6 +123,7 @@ public final class ComputerTerrain {
 
     private final int @NotNull [] searchResults;
     private int searchStatus;
+
     private @Nullable RegionPathSearch pathSearch;
     private @Nullable TerrainRegions pathSearchRegions;
 
@@ -137,8 +141,9 @@ public final class ComputerTerrain {
         this.chokeRegions     = new int[CHOKE_REGION_CAPACITY];
         this.chokeRegionCount = 0;
 
-        this.searchResults     = new int[CHOKE_RESULT_CAPACITY];
-        this.searchStatus      = 0;
+        this.searchResults = new int[CHOKE_RESULT_CAPACITY];
+        this.searchStatus  = 0;
+
         this.pathSearch        = null;
         this.pathSearchRegions = null;
     }
@@ -745,8 +750,7 @@ public final class ComputerTerrain {
     /**
      * Selects the route region with the most neighboring components, later regions winning ties.
      *
-     * @return {@value #CHOKE_FOUND} if found, {@value #CHOKE_SEARCH_FAILED} on search failure, {@value #CHOKE_NO_CANDIDATE}
-     * without candidate, {@value #CHOKE_SHORT_ROUTE} for a short route
+     * @return {@value #CHOKE_FOUND} if found, {@value #CHOKE_SEARCH_FAILED} on search failure, {@value #CHOKE_NO_CANDIDATE} without candidate, {@value #CHOKE_SHORT_ROUTE} for a short route
      */
     private int selectChoke(@NotNull TerrainRegions regions,
                             @NotNull RegionPathSearch search,
@@ -785,6 +789,29 @@ public final class ComputerTerrain {
         }
 
         return best != 0 ? CHOKE_FOUND : CHOKE_NO_CANDIDATE;
+    }
+
+    /**
+     * Writes the choke regions, their count and the search status.
+     *
+     * @param writer the writer of the snapshot
+     */
+    void writeSnapshot(@NotNull StateSnapshotWriter writer) {
+        writer.writeInts(this.chokeRegions);
+        writer.writeInt(this.chokeRegionCount);
+        writer.writeInt(this.searchStatus);
+    }
+
+    /**
+     * Reads the values written by {@link #writeSnapshot} back, replacing the current values.
+     *
+     * @param reader the reader of the snapshot
+     * @throws IOException if the snapshot ends early or holds a table of another size
+     */
+    void readSnapshot(@NotNull StateSnapshotReader reader) throws IOException {
+        reader.readInts(this.chokeRegions);
+        this.chokeRegionCount = reader.readInt();
+        this.searchStatus     = reader.readInt();
     }
 
     /**

@@ -11,7 +11,7 @@ import org.jetbrains.annotations.NotNull;
  * value per {@code weapons.dat} field.
  * <p>
  * The values start as a copy of a native base weapon of the installed data; the mod then changes the values it wants, typically the damage, the
- * ranges, the target flags, the splash radii and the projectile ({@link WeaponsDat#FLINGY_TYPE}, a native or added flingy id). A weapon rule of
+ * ranges, the target flags, the splash radii and the bullet's flingy ({@link WeaponsDat#FLINGY_TYPE}, a native or added flingy id). A weapon rule of
  * the simulation that names a native weapon does not apply to an added weapon; the values decide its behavior.
  */
 public final class ScrAddedWeapon {

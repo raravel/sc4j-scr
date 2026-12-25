@@ -1,10 +1,13 @@
 package org.fogofwarlabs.sc4j.scr.game.session;
 
+import org.fogofwarlabs.sc4j.engine.state.StateHash;
+import org.fogofwarlabs.sc4j.engine.state.StateScope;
 import org.fogofwarlabs.sc4j.scr.content.ScrRaceIds;
 import org.fogofwarlabs.sc4j.scr.content.ScrUnitIds;
 import org.fogofwarlabs.sc4j.scr.core.LcgRandom;
 import org.fogofwarlabs.sc4j.scr.core.test.ExternalInput;
 import org.fogofwarlabs.sc4j.scr.core.test.RequiresInstallation;
+import org.fogofwarlabs.sc4j.scr.core.test.TestWorkUtils;
 import org.fogofwarlabs.sc4j.scr.data.format.chk.ChkFile;
 import org.fogofwarlabs.sc4j.scr.data.format.replay.ReplayCommandIds;
 import org.fogofwarlabs.sc4j.scr.data.format.replay.ReplayFile;
@@ -22,7 +25,7 @@ import org.fogofwarlabs.sc4j.scr.game.state.GameRulesVersion;
 import org.fogofwarlabs.sc4j.scr.game.terrain.MapTileFlags;
 import org.fogofwarlabs.sc4j.scr.game.test.GameTestResources;
 import org.fogofwarlabs.sc4j.scr.game.test.RunningGameScenario;
-import org.fogofwarlabs.sc4j.scr.game.trigger.TriggerContext;
+import org.fogofwarlabs.sc4j.scr.game.trigger.ScrTriggerContext;
 import org.fogofwarlabs.sc4j.scr.game.unit.Unit;
 import org.fogofwarlabs.sc4j.scr.game.unit.UnitPool;
 import org.fogofwarlabs.sc4j.scr.game.unit.UnitRegistry;
@@ -42,8 +45,12 @@ import java.util.List;
 final class LiveGameReplayTest {
     private static final int SIMULATION_HASH_MULTIPLIER = 31;
     private static final long PLAYER_RESOURCE_HASH_MULTIPLIER = 7L;
+
+    private static final int FRAMES = 1500;
     private static final int MAP_SETTINGS_FRAME_COUNT = 600;
     private static final int DETAIL_FRAME_LIMIT = 20;
+    private static final int GRANTED_MINERALS_THRESHOLD = 9000;
+
     private static final int SELECT_WORKERS_FRAME = 10;
     private static final int GAME_SPEED_COMMAND_FRAME = 300;
     private static final int FIRST_CHEAT_FRAME = 30;
@@ -57,9 +64,6 @@ final class LiveGameReplayTest {
     private static final int SECOND_TRAIN_FRAME = 400;
 
     private static final int MATCHED_PROFILE_SPEED = 4;
-
-    private static final int FRAMES = 1500;
-    private static final int GRANTED_MINERALS_THRESHOLD = 9000;
 
     private static final int RIGHT_CLICK_PAYLOAD_SIZE = 11;
     private static final int RIGHT_CLICK_X_OFFSET = 0;
@@ -75,6 +79,7 @@ final class LiveGameReplayTest {
      */
     private static final int TEXT_DISCARDED = 0;
     private static final int TEXT_CHEAT = 1;
+
     /**
      * The game type of a Use Map Settings game.
      */
@@ -86,7 +91,7 @@ final class LiveGameReplayTest {
      * @param game   the live command-stream session
      * @param state  the simulation world
      * @param player the commanding player slot
-     * @param frame  the current script frame
+     * @param frame  the frame of the scripted commands, counted from {@code 0}
      */
     private static void issueScriptedCommands(@NotNull LiveGame game, @NotNull Game state, int player, int frame) {
         UnitPool pool = state.getUnitSystem().getUnitPool();
@@ -125,7 +130,6 @@ final class LiveGameReplayTest {
             GameFrame resourceCheatFrame = state.getFrame();
 
             Assertions.assertNotNull(resourceCheatFrame);
-
             Assertions.assertEquals(TEXT_CHEAT, game.submitText("show me the money", resourceCheatFrame.getVisibility().getCheatFlags(), true,
                                                                 state.getRuntimeRandom(), TYPED_TIME));
         }
@@ -134,7 +138,6 @@ final class LiveGameReplayTest {
             GameFrame discardedTextFrame = state.getFrame();
 
             Assertions.assertNotNull(discardedTextFrame);
-
             Assertions.assertEquals(TEXT_DISCARDED, game.submitText("hello", discardedTextFrame.getVisibility().getCheatFlags(), true,
                                                                     state.getRuntimeRandom(), TYPED_TIME));
         }
@@ -143,14 +146,12 @@ final class LiveGameReplayTest {
             GameFrame speedCheatFrame = state.getFrame();
 
             Assertions.assertNotNull(speedCheatFrame);
-
             Assertions.assertEquals(TEXT_CHEAT, game.submitText("operation cwal", speedCheatFrame.getVisibility().getCheatFlags(), true,
                                                                 state.getRuntimeRandom(), TYPED_TIME));
 
             GameFrame damageCheatFrame = state.getFrame();
 
             Assertions.assertNotNull(damageCheatFrame);
-
             Assertions.assertEquals(TEXT_CHEAT, game.submitText("power overwhelming", damageCheatFrame.getVisibility().getCheatFlags(), true,
                                                                 state.getRuntimeRandom(), TYPED_TIME));
         }
@@ -167,8 +168,10 @@ final class LiveGameReplayTest {
     }
 
     /**
-     * Hashes the synchronized game state: random generator and its source counters, players, triggers, accounting, registry, statistics, projectiles,
-     * tiles and every unit slot. The replay viewer's progress display, which depends on the header frame count, is deliberately excluded.
+     * Hashes the synchronized game state: random generator and its source counters, players, triggers, accounting, statistics, bullets,
+     * tiles, requested game speed and every unit slot.
+     * <p>
+     * Leaves out the replay viewer's progress display, which depends on the header frame count.
      *
      * @param state the simulation world
      * @return the ordered simulation hash
@@ -193,7 +196,7 @@ final class LiveGameReplayTest {
             hash = hash * SIMULATION_HASH_MULTIPLIER + slotPlayer.getVictoryState();
         }
 
-        TriggerContext triggers = state.getTriggerContext();
+        ScrTriggerContext triggers = state.getTriggerContext();
 
         Assertions.assertNotNull(triggers);
 
@@ -203,7 +206,11 @@ final class LiveGameReplayTest {
 
         Assertions.assertNotNull(accounting);
 
-        hash = accounting.computeStateHash(hash);
+        StateHash accountingHash = new StateHash();
+
+        accounting.contributeStateHash(accountingHash, StateScope.MACHINE);
+
+        hash = hash * SIMULATION_HASH_MULTIPLIER + accountingHash.getValue();
 
         ProductionStatistics statistics = state.getPlayerTable().getProductionStatistics();
 
@@ -264,7 +271,7 @@ final class LiveGameReplayTest {
         text.append(" players=").append(players);
         text.append(" trig=");
 
-        TriggerContext triggers = state.getTriggerContext();
+        ScrTriggerContext triggers = state.getTriggerContext();
 
         Assertions.assertNotNull(triggers);
 
@@ -275,10 +282,14 @@ final class LiveGameReplayTest {
 
         Assertions.assertNotNull(accounting);
 
-        text.append(accounting.computeStateHash(0));
+        StateHash accountingHash = new StateHash();
+
+        accounting.contributeStateHash(accountingHash, StateScope.MACHINE);
+
+        text.append(accountingHash.getValue());
         text.append(" reg=");
 
-        UnitRegistry registry = state.getUnitSystem().getUnitRegistry();
+        UnitRegistry registry = state.getUnitRegistrySystem().getRegistry();
 
         Assertions.assertNotNull(registry);
 
@@ -406,11 +417,8 @@ final class LiveGameReplayTest {
     void saved_replay_reproduces_scripted_live_melee_game_frame_by_frame() throws IOException {
         byte[] mapData = LiveSessionScenario.readBottleneckScenario();
 
-        try (GameData gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath())) {
-            MeleeGameSetup setup = new MeleeGameSetup(mapData,
-                                                      PLAYER_NAME, ScrRaceIds.TERRAN, 0,
-                                                      new int[]{ScrRaceIds.RANDOM},
-                                                      GameSpeed.FASTEST);
+        try (GameData gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute())) {
+            MeleeGameSetup setup = new MeleeGameSetup(mapData, PLAYER_NAME, ScrRaceIds.TERRAN, 0, new int[]{ScrRaceIds.RANDOM}, GameSpeed.FASTEST);
             LiveGame game = new LiveGame(setup, GAME_SEED);
             ReplayRuntime live = ReplayRuntime.createLiveGame(game.getReplay(), ChkFile.parseTolerant(mapData), gameData,
                                                               game.getLocalPlayer(),
@@ -419,7 +427,7 @@ final class LiveGameReplayTest {
 
             Assertions.assertTrue(live.getGame().getRulesVersion() == GameRulesVersion.newGame());
 
-            live.start(0, 0);
+            live.start(0);
 
             Assertions.assertNull(live.getFailure());
 
@@ -433,7 +441,7 @@ final class LiveGameReplayTest {
                 issueScriptedCommands(game, state, player, frame);
                 game.exchangeTurn(state.getCurrentFrame());
 
-                Assertions.assertTrue(live.step(GameSpeed.FASTEST_DURATION, frame * GameSpeed.FASTEST_DURATION));
+                Assertions.assertTrue(live.step(GameSpeed.FASTEST_DURATION));
 
                 liveHashes.add(computeSimulationHash(state));
 
@@ -449,7 +457,6 @@ final class LiveGameReplayTest {
             Player resourcePlayer = state.getPlayerTable().getPlayer(player);
 
             Assertions.assertNotNull(resourcePlayer);
-
             Assertions.assertTrue(resourcePlayer.getMinerals() > GRANTED_MINERALS_THRESHOLD, "show me the money must have granted resources.");
             Assertions.assertFalse(game.getHistory().isEmpty());
             // Commands queued while frame F is current execute and are recorded at frame F + 1.
@@ -469,12 +476,12 @@ final class LiveGameReplayTest {
                                                        RunningGameScenario.VIEWPORT_WIDTH, RunningGameScenario.VIEWPORT_HEIGHT,
                                                        RunningGameScenario.INSTRUCTION_LIMIT);
 
-            playback.start(0, 0);
+            playback.start(0);
 
             Assertions.assertNull(playback.getFailure());
 
             for (int frame = 0; frame < FRAMES; frame++) {
-                Assertions.assertTrue(playback.step(GameSpeed.FASTEST_DURATION, frame * GameSpeed.FASTEST_DURATION));
+                Assertions.assertTrue(playback.step(GameSpeed.FASTEST_DURATION));
 
                 long expected = liveHashes.get(frame);
                 long actual = computeSimulationHash(playback.getGame());
@@ -487,7 +494,7 @@ final class LiveGameReplayTest {
                 Assertions.assertEquals(expected, actual, "simulation hash after frame " + (frame + 1));
             }
 
-            Assertions.assertFalse(playback.step(GameSpeed.FASTEST_DURATION, 0), "The replay ends at its recorded frame count.");
+            Assertions.assertFalse(playback.step(GameSpeed.FASTEST_DURATION), "The replay ends at its recorded frame count.");
             Assertions.assertEquals(state.getRandom().getState(), playback.getGame().getRandom().getState());
             Assertions.assertEquals(state.getRandom().getTotalRandomCounts(), playback.getGame().getRandom().getTotalRandomCounts());
         }
@@ -497,12 +504,11 @@ final class LiveGameReplayTest {
     @Test
     void use_map_settings_live_game_replays_identically() throws IOException {
         Path recording = GameTestResources.getPath(GameTestResources.REPLAY_UMS_SURVIVAL);
-
         byte[] mapData = ReplayFile.parse(Files.readAllBytes(recording)).getMapData();
 
         Assertions.assertNotNull(mapData);
 
-        try (GameData gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath())) {
+        try (GameData gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute())) {
             MeleeGameSetup setup = MeleeGameSetup.createUseMapSettings(mapData, PLAYER_NAME, ScrRaceIds.TERRAN, 0, GameSpeed.FASTEST);
             LiveGame game = new LiveGame(setup, GAME_SEED);
 
@@ -514,7 +520,7 @@ final class LiveGameReplayTest {
                                                               RunningGameScenario.VIEWPORT_WIDTH, RunningGameScenario.VIEWPORT_HEIGHT,
                                                               RunningGameScenario.INSTRUCTION_LIMIT);
 
-            live.start(0, 0);
+            live.start(0);
 
             Assertions.assertNull(live.getFailure());
 
@@ -523,7 +529,7 @@ final class LiveGameReplayTest {
             for (int frame = 0; frame < MAP_SETTINGS_FRAME_COUNT; frame++) {
                 game.exchangeTurn(live.getGame().getCurrentFrame());
 
-                Assertions.assertTrue(live.step(GameSpeed.FASTEST_DURATION, frame * GameSpeed.FASTEST_DURATION));
+                Assertions.assertTrue(live.step(GameSpeed.FASTEST_DURATION));
 
                 hashes.add(computeSimulationHash(live.getGame()));
             }
@@ -537,12 +543,12 @@ final class LiveGameReplayTest {
                                                        RunningGameScenario.VIEWPORT_WIDTH, RunningGameScenario.VIEWPORT_HEIGHT,
                                                        RunningGameScenario.INSTRUCTION_LIMIT);
 
-            playback.start(0, 0);
+            playback.start(0);
 
             Assertions.assertNull(playback.getFailure());
 
             for (int frame = 0; frame < MAP_SETTINGS_FRAME_COUNT; frame++) {
-                Assertions.assertTrue(playback.step(GameSpeed.FASTEST_DURATION, frame * GameSpeed.FASTEST_DURATION));
+                Assertions.assertTrue(playback.step(GameSpeed.FASTEST_DURATION));
                 Assertions.assertEquals(hashes.get(frame), computeSimulationHash(playback.getGame()), "simulation hash after frame " + (frame + 1));
             }
         }

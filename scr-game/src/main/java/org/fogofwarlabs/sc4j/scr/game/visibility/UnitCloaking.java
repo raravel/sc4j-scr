@@ -1,6 +1,8 @@
 package org.fogofwarlabs.sc4j.scr.game.visibility;
 
 import org.fogofwarlabs.sc4j.base.exception.Exceptions;
+import org.fogofwarlabs.sc4j.engine.state.snapshot.StateSnapshotReader;
+import org.fogofwarlabs.sc4j.engine.state.snapshot.StateSnapshotWriter;
 import org.fogofwarlabs.sc4j.scr.content.ScrOrderIds;
 import org.fogofwarlabs.sc4j.scr.content.ScrUnitIds;
 import org.fogofwarlabs.sc4j.scr.data.format.terrain.TerrainTileset;
@@ -15,6 +17,7 @@ import org.fogofwarlabs.sc4j.scr.game.player.PlayerTable;
 import org.fogofwarlabs.sc4j.scr.game.sprite.Sprite;
 import org.fogofwarlabs.sc4j.scr.game.sprite.SpriteImage;
 import org.fogofwarlabs.sc4j.scr.game.state.Game;
+import org.fogofwarlabs.sc4j.scr.game.state.ScrSnapshotUtils;
 import org.fogofwarlabs.sc4j.scr.game.unit.Unit;
 import org.fogofwarlabs.sc4j.scr.game.unit.UnitPool;
 import org.fogofwarlabs.sc4j.scr.game.unit.UnitQueries;
@@ -22,6 +25,8 @@ import org.fogofwarlabs.sc4j.scr.game.unit.UnitStatusFlags;
 import org.fogofwarlabs.sc4j.scr.game.unit.finder.UnitSpatialIndex;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
+
+import java.io.IOException;
 
 /**
  * Maintains the cloaked-unit list and per-player detection of cloaked and burrowed units; burrowing itself is {@link UnitBurrowing}.
@@ -53,7 +58,6 @@ public final class UnitCloaking {
      * The player bits of the detection flags whose owner lists lose their references to an undetected unit.
      */
     private static final int DETECTION_PLAYER_BITS = 0xFFF;
-
 
     /**
      * The fade step and delay bytes of the cloak modifier data.
@@ -213,12 +217,33 @@ public final class UnitCloaking {
         this.firstCloakedUnit = unit;
     }
 
+    /**
+     * Writes this part of the simulation state: the head of the cloaked-unit list ({@link ScrSnapshotUtils#writeUnit}). The units hold the links
+     * of the list.
+     *
+     * @param writer the writer of the snapshot
+     */
+    public void writeSnapshot(@NotNull StateSnapshotWriter writer) {
+        ScrSnapshotUtils.writeUnit(writer, this.firstCloakedUnit);
+    }
 
     /**
-     * Queues the Arbiter idle order and starts cloaking nearby units.
+     * Reads this part of the simulation state back, replacing the current values.
+     *
+     * @param reader the reader of the snapshot
+     * @throws IOException if the snapshot ends early or names a unit slot the game does not have
+     */
+    public void readSnapshot(@NotNull StateSnapshotReader reader) throws IOException {
+        this.firstCloakedUnit = ScrSnapshotUtils.readUnit(reader, this.game.getUnitSystem().getUnitPool());
+    }
+
+
+    /**
+     * Issues the Arbiter's idle order when it has no queued order, gives an Arbiter that is not a hallucination the Cloak Nearby Units secondary
+     * order and finishes the order.
      *
      * @param unit             the Arbiter
-     * @param instructionLimit the order budget
+     * @param instructionLimit the instruction limit of each iscript run the orders start
      * @throws NullPointerException if the world was built without game data
      */
     public void updateInitializeArbiter(@NotNull Unit unit, int instructionLimit) {
@@ -237,7 +262,8 @@ public final class UnitCloaking {
     }
 
     /**
-     * Sustains the cloak of the owner's units within the Arbiter's air weapon range.
+     * Sustains the cloak of the owner's units within the Arbiter's air weapon range: buildings, units of a type exempt from cloaking fields,
+     * hallucinations, powerups and warping units stay out.
      * <p>
      * A unit without an air weapon uses the range of the none weapon ({@link UnitTargeting#getWeaponMaximumRange}).
      *
@@ -249,6 +275,7 @@ public final class UnitCloaking {
     public void updateCloakNearbyUnits(@NotNull Unit unit) {
         int range = this.game.getUnitTargeting().getWeaponMaximumRange(unit, this.game.getUnitTargeting().getAirWeapon(unit));
         Sprite sprite = unit.requireSprite();
+
         // Build and clamp the box in signed WORDs; the range test compares unsigned.
         int left = (short) (sprite.getX() - range);
         int upper = (short) (sprite.getY() - range);
@@ -365,7 +392,8 @@ public final class UnitCloaking {
     }
 
     /**
-     * Removes and decloaks units no longer kept cloaked this frame; refreshes the cloak of the remaining units.
+     * Unlinks and decloaks the units that no source keeps cloaked this frame (a cloak counter of {@code 0}); refreshes the cloak of the remaining
+     * units.
      */
     public void updateCloakedUnits() {
         for (Unit unit = this.firstCloakedUnit; unit != null; ) {
@@ -526,7 +554,7 @@ public final class UnitCloaking {
 
     /**
      * Updates detection flags and removes references held by players that lose detection. A unit the local player stops detecting leaves the local
-     * selection and hides its solid circle.
+     * selection and hides its selection circle.
      *
      * @param unit the cloaked or burrowed unit
      * @throws IllegalStateException if the local player stops detecting the unit and the unit has no sprite
@@ -552,7 +580,7 @@ public final class UnitCloaking {
             this.removeUndetectedReferences(unit, removed);
         }
 
-        // A unit the local player stops detecting leaves the local selection and loses its solid circle.
+        // A unit the local player stops detecting leaves the local selection and loses its selection circle.
         int comparisonMask = this.game.getLocalVision().getComparisonMask();
 
         if (((previous ^ flags) & comparisonMask) == 0 || (flags & comparisonMask) != 0) {
@@ -569,11 +597,11 @@ public final class UnitCloaking {
     }
 
     /**
-     * Drops the references to a unit that players no longer detect: the mask is cut to the twelve player bits, and for each set bit, players
+     * Drops the references to a unit that players stop detecting: the mask is cut to the twelve player bits, and for each set bit, players
      * {@code 0..11} in order, every unit of that player's owner list drops its references to the unit. The detection DWORD itself may hold any bits
      * (an EUD write, or {@code 0xFFFFFFFF} from the unit initialization); bits from {@code 12} up select no owner list.
      *
-     * @param unit    the unit that is no longer detected
+     * @param unit    the unit that players stop detecting
      * @param removed the players that lost detection, one bit per player
      * @throws UnsupportedOperationException if the unit pool is not initialized
      */
@@ -654,8 +682,7 @@ public final class UnitCloaking {
      * @param unit the unit
      * @return the detecting players as a player mask
      * @throws IllegalStateException         if no status effect reveals the unit and it has no sprite
-     * @throws UnsupportedOperationException if no status effect reveals the unit and it carries a powerup, the sight coverage is missing or the game
-     *                                       has no unit finder, or the unit pool is not initialized
+     * @throws UnsupportedOperationException if no status effect reveals the unit and it carries a powerup, or required state is missing
      */
     private int calculateDetectedFlags(@NotNull Unit unit) {
         if (unit.getDefensiveMatrixHealth() != 0 || unit.getLockdownTimer() != 0 || unit.getMaelstromTimer() != 0 ||
@@ -707,8 +734,7 @@ public final class UnitCloaking {
      * @param detector the candidate detector
      * @param coverage the sight coverage with the shared vision masks
      * @return the detector's owner, the players it shares vision with and its parasite flags, or {@code 0} if it does not detect the unit
-     * @throws IllegalStateException if the candidate is a completed, enabled, not blinded and not hallucinated detector other than the unit, and the
-     *                               unit has no sprite
+     * @throws IllegalStateException if the candidate is a completed, enabled, not blinded and not hallucinated detector other than the unit, and the unit has no sprite
      * @throws NullPointerException  if the world was built without game data
      */
     private int calculateDetectorFlags(@NotNull Unit unit, @NotNull Unit detector, @NotNull SightCoverage coverage) {

@@ -1,18 +1,15 @@
 package org.fogofwarlabs.sc4j.scr.game.visibility;
 
-import org.fogofwarlabs.sc4j.engine.movement.MovementFlags;
 import org.fogofwarlabs.sc4j.scr.content.ScrOrderIds;
-import org.fogofwarlabs.sc4j.scr.content.ScrTechIds;
 import org.fogofwarlabs.sc4j.scr.content.ScrUnitIds;
 import org.fogofwarlabs.sc4j.scr.data.type.ScrImageTypeView;
 import org.fogofwarlabs.sc4j.scr.data.type.ScrUnitTypeView;
 import org.fogofwarlabs.sc4j.scr.data.type.constant.ImageIds;
 import org.fogofwarlabs.sc4j.scr.data.type.constant.SoundIds;
 import org.fogofwarlabs.sc4j.scr.data.type.constant.SpriteIds;
-import org.fogofwarlabs.sc4j.scr.data.type.constant.UnitTypeFlags;
 import org.fogofwarlabs.sc4j.scr.game.movement.FlingyMotionUtils;
+import org.fogofwarlabs.sc4j.scr.game.movement.FlingyMovementFlags;
 import org.fogofwarlabs.sc4j.scr.game.order.ScrOrderSystem;
-import org.fogofwarlabs.sc4j.scr.game.order.UnitSelection;
 import org.fogofwarlabs.sc4j.scr.game.sprite.Sprite;
 import org.fogofwarlabs.sc4j.scr.game.sprite.SpriteImage;
 import org.fogofwarlabs.sc4j.scr.game.sprite.script.IscriptExecutor;
@@ -24,7 +21,7 @@ import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
 /**
- * Burrows and unburrows units: the Burrow and Unburrow commands of a selection, the Burrowing, Burrowed and Unburrowing orders, and the burrow of a
+ * Burrows and unburrows units: the Burrowing, Burrowed and Unburrowing orders, the unburrow of one unit ({@link #unburrowUnit}) and the burrow of a
  * Spider Mine. A burrowed unit is passively cloaked; its detection is {@link UnitCloaking}.
  */
 public final class UnitBurrowing {
@@ -118,96 +115,32 @@ public final class UnitBurrowing {
 
 
     /**
-     * Issues Burrowing to every selected unit able to burrow.
-     * <p>
-     * The selection ends at its first empty entry. A unit destroyed while dying, a unit of another player or without Burrowing, and a unit that is
-     * burrowed or already burrowing are skipped.
+     * Checks whether a unit takes Unburrowing ({@link #unburrowUnit}): a burrowing or burrowed unit, and a Lurker always.
      *
-     * @param owner            the command player
-     * @param queue            whether to append the order
-     * @param instructionLimit the order activation budget
-     * @throws UnsupportedOperationException if the selection storage is not initialized
+     * @param unit the unit
+     * @return {@code true} if the unit takes Unburrowing, {@code false} otherwise
      */
-    public void burrow(int owner, boolean queue, int instructionLimit) {
-        UnitSelection selection = this.game.requireSelection();
+    public boolean canUnburrow(@NotNull Unit unit) {
+        int order = unit.getPrimaryOrder();
 
-        for (int position = 0; position < UnitSelection.MAXIMUM_SELECTED; position++) {
-            Unit unit = selection.getSelectedUnit(owner, position);
-
-            if (unit == null) {
-                break;
-            }
-
-            if (unit.isDestroyed()) {
-                continue;
-            }
-
-            if (unit.getOwnerIndex() != owner || !this.game.getUnitTechnology().canUseTechnology(unit, ScrTechIds.BURROWING)) {
-                continue;
-            }
-
-            if ((unit.getStatus() & UnitStatusFlags.BURROWED) != 0 || unit.getPrimaryOrder() == ScrOrderIds.BURROWING) {
-                continue;
-            }
-
-            this.game.getOrders().issue(unit, ScrOrderIds.BURROWING, null, 0, 0, ScrUnitIds.NONE, queue, instructionLimit);
-        }
-    }
-
-    /**
-     * Unburrows every selected unit of the command player that can use Burrowing and whose type can burrow ({@link #unburrowUnit}). The selection
-     * ends at its first empty entry, and a unit destroyed while dying is skipped.
-     *
-     * @param owner            the command player
-     * @param instructionLimit the order activation budget
-     * @throws UnsupportedOperationException if the selection storage is not initialized
-     * @throws NullPointerException          if the world was built without game data
-     */
-    public void unburrow(int owner, int instructionLimit) {
-        UnitSelection selection = this.game.requireSelection();
-        ScrUnitTypeView units = this.game.requireGameData().getUnitTypes();
-
-        for (int position = 0; position < UnitSelection.MAXIMUM_SELECTED; position++) {
-            Unit unit = selection.getSelectedUnit(owner, position);
-
-            if (unit == null) {
-                break;
-            }
-
-            if (unit.isDestroyed()) {
-                continue;
-            }
-
-            if (unit.getOwnerIndex() != owner || !this.game.getUnitTechnology().canUseTechnology(unit, ScrTechIds.BURROWING)) {
-                continue;
-            }
-
-            if ((units.getFlags(unit.getUnitId()) & UnitTypeFlags.BURROWABLE) == 0) {
-                continue;
-            }
-
-            this.unburrowUnit(unit, instructionLimit);
-        }
+        return order == ScrOrderIds.BURROWING || order == ScrOrderIds.BURROWED || this.game.getBaseType(unit) == ScrUnitIds.ZERG_LURKER;
     }
 
     /**
      * Issues Unburrowing to a burrowing or burrowed unit.
      * <p>
      * A Lurker is always issued the order and stays uninterruptible while it is issued; any other unit that is neither burrowing nor burrowed is left
-     * unchanged.
+     * unchanged ({@link #canUnburrow}).
      *
      * @param unit             the burrowing or burrowed unit
-     * @param instructionLimit the order activation budget
+     * @param instructionLimit the instruction limit of each iscript run the order starts
      */
     public void unburrowUnit(@NotNull Unit unit, int instructionLimit) {
-        int order = unit.getPrimaryOrder();
-        boolean lurker = this.game.getBaseType(unit) == ScrUnitIds.ZERG_LURKER;
-
-        if (order != ScrOrderIds.BURROWING && order != ScrOrderIds.BURROWED && !lurker) {
+        if (!this.canUnburrow(unit)) {
             return;
         }
 
-        if (lurker) {
+        if (this.game.getBaseType(unit) == ScrUnitIds.ZERG_LURKER) {
             unit.setStatus(unit.getStatus() | UnitStatusFlags.ORDER_NOT_INTERRUPTIBLE);
         }
 
@@ -216,13 +149,14 @@ public final class UnitBurrowing {
     }
 
     /**
-     * Advances stopping, facing and animation before completing the burrow.
+     * Advances the Burrowing order: the unit stops, turns to its burrow direction and plays the burrow animation, then it is burrowed, gets the
+     * Cloak secondary order and takes the Burrowed order.
      * <p>
      * Completing the burrow removes the status-effect overlays but keeps the effects: the Defensive Matrix overlay is removed by damage of its own
      * health, after which the matrix gets its health and timer back.
      *
      * @param unit             the burrowing unit
-     * @param instructionLimit the order and script budget
+     * @param instructionLimit the instruction limit of each iscript run
      * @throws NullPointerException  if the world was built without game data
      * @throws IllegalStateException if the unit has no sprite once it has stopped moving
      */
@@ -233,7 +167,7 @@ public final class UnitBurrowing {
         }
 
         if (unit.getPrimaryOrderState() == BURROWING_STATE_STOPPING) {
-            if ((unit.getMovementFlags() & MovementFlags.ACCELERATING) != 0) {
+            if ((unit.getMovementFlags() & FlingyMovementFlags.ACCELERATING) != 0) {
                 if (unit.getNextSpeed() == 0) {
                     this.game.getUnitMovementCollision().setImmovable(unit);
                 }
@@ -250,6 +184,7 @@ public final class UnitBurrowing {
                 int direction = baseType == ScrUnitIds.ZERG_DEFILER || baseType == ScrUnitIds.HERO_UNCLEAN_ONE
                                 ? DEFILER_BURROW_DIRECTION
                                 : baseType == ScrUnitIds.ZERG_DRONE ? DRONE_BURROW_DIRECTION : DEFAULT_BURROW_DIRECTION;
+
                 FlingyMotionUtils.faceFrameDirection(unit, direction);
                 unit.setPrimaryOrderState(BURROWING_STATE_FACING);
             }
@@ -328,7 +263,7 @@ public final class UnitBurrowing {
      * morph; any other burrowed unit with a computer record lets its computer player cast a spell or pick a target every {@code 7} frames.
      *
      * @param unit             the burrowed unit
-     * @param instructionLimit the order activation budget
+     * @param instructionLimit the instruction limit of each iscript run the order starts
      */
     public void updateBurrowed(@NotNull Unit unit, int instructionLimit) {
         int baseType = this.game.getBaseType(unit);
@@ -344,7 +279,7 @@ public final class UnitBurrowing {
 
             this.game.getOrders().completeOrder(unit, instructionLimit);
         } else if (unit.getComputerRecord() != null && unit.getOrderTimer() == 0) {
-            // A burrowed unit with a computer record casts a spell or picks a target every seven frames.
+            // The hooks run with the order timer already restarted.
             unit.setOrderTimer(BURROWED_COMPUTER_DELAY);
             this.game.getHooks().notifyBurrowedTimer(unit, instructionLimit);
         }
@@ -354,12 +289,12 @@ public final class UnitBurrowing {
      * Advances the unburrow animation and restores movement, images and the idle order.
      * <p>
      * The first state restores the elevation and collision, clears the burrowed sprite flag and the secondary order, starts the unburrow animation
-     * and plays its sound; the next marks the unit undetected and zeroes its detection countdown. When the animation is done, the unit gets its
-     * movement state, its own sprite type, its status-effect overlays, its carried image and its direction back; the last state queues the idle order
-     * when no order is queued and finishes the order.
+     * and plays its sound; the next marks the unit undetected and zeroes its visibility update countdown. When the animation is done, the unit
+     * gets its movement state, its own sprite type, its status-effect overlays, its carried image and its direction back; the last state queues
+     * the idle order when no order is queued and finishes the order.
      *
      * @param unit             the unburrowing unit
-     * @param instructionLimit the order and script budget
+     * @param instructionLimit the instruction limit of each iscript run
      * @throws NullPointerException          if the world was built without game data
      * @throws IllegalStateException         if the unit has no sprite
      * @throws UnsupportedOperationException if the game has no unit finder when the unburrowing starts

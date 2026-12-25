@@ -5,6 +5,7 @@ import org.fogofwarlabs.sc4j.scr.core.LcgRandom;
 import org.fogofwarlabs.sc4j.scr.data.format.dat.DatTable;
 import org.fogofwarlabs.sc4j.scr.data.format.dat.UnitsDat;
 import org.fogofwarlabs.sc4j.scr.game.ai.ComputerUnitRecord;
+import org.fogofwarlabs.sc4j.scr.game.ai.ComputerUnitRecordScenario;
 import org.fogofwarlabs.sc4j.scr.game.test.UnitTestUtils;
 import org.jetbrains.annotations.NotNull;
 import org.junit.jupiter.api.Assertions;
@@ -16,7 +17,8 @@ import java.nio.ByteOrder;
 import java.util.Arrays;
 
 /**
- * Verifies storage timing and retained bytes against extracted native initialization.
+ * Verifies the storage clear and initialization of {@link UnitStorageConstructor}: cleared and retained bytes, and the generation and
+ * random advance before the commit.
  */
 final class UnitStorageConstructorTest {
     private static final int FILL_BYTE = 0xA5;
@@ -32,8 +34,10 @@ final class UnitStorageConstructorTest {
 
     private static final int UNITS_DAT_SIZE = 19876;
     private static final int HIT_POINTS_COLUMN_OFFSET = 3156;
+
     private static final int TWO_POOL_CAPACITY = 2;
     private static final int GENERATION_ADVANCES = 31;
+
     private static final int HIT_POINTS_OFFSET = 0x10;
     private static final int PRIMARY_ORDER_OFFSET = 0x69;
     private static final int ORDER_TARGET_UNIT_TYPE_OFFSET = 0x6C;
@@ -46,32 +50,36 @@ final class UnitStorageConstructorTest {
      * A reference field after the secondary order position that the initialization keeps.
      */
     private static final int RETAINED_REFERENCE_OFFSET = 0x158;
+
     private static final int RANDOM_SEED = 0x12345678;
     private static final int INITIALIZATION_RANDOM_SOURCE = 15;
+
     /**
-     * The units.dat hit points of the SCV in the storage test and the starting hit points they give, a tenth of them unsigned.
+     * The {@code units.dat} hit points of the SCV and the starting hit points they give: a tenth of the unsigned value.
      */
     private static final int MAXIMUM_HIT_POINTS = 0xFFFFFFFF;
     private static final int STARTING_HIT_POINTS = 429496729;
+
     /**
-     * The secondary order fields that the storage test writes before the initialization: the order, its position and its state.
+     * The secondary order, its position and state, and a retained reference, written before the initialization.
      */
     private static final int NOTHING_ORDER = 23;
     private static final int SECONDARY_ORDER_POSITION = 0x12345678;
     private static final int SECONDARY_ORDER_STATE = 199;
     private static final int RETAINED_REFERENCE = 0x76543210;
+
     /**
-     * The button set of a unit under construction and the order target type identifier {@code None}.
+     * The button set of a unit under construction and the order target type ID {@code None}.
      */
     private static final int CANCEL_CONSTRUCTION_BUTTON_SET = 231;
     private static final int NO_UNIT_TYPE = 228;
 
     /**
-     * The next near-target index a Valkyrie leaves after forty Halo Rockets bullets.
+     * A next near-target index that a released unit leaves in the slot.
      */
     private static final int RELEASED_NEAR_TARGET_INDEX = 12;
     /**
-     * Local event bytes that a loaded game left in the slot.
+     * Local event bytes that a released unit leaves in the slot.
      */
     private static final int RELEASED_LOCAL_EVENT_BYTES = 0x1234;
     /**
@@ -159,15 +167,19 @@ final class UnitStorageConstructorTest {
 
     @Test
     void clear_before_inner_initialization_should_reset_the_state_a_released_unit_leaves_in_its_slot() {
-        Unit unit = UnitTestUtils.createUnit(1);
-        Unit cloaked = UnitTestUtils.createUnit(2);
+        UnitPool pool = new UnitPool(TWO_POOL_CAPACITY);
+        Unit unit = pool.getUnit(1);
+        Unit cloaked = pool.getUnit(2);
+        ComputerUnitRecord record = new ComputerUnitRecord(ComputerUnitRecord.KIND_MILITARY, unit.getIndex());
+
+        pool.bindComputerRecords(ComputerUnitRecordScenario.createRecordPools(record));
 
         unit.setNextHitNearTargetIndex(RELEASED_NEAR_TARGET_INDEX);
         unit.setPreviousUnitType(ScrUnitIds.ZERG_DRONE);
         unit.setLocalEventBytes(RELEASED_LOCAL_EVENT_BYTES);
         unit.setPreviousCloakedUnit(cloaked);
         unit.setNextCloakedUnit(cloaked);
-        unit.setComputerRecord(new ComputerUnitRecord(ComputerUnitRecord.KIND_MILITARY, unit.getIndex()));
+        unit.setComputerRecord(record);
 
         UnitStorageConstructor.clearBeforeInnerInitialization(unit);
 
@@ -181,8 +193,9 @@ final class UnitStorageConstructorTest {
 
     @Test
     void clear_before_inner_initialization_should_reset_the_resource_and_link_state_a_morph_keeps() {
-        Unit unit = UnitTestUtils.createUnit(1);
-        Unit linked = UnitTestUtils.createUnit(2);
+        UnitPool pool = new UnitPool(TWO_POOL_CAPACITY);
+        Unit unit = pool.getUnit(1);
+        Unit linked = pool.getUnit(2);
 
         unit.setResourceBeingGatheredByte(RELEASED_ROLE_VALUE);
         unit.setFirstGatheringWorker(linked);

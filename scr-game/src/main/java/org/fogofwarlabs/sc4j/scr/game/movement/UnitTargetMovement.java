@@ -1,7 +1,6 @@
 package org.fogofwarlabs.sc4j.scr.game.movement;
 
 import org.fogofwarlabs.sc4j.base.exception.Exceptions;
-import org.fogofwarlabs.sc4j.engine.movement.MovementFlags;
 import org.fogofwarlabs.sc4j.scr.content.ScrOrderIds;
 import org.fogofwarlabs.sc4j.scr.data.type.ScrUnitTypeView;
 import org.fogofwarlabs.sc4j.scr.game.order.OrderPool;
@@ -77,7 +76,7 @@ public final class UnitTargetMovement {
 
 
     /**
-     * Assigns a target without changing the facing waypoint, retaining a destination on its contact border.
+     * Assigns a movement target without changing the direction target, keeping a movement destination that lies on the target's contact border.
      * <p>
      * A pickup request keeps its own order and queue changes even when it returns {@code false}.
      *
@@ -130,7 +129,7 @@ public final class UnitTargetMovement {
             unit.getMovementTargetUnit() != target) {
             unit.setMovementDestinationY(positionY);
 
-            int flags = unit.getMovementFlags() & ~MovementFlags.BRAKING | MovementFlags.ORDERED;
+            int flags = unit.getMovementFlags() & ~FlingyMovementFlags.BRAKING | FlingyMovementFlags.ORDERED;
 
             unit.setMovementDestinationX(positionX);
             unit.setMovementTargetUnit(target);
@@ -145,18 +144,17 @@ public final class UnitTargetMovement {
         OrderPool.Order nextOrder = unit.getFirstOrder();
 
         if (nextOrder != null && this.game.requireGameData().getOrderTypes().getCanBeLifted(nextOrder.getOrderId()) == 0) {
-            unit.setMovementFlags(unit.getMovementFlags() | MovementFlags.PASSING_THROUGH);
+            unit.setMovementFlags(unit.getMovementFlags() | FlingyMovementFlags.PASSING_THROUGH);
         } else {
-            unit.setMovementFlags(unit.getMovementFlags() & ~MovementFlags.PASSING_THROUGH);
+            unit.setMovementFlags(unit.getMovementFlags() & ~FlingyMovementFlags.PASSING_THROUGH);
         }
 
         return true;
     }
 
     /**
-     * Assigns a target and updates the facing waypoint even when a computer pickup starts.
-     * <p>
-     * A {@code false} core result still updates facing and is returned unchanged.
+     * Assigns a movement target ({@link #moveToTarget}) and points the direction target at the target's position, also when a computer transport
+     * pickup starts instead.
      *
      * @param unit   the moving unit
      * @param target the movement target
@@ -181,8 +179,7 @@ public final class UnitTargetMovement {
     /**
      * @param unit   the moving unit
      * @param target the movement target
-     * @return {@code true} if the movement destination of the unit lies on the asymmetric signed-WORD contact border of the target, {@code false}
-     * otherwise
+     * @return {@code true} if the movement destination of the unit lies on the asymmetric signed-WORD contact border of the target, {@code false} otherwise
      * @throws IllegalStateException if the target has no sprite
      * @throws NullPointerException  if the world was built without game data
      */

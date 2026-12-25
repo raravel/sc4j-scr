@@ -23,12 +23,13 @@ final class ExtendedReplayScenario {
      */
     static final int EXTENSION_SIZE_POSITION = 4;
 
-    private static final @NotNull String EXTENDED_REPLAY_IDENTIFIER = "seRS";
+    private static final @NotNull String EXTENDED_REPLAY_ID = "seRS";
     private static final int HEADER_SIZE = 0x279;
     /**
-     * The size of the player names written as body padding; it differs from the name section size, so the parser skips it.
+     * The size of the player names written as body padding, other than the name section size the parser reads.
      */
     private static final int PADDING_NAMES_SIZE = 0x300;
+
     private static final long CHECKSUM_COMPLEMENT = 0xFFFFFFFFL;
     private static final int SECTION_PREFIX_SIZE = 2 * Integer.BYTES;
 
@@ -42,9 +43,9 @@ final class ExtendedReplayScenario {
      */
     static byte @NotNull [] createReplay(byte @NotNull [] extensions, boolean includeBodyPadding) throws IOException {
         ByteArrayOutputStream replayData = new ByteArrayOutputStream();
-        byte[] identifier = EXTENDED_REPLAY_IDENTIFIER.getBytes(StandardCharsets.US_ASCII);
+        byte[] id = EXTENDED_REPLAY_ID.getBytes(StandardCharsets.US_ASCII);
 
-        replayData.write(encodeSection(identifier, identifier));
+        replayData.write(encodeSection(id, id));
         replayData.write(new byte[Integer.BYTES]);
 
         byte[] headerData = new byte[HEADER_SIZE];
@@ -92,10 +93,10 @@ final class ExtendedReplayScenario {
 
         checksum.update(decodedData);
 
+        int storedChecksum = (int) (checksum.getValue() ^ CHECKSUM_COMPLEMENT);
         ByteArrayOutputStream result = new ByteArrayOutputStream();
 
-        result.write(ByteBuffer.allocate(SECTION_PREFIX_SIZE).order(ByteOrder.LITTLE_ENDIAN).putInt((int) (checksum.getValue() ^ CHECKSUM_COMPLEMENT))
-                               .putInt(chunks.length).array());
+        result.write(ByteBuffer.allocate(SECTION_PREFIX_SIZE).order(ByteOrder.LITTLE_ENDIAN).putInt(storedChecksum).putInt(chunks.length).array());
 
         for (byte[] chunk : chunks) {
             result.write(ByteBuffer.allocate(Integer.BYTES).order(ByteOrder.LITTLE_ENDIAN).putInt(chunk.length).array());
@@ -108,15 +109,15 @@ final class ExtendedReplayScenario {
     /**
      * Encodes a tagged extension section: the tag, the payload size DWORD and the payload.
      *
-     * @param identifier the four-character tag
-     * @param payload    the payload, usually an encoded section
+     * @param id      the four-character tag
+     * @param payload the payload, usually an encoded section
      * @return the encoded extension section
      * @throws IOException if the payload cannot be written
      */
-    static byte @NotNull [] encodeExtension(@NotNull String identifier, byte @NotNull [] payload) throws IOException {
+    static byte @NotNull [] encodeExtension(@NotNull String id, byte @NotNull [] payload) throws IOException {
         ByteArrayOutputStream result = new ByteArrayOutputStream();
 
-        result.write(identifier.getBytes(StandardCharsets.US_ASCII));
+        result.write(id.getBytes(StandardCharsets.US_ASCII));
         result.write(ByteBuffer.allocate(Integer.BYTES).order(ByteOrder.LITTLE_ENDIAN).putInt(payload.length).array());
         result.write(payload);
 

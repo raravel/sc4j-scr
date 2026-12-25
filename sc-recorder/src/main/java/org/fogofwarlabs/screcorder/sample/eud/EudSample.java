@@ -19,9 +19,11 @@ public final class EudSample implements Sample {
     private final long mode;
     private final long emulator;
     private final byte @NotNull [] object;
+
     private final byte @Nullable [] root;
     private final byte @Nullable [] left;
     private final byte @Nullable [] right;
+
     private final @NotNull List<EudRegion> regions;
 
     /**
@@ -65,10 +67,12 @@ public final class EudSample implements Sample {
         this.mode     = mode;
         this.emulator = emulator;
         this.object   = object.clone();
-        this.root     = root == null ? null : root.clone();
-        this.left     = left == null ? null : left.clone();
-        this.right    = right == null ? null : right.clone();
-        this.regions  = List.copyOf(orderedRegions);
+
+        this.root  = root == null ? null : root.clone();
+        this.left  = left == null ? null : left.clone();
+        this.right = right == null ? null : right.clone();
+
+        this.regions = List.copyOf(orderedRegions);
     }
 
 

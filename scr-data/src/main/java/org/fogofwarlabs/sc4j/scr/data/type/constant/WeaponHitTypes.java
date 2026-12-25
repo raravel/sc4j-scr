@@ -1,7 +1,7 @@
 package org.fogofwarlabs.sc4j.scr.data.type.constant;
 
 /**
- * Names weapons.dat effects applied when a projectile hits.
+ * Names {@code weapons.dat} effects applied when a bullet hits.
  */
 public final class WeaponHitTypes {
     /**

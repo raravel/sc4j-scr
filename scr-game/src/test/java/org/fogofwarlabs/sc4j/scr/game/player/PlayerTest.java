@@ -1,11 +1,13 @@
 package org.fogofwarlabs.sc4j.scr.game.player;
 
+import org.fogofwarlabs.sc4j.engine.game.PlayerOutcome;
+import org.fogofwarlabs.sc4j.scr.game.trigger.TriggerPlayerResults;
 import org.jetbrains.annotations.NotNull;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 
 /**
- * Checks the type, race and team bytes a player keeps, and which players are out of the game and which take part in it.
+ * Verifies the bytes a player keeps, the finished and active players and the outcome of each victory state.
  */
 final class PlayerTest {
     /**
@@ -20,10 +22,7 @@ final class PlayerTest {
      * The team of the created players.
      */
     private static final int TEAM = 0;
-    /**
-     * The victory state of a player that is neither dropped nor defeated.
-     */
-    private static final int PLAYING = 0;
+
     /**
      * A type, race and team value with bits above the low byte, and the low bytes the player keeps of them.
      */
@@ -42,14 +41,15 @@ final class PlayerTest {
         return player;
     }
 
+
     @Test
     void is_finished_should_accept_players_who_left_and_dropped_or_defeated_humans_and_computers() {
-        Assertions.assertTrue(createPlayer(PlayerTypes.PLAYER_LEFT, PLAYING).isFinished());
-        Assertions.assertTrue(createPlayer(PlayerTypes.COMPUTER_LEFT, PLAYING).isFinished());
+        Assertions.assertTrue(createPlayer(PlayerTypes.PLAYER_LEFT, Player.VICTORY_STATE_NONE).isFinished());
+        Assertions.assertTrue(createPlayer(PlayerTypes.COMPUTER_LEFT, Player.VICTORY_STATE_NONE).isFinished());
         Assertions.assertTrue(createPlayer(PlayerTypes.HUMAN, Player.VICTORY_STATE_DROPPED).isFinished());
         Assertions.assertTrue(createPlayer(PlayerTypes.HUMAN, Player.VICTORY_STATE_DEFEATED).isFinished());
         Assertions.assertTrue(createPlayer(PlayerTypes.COMPUTER, Player.VICTORY_STATE_DEFEATED).isFinished());
-        Assertions.assertFalse(createPlayer(PlayerTypes.HUMAN, PLAYING).isFinished());
+        Assertions.assertFalse(createPlayer(PlayerTypes.HUMAN, Player.VICTORY_STATE_NONE).isFinished());
         Assertions.assertFalse(createPlayer(PlayerTypes.RESCUE_PASSIVE, Player.VICTORY_STATE_DEFEATED).isFinished(),
                                "Only human and computer players finish by their victory state.");
         Assertions.assertFalse(createPlayer(PlayerTypes.NEUTRAL, Player.VICTORY_STATE_DROPPED).isFinished());
@@ -57,15 +57,15 @@ final class PlayerTest {
 
     @Test
     void is_active_should_accept_computers_through_rescuable_and_neutral_players_still_in_the_game() {
-        Assertions.assertTrue(createPlayer(PlayerTypes.COMPUTER, PLAYING).isActive());
-        Assertions.assertTrue(createPlayer(PlayerTypes.HUMAN, PLAYING).isActive());
+        Assertions.assertTrue(createPlayer(PlayerTypes.COMPUTER, Player.VICTORY_STATE_NONE).isActive());
+        Assertions.assertTrue(createPlayer(PlayerTypes.HUMAN, Player.VICTORY_STATE_NONE).isActive());
         Assertions.assertTrue(createPlayer(PlayerTypes.RESCUE_PASSIVE, Player.VICTORY_STATE_DEFEATED).isActive());
-        Assertions.assertTrue(createPlayer(PlayerTypes.RESCUE_ACTIVE, PLAYING).isActive());
-        Assertions.assertTrue(createPlayer(PlayerTypes.NEUTRAL, PLAYING).isActive());
-        Assertions.assertFalse(createPlayer(PlayerTypes.NONE, PLAYING).isActive());
-        Assertions.assertFalse(createPlayer(PlayerTypes.EITHER_PREFER_HUMAN, PLAYING).isActive(), "Open lobby slots take no part.");
-        Assertions.assertFalse(createPlayer(PlayerTypes.CLOSED, PLAYING).isActive());
-        Assertions.assertFalse(createPlayer(PlayerTypes.PLAYER_LEFT, PLAYING).isActive());
+        Assertions.assertTrue(createPlayer(PlayerTypes.RESCUE_ACTIVE, Player.VICTORY_STATE_NONE).isActive());
+        Assertions.assertTrue(createPlayer(PlayerTypes.NEUTRAL, Player.VICTORY_STATE_NONE).isActive());
+        Assertions.assertFalse(createPlayer(PlayerTypes.NONE, Player.VICTORY_STATE_NONE).isActive());
+        Assertions.assertFalse(createPlayer(PlayerTypes.EITHER_PREFER_HUMAN, Player.VICTORY_STATE_NONE).isActive(), "Open lobby slots take no part.");
+        Assertions.assertFalse(createPlayer(PlayerTypes.CLOSED, Player.VICTORY_STATE_NONE).isActive());
+        Assertions.assertFalse(createPlayer(PlayerTypes.PLAYER_LEFT, Player.VICTORY_STATE_NONE).isActive());
         Assertions.assertFalse(createPlayer(PlayerTypes.COMPUTER, Player.VICTORY_STATE_DEFEATED).isActive(),
                                "A defeated computer is out of the game.");
         Assertions.assertFalse(createPlayer(PlayerTypes.HUMAN, Player.VICTORY_STATE_DROPPED).isActive());
@@ -82,5 +82,15 @@ final class PlayerTest {
         player.setType(WIDE_TYPE);
 
         Assertions.assertEquals(TYPE_LOW_BYTE, player.getType());
+    }
+
+    @Test
+    void to_outcome_should_map_the_victory_states_to_the_game_outcome() {
+        Assertions.assertSame(PlayerOutcome.PLAYING, Player.toOutcome(Player.VICTORY_STATE_NONE));
+        Assertions.assertSame(PlayerOutcome.DEFEAT, Player.toOutcome(Player.VICTORY_STATE_DROPPED));
+        Assertions.assertSame(PlayerOutcome.DEFEAT, Player.toOutcome(Player.VICTORY_STATE_DEFEATED));
+        Assertions.assertSame(PlayerOutcome.VICTORY, Player.toOutcome(Player.VICTORY_STATE_VICTORY));
+        Assertions.assertSame(PlayerOutcome.VICTORY, Player.toOutcome(TriggerPlayerResults.SECURED), "A secured result counts as a win.");
+        Assertions.assertSame(PlayerOutcome.DRAW, Player.toOutcome(Player.VICTORY_STATE_DRAW));
     }
 }

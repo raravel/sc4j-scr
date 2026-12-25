@@ -190,6 +190,7 @@ final class CharacterFileTest {
 
         Assertions.assertNotNull(read);
         Assertions.assertEquals(NEXT_MISSION, read.getCampaignProgress(false, CharacterFile.Race.TERRAN));
+
         // A name cut inside a character converts to no file name.
         byte[] split = HANGUL.repeat(LONG_NAME_LENGTH).getBytes(StandardCharsets.UTF_8);
 

@@ -1,7 +1,7 @@
 package org.fogofwarlabs.sc4j.scr.game.ability;
 
 import org.fogofwarlabs.sc4j.base.exception.Exceptions;
-import org.fogofwarlabs.sc4j.engine.movement.MovementFlags;
+import org.fogofwarlabs.sc4j.engine.movement.MovementSystem;
 import org.fogofwarlabs.sc4j.scr.content.ScrOrderIds;
 import org.fogofwarlabs.sc4j.scr.content.ScrTechIds;
 import org.fogofwarlabs.sc4j.scr.content.ScrUnitIds;
@@ -18,6 +18,7 @@ import org.fogofwarlabs.sc4j.scr.game.ai.ComputerUnits;
 import org.fogofwarlabs.sc4j.scr.game.combat.UnitDamage;
 import org.fogofwarlabs.sc4j.scr.game.extension.ScrSimulationPlugins;
 import org.fogofwarlabs.sc4j.scr.game.movement.FlingyMotionUtils;
+import org.fogofwarlabs.sc4j.scr.game.movement.FlingyMovementFlags;
 import org.fogofwarlabs.sc4j.scr.game.order.OrderPool;
 import org.fogofwarlabs.sc4j.scr.game.order.ScrOrderSystem;
 import org.fogofwarlabs.sc4j.scr.game.order.UnitOrderEligibility;
@@ -162,7 +163,7 @@ public final class UnitSpells {
     private static final int EMP_TARGET_MINIMUM_ENERGY = 100;
     private static final int EMP_TARGET_MINIMUM_SHIELDS = 100;
     /**
-     * The Irradiate owner of a unit whose Irradiate ended: the first index past the playable players.
+     * The Irradiate owner of a unit whose Irradiate ended: the first player slot past the playable slots.
      */
     private static final int NO_IRRADIATE_OWNER = 8;
 
@@ -172,7 +173,7 @@ public final class UnitSpells {
     private static final int SPELL_COOLDOWN_RANDOM_SOURCE = 49;
     private static final int RECALL_CAST_SOUND_RANDOM_SOURCE = 17;
     private static final int RECALL_ARRIVAL_SOUND_RANDOM_SOURCE = 18;
-    private static final int HALLUCINATION_DIRECTION_RANDOM_SOURCE = 32;
+    private static final int HALLUCINATION_DIRECTION_RANDOM_SOURCE = 30;
     /**
      * The random part of the spell cooldown: these low bits of the draw, minus {@code 1}.
      */
@@ -245,7 +246,7 @@ public final class UnitSpells {
     private static final int SPELL_FIELD_ELEVATION = 11;
 
     /**
-     * The {@code stat_txt} ids of the technology target test and of the cast check without a target.
+     * The {@code stat_txt} IDs of the technology target test and of the cast check without a target.
      */
     private static final int TEXT_CANNOT_TARGET_BUILDING = 0x36D;
     private static final int TEXT_MUST_TARGET_UNIT = 0x36E;
@@ -517,7 +518,7 @@ public final class UnitSpells {
             subunit.setStatus(subunit.getStatus() | UnitStatusFlags.DISABLED);
         }
 
-        this.game.getEngineGame().getMovement().stop(unit);
+        this.game.getEngineGame().getSystem(MovementSystem.KEY).stop(unit);
         this.unlinkNuclearMissile(unit);
 
         if (this.game.requireGameData().getUnitTypes().isCarrier(unit.getUnitId())) {
@@ -542,7 +543,7 @@ public final class UnitSpells {
 
     /**
      * @param unit the unit
-     * @return the overlay size of the unit's type: medium first, otherwise large below {@link ScrUnitIds#NONE}, otherwise small
+     * @return the overlay size of the unit's type: medium with the medium overlay flag, otherwise large with the large overlay flag for a type entry ({@link ScrUnitTypeView#hasEntry}), otherwise small
      * @throws NullPointerException if the world was built without game data
      */
     int getSpriteSize(@NotNull Unit unit) {
@@ -578,7 +579,7 @@ public final class UnitSpells {
      * @param fogType    the fog-covered target type, or {@link ScrUnitIds#NONE} for none
      * @param positionX  the target X, read by Spider Mines
      * @param positionY  the target Y, read by Spider Mines
-     * @return {@link CommandErrorEvents#NO_ERROR_TEXT} when valid, otherwise the {@code stat_txt} error text id
+     * @return {@link CommandErrorEvents#NO_ERROR_TEXT} when valid, otherwise the {@code stat_txt} error text ID
      * @throws NullPointerException if the world was built without game data
      */
     public int getTechnologyTargetError(@NotNull Unit caster, int technology, @Nullable Unit target, int fogType, int positionX, int positionY) {
@@ -656,13 +657,9 @@ public final class UnitSpells {
     }
 
 
-    // Orders
-
     /**
      * Updates the spell order: approaches the target, then pays energy and starts the casting animation; the {@code castspell} script operation
      * launches the spell weapon.
-     * <p>
-     * The completed casting branch clears its signal before finishing the order.
      *
      * @param unit             the caster
      * @param instructionLimit the order and script budget
@@ -694,7 +691,7 @@ public final class UnitSpells {
                                                                                 unit,
                                                                                 CommandErrorEvents.TEXT_INVALID_SPELL_TARGET,
                                                                                 unit.getOwnerIndex());
-            this.game.getEngineGame().getMovement().stop(unit);
+            this.game.getEngineGame().getSystem(MovementSystem.KEY).stop(unit);
             this.game.getOrders().finishOrder(unit, instructionLimit);
 
             return;
@@ -724,12 +721,13 @@ public final class UnitSpells {
         unit.setDirectionTargetY(unit.getOrderTargetY());
 
         if (this.isInSpellRange(unit, target, weapon)) {
-            if ((unit.getMovementFlags() & MovementFlags.BRAKING) == 0) {
-                this.game.getEngineGame().getMovement().stop(unit);
+            if ((unit.getMovementFlags() & FlingyMovementFlags.BRAKING) == 0) {
+                this.game.getEngineGame().getSystem(MovementSystem.KEY).stop(unit);
             }
 
             if ((unit.getCooldownTimers() >>> Unit.SPELL_COOLDOWN_SHIFT) == 0 && this.game.getUnitAttack().canFireWeapon(unit, weapon) &&
-                (unit.getMovementFlags() & MovementFlags.ACCELERATING) == 0 && this.game.getEngineGame().getMovement().isAtDestination(unit)) {
+                (unit.getMovementFlags() & FlingyMovementFlags.ACCELERATING) == 0 &&
+                this.game.getEngineGame().getSystem(MovementSystem.KEY).isAtDestination(unit)) {
                 // A caster with a computer record drops a cast whose target already carries the effect.
                 if (unit.getComputerRecord() != null && target != null && isComputerCastRedundant(target, weapon)) {
                     this.game.getOrders().finishOrder(unit, instructionLimit);
@@ -747,7 +745,7 @@ public final class UnitSpells {
                                (this.game.getRandom().next(SPELL_COOLDOWN_RANDOM_SOURCE) & SPELL_COOLDOWN_RANDOM_MASK) - 1;
 
                 unit.setCooldownTimers(unit.getCooldownTimers() & ~Unit.SPELL_COOLDOWN_MASK | (cooldown & BYTE_MASK) << Unit.SPELL_COOLDOWN_SHIFT);
-                unit.setMovementFlags(unit.getMovementFlags() | MovementFlags.STARTING_ATTACK);
+                unit.setMovementFlags(unit.getMovementFlags() | FlingyMovementFlags.STARTING_ATTACK);
                 unit.setOrderSignal(unit.getOrderSignal() & ~Unit.ORDER_SIGNAL_CAST_DONE);
                 this.game.getIscriptExecutor().runSpriteAnimation(unit.requireSprite(), unit, orders.getAnimation(order), 0, instructionLimit);
                 unit.setPrimaryOrderState(SPELL_STATE_CASTING);
@@ -766,18 +764,22 @@ public final class UnitSpells {
         } else {
             if (target != null) {
                 if (unit.getPrimaryOrderState() == SPELL_STATE_START) {
-                    this.game.getEngineGame().getMovement().setTargetUnit(unit, target);
+                    this.game.getEngineGame().getSystem(MovementSystem.KEY).setTargetUnit(unit, target);
                 } else {
-                    this.game.getEngineGame().getCombat().pursueTarget(unit, target, instructionLimit);
+                    this.game.getUnitAttack().tryFollowTarget(unit, target, instructionLimit);
                 }
             } else if (unit.getMovementDestinationCountdown() == 0) {
-                this.game.getEngineGame().getMovement().setDestination(unit, (short) unit.getOrderTargetX(), (short) unit.getOrderTargetY());
+                this.game.getEngineGame().getSystem(MovementSystem.KEY).setDestination(
+                        unit,
+                        (short) unit.getOrderTargetX(), (short) unit.getOrderTargetY()
+                );
             }
 
             unit.setDirectionTargetX(unit.getOrderTargetX());
             unit.setDirectionTargetY(unit.getOrderTargetY());
 
-            if (this.game.getEngineGame().getMovement().isAtDestination(unit) && (unit.getStatus() & UnitStatusFlags.IMMOVABLE) != 0) {
+            if (this.game.getEngineGame().getSystem(MovementSystem.KEY).isAtDestination(unit) &&
+                (unit.getStatus() & UnitStatusFlags.IMMOVABLE) != 0) {
                 this.game.getOrders().finishOrder(unit, instructionLimit);
 
                 return;
@@ -791,8 +793,6 @@ public final class UnitSpells {
 
     /**
      * Applies the {@code castspell} script operation: launches the order's spell weapon when the order is still valid.
-     * <p>
-     * The spell-weapon lookup precedes the no-weapon and no-target returns; multiple launches keep their existing order.
      *
      * @param unit             the script unit
      * @param instructionLimit the bullet sprite budget
@@ -854,15 +854,15 @@ public final class UnitSpells {
         unit.setDirectionTargetY(targetSprite.getY());
 
         if (this.game.getUnitTargeting().canSeeTarget(unit, target)) {
-            if ((unit.getMovementFlags() & MovementFlags.ACCELERATING) != 0) {
-                if ((target.getMovementFlags() & MovementFlags.ACCELERATING) == 0 ||
+            if ((unit.getMovementFlags() & FlingyMovementFlags.ACCELERATING) != 0) {
+                if ((target.getMovementFlags() & FlingyMovementFlags.ACCELERATING) == 0 ||
                     Math.abs((byte) (target.getTargetHeading() - unit.getTargetHeading())) > FlingyMotionUtils.DIRECTION_EIGHTH_TURN) {
                     range += this.game.getUnitTargeting().getHaltDistance(unit) >> FIXED_POINT_FRACTION_BITS;
                 }
             }
 
             if (this.game.getUnitTargeting().isInRange(unit, target, range)) {
-                this.game.getEngineGame().getMovement().stop(unit);
+                this.game.getEngineGame().getSystem(MovementSystem.KEY).stop(unit);
 
                 if (unit.getPositionX() == unit.getDirectionTargetX() && unit.getPositionY() == unit.getDirectionTargetY()) {
                     return true;
@@ -876,22 +876,20 @@ public final class UnitSpells {
             }
         }
 
-        if (this.game.getEngineGame().getMovement().isAtDestination(unit) && (unit.getStatus() & UnitStatusFlags.IMMOVABLE) != 0) {
-            this.game.getEngineGame().getMovement().stop(unit);
+        if (this.game.getEngineGame().getSystem(MovementSystem.KEY).isAtDestination(unit) && (unit.getStatus() & UnitStatusFlags.IMMOVABLE) != 0) {
+            this.game.getEngineGame().getSystem(MovementSystem.KEY).stop(unit);
             this.game.getOrders().finishOrder(unit, instructionLimit);
 
             return false;
         }
 
-        this.game.getEngineGame().getCombat().pursueTarget(unit, target, instructionLimit);
+        this.game.getUnitAttack().tryFollowTarget(unit, target, instructionLimit);
 
         return false;
     }
 
     /**
      * Creates a Scanner Sweep, spending energy only after successful creation.
-     * <p>
-     * A represented creation failure still finishes the order without spending energy; energy is spent only after creation and completion return.
      *
      * @param unit             the Comsat Station
      * @param instructionLimit the creation, completion and order budget
@@ -918,14 +916,12 @@ public final class UnitSpells {
         if (scan != null) {
             this.game.getUnitEnergy().spend(unit, cost);
             this.reportSpellCast(unit, ScrTechIds.SCANNER_SWEEP, null, creationX, creationY);
-            this.playSound(SoundIds.COMSAT_SCANNER_SWEEP, unit);
+            this.game.getUnitSounds().play(SoundIds.COMSAT_SCANNER_SWEEP, unit);
         }
     }
 
     /**
      * Kills a Scanner Sweep when its script signals the end.
-     * <p>
-     * An unset completion signal returns before death processing.
      *
      * @param unit             the Scanner Sweep
      * @param instructionLimit the order budget
@@ -940,7 +936,7 @@ public final class UnitSpells {
     /**
      * Moves a Vulture to place a Spider Mine; a computer-controlled Vulture stopped short of the site gives up.
      * <p>
-     * An unsuccessful creation returns without reducing the mine count; the count changes only after a mine has been created.
+     * A failed creation keeps the mine count. A start move that starts a computer transport pickup keeps the start state.
      *
      * @param unit             the Vulture
      * @param instructionLimit the creation, completion and order budget
@@ -961,10 +957,8 @@ public final class UnitSpells {
                 unit.setDirectionTargetY(targetSprite.getY());
                 unit.setOrderTargetX(targetSprite.getX());
                 unit.setOrderTargetY(targetSprite.getY());
-            } else {
-                this.game.getEngineGame().getMovement().setDestination(unit, (short) unit.getOrderTargetX(), (short) unit.getOrderTargetY());
-                unit.setDirectionTargetX(unit.getOrderTargetX());
-                unit.setDirectionTargetY(unit.getOrderTargetY());
+            } else if (!this.game.getUnitPointMovement().moveToPoint(unit, (short) unit.getOrderTargetX(), (short) unit.getOrderTargetY())) {
+                return;
             }
 
             unit.setPrimaryOrderState(PLACE_MINE_STATE_MOVING);
@@ -973,7 +967,7 @@ public final class UnitSpells {
         }
 
         if (!this.game.getUnitTechnology().canUseTechnology(unit, ScrTechIds.SPIDER_MINES) ||
-            this.game.getEngineGame().getMovement().isAtDestination(unit) && (unit.getStatus() & UnitStatusFlags.IMMOVABLE) != 0) {
+            this.game.getEngineGame().getSystem(MovementSystem.KEY).isAtDestination(unit) && (unit.getStatus() & UnitStatusFlags.IMMOVABLE) != 0) {
             this.game.getOrders().finishOrder(unit, instructionLimit);
 
             return;
@@ -1048,7 +1042,7 @@ public final class UnitSpells {
                                                                        sprite.getX() - range, sprite.getY() - range,
                                                                        sprite.getX() + range, sprite.getY() + range,
                                                                        candidate -> candidate != unit &&
-                                                                                    this.game.getEngineGame().getCombat().isEnemy(unit, candidate) &&
+                                                                                    this.game.getUnitTargeting().isEnemy(unit, candidate) &&
                                                                                     (candidate.getStatus() & UnitStatusFlags.INVINCIBLE) == 0 &&
                                                                                     !UnitQueries.isGroundedBuilding(candidate) &&
                                                                                     (candidate.getStatus() & UnitStatusFlags.FLYING) == 0 &&
@@ -1091,12 +1085,13 @@ public final class UnitSpells {
                     unit.setOrderTargetUnit(null);
                     this.game.getIscriptExecutor().runSpriteAnimation(sprite, unit, IscriptExecutor.ANIMATION_SPECIAL_STATE_1, 0, instructionLimit);
                     unit.setPrimaryOrderState(SPIDER_MINE_STATE_EXPLODING);
-                } else if (this.game.getEngineGame().getMovement().isAtDestination(unit) && (unit.getStatus() & UnitStatusFlags.IMMOVABLE) != 0) {
-                    this.game.getEngineGame().getMovement().stop(unit);
+                } else if (this.game.getEngineGame().getSystem(MovementSystem.KEY).isAtDestination(unit) &&
+                           (unit.getStatus() & UnitStatusFlags.IMMOVABLE) != 0) {
+                    this.game.getEngineGame().getSystem(MovementSystem.KEY).stop(unit);
                     unit.setPrimaryOrderState(SPIDER_MINE_STATE_WAITING);
                 }
             } else {
-                this.game.getEngineGame().getMovement().stop(unit);
+                this.game.getEngineGame().getSystem(MovementSystem.KEY).stop(unit);
                 unit.setPrimaryOrderState(SPIDER_MINE_STATE_WAITING);
             }
         }
@@ -1108,8 +1103,6 @@ public final class UnitSpells {
 
     /**
      * Approaches the target, spends energy and installs Defensive Matrix health, timer and overlays.
-     * <p>
-     * Energy is spent and the target matrix health and timer are installed before overlay creation.
      *
      * @param unit             the Science Vessel
      * @param instructionLimit the order and image budget
@@ -1132,7 +1125,7 @@ public final class UnitSpells {
         target.setDefensiveMatrixHealth(DEFENSIVE_MATRIX_HEALTH << FIXED_POINT_FRACTION_BITS);
         target.setDefensiveMatrixTimer(DEFENSIVE_MATRIX_DURATION);
         this.createDefensiveMatrixImage(target, instructionLimit);
-        this.playSound(SoundIds.SCIENCE_VESSEL_DEFENSIVE_MATRIX, unit);
+        this.game.getUnitSounds().play(SoundIds.SCIENCE_VESSEL_DEFENSIVE_MATRIX, unit);
 
         Sprite sprite = unit.requireSprite();
 
@@ -1148,8 +1141,6 @@ public final class UnitSpells {
 
     /**
      * Pays for Recall, waits for its delay and moves eligible units to valid positions around the caster.
-     * <p>
-     * Starting Recall spends energy before creating its effect. The teleporting branch returns until the delay expires.
      *
      * @param unit             the Arbiter
      * @param instructionLimit the order and sprite budget
@@ -1183,10 +1174,11 @@ public final class UnitSpells {
                               (short) unit.getOrderTargetX(), (short) unit.getOrderTargetY(),
                               unit.requireSprite().getElevationLevel() + 1,
                               instructionLimit);
-            this.game.getInterfaceLink().getSoundEvents().add(SoundIds.ARBITER_RECALL_CAST +
-                                                              this.game.getRandom().next(RECALL_CAST_SOUND_RANDOM_SOURCE) % RECALL_SOUND_VARIANTS,
-                                                              (short) unit.getOrderTargetX(), (short) unit.getOrderTargetY(),
-                                                              ScrUnitIds.NONE);
+            this.game.getUnitSounds().playAt(
+                    SoundIds.ARBITER_RECALL_CAST + this.game.getRandom().next(RECALL_CAST_SOUND_RANDOM_SOURCE) % RECALL_SOUND_VARIANTS,
+                    unit.requireSprite(),
+                    (short) unit.getOrderTargetX(), (short) unit.getOrderTargetY()
+            );
             unit.setOrderTimer(RECALL_DELAY);
             unit.setPrimaryOrderState(RECALL_STATE_TELEPORTING);
 
@@ -1256,10 +1248,10 @@ public final class UnitSpells {
         }
 
         if (recalled != 0) {
-            this.game.getInterfaceLink().getSoundEvents().add(SoundIds.ARBITER_RECALL_ARRIVAL +
-                                                              this.game.getRandom().next(RECALL_ARRIVAL_SOUND_RANDOM_SOURCE) % RECALL_SOUND_VARIANTS,
-                                                              casterSprite.getX(), casterSprite.getY(),
-                                                              unit.getUnitId());
+            this.game.getUnitSounds().play(
+                    SoundIds.ARBITER_RECALL_ARRIVAL + this.game.getRandom().next(RECALL_ARRIVAL_SOUND_RANDOM_SOURCE) % RECALL_SOUND_VARIANTS,
+                    unit
+            );
         }
 
         this.game.getOrders().finishOrder(unit, instructionLimit);
@@ -1289,7 +1281,7 @@ public final class UnitSpells {
             this.game.getSpriteSystem().requireSpritePool().relocate(turret.requireSprite(), positionX, positionY, this.game.getMap().getHeight());
         }
 
-        this.game.getEngineGame().getVisibility().updateSight(unit);
+        this.game.getUnitVisibility().updateFog(unit);
         this.game.getSpriteVisibility().update(unit, this.game.getMap(), this.game.getLocalVision().getComparisonMask(), Integer.MAX_VALUE);
 
         ScrUnitTypeView units = this.game.requireGameData().getUnitTypes();
@@ -1316,12 +1308,10 @@ public final class UnitSpells {
 
     /**
      * Attempts {@link #HALLUCINATION_COPIES} hallucinations, places successful copies, then spends energy and finishes the order.
-     * <p>
-     * Spending energy and creating the final overlay follow the attempted copies.
      *
      * @param unit             the High Templar
      * @param instructionLimit the order, creation and image budget
-     * @throws UnsupportedOperationException if the unit creation context is missing
+     * @throws UnsupportedOperationException if the unit creation context or the strength tables are missing
      * @throws IllegalStateException         if the hallucination or the target (its subunit when it has one) has no sprite
      */
     public void updateHallucination(@NotNull Unit unit, int instructionLimit) {
@@ -1365,7 +1355,7 @@ public final class UnitSpells {
         }
 
         this.game.getUnitEnergy().spend(unit, this.getEnergyCost(ScrTechIds.HALLUCINATION));
-        this.playSound(SoundIds.HIGH_TEMPLAR_HALLUCINATION, target);
+        this.game.getUnitSounds().play(SoundIds.HIGH_TEMPLAR_HALLUCINATION, target);
 
         Unit carrier = target.getSubunit() != null ? target.getSubunit() : target;
         Sprite sprite = carrier.requireSprite();
@@ -1383,15 +1373,14 @@ public final class UnitSpells {
     /**
      * Creates a hallucination of the source unit with the source's creation tag and counted hidden hangar copies.
      * <p>
-     * Stored children precede launched children. Failed children leave the remaining attempts active; a failed parent returns after reporting the
-     * pending creation message. Completed children are offered to computer players before their parent, with each hallucination as its own producer.
+     * Copies of stored hangar units precede copies of launched ones, and a failed copy does not stop the others. Each hallucination is offered to the
+     * computer players as its own producer, the hangar copies before the copy that holds them.
      *
      * @param source           the source unit
      * @param owner            the owner of the new hallucination
      * @param instructionLimit the creation and order budget
      * @return the hallucination, or {@code null} if construction failed
-     * @throws UnsupportedOperationException if the unit creation context is missing or a source hangar count exceeds its list, or the unit pool or
-     *                                       the unit accounting is not initialized
+     * @throws UnsupportedOperationException if the unit creation context is missing or a source hangar count exceeds its list, or the unit pool, the unit accounting or the strength tables are not initialized
      * @throws IllegalStateException         if the source has no sprite
      */
     private @Nullable Unit createHallucination(@NotNull Unit source, int owner, int instructionLimit) {
@@ -1446,7 +1435,7 @@ public final class UnitSpells {
     /**
      * Kills a hallucinated target or transfers its ownership, then spends energy and clears the caster's shields.
      * <p>
-     * Null or same-owner targets finish through the existing order path.
+     * A missing or same-owner target finishes the order.
      *
      * @param unit             the Dark Archon
      * @param instructionLimit the order, image, ownership and script budget
@@ -1485,7 +1474,7 @@ public final class UnitSpells {
         this.game.getUnitEnergy().spend(unit, this.getEnergyCost(ScrTechIds.MIND_CONTROL));
         unit.setShieldPoints(0);
         this.game.getOrders().finishOrder(unit, instructionLimit);
-        this.playSound(SoundIds.DARK_ARCHON_MIND_CONTROL, target);
+        this.game.getUnitSounds().play(SoundIds.DARK_ARCHON_MIND_CONTROL, target);
     }
 
     /**
@@ -1523,7 +1512,7 @@ public final class UnitSpells {
                                                        instructionLimit);
             target.setEnergy(0);
             this.game.getUnitEnergy().spend(unit, this.getEnergyCost(ScrTechIds.FEEDBACK));
-            this.playSound(SoundIds.DARK_ARCHON_FEEDBACK, target);
+            this.game.getUnitSounds().play(SoundIds.DARK_ARCHON_FEEDBACK, target);
 
             if (ComputerUnits.isDeadOrHidden(target)) {
                 this.createEffect(SpriteIds.FEEDBACK_HIT_SMALL + this.getSpriteSize(target), target, instructionLimit);
@@ -1536,12 +1525,11 @@ public final class UnitSpells {
     }
 
 
-    // Bullet hit effects
-
     /**
-     * Dispatches spell weapon hit effects.
+     * Applies the hit effect of a spell weapon by its explosion type.
      * <p>
-     * Effects run only for their selected hit branch; missing targets or positions of {@code 0} can skip branch work.
+     * The unit target effects skip a missing target. All of them but Restoration skip a dying target. Spawn Broodlings and Consume also skip a
+     * missing source unit. Stasis Field and Maelstrom skip a target position of {@code (0, 0)}.
      *
      * @param hitType          the {@code weapons.dat} explosion type
      * @param owner            the bullet owner player
@@ -1569,7 +1557,7 @@ public final class UnitSpells {
             }
             case WeaponHitTypes.PARASITE -> {
                 if (target != null && target.getPrimaryOrder() != ScrOrderIds.DIE) {
-                    this.playSound(SoundIds.QUEEN_PARASITE, target);
+                    this.game.getUnitSounds().play(SoundIds.QUEEN_PARASITE, target);
                     target.setParasiteFlags(target.getParasiteFlags() | 1 << owner);
                 }
             }
@@ -1581,7 +1569,7 @@ public final class UnitSpells {
             case WeaponHitTypes.EMP_SHOCKWAVE -> this.applyEmpShockwave(sourceUnit, positionX, positionY, instructionLimit);
             case WeaponHitTypes.IRRADIATE -> {
                 if (target != null && target.getPrimaryOrder() != ScrOrderIds.DIE) {
-                    this.playSound(SoundIds.SCIENCE_VESSEL_IRRADIATE, target);
+                    this.game.getUnitSounds().play(SoundIds.SCIENCE_VESSEL_IRRADIATE, target);
                     this.applyIrradiation(sourceUnit, owner, target, instructionLimit);
                 }
             }
@@ -1611,7 +1599,7 @@ public final class UnitSpells {
             }
             case WeaponHitTypes.RESTORATION -> {
                 if (target != null) {
-                    this.playSound(SoundIds.MEDIC_RESTORATION, target);
+                    this.game.getUnitSounds().play(SoundIds.MEDIC_RESTORATION, target);
                     this.restore(target, instructionLimit);
                 }
             }
@@ -1788,7 +1776,7 @@ public final class UnitSpells {
         this.createEffect(SpriteIds.MAELSTROM_HIT, positionX, positionY, MAELSTROM_ELEVATION, instructionLimit);
 
         if (source != null) {
-            this.playSound(SoundIds.DARK_ARCHON_MAELSTROM, source);
+            this.game.getUnitSounds().play(SoundIds.DARK_ARCHON_MAELSTROM, source);
         }
 
         ScrUnitTypeView units = this.game.requireGameData().getUnitTypes();
@@ -1879,15 +1867,13 @@ public final class UnitSpells {
         }
 
         target.setBlindnessState(target.getBlindnessState() | 1 << owner);
-        this.playSound(SoundIds.MEDIC_OPTICAL_FLARE, target);
+        this.game.getUnitSounds().play(SoundIds.MEDIC_OPTICAL_FLARE, target);
         this.createTopImage(target, ImageIds.OPTICAL_FLARE_HIT_SMALL + this.getSpriteSize(target), instructionLimit);
         this.game.setUpdateTilesCountdown(BLINDNESS_TILE_UPDATE_DELAY);
     }
 
     /**
      * Adds a spore to each eligible flying unit of a different owner in the square within {@link #ACID_SPORE_RADIUS} pixels of the hit position.
-     * <p>
-     * Each eligible unit gains its spore before its overlay is updated.
      *
      * @param positionX        the hit position X
      * @param positionY        the hit position Y
@@ -1946,8 +1932,6 @@ public final class UnitSpells {
         this.createTopImage(unit, image, instructionLimit);
     }
 
-
-    // Status effects
 
     /**
      * Extends Lockdown, creating its overlay on the first application and disabling the target.
@@ -2035,7 +2019,7 @@ public final class UnitSpells {
         }
 
         unit.setSpeedDecreaseByte(ENSNARE_SPEED_DECREASE);
-        this.game.getEngineGame().getMovement().recalculateSpeed(unit, instructionLimit);
+        this.game.getUnitSpeed().recalculate(unit, instructionLimit);
     }
 
     /**
@@ -2135,7 +2119,7 @@ public final class UnitSpells {
         }
 
         if (image != null) {
-            this.game.getIscriptExecutor().runAnimation(image, image.requireSprite(), unit, image.getScriptIdentifier(), IscriptExecutor.ANIMATION_DEATH);
+            this.game.getIscriptExecutor().runAnimation(image, image.requireSprite(), unit, image.getScriptId(), IscriptExecutor.ANIMATION_DEATH);
         }
 
         ScrUnitTypeView units = this.game.requireGameData().getUnitTypes();
@@ -2171,7 +2155,7 @@ public final class UnitSpells {
     public void removeEnsnare(@NotNull Unit unit, int instructionLimit) {
         unit.setSpeedDecreaseByte(0);
         this.destroyOverlay(unit, ImageIds.ENSNARE_OVERLAY_SMALL, ImageIds.ENSNARE_OVERLAY_SMALL + LARGE_OVERLAY);
-        this.game.getEngineGame().getMovement().recalculateSpeed(unit, instructionLimit);
+        this.game.getUnitSpeed().recalculate(unit, instructionLimit);
     }
 
     /**
@@ -2254,8 +2238,6 @@ public final class UnitSpells {
 
     /**
      * Updates status timers and their damage, speed and overlay effects.
-     * <p>
-     * Inactive timers avoid their effect readers.
      *
      * @param unit             the unit
      * @param instructionLimit the image, speed, damage and order budget
@@ -2274,7 +2256,7 @@ public final class UnitSpells {
             unit.setSpeedIncreaseByte(unit.getSpeedIncreaseByte() - 1);
 
             if (unit.getSpeedIncreaseByte() == 0) {
-                this.game.getEngineGame().getMovement().recalculateSpeed(unit, instructionLimit);
+                this.game.getUnitSpeed().recalculate(unit, instructionLimit);
             }
         }
 
@@ -2327,7 +2309,7 @@ public final class UnitSpells {
                              PLAGUE_DAMAGE_DIVISOR;
 
                 if (unit.getHitPoints() > damage) {
-                    this.game.getEngineGame().getCombat().dealDamage(unit, damage, null, instructionLimit);
+                    this.game.getUnitDamage().dealUnitDamage(unit, damage, null, true, instructionLimit);
                 }
             }
 
@@ -2399,8 +2381,8 @@ public final class UnitSpells {
     }
 
     /**
-     * Applies an Irradiate tick to an organic target that is no building, Larva, Egg or Lurker Egg, is burrowed only when it is the source, and is
-     * within {@link #IRRADIATE_RANGE} of the source unless the source is loaded.
+     * Applies one Irradiate damage step to an organic target that is no building, Larva, Egg or Lurker Egg, is burrowed only when it is the source,
+     * and is within {@link #IRRADIATE_RANGE} of the source unless the source is loaded.
      *
      * @param source           the irradiated unit that deals the damage
      * @param target           the candidate target
@@ -2436,8 +2418,6 @@ public final class UnitSpells {
     }
 
 
-    // Helpers
-
     /**
      * Creates and completes a spell unit. A spell field (Dark Swarm, Disruption Web) is made non-colliding at its spell field elevation before it
      * completes. A failed creation shows the notified player the pending creation message.
@@ -2450,8 +2430,7 @@ public final class UnitSpells {
      * @param notifiedPlayer   the player shown the pending creation message on failure
      * @param instructionLimit the creation and completion budget
      * @return the created spell unit, or {@code null} if construction failed
-     * @throws UnsupportedOperationException if the unit creation context or the owner player record is missing, or the unit accounting is not
-     *                                       initialized
+     * @throws UnsupportedOperationException if the unit creation context or the owner player record is missing, or the unit accounting is not initialized
      * @throws IllegalStateException         if the created unit has no sprite
      * @throws NullPointerException          if the world was built without game data
      */
@@ -2568,8 +2547,6 @@ public final class UnitSpells {
 
     /**
      * Destroys the first matching overlay of a unit and its subunit.
-     * <p>
-     * Image storage is used only for a matching image.
      *
      * @param unit  the unit
      * @param first the first {@code images.dat} index
@@ -2592,19 +2569,11 @@ public final class UnitSpells {
         }
     }
 
-    private void playSound(int sound, @NotNull Unit unit) {
-        Sprite sprite = unit.getSpriteOrNull();
-
-        this.game.getInterfaceLink().getSoundEvents().add(sound,
-                                                          sprite == null ? 0 : sprite.getX(), sprite == null ? 0 : sprite.getY(),
-                                                          unit.getUnitId());
-    }
-
     /**
      * Reports a cast technology to the simulation plugins ({@link ScrSimulationPlugins#reportSpellCast}) when the game has them.
      *
      * @param caster     the casting unit
-     * @param technology the techdata.dat entry
+     * @param technology the {@code techdata.dat} index
      * @param target     the target unit, or {@code null} for none
      * @param positionX  the target X coordinate
      * @param positionY  the target Y coordinate

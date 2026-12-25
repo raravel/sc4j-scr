@@ -17,6 +17,7 @@ public final class MovementCheck {
      * The digest algorithm of the capture and result digests.
      */
     public static final @NotNull String DIGEST_ALGORITHM = "SHA-256";
+
     /**
      * The bytes of one captured movement context.
      */
@@ -25,6 +26,7 @@ public final class MovementCheck {
      * The bytes of one captured unit record.
      */
     public static final int UNIT_CAPTURE_SIZE = 488;
+
     /**
      * The unit memory offset of the horizontal position WORD.
      */

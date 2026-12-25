@@ -17,6 +17,7 @@ import java.util.*;
  */
 final class EudSampleTest {
     private static final long MODULE_BASE = 0x10000000L;
+    private static final long CONTEXT_ADDRESS = 0x24000000L;
     private static final long EMULATOR = 0x20000000L;
     private static final long ROOT = 0x21000000L;
     private static final long LEFT = 0x21000100L;
@@ -24,36 +25,39 @@ final class EudSampleTest {
     private static final long LEFT_REGION = 0x22000100L;
     private static final long VALUE = 0x23000000L;
     private static final long HEAD = 0x23000100L;
-    private static final int GLOBALS_OFFSET = 0x105423C;
-    private static final int OBJECT_BYTES = 144;
-    private static final int NODE_BYTES = 48;
-    private static final int HOST_HEAD_BYTES = 64;
-    private static final int OVERSIZED_REGION_COUNT = 65537;
-    private static final int SERVED_VALUE_FLAGS = 0x24;
     private static final long VIRTUAL_TABLE_ADDRESS = 0x140010000L;
-    private static final int CLASSIC_REGION_BASE = 0x58A364;
-    private static final long CONTEXT_ADDRESS = 0x24000000L;
 
+    private static final int GLOBALS_OFFSET = 0x105423C;
     private static final int GLOBALS_BYTES = Integer.BYTES + Long.BYTES;
     private static final int GLOBALS_EMULATOR_POINTER_OFFSET = Integer.BYTES;
+
+    private static final int OBJECT_BYTES = 144;
     private static final int OBJECT_TREE_OFFSET = 8;
     private static final int OBJECT_REGION_COUNT_OFFSET = 40;
     private static final long TREE_ADDRESS = EMULATOR + OBJECT_TREE_OFFSET;
+
+    private static final int NODE_BYTES = 48;
     private static final int NODE_LEFT_OFFSET = 8;
     private static final int NODE_RIGHT_OFFSET = 16;
     private static final int NODE_KEY_OFFSET = 32;
     private static final int NODE_REGION_OFFSET = 40;
+
     private static final int REGION_BASE_OFFSET = 8;
     private static final int REGION_TYPE_OFFSET = 12;
     private static final int REGION_HOST_OFFSET = 16;
     private static final int REGION_SIZE_OFFSET = 32;
     private static final int REGION_BOUND_OFFSET = 40;
+    private static final int SERVED_VALUE_FLAGS = 0x24;
+    private static final int HOST_HEAD_BYTES = 64;
+
     private static final int FIRST_HOST_KEY_OFFSET = Integer.BYTES;
     private static final int TRUNCATED_EUD_PAYLOAD_BYTES = 18;
+    private static final int OVERSIZED_REGION_COUNT = 65537;
 
     private static final int EUD_MODE = 3;
     private static final int LEFT_KEY = 100;
     private static final int ROOT_KEY = 200;
+    private static final int CLASSIC_REGION_BASE = 0x58A364;
     private static final int REGION_BOUND = 16;
     private static final int HEAD_LAST_BYTE = 42;
     private static final long OTHER_POINTER_TAG = 0x2000000000000000L;

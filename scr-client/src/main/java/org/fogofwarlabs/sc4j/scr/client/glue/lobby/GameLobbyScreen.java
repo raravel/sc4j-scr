@@ -2,31 +2,35 @@ package org.fogofwarlabs.sc4j.scr.client.glue.lobby;
 
 import org.fogofwarlabs.sc4j.base.exception.Exceptions;
 import org.fogofwarlabs.sc4j.base.log.Logger;
+import org.fogofwarlabs.sc4j.base.work.WorkScope;
+import org.fogofwarlabs.sc4j.beaconlink.api.BeaconLinkSession;
+import org.fogofwarlabs.sc4j.beaconlink.api.community.PlayerStatus;
+import org.fogofwarlabs.sc4j.beaconlink.chat.ChannelChat;
 import org.fogofwarlabs.sc4j.engine.client.host.HostWindow;
-import org.fogofwarlabs.sc4j.engine.net.beaconlink.BeaconLinkSession;
-import org.fogofwarlabs.sc4j.engine.net.beaconlink.community.PlayerStatus;
-import org.fogofwarlabs.sc4j.engine.net.beaconlink.community.chat.ChannelChat;
-import org.fogofwarlabs.sc4j.engine.resource.dialog.DialogControl;
-import org.fogofwarlabs.sc4j.engine.resource.dialog.DialogDefinition;
+import org.fogofwarlabs.sc4j.engine.client.ui.definition.ControlDefinition;
+import org.fogofwarlabs.sc4j.engine.client.ui.definition.DialogDefinition;
+import org.fogofwarlabs.sc4j.engine.map.storage.MapFolders;
 import org.fogofwarlabs.sc4j.scr.client.GameCommunityChat;
+import org.fogofwarlabs.sc4j.scr.client.extension.ScrChatKind;
+import org.fogofwarlabs.sc4j.scr.client.extension.ScrChatSurface;
+import org.fogofwarlabs.sc4j.scr.client.extension.ScrChatText;
+import org.fogofwarlabs.sc4j.scr.client.extension.ScrTextPresenter;
 import org.fogofwarlabs.sc4j.scr.client.glue.*;
 import org.fogofwarlabs.sc4j.scr.client.ui.dialog.*;
 import org.fogofwarlabs.sc4j.scr.client.ui.text.ForceNamesUtils;
 import org.fogofwarlabs.sc4j.scr.client.ui.text.GluText;
+import org.fogofwarlabs.sc4j.scr.client.ui.text.ShownChatText;
 import org.fogofwarlabs.sc4j.scr.content.ScrRaceIds;
+import org.fogofwarlabs.sc4j.scr.data.resource.dialog.ScrControlKinds;
 import org.fogofwarlabs.sc4j.scr.data.resource.dialog.ScrControlType;
 import org.fogofwarlabs.sc4j.scr.data.resource.dialog.ScrDialogControlUtils;
-import org.fogofwarlabs.sc4j.scr.game.frame.GameSpeed;
 import org.fogofwarlabs.sc4j.scr.game.player.PlayerTable;
 import org.fogofwarlabs.sc4j.scr.game.player.PlayerTypes;
 import org.fogofwarlabs.sc4j.scr.game.session.setup.MeleeGameSetup;
 import org.fogofwarlabs.sc4j.scr.game.session.setup.PlayerSlots;
-import org.fogofwarlabs.sc4j.scr.net.discovery.LanGameInformation;
-import org.fogofwarlabs.sc4j.scr.net.lan.LanClient;
-import org.fogofwarlabs.sc4j.scr.net.lan.LanGameOptions;
-import org.fogofwarlabs.sc4j.scr.net.lan.LanLobby;
-import org.fogofwarlabs.sc4j.scr.net.lan.LanSavedGame;
-import org.fogofwarlabs.sc4j.scr.net.provider.ProviderSession;
+import org.fogofwarlabs.sc4j.scr.net.lan.LobbyTable;
+import org.fogofwarlabs.sc4j.scr.net.lan.LocalNetworkProvider;
+import org.fogofwarlabs.sc4j.scr.net.room.*;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
@@ -37,32 +41,17 @@ import java.util.function.IntFunction;
 import java.util.stream.IntStream;
 
 /**
- * Shows LAN lobby players, teams, observers, map details and chat, and submits authorized lobby changes.
+ * Shows the lobby of a LAN or Beacon.Link room: players, teams, observers, map details and chat; submits the lobby changes the player may make.
  * <p>
- * Hosts start games after player, race and map checks. Lobby updates drive countdowns and game requests; refusal, departure and timeout errors return
- * to the game list (the channel chat over Beacon.Link) after the message closes.
+ * Hosts start games after player, race and map checks. Lobby updates drive countdowns and game requests; refusal, departure and timeout errors
+ * return to the game list (the channel chat over Beacon.Link) after the message closes. A LAN game of the launch options
+ * ({@link GlueContext#getLanLaunch}) is hosted here, set up as its launch asks and started once the start checks pass; a failed host shows the
+ * create game screen's error and returns to the game list.
  */
 public final class GameLobbyScreen extends GlueScreen {
     private static final @NotNull Logger LOGGER = Logger.of(GameLobbyScreen.class);
 
     private static final @NotNull String DIALOG = "gluGameLobby";
-    /**
-     * Developer path for screenshots: host a lobby on this map ({@code -Dsc4j.lobbyMap=<file>}) on port {@code 6118}.
-     */
-    private static final @NotNull String LOBBY_MAP_PROPERTY = "sc4j.lobbyMap";
-    /**
-     * The developer lobby's game type: {@code melee} (default), {@code ffa}, {@code tvb}, {@code team} (Team Melee, two teams) or {@code ums}.
-     */
-    private static final @NotNull String LOBBY_TYPE_PROPERTY = "sc4j.lobbyType";
-    /**
-     * The developer lobby's UDP port ({@code -Dsc4j.lobbyPort=<port>}); defaults to {@code 6118}, {@code 6112} hosts on the game port.
-     */
-    private static final @NotNull String LOBBY_PORT_PROPERTY = "sc4j.lobbyPort";
-    private static final int DEVELOPER_PORT = 6118;
-    /**
-     * The developer lobby's Team Melee options with two teams.
-     */
-    private static final @NotNull String TEAM_MELEE_OPTIONS = "0b00010002000000010101020200010102010000000000320000000000000000";
 
     private static final int OBSERVERS_PER_ROW = 2;
     private static final int PLAYER_LIST_COUNT = 2;
@@ -70,18 +59,15 @@ public final class GameLobbyScreen extends GlueScreen {
     private static final int CENTER_DIVISOR = 2;
     private static final int CHAT_INPUT_RESERVE = 2;
     private static final int TOP_VS_BOTTOM_TEAMS = 2;
+
     /**
      * The team ids of Top vs Bottom's top and bottom slots.
      */
     private static final int TOP_TEAM = 1;
     private static final int BOTTOM_TEAM = 2;
+
     private static final int MINIMUM_START_PLAYERS = 2;
     private static final int COMPLETE_PERCENT = 100;
-    private static final int REFUSAL_BANNED = 1;
-    private static final int REFUSAL_HOST_LEFT = 3;
-    private static final int REFUSAL_VERSION_MISMATCH = 7;
-    private static final int REFUSAL_INVALID_SPAWN = 8;
-    private static final int REFUSAL_INVALID_MAP = 9;
 
     private static final int CHAT_PANEL = 1;
     private static final int MAP_PANEL = 2;
@@ -89,14 +75,18 @@ public final class GameLobbyScreen extends GlueScreen {
     private static final int START = 9;
     private static final int CANCEL = 10;
     private static final int CHAT_INPUT = 90;
+
     /**
      * The synthesized id of the chat log's scroll bar ({@link WebScrollBar#createDefinition}).
      */
     private static final int CHAT_SCROLL = 91;
+
     /**
-     * The race of a slot whose player has not selected a race yet ({@link ScrRaceIds#INACTIVE}); the race list shows its Select Race placeholder for it.
+     * The race of a slot whose player has not selected a race yet ({@link ScrRaceIds#INACTIVE}); the race list shows its Select Race placeholder
+     * for it.
      */
     private static final int UNSELECTED_RACE = ScrRaceIds.INACTIVE;
+
     private static final int COUNTDOWN_SECONDS = 5;
     private static final int COUNTDOWN_STEP_MILLISECONDS = 1000;
 
@@ -104,18 +94,21 @@ public final class GameLobbyScreen extends GlueScreen {
      * The Start button's frame ({@code pOk} of {@code glue/PalNl}), hidden with Start for a player who does not host.
      */
     private static final int START_FRAME = 11;
+
     /**
-     * The player grid column shares for percent, name, race, color and latency.
+     * The player grid column shares for percent, name, race, colour and latency.
      */
     private static final float PERCENT_SHARE = 0.06f;
     private static final float NAME_SHARE = 0.40f;
     private static final float RACE_BEFORE_SHARE = 0.02f;
     private static final float LIST_SHARE = 0.20f;
     private static final float LIST_GAP_SHARE = 0.01f;
+
     /**
      * The team header share at the left edge of the panel.
      */
     private static final float HEADER_SHARE = 0.46f;
+
     /**
      * A header: border {@code 1}, padding {@code 1}, the {@code 9} px line, padding {@code 1}, border {@code 1}.
      */
@@ -128,6 +121,7 @@ public final class GameLobbyScreen extends GlueScreen {
      * {@code margin-bottom: 2px} of the headers and rows.
      */
     private static final int ROW_MARGIN = 2;
+
     /**
      * The observers ({@code .observerDropdownWidgetHolder}): two per line, each {@code 49} % with {@code 1} % after the first; inside one, the
      * percent {@code 12} %, the list {@code 68} % and {@code 2} %, the latency {@code 18} %.
@@ -138,6 +132,7 @@ public final class GameLobbyScreen extends GlueScreen {
     private static final float OBSERVER_LIST_SHARE = 0.68f;
     private static final float OBSERVER_LIST_GAP_SHARE = 0.02f;
     private static final int OBSERVER_ROWS = 2;
+
     /**
      * The observer header ({@code .observerSelector}): border {@code 1} and padding {@code 2} at the left, padding {@code 1vh} ({@code 1} % of the
      * page height) and border {@code 1} at the right.
@@ -145,15 +140,18 @@ public final class GameLobbyScreen extends GlueScreen {
     private static final float OBSERVER_HEADER_LEFT = 3;
     private static final float OBSERVER_HEADER_RIGHT_SHARE = 0.01f;
     private static final int OBSERVER_HEADER_BORDER = 1;
+
     /**
      * The line kinds of the panel.
      */
     private static final int LINE_HEADER = 1;
     private static final int LINE_SLOT = 2;
+
     /**
      * The percent column ({@code .percentageBar}): {@code #4cc428}, the row's {@code 8} px text.
      */
     private static final int PERCENT_COLOR = 0x4CC428FF;
+
     /**
      * The player-row actions for opening, closing, assigning a computer, banning and swapping slots.
      */
@@ -167,6 +165,7 @@ public final class GameLobbyScreen extends GlueScreen {
      */
     private static final int ACTION_MAKE_PUBLIC = 5;
     private static final int ACTION_SWAP = 100;
+
     private static final int TEAM_LINES = 12;
     private static final int FIRST_HEADER = 100;
     private static final int FIRST_NAME = FIRST_HEADER + TEAM_LINES;
@@ -174,6 +173,7 @@ public final class GameLobbyScreen extends GlueScreen {
     private static final int FIRST_COLOR = FIRST_RACE + TEAM_LINES;
     private static final int OBSERVER_HEADER = FIRST_COLOR + TEAM_LINES;
     private static final int FIRST_OBSERVER = OBSERVER_HEADER + 1;
+
     /**
      * Slides the Cancel, Ok and map-information panels in from the right and the slot-list and chat panels from the left, with no delay.
      */
@@ -186,22 +186,23 @@ public final class GameLobbyScreen extends GlueScreen {
     private static final int CHAT_HISTORY = 50;
 
     private static final @NotNull String TAB_STOP_FLAG = "WS_TABSTOP";
+
     private static final @NotNull String OBSERVERS_KEY = "lobbyScreen_observers";
     private static final @NotNull String MOVE_TO_KEY = "lobbyScreen_moveTo";
     private static final @NotNull String SWITCH_WITH_KEY = "lobbyScreen_switchWith";
     private static final @NotNull String OPEN_KEY = "lobbyScreen_open";
     private static final @NotNull String COMPUTER_KEY = "lobbyScreen_computer";
     private static final @NotNull String CLOSED_KEY = "lobbyScreen_closed";
-    private static final @NotNull String HOST_LEFT_KEY = "chatHOSTLEFT";
-    private static final @NotNull String BOOTED_KEY = "chatBOOTED";
     /**
      * The start refusal while a player has not completed the map transfer.
      */
     private static final @NotNull String FILE_TRANSFERRING_KEY = "chatFILETRANSFERRING";
+
     /**
      * The start refusal while a pair of players has no Beacon.Link channel yet; SC4J's own text, the screen has no native one.
      */
     private static final @NotNull String NETWORK_CONNECTING = "Waiting until every player is connected to every other player.";
+
     /**
      * The player name placeholder of the boot confirmation and the join, departure and drop notices.
      */
@@ -210,34 +211,36 @@ public final class GameLobbyScreen extends GlueScreen {
      * The separator between an action or team text and its target.
      */
     private static final @NotNull String SPACE = " ";
+
     /**
-     * The record indexes of the observer slots.
+     * The room slot indexes of the observer slots.
      */
-    private static final @NotNull List<Integer> OBSERVER_RECORDS = IntStream.range(PlayerTable.PLAYABLE_PLAYER_SLOTS, LanLobby.RECORDS)
+    private static final @NotNull List<Integer> OBSERVER_RECORDS = IntStream.range(PlayerTable.PLAYABLE_PLAYER_SLOTS, LobbyTable.RECORDS)
                                                                             .boxed()
                                                                             .toList();
 
     private static final int @NotNull [] RACES = {ScrRaceIds.ZERG, ScrRaceIds.TERRAN, ScrRaceIds.PROTOSS, ScrRaceIds.RANDOM};
     private static final @NotNull String @NotNull [] RACE_KEYS = {"lobbyScreen_zerg", "lobbyScreen_terran", "lobbyScreen_protoss",
                                                                   "lobbyScreen_random"};
+
     /**
-     * The selectable color identifiers, with Random first.
+     * The selectable colour IDs, with Random first.
      */
-    private static final int @NotNull [] COLORS = {LanLobby.COLOR_DEFAULT, 15, 0, 10, 4, 5, 9, 7, 16, 17, 12, 8, 2, 1, 18, 13, 3, 19, 6, 20, 21};
+    private static final int @NotNull [] COLORS = {LobbyTable.COLOR_DEFAULT, 15, 0, 10, 4, 5, 9, 7, 16, 17, 12, 8, 2, 1, 18, 13, 3, 19, 6, 20, 21};
     /**
-     * The color-name text colors in the order of {@link #COLORS}.
+     * The colour-name text colours in the order of {@link #COLORS}.
      */
     private static final int @NotNull [] COLOR_TEXT = {0xFFFFFFFF, 0xFFC4E4FF, 0xF40404FF, 0xECC4B0FF, 0xF88C14FF, 0x703014FF, 0xFCFC7CFF, 0xFCFC38FF,
                                                        0x808000FF, 0xD2F53CFF, 0x74A47CFF, 0x088008FF, 0x2CB494FF, 0x0C48CCFF, 0x0000E6FF, 0x7290B8FF,
                                                        0x88409CFF, 0xF032E6FF, 0xCCE0D0FF, 0x808080FF, 0x3C3C3CFF};
     /**
-     * The hovered and expanded color-name text colors in the order of {@link #COLORS}.
+     * The hovered and expanded colour-name text colours in the order of {@link #COLORS}.
      */
     private static final int @NotNull [] COLOR_HOVER = {0xFFFFFFFF, 0xFFF7FBFF, 0xFC2F2FFF, 0xF6E3D9FF, 0xF9A446FF, 0x9B431CFF, 0xFDFDAEFF,
                                                         0xFDFD6AFF, 0xB3B300FF, 0xDDF76DFF, 0x93B899FF, 0x0BB00BFF, 0x42D1AFFF, 0x1A5DF2FF,
                                                         0x1A1AFFFF, 0x94ABC9FF, 0xA456B9FF, 0xF362ECFF, 0xECF3EDFF, 0x9A9A9AFF, 0x565656FF};
     /**
-     * The color names in the order of {@link #COLORS}.
+     * The colour names in the order of {@link #COLORS}.
      */
     private static final @NotNull String @NotNull [] COLOR_KEYS = {"lobbyScreen_Random", "lobbyScreen_Pink", "lobbyScreen_Red",
                                                                    "lobbyScreen_Tan", "lobbyScreen_Orange", "lobbyScreen_Brown",
@@ -265,7 +268,7 @@ public final class GameLobbyScreen extends GlueScreen {
     /**
      * Checks whether every occupied player slot has selected a race.
      *
-     * @param records the lobby records by slot
+     * @param records the player records by room slot index
      * @return {@code true} if no occupied player slot has the unselected race, {@code false} otherwise
      */
     static boolean areRacesChosen(@NotNull IntFunction<MeleeGameSetup.PlayerRecord> records) {
@@ -282,18 +285,33 @@ public final class GameLobbyScreen extends GlueScreen {
     }
 
     /**
-     * Creates a {@link DialogControl} instance for a combo box on the lobby's whole-pixel grid.
+     * Creates the shown text of a room chat line: the line of another player is shown as the presenter chooses, the local player's own line
+     * as it is.
      *
-     * @param identifier the control id
-     * @param left       the left edge, rounded to the pixel grid
-     * @param top        the top edge
-     * @param width      the width, rounded to the pixel grid
-     * @param height     the height
-     * @return the created {@link DialogControl} instance
+     * @param text      the text of the line
+     * @param local     whether the local player said the line
+     * @param presenter how the client shows the texts of other players
+     * @param target    the text language of the client
+     * @return the created {@link ShownChatText} instance
      */
-    private static @NotNull DialogControl createComboBoxControl(int identifier, float left, int top, float width, int height) {
-        return ScrDialogControlUtils.createControl(ScrControlType.COMBOBOX,
-                                                   identifier,
+    static @NotNull ShownChatText presentChat(@NotNull String text, boolean local, @NotNull ScrTextPresenter presenter, @NotNull Locale target) {
+        return local ? ShownChatText.of(text)
+                     : ShownChatText.present(presenter, new ScrChatText(text, 0, ScrChatKind.SAY, ScrChatSurface.ROOM, target));
+    }
+
+    /**
+     * Creates a {@link ControlDefinition} instance for a combo box on the lobby's whole-pixel grid.
+     *
+     * @param id     the control id
+     * @param left   the left edge, rounded to the pixel grid
+     * @param top    the top edge
+     * @param width  the width, rounded to the pixel grid
+     * @param height the height
+     * @return the created {@link ControlDefinition} instance
+     */
+    private static @NotNull ControlDefinition createComboBoxControl(int id, float left, int top, float width, int height) {
+        return ScrDialogControlUtils.createControl(ScrControlKinds.of(ScrControlType.COMBOBOX),
+                                                   id,
                                                    Math.round(left), top,
                                                    Math.round(width), height,
                                                    Set.of(TAB_STOP_FLAG, WebPanelStyleUtils.FLAG),
@@ -330,10 +348,10 @@ public final class GameLobbyScreen extends GlueScreen {
     /**
      * Sets the status the player's Beacon.Link presence shows, when the client plays over Beacon.Link.
      *
-     * @param client the LAN client of the lobby, or {@code null}
+     * @param client the room client of the lobby, or {@code null}
      * @param status the status
      */
-    private static void setBeaconLinkStatus(@Nullable LanClient client, @NotNull PlayerStatus status) {
+    private static void setBeaconLinkStatus(@Nullable ScrRoomClient client, @NotNull PlayerStatus status) {
         BeaconLinkSession session = client == null ? null : client.getNetwork().getBeaconLinkSession();
 
         if (session != null) {
@@ -342,14 +360,13 @@ public final class GameLobbyScreen extends GlueScreen {
     }
 
     /**
-     * Creates the Beacon.Link community part of the starting game: the channel chat of the client's network, with the install's texts.
+     * Creates the Beacon.Link community part of the starting game: the channel chat of the client's network, with the installed texts.
      *
      * @param glueContext the glue context, which holds the channel chat
-     * @param client      the LAN client of the lobby
-     * @return the created {@link GameCommunityChat} instance, or {@code null} if the client plays without Beacon.Link or the channel chat is not
-     * open
+     * @param client      the room client of the lobby
+     * @return the created {@link GameCommunityChat} instance, or {@code null} if the client plays without Beacon.Link or the channel chat is not open
      */
-    private static @Nullable GameCommunityChat createCommunityChat(@NotNull GlueContext glueContext, @NotNull LanClient client) {
+    private static @Nullable GameCommunityChat createCommunityChat(@NotNull GlueContext glueContext, @NotNull ScrRoomClient client) {
         ChannelChat chat = glueContext.getChannelChat();
 
         if (client.getNetwork().getBeaconLinkSession() == null || chat == null) {
@@ -360,17 +377,19 @@ public final class GameLobbyScreen extends GlueScreen {
     }
 
     private final @NotNull LobbyChatLog chatLog;
+
     private final @NotNull List<@Nullable ComboBox> headers;
     private final @NotNull List<@Nullable ComboBox> names;
     private final @NotNull List<@Nullable ComboBox> races;
     private final @NotNull List<@Nullable ComboBox> colors;
     private final @NotNull List<ComboBox> observers;
+
     /**
-     * The record index shown on each observer list, or {@code -1}.
+     * The room slot index shown on each observer list, or {@code -1}.
      */
     private final int @NotNull [] observerSlots;
     /**
-     * The slot record index shown on each line's name, race and color lists, or {@code -1}.
+     * The room slot index shown on each line's name, race and colour lists, or {@code -1}.
      */
     private final int @NotNull [] lineSlots;
     /**
@@ -381,10 +400,11 @@ public final class GameLobbyScreen extends GlueScreen {
      * The kind of each line built for the lobby's groups ({@link #LINE_HEADER}, {@link #LINE_SLOT}).
      */
     private final int @NotNull [] lineKinds;
-    private final @NotNull MapPreviewTexture preview;
-
-    private @Nullable MapInformation map;
     private int lineCount;
+
+    private final @NotNull MapPreviewTexture preview;
+    private @Nullable MapInformation map;
+
     private long countdownStart;
     /**
      * Whether Start has submitted a game-start request.
@@ -395,6 +415,14 @@ public final class GameLobbyScreen extends GlueScreen {
      */
     private int countdownSounded;
     private boolean finished;
+    /**
+     * The start check that last held back the LAN game of the launch options ({@link #advanceLaunch}), or {@code null}.
+     */
+    private @Nullable String launchRefusal;
+    /**
+     * The create game error of a launch options' game whose host failed ({@link #hostLaunch}), which the opened screen shows, or {@code null}.
+     */
+    private @Nullable String hostError;
 
     private @Nullable ScrControl startButton;
     private @Nullable ScrControl cancelButton;
@@ -416,24 +444,29 @@ public final class GameLobbyScreen extends GlueScreen {
     private GameLobbyScreen(@NotNull LobbyChatLog chatLog) {
         super(DIALOG, SHARED_PALETTE_FOLDER, getPaletteBackground(SHARED_PALETTE_FOLDER));
 
-        this.chatLog       = chatLog;
-        this.headers       = new ArrayList<>();
-        this.names         = new ArrayList<>();
-        this.races         = new ArrayList<>();
-        this.colors        = new ArrayList<>();
-        this.observers     = new ArrayList<>();
+        this.chatLog = chatLog;
+
+        this.headers   = new ArrayList<>();
+        this.names     = new ArrayList<>();
+        this.races     = new ArrayList<>();
+        this.colors    = new ArrayList<>();
+        this.observers = new ArrayList<>();
+
         this.observerSlots = new int[PlayerTable.OBSERVER_SLOTS];
         this.lineSlots     = new int[TEAM_LINES];
         this.lineTeams     = new int[TEAM_LINES];
         this.lineKinds     = new int[TEAM_LINES];
-        this.preview       = new MapPreviewTexture();
+        this.lineCount     = 0;
 
-        this.map              = null;
-        this.lineCount        = 0;
+        this.preview = new MapPreviewTexture();
+        this.map     = null;
+
         this.countdownStart   = -1;
         this.startRequested   = false;
         this.countdownSounded = -1;
         this.finished         = false;
+        this.launchRefusal    = null;
+        this.hostError        = null;
 
         this.startButton  = null;
         this.cancelButton = null;
@@ -445,10 +478,10 @@ public final class GameLobbyScreen extends GlueScreen {
     /**
      * @return the current lobby, or {@code null} before connection
      */
-    private @Nullable LanLobby getLobby() {
-        LanClient client = this.getContext().getLanClient();
+    private @Nullable ScrGameRoom getLobby() {
+        ScrRoomClient client = this.getContext().getRoomClient();
 
-        return client == null ? null : client.getLobby();
+        return client == null ? null : client.getRoom();
     }
 
 
@@ -465,20 +498,22 @@ public final class GameLobbyScreen extends GlueScreen {
     @Override
     protected @NotNull DialogDefinition loadDialog(@NotNull GlueContext glueContext) throws IOException {
         DialogDefinition file = super.loadDialog(glueContext);
-        DialogControl panel = ScrDialogControlUtils.findControl(file, LOBBY_PANEL);
-        DialogControl chat = ScrDialogControlUtils.findControl(file, CHAT_PANEL);
+        ControlDefinition panel = ScrDialogControlUtils.findControl(file, LOBBY_PANEL);
+        ControlDefinition chat = ScrDialogControlUtils.findControl(file, CHAT_PANEL);
 
         if (panel == null || chat == null) {
             throw Exceptions.newIOException("gluGameLobby has no lobby or chat panel.");
         }
 
-        if (glueContext.getLanClient() == null && System.getProperty(LOBBY_MAP_PROPERTY) != null) {
-            this.hostDeveloperLobby(glueContext);
+        LanLaunch launch = glueContext.getLanLaunch();
+
+        if (glueContext.getRoomClient() == null && launch != null) {
+            this.hostError = hostLaunch(glueContext, launch);
         }
 
-        LanClient client = glueContext.getLanClient();
-        LanLobby lobby = client == null ? null : client.getLobby();
-        List<DialogControl> controls = new ArrayList<>(file.getControls());
+        ScrRoomClient client = glueContext.getRoomClient();
+        ScrGameRoom lobby = client == null ? null : client.getRoom();
+        List<ControlDefinition> controls = new ArrayList<>(file.getControls());
         float left = panel.getX();
         float width = panel.getWidth();
         float nameLeft = left + PERCENT_SHARE * width;
@@ -536,8 +571,9 @@ public final class GameLobbyScreen extends GlueScreen {
     /**
      * Called after the dialog is loaded: hide, disable or fill controls here.
      * <p>
-     * Prepares the slot, race, color and observer lists and the chat input, reads the lobby's map and lays the slots out; over Beacon.Link
-     * the player's presence shows the player in a room.
+     * Prepares the slot, race, colour and observer lists and the chat input, reads the lobby's map and lays the slots out; over Beacon.Link
+     * the player's presence shows the player in a room. A launch options' game whose host failed shows the create game error, then the game
+     * list.
      *
      * @param glueContext the shared services
      */
@@ -548,7 +584,7 @@ public final class GameLobbyScreen extends GlueScreen {
         this.startFrame   = this.bindControl(START_FRAME);
         this.chatInput    = null;
 
-        LanClient client = glueContext.getLanClient();
+        ScrRoomClient client = glueContext.getRoomClient();
         // Hide Start and its frame for players who do not host.
         boolean host = client != null && client.isHost();
 
@@ -598,7 +634,7 @@ public final class GameLobbyScreen extends GlueScreen {
                 color.addItem(glueContext.getGluText().get(COLOR_KEYS[index]), COLORS[index], COLOR_TEXT[index], COLOR_HOVER[index]);
             }
 
-            // A color the map sets (MapSpecified, 0x17) is shown, never offered: it stands in as the placeholder.
+            // A colour the map sets (MapSpecified, 0x17) is shown, never offered: it stands in as the placeholder.
             color.setPlaceholder(glueContext.getGluText().get("lobbyScreen_MapSpecified"));
             this.colors.add(color);
         }
@@ -617,19 +653,24 @@ public final class GameLobbyScreen extends GlueScreen {
             this.observers.add(observer);
         }
 
-        this.chatInput = this.setEditText(CHAT_INPUT, "", LanLobby.CHAT_LIMIT - CHAT_INPUT_RESERVE, "");
+        this.chatInput = this.setEditText(CHAT_INPUT, "", ScrGameRoom.CHAT_LIMIT - CHAT_INPUT_RESERVE, "");
         this.chatLog.setScrollBar(this.requireDialogState().attach(new WebScrollBar(this.bindControl(CHAT_SCROLL).getDefinition())));
         this.loadMap(client);
         this.layoutSlots();
+
+        // A launch options' game whose host failed shows the create game error and returns to the game list.
+        if (this.hostError != null) {
+            this.fail(this.hostError);
+        }
     }
 
     /**
      * Reads the lobby's map information once the map file is known: at once for the host, for a joiner when the map transfer found the map in the map
-     * folders or finished downloading it ({@link LanClient#getMapPath()}).
+     * folders or finished downloading it ({@link ScrRoomClient#getMapPath()}).
      *
-     * @param client the LAN client, or {@code null} without one
+     * @param client the room client, or {@code null} without one
      */
-    private void loadMap(@Nullable LanClient client) {
+    private void loadMap(@Nullable ScrRoomClient client) {
         Path mapPath = client == null || this.map != null ? null : client.getMapPath();
 
         if (mapPath == null) {
@@ -647,41 +688,77 @@ public final class GameLobbyScreen extends GlueScreen {
     }
 
     /**
-     * Hosts the developer lobby on the map of {@link #LOBBY_MAP_PROPERTY} on a port other than the game port, so that the screen can be seen
-     * without a second client.
+     * Opens a LAN room client named after the run player and hosts the game of the launch options on it ({@link LanLaunch#host}); the context
+     * takes the client of a hosted game, a client whose game was not created is closed.
      *
-     * @param glueContext the shared services
+     * @param glueContext the shared services, which take the client
+     * @param launch      the launched game
+     * @return the create game error the create game screen shows ({@code gameNETWORKERROR} if the network cannot be opened, the error of {@link LanLaunch#host} otherwise), or {@code null} if the game is hosted
      */
-    private void hostDeveloperLobby(@NotNull GlueContext glueContext) {
-        Path file = glueContext.getInstallLayout().resolveUserPath(Path.of(System.getProperty(LOBBY_MAP_PROPERTY)));
-        LanGameOptions options = switch (System.getProperty(LOBBY_TYPE_PROPERTY, "melee")) {
-            case "ffa" -> LanGameOptions.FREE_FOR_ALL;
-            case "ums" -> LanGameOptions.USE_MAP_SETTINGS;
-            case "tvb" -> LanGameOptions.TOP_VS_BOTTOM_1;
-            case "team" -> LanGameOptions.parse(HexFormat.of().parseHex(TEAM_MELEE_OPTIONS));
-            default -> LanGameOptions.MELEE;
-        };
-        String name = glueContext.getPlayerName();
+    private static @Nullable String hostLaunch(@NotNull GlueContext glueContext, @NotNull LanLaunch launch) {
+        GluText text = glueContext.getGluText();
+        WorkScope work = glueContext.getWork();
+        MapFolders mapFolders = glueContext.getFolders().getLanMapFolders();
+        ScrRoomClient client;
 
         try {
-            MapInformation information = MapInformation.read(file, glueContext.isMapCompatibility());
-            LanClient client = LanClient.open(name, glueContext.getFolders().getLanMapFolders());
+            client = ScrRoomClients.open(work, glueContext.getPlayerName(), LocalNetworkProvider.open(work), mapFolders);
+        } catch (IOException | IllegalArgumentException exception) {
+            LOGGER.warning("NETWORK UNAVAILABLE: " + exception.getMessage());
 
-            client.host(name,
-                        LanClient.HostedMap.read(file, information.getMap(), information.getName()),
-                        options,
-                        GameSpeed.FASTEST,
-                        Integer.getInteger(LOBBY_PORT_PROPERTY, DEVELOPER_PORT));
-            glueContext.setLanClient(client);
-        } catch (IOException | RuntimeException exception) {
-            LOGGER.warning("DEVELOPER LOBBY FAILED: " + exception.getMessage());
+            return text.get(CreateGameScreen.NETWORK_ERROR_KEY);
         }
+
+        String error = launch.host(client, glueContext.isMapCompatibility());
+
+        if (error != null) {
+            client.close();
+
+            return text.get(error);
+        }
+
+        glueContext.setRoomClient(client);
+
+        return null;
+    }
+
+    /**
+     * Sets up and starts the LAN game of the launch options while the host's lobby waits for it: one setup request per update
+     * ({@link LanLaunch#prepare}), then the Start press once the races are chosen and no start check refuses; a refusal that stays is logged
+     * once and leaves the lobby to the player.
+     *
+     * @param client the hosting client
+     * @param lobby  the lobby in its lobby state
+     */
+    private void advanceLaunch(@NotNull ScrRoomClient client, @NotNull ScrGameRoom lobby) {
+        LanLaunch launch = this.getContext().getLanLaunch();
+
+        if (launch == null || !client.isHost() || this.countdownStart >= 0 || this.startRequested) {
+            return;
+        }
+
+        int localSlot = lobby.getLocalPlayerSlot();
+
+        if (localSlot < 0 || localSlot >= PlayerTable.PLAYABLE_PLAYER_SLOTS || !launch.prepare(lobby, localSlot) ||
+            !areRacesChosen(lobby::getRecord)) {
+            return;
+        }
+
+        String refusal = this.getStartRefusal(lobby);
+
+        if (refusal == null) {
+            this.requestStart();
+        } else if (!refusal.equals(this.launchRefusal)) {
+            LOGGER.warning("LAN LAUNCH WAITS: " + refusal);
+        }
+
+        this.launchRefusal = refusal;
     }
 
     /**
      * Called by {@link #update} for screen-specific timers.
      * <p>
-     * Polls the LAN client, shows the chat and the notices, leaves on a refusal or a departure, runs the countdown and
+     * Polls the room client, shows the chat and the notices, leaves on a refusal or a departure, runs the countdown and
      * starts the game once the lobby reaches it. A join that failed or ended without a lobby shows the join error and returns to the list;
      * slot lines built for other slot groups than the lobby's are built again.
      *
@@ -689,7 +766,7 @@ public final class GameLobbyScreen extends GlueScreen {
      */
     @Override
     protected void onUpdate(long time) {
-        LanClient client = this.getContext().getLanClient();
+        ScrRoomClient client = this.getContext().getRoomClient();
 
         if (client == null || this.finished) {
             return;
@@ -697,11 +774,11 @@ public final class GameLobbyScreen extends GlueScreen {
 
         client.update();
 
-        LanLobby lobby = client.getLobby();
+        ScrGameRoom lobby = client.getRoom();
 
         // A join that has not reached the lobby yet keeps the screen waiting; a failed or left one returns to the list.
         if (lobby == null) {
-            if (client.getState() != LanClient.State.JOINING) {
+            if (client.getState() != ScrRoomClient.State.JOINING) {
                 this.fail(GameListScreen.getJoinFailureText(this.getContext(), client));
             }
 
@@ -710,52 +787,35 @@ public final class GameLobbyScreen extends GlueScreen {
 
         this.loadMap(client);
 
-        for (LanLobby.Chat chat = lobby.pollChat(); chat != null; chat = lobby.pollChat()) {
+        for (ScrGameRoom.Chat chat = lobby.pollChat(); chat != null; chat = lobby.pollChat()) {
             int playerSlot = lobby.getPlayerSlot(chat.getPlayer());
             String playerName = playerSlot < 0 ? "" : lobby.getRecord(playerSlot).getName();
+            GlueContext glueContext = this.getContext();
 
-            this.chatLog.add(playerName + ": ", chat.getText());
+            this.chatLog.add(playerName + ": ",
+                             presentChat(chat.getText(),
+                                         lobby.isLocalPlayer(chat.getPlayer()),
+                                         glueContext.getTextPresenter(), glueContext.getTextLocale()));
         }
 
-        for (LanLobby.Notice notice = lobby.pollNotice(); notice != null; notice = lobby.pollNotice()) {
+        for (ScrGameRoom.Notice notice = lobby.pollNotice(); notice != null; notice = lobby.pollNotice()) {
             this.addNotice(notice);
         }
 
+        String endText = RoomEndTextUtils.findText(this.getContext(), lobby);
+
+        if (endText != null) {
+            this.fail(endText);
+
+            return;
+        }
+
+        // The slot lines follow the first room slot's record; lines built for other groups are built again.
+        if (lobby.getState().compareTo(ScrGameRoom.State.LOBBY) < 0) {
+            return;
+        }
+
         GluText text = this.getContext().getGluText();
-
-        if (lobby.hasHostLeft()) {
-            this.fail(text.get(HOST_LEFT_KEY));
-
-            return;
-        }
-
-        if (lobby.getRefusal() != LanLobby.NO_REFUSAL) {
-            this.fail(switch (lobby.getRefusal()) {
-                case REFUSAL_BANNED -> text.get("chatBANNED");
-                case LanLobby.REFUSAL_NO_SLOT -> text.get("chatSLOTCLOSED");
-                case REFUSAL_HOST_LEFT -> text.get(HOST_LEFT_KEY);
-                case LanLobby.UNJOINABLE_ERROR -> text.get("chatUNJOINABLE");
-                case LanLobby.REFUSAL_INVALID_SAVE -> text.get("chatINVALIDSAVE");
-                case LanLobby.REFUSAL_FILE_ERROR -> text.get("chatFDERROR");
-                case REFUSAL_VERSION_MISMATCH -> text.get("chatVERSIONMISMATCH");
-                case REFUSAL_INVALID_SPAWN -> text.get("chatINVALIDSPAWN");
-                case REFUSAL_INVALID_MAP -> text.get("chatINVALIDMAP");
-                default -> text.get(BOOTED_KEY);
-            });
-
-            return;
-        }
-
-        if (lobby.isTimedOut() && lobby.hasLeft()) {
-            this.fail(text.get(BOOTED_KEY));
-
-            return;
-        }
-
-        // The slot lines follow the first slot record; lines built for other groups are built again.
-        if (lobby.getState() < LanLobby.STATE_LOBBY) {
-            return;
-        }
 
         if (!Arrays.equals(createLineKinds(this.groupSlots(lobby, text)), Arrays.copyOf(this.lineKinds, this.lineCount))) {
             this.rebuild();
@@ -763,7 +823,7 @@ public final class GameLobbyScreen extends GlueScreen {
             return;
         }
 
-        if (lobby.getState() >= LanLobby.STATE_COUNTDOWN && this.countdownStart < 0) {
+        if (lobby.getState().compareTo(ScrGameRoom.State.COUNTDOWN) >= 0 && this.countdownStart < 0) {
             this.countdownStart = time;
 
             requireBound(this.startButton).setEnabled(false);
@@ -788,18 +848,20 @@ public final class GameLobbyScreen extends GlueScreen {
             requireBound(this.startButton).setEnabled(areRacesChosen(lobby::getRecord));
         }
 
-        if (lobby.getState() == LanLobby.STATE_GAME) {
+        this.advanceLaunch(client, lobby);
+
+        if (lobby.getState() == ScrGameRoom.State.GAME) {
             this.startGame(client);
         }
     }
 
     /**
-     * Lays the slot records out on the panel's lines by their groups ({@link #groupSlots}): each group's header and slots from the top, the
+     * Lays the room slots out on the panel's lines by their groups ({@link #groupSlots}): each group's header and slots from the top, the
      * observers' header and their lists at the bottom of the panel.
      */
     private void layoutSlots() {
-        LanLobby lobby = this.getLobby();
-        LanClient client = this.getContext().getLanClient();
+        ScrGameRoom lobby = this.getLobby();
+        ScrRoomClient client = this.getContext().getRoomClient();
 
         for (int line = 0; line < this.lineCount; line++) {
             if (this.lineKinds[line] == LINE_HEADER) {
@@ -879,7 +941,7 @@ public final class GameLobbyScreen extends GlueScreen {
         // The observer block shows while the game has observer slots, closed ones included.
         List<Integer> watchers = new ArrayList<>();
 
-        for (int index = PlayerTable.PLAYABLE_PLAYER_SLOTS; index < LanLobby.RECORDS; index++) {
+        for (int index = PlayerTable.PLAYABLE_PLAYER_SLOTS; index < LobbyTable.RECORDS; index++) {
             if (lobby.getRecord(index).getType() != PlayerTypes.NONE) {
                 watchers.add(index);
             }
@@ -898,21 +960,20 @@ public final class GameLobbyScreen extends GlueScreen {
     }
 
     /**
-     * Checks whether the local player may change a slot's race or color while the unsaved lobby is open.
+     * Checks whether the local player may change a slot's race or colour while the unsaved lobby is open.
      *
      * @param lobby the lobby
-     * @param slot  the slot record index
-     * @return {@code true} if the local player may change the slot's race and color, {@code false} otherwise
+     * @param slot  the room slot index
+     * @return {@code true} if the local player may change the slot's race and colour, {@code false} otherwise
      */
-    private boolean canChange(@NotNull LanLobby lobby, int slot) {
-        LanClient client = this.getContext().getLanClient();
-        ProviderSession session = client == null ? null : client.getSession();
+    private boolean canChange(@NotNull ScrGameRoom lobby, int slot) {
+        ScrRoomClient client = this.getContext().getRoomClient();
 
-        if (session == null || lobby.getState() != LanLobby.STATE_LOBBY || lobby.getSavedGame() != null) {
+        if (client == null || lobby.getState() != ScrGameRoom.State.LOBBY || lobby.getSavedGame() != null) {
             return false;
         }
 
-        int localSlot = lobby.getPlayerSlot(session.getLocalIdentifier());
+        int localSlot = lobby.getLocalPlayerSlot();
 
         if (localSlot < 0 || localSlot >= PlayerTable.PLAYABLE_PLAYER_SLOTS) {
             return false;
@@ -935,7 +996,7 @@ public final class GameLobbyScreen extends GlueScreen {
      * @param team  the team
      * @return {@code true} if a player slot of the team holds a computer, {@code false} otherwise
      */
-    private boolean hasComputerOnTeam(@NotNull LanLobby lobby, int team) {
+    private boolean hasComputerOnTeam(@NotNull ScrGameRoom lobby, int team) {
         for (int slot = 0; slot < PlayerTable.PLAYABLE_PLAYER_SLOTS; slot++) {
             if (lobby.getRecord(slot).getTeam() == team && lobby.getRecord(slot).getType() == MeleeGameSetup.TYPE_COMPUTER) {
                 return true;
@@ -952,31 +1013,30 @@ public final class GameLobbyScreen extends GlueScreen {
      * @param text     the {@code gluAll} strings
      * @param groups   the slot groups of the lobby
      * @param comboBox the slot's name list, the dialog's control of the list
-     * @param index    the slot record index
+     * @param index    the room slot index
      */
-    private void showNameList(@NotNull LanLobby lobby,
+    private void showNameList(@NotNull ScrGameRoom lobby,
                               @NotNull GluText text,
                               @NotNull List<Group> groups,
                               @NotNull ComboBox comboBox,
                               int index) {
-        LanClient client = this.getContext().getLanClient();
+        ScrRoomClient client = this.getContext().getRoomClient();
         MeleeGameSetup.PlayerRecord record = lobby.getRecord(index);
         boolean human = PlayerSlots.isPlayerRecord(record);
         // The bar shows the slot's name; the list holds only the slot's actions.
         String name = human
                       ? record.getName()
                       : switch (record.getType()) {
-            case LanLobby.TYPE_OPEN, LanLobby.TYPE_OBSERVER_OPEN -> text.get(OPEN_KEY);
+            case LobbyTable.TYPE_OPEN, LobbyTable.TYPE_OBSERVER_OPEN -> text.get(OPEN_KEY);
             case MeleeGameSetup.TYPE_COMPUTER -> text.get(COMPUTER_KEY);
             default -> text.get(CLOSED_KEY);
         };
         List<String> texts = new ArrayList<>();
         List<Integer> values = new ArrayList<>();
-        int local = client == null || client.getSession() == null ? -1 : client.getSession().getLocalIdentifier();
-        boolean host = client != null && client.isHost() && lobby.getState() == LanLobby.STATE_LOBBY;
-        LanGameOptions options = lobby.getOptions();
+        boolean host = client != null && client.isHost() && lobby.getState() == ScrGameRoom.State.LOBBY;
+        RoomGameOptions options = lobby.getOptions();
 
-        if (host && human && index == lobby.getPlayerSlot(local)) {
+        if (host && human && index == lobby.getLocalPlayerSlot()) {
             texts.add(name);
             values.add(ACTION_NONE);
             texts.add(text.get("lobbyScreen_makeGamePublic"));
@@ -993,25 +1053,26 @@ public final class GameLobbyScreen extends GlueScreen {
                                     values.add(ACTION_NONE);
                                 }
 
-                                this.addMoves(lobby, text, group.title, group.slots, LanLobby.TYPE_OPEN, texts, values);
+                                this.addMoves(lobby, text, group.title, group.slots, LobbyTable.TYPE_OPEN, texts, values);
                             }
                         }
                     }
 
-                    this.addMoves(lobby, text, text.get(OBSERVERS_KEY), OBSERVER_RECORDS, LanLobby.TYPE_OBSERVER_OPEN, texts, values);
+                    this.addMoves(lobby, text, text.get(OBSERVERS_KEY), OBSERVER_RECORDS, LobbyTable.TYPE_OBSERVER_OPEN, texts, values);
                 } else {
                     for (Group group : groups) {
-                        this.addMoves(lobby, text, group.title, group.slots, LanLobby.TYPE_OPEN, texts, values);
+                        this.addMoves(lobby, text, group.title, group.slots, LobbyTable.TYPE_OPEN, texts, values);
                     }
                 }
 
-                this.addSlotStates(text, !options.isTeamGame() && index < PlayerTable.PLAYABLE_PLAYER_SLOTS, texts, values);
+                this.addSlotStates(text, !options.isTeamGame() && lobby.isComputerSlotAllowed(index), texts, values);
                 texts.add(text.get("lobbyScreen_banPlayer"));
                 values.add(ACTION_BAN);
             } else if (index >= PlayerTable.PLAYABLE_PLAYER_SLOTS) {
                 this.addSlotStates(text, false, texts, values);
-            } else if (!(options.isUseMapSettings() && record.getType() == MeleeGameSetup.TYPE_COMPUTER)) {
-                boolean computer = !options.isUseMapSettings() && !(options.isTeamGame() && this.hasHumanOnTeam(lobby, record.getTeam()));
+            } else if (lobby.isComputerSlotAllowed(index) || !(options.isUseMapSettings() && record.getType() == MeleeGameSetup.TYPE_COMPUTER)) {
+                // A computer of a Use Map Settings map keeps its slot; a computer the host put in a human slot can leave it again.
+                boolean computer = lobby.isComputerSlotAllowed(index) && !(options.isTeamGame() && this.hasHumanOnTeam(lobby, record.getTeam()));
 
                 this.addSlotStates(text, computer, texts, values);
             }
@@ -1043,9 +1104,9 @@ public final class GameLobbyScreen extends GlueScreen {
      * @param group the slot group
      * @return {@code true} if a slot of the group is open, {@code false} otherwise
      */
-    private boolean hasOpenSlot(@NotNull LanLobby lobby, @NotNull Group group) {
+    private boolean hasOpenSlot(@NotNull ScrGameRoom lobby, @NotNull Group group) {
         for (int slot : group.slots) {
-            if (lobby.getRecord(slot).getType() == LanLobby.TYPE_OPEN) {
+            if (lobby.getRecord(slot).getType() == LobbyTable.TYPE_OPEN) {
                 return true;
             }
         }
@@ -1079,12 +1140,12 @@ public final class GameLobbyScreen extends GlueScreen {
      * @param lobby    the lobby
      * @param text     the {@code gluAll} strings
      * @param title    the group's title
-     * @param slots    the slot record indexes of the group
-     * @param openType the record type of an open slot of the group
+     * @param slots    the room slot indexes of the group
+     * @param openType the player record type of an open slot of the group
      * @param texts    the action texts to add to
      * @param values   the action values to add to
      */
-    private void addMoves(@NotNull LanLobby lobby,
+    private void addMoves(@NotNull ScrGameRoom lobby,
                           @NotNull GluText text,
                           @NotNull String title, @NotNull List<Integer> slots, int openType,
                           @NotNull List<String> texts, @NotNull List<Integer> values) {
@@ -1114,7 +1175,7 @@ public final class GameLobbyScreen extends GlueScreen {
      * @param team  the team
      * @return {@code true} if a player slot of the team holds a human player, {@code false} otherwise
      */
-    private boolean hasHumanOnTeam(@NotNull LanLobby lobby, int team) {
+    private boolean hasHumanOnTeam(@NotNull ScrGameRoom lobby, int team) {
         for (int slot = 0; slot < PlayerTable.PLAYABLE_PLAYER_SLOTS; slot++) {
             if (lobby.getRecord(slot).getTeam() == team && PlayerSlots.isPlayerRecord(lobby.getRecord(slot))) {
                 return true;
@@ -1127,11 +1188,11 @@ public final class GameLobbyScreen extends GlueScreen {
     /**
      * Runs a host slot action, confirming removal when a player occupies the target slot.
      *
-     * @param index  the slot record index
+     * @param index  the room slot index
      * @param action the action value of the name list
      */
     private void runNameAction(int index, int action) {
-        LanLobby lobby = this.getLobby();
+        ScrGameRoom lobby = this.getLobby();
 
         if (lobby == null || action == ACTION_NONE || action == ACTION_MAKE_PUBLIC) {
             return;
@@ -1146,9 +1207,9 @@ public final class GameLobbyScreen extends GlueScreen {
         MeleeGameSetup.PlayerRecord record = lobby.getRecord(index);
         Runnable run = () -> {
             switch (action) {
-                case ACTION_OPEN -> lobby.setSlotState(index, LanLobby.SLOT_OPEN);
-                case ACTION_CLOSED -> lobby.setSlotState(index, LanLobby.SLOT_CLOSED);
-                case ACTION_COMPUTER -> lobby.setSlotState(index, LanLobby.SLOT_COMPUTER);
+                case ACTION_OPEN -> lobby.setSlotState(index, LobbyTable.SLOT_OPEN);
+                case ACTION_CLOSED -> lobby.setSlotState(index, LobbyTable.SLOT_CLOSED);
+                case ACTION_COMPUTER -> lobby.setSlotState(index, LobbyTable.SLOT_COMPUTER);
                 case ACTION_BAN -> lobby.boot(index, true);
                 default -> {
                 }
@@ -1198,12 +1259,12 @@ public final class GameLobbyScreen extends GlueScreen {
      * @param text  the {@code gluAll} strings
      * @return the groups with slots, followed by the players outside the teams
      */
-    private @NotNull List<Group> groupSlots(@NotNull LanLobby lobby, @NotNull GluText text) {
-        LanGameOptions options = lobby.getOptions();
+    private @NotNull List<Group> groupSlots(@NotNull ScrGameRoom lobby, @NotNull GluText text) {
+        RoomGameOptions options = lobby.getOptions();
         List<Group> groups = new ArrayList<>();
         int teams = options.isTopVsBottom()
                     ? TOP_VS_BOTTOM_TEAMS
-                    : options.isUseMapSettings() ? LanLobby.FORCES : options.isTeamGame() ? options.getTeamCount() : 0;
+                    : options.isUseMapSettings() ? LobbyTable.FORCES : options.isTeamGame() ? options.getTeamCount() : 0;
 
         for (int team = 1; team <= teams; team++) {
             String title;
@@ -1211,7 +1272,9 @@ public final class GameLobbyScreen extends GlueScreen {
             if (options.isTopVsBottom()) {
                 title = text.get(team == TOP_TEAM ? "tvbTEAMONE" : "tvbTEAMTWO");
             } else if (options.isUseMapSettings()) {
-                title = ForceNamesUtils.resolveForceName(this.getContext().getNetworkText()::get, false, lobby.getForceName(team - 1), team);
+                String mapName = this.getContext().presentMapText(lobby.getForceName(team - 1));
+
+                title = ForceNamesUtils.resolveForceName(this.getContext().getNetworkText()::get, false, mapName, team);
             } else {
                 title = text.get("lobbyScreen_teams") + SPACE + team;
             }
@@ -1225,7 +1288,7 @@ public final class GameLobbyScreen extends GlueScreen {
             MeleeGameSetup.PlayerRecord record = lobby.getRecord(slot);
             int type = record.getType();
 
-            if (!PlayerSlots.isPlayerRecord(record) && type != LanLobby.TYPE_OPEN && type != MeleeGameSetup.TYPE_CLOSED &&
+            if (!PlayerSlots.isPlayerRecord(record) && type != LobbyTable.TYPE_OPEN && type != MeleeGameSetup.TYPE_CLOSED &&
                 type != MeleeGameSetup.TYPE_COMPUTER) {
                 continue;
             }
@@ -1248,12 +1311,14 @@ public final class GameLobbyScreen extends GlueScreen {
         return groups;
     }
 
-    private void startGame(@NotNull LanClient client) {
+    private void startGame(@NotNull ScrRoomClient client) {
         this.finished = true;
 
         GlueContext glueContext = this.getContext();
+
+        glueContext.setLanLaunch(null);
         // A saved game starts from the local player's own file, whose map it holds (no map transfer).
-        LanSavedGame saved = client.getSavedGame();
+        SavedGame saved = client.getSavedGame();
         Path mapPath = saved != null ? saved.getFile() : client.getMapPath();
 
         if (mapPath == null) {
@@ -1290,7 +1355,9 @@ public final class GameLobbyScreen extends GlueScreen {
         this.finished = true;
 
         GlueContext glueContext = this.getContext();
-        LanClient client = glueContext.getLanClient();
+        ScrRoomClient client = glueContext.getRoomClient();
+
+        glueContext.setLanLaunch(null);
 
         if (client != null) {
             client.leave();
@@ -1313,19 +1380,19 @@ public final class GameLobbyScreen extends GlueScreen {
      *
      * @param notice the lobby notice
      */
-    private void addNotice(LanLobby.@NotNull Notice notice) {
+    private void addNotice(ScrGameRoom.@NotNull Notice notice) {
         GluText network = this.getContext().getNetworkText();
         String key = switch (notice.getKind()) {
-            case LanLobby.Notice.JOINED -> "strPLAYER_JOINED";
-            case LanLobby.Notice.DROPPED -> "strPLAYER_WAS_DROPPED";
-            default -> "strPLAYER_LEFT";
+            case JOINED -> "strPLAYER_JOINED";
+            case DROPPED -> "strPLAYER_WAS_DROPPED";
+            case LEFT -> "strPLAYER_LEFT";
         };
 
         this.chatLog.add(network.get(key).replace(NAME_PLACEHOLDER, notice.getName()), "");
 
         HostWindow window = this.getContext().getWindow();
 
-        if (notice.getKind() == LanLobby.Notice.JOINED && (window == null || !window.isFocused())) {
+        if (notice.getKind() == ScrGameRoom.Notice.Kind.JOINED && (window == null || !window.isFocused())) {
             this.getContext().getAudio().play(GlueAudio.Sound.BATTLE_NET_CLICK);
         }
     }
@@ -1346,7 +1413,7 @@ public final class GameLobbyScreen extends GlueScreen {
             case CANCEL -> {
                 this.finished = true;
 
-                LanClient client = glueContext.getLanClient();
+                ScrRoomClient client = glueContext.getRoomClient();
 
                 if (client != null) {
                     client.leave();
@@ -1362,15 +1429,15 @@ public final class GameLobbyScreen extends GlueScreen {
     /**
      * Called after the user changed the selection of a list or combo box, or the value of a slider.
      * <p>
-     * Runs a chosen slot action or submits a chosen race or color while the lobby is open.
+     * Runs a chosen slot action or submits a chosen race or colour while the lobby is open.
      *
      * @param control the control id
      */
     @Override
     protected void onSelectionChanged(int control) {
-        LanLobby lobby = this.getLobby();
+        ScrGameRoom lobby = this.getLobby();
 
-        if (lobby == null || lobby.getState() != LanLobby.STATE_LOBBY) {
+        if (lobby == null || lobby.getState() != ScrGameRoom.State.LOBBY) {
             return;
         }
 
@@ -1383,14 +1450,16 @@ public final class GameLobbyScreen extends GlueScreen {
         } else if (control >= FIRST_RACE && control < FIRST_RACE + this.lineCount && this.lineSlots[control - FIRST_RACE] >= 0) {
             lobby.changeRace(this.lineSlots[control - FIRST_RACE], this.races.get(control - FIRST_RACE).getSelectedValue(ScrRaceIds.RANDOM));
         } else if (control >= FIRST_COLOR && control < FIRST_COLOR + this.lineCount && this.lineSlots[control - FIRST_COLOR] >= 0) {
-            lobby.changeColor(this.lineSlots[control - FIRST_COLOR], this.colors.get(control - FIRST_COLOR).getSelectedValue(LanLobby.COLOR_DEFAULT));
+            lobby.changeColor(this.lineSlots[control - FIRST_COLOR],
+                              this.colors.get(control - FIRST_COLOR).getSelectedValue(LobbyTable.COLOR_DEFAULT));
         }
     }
 
     /**
      * Called first for every press of the screen that no open popup or open combo box takes, while the screen takes input.
      * <p>
-     * Takes presses on the chat scroll bar and the chat text (a selection), and presses on a team or observers header to request a move to that team or to the observers.
+     * Takes presses on the chat scroll bar and the chat text (a selection), and presses on a team or observers header to request a move to that team
+     * or to the observers.
      *
      * @param x the interface x
      * @param y the interface y
@@ -1406,9 +1475,9 @@ public final class GameLobbyScreen extends GlueScreen {
 
         if (hovered == OBSERVER_HEADER) {
             // Request the observer position while the lobby is open.
-            LanLobby lobby = this.getLobby();
+            ScrGameRoom lobby = this.getLobby();
 
-            if (lobby != null && lobby.getState() == LanLobby.STATE_LOBBY) {
+            if (lobby != null && lobby.getState() == ScrGameRoom.State.LOBBY) {
                 lobby.requestObserver();
             }
 
@@ -1419,10 +1488,10 @@ public final class GameLobbyScreen extends GlueScreen {
             return false;
         }
 
-        LanLobby lobby = this.getLobby();
+        ScrGameRoom lobby = this.getLobby();
         int team = this.lineTeams[hovered - FIRST_HEADER];
 
-        if (lobby != null && lobby.getState() == LanLobby.STATE_LOBBY && team > 0) {
+        if (lobby != null && lobby.getState() == ScrGameRoom.State.LOBBY && team > 0) {
             lobby.requestForce(team);
         }
 
@@ -1433,8 +1502,8 @@ public final class GameLobbyScreen extends GlueScreen {
      * Checks player readiness, chosen races and completed map transfer before submitting one start request.
      */
     private void requestStart() {
-        LanClient client = this.getContext().getLanClient();
-        LanLobby lobby = this.getLobby();
+        ScrRoomClient client = this.getContext().getRoomClient();
+        ScrGameRoom lobby = this.getLobby();
 
         if (client == null || lobby == null || !client.isHost()) {
             return;
@@ -1470,15 +1539,15 @@ public final class GameLobbyScreen extends GlueScreen {
     /**
      * Returns the message of the first failing start check: {@code gameNOTENOUGHPLAYERS} with fewer than two players outside Use Map Settings,
      * {@code chatONESIDE} with an empty Top vs Bottom side, {@code chatFILETRANSFERRING} while a player has not reported the map
-     * ({@link LanLobby#isMapTransferComplete()}). They answer the Start press with their message; they do not disable Start
+     * ({@link ScrGameRoom#isMapTransferComplete()}). They answer the Start press with their message; they do not disable Start
      * (only the race check does, {@link #areRacesChosen}).
      *
      * @param lobby the lobby
      * @return the refusal message, or {@code null} when the game can start
      */
-    private @Nullable String getStartRefusal(@NotNull LanLobby lobby) {
+    private @Nullable String getStartRefusal(@NotNull ScrGameRoom lobby) {
         GluText text = this.getContext().getGluText();
-        LanGameOptions options = lobby.getOptions();
+        RoomGameOptions options = lobby.getOptions();
         int players = 0;
         int[] sides = new int[BOTTOM_TEAM + 1];
 
@@ -1507,7 +1576,7 @@ public final class GameLobbyScreen extends GlueScreen {
             return text.get(FILE_TRANSFERRING_KEY);
         }
 
-        LanClient client = this.getContext().getLanClient();
+        ScrRoomClient client = this.getContext().getRoomClient();
 
         // Over Beacon.Link, wait until every pair of players is connected, directly or through another player.
         if (client != null && !client.getNetwork().isReadyToStart()) {
@@ -1527,7 +1596,7 @@ public final class GameLobbyScreen extends GlueScreen {
      */
     @Override
     protected boolean onKey(char key) {
-        LanLobby lobby = this.getLobby();
+        ScrGameRoom lobby = this.getLobby();
 
         if (lobby == null || this.finished || key != KEY_ENTER) {
             return false;
@@ -1536,7 +1605,7 @@ public final class GameLobbyScreen extends GlueScreen {
         String typed = requireBound(this.chatInput).getEditText().getText();
 
         if (!typed.isEmpty() && lobby.sendChat(typed)) {
-            this.setEditText(CHAT_INPUT, "", LanLobby.CHAT_LIMIT - CHAT_INPUT_RESERVE, "");
+            this.setEditText(CHAT_INPUT, "", ScrGameRoom.CHAT_LIMIT - CHAT_INPUT_RESERVE, "");
         }
 
         return true;
@@ -1551,44 +1620,45 @@ public final class GameLobbyScreen extends GlueScreen {
      * @param control the control
      * @param left    its left edge in interface pixels
      * @param top     its top edge in interface pixels
-     * @throws IOException if an image cannot be read
+     * @throws IOException           if an image cannot be read
+     * @throws IllegalStateException if the screen is not open
      */
     @Override
-    protected void drawControl(@NotNull GlueCanvas canvas, @NotNull DialogControl control, float left, float top) throws IOException {
-        int identifier = control.getId();
+    protected void drawControl(@NotNull GlueCanvas canvas, @NotNull ControlDefinition control, float left, float top) throws IOException {
+        int id = control.getId();
 
-        if (identifier == CHAT_PANEL) {
-            this.chatLog.draw(canvas, left, top, control.getWidth(), control.getHeight());
+        if (id == CHAT_PANEL) {
+            this.chatLog.draw(canvas, left, top, control.getWidth(), control.getHeight(), this.getTooltip());
 
             return;
         }
 
-        if (identifier == MAP_PANEL) {
+        if (id == MAP_PANEL) {
             this.drawMapPanel(canvas, control, left, top);
 
             return;
         }
 
-        if (identifier == LOBBY_PANEL) {
+        if (id == LOBBY_PANEL) {
             return;
         }
 
         super.drawControl(canvas, control, left, top);
 
-        DialogControl panel = ScrDialogControlUtils.findControl(this.getDialog(), LOBBY_PANEL);
+        ControlDefinition panel = ScrDialogControlUtils.findControl(this.getDialog(), LOBBY_PANEL);
         float panelWidth = panel == null ? 0 : panel.getWidth();
 
-        if (identifier >= FIRST_NAME && identifier < FIRST_NAME + this.lineCount) {
-            int slot = this.lineSlots[identifier - FIRST_NAME];
+        if (id >= FIRST_NAME && id < FIRST_NAME + this.lineCount) {
+            int slot = this.lineSlots[id - FIRST_NAME];
 
-            // The percent column before the name, the latency bars after the color list.
+            // The percent column before the name, the latency bars after the colour list.
             this.drawDownloadPercent(canvas, slot, left - PERCENT_SHARE * panelWidth, top, PERCENT_SHARE * panelWidth);
             this.drawLatency(canvas,
                              slot,
                              left + (NAME_SHARE + RACE_BEFORE_SHARE + PLAYER_LIST_COUNT * LIST_SHARE + LIST_GAP_COUNT * LIST_GAP_SHARE) * panelWidth,
                              top);
-        } else if (identifier >= FIRST_OBSERVER && identifier < FIRST_OBSERVER + PlayerTable.OBSERVER_SLOTS) {
-            int slot = this.observerSlots[identifier - FIRST_OBSERVER];
+        } else if (id >= FIRST_OBSERVER && id < FIRST_OBSERVER + PlayerTable.OBSERVER_SLOTS) {
+            int slot = this.observerSlots[id - FIRST_OBSERVER];
             float observerWidth = OBSERVER_SHARE * panelWidth;
 
             this.drawDownloadPercent(canvas, slot, left - OBSERVER_PERCENT_SHARE * observerWidth, top, OBSERVER_PERCENT_SHARE * observerWidth);
@@ -1600,13 +1670,13 @@ public final class GameLobbyScreen extends GlueScreen {
      * Draws a slot's map download percentage while it is incomplete.
      *
      * @param canvas the glue canvas
-     * @param slot   the slot record index, or {@code -1}
+     * @param slot   the room slot index, or {@code -1}
      * @param left   the left edge of the percent column
      * @param top    the top edge of the row
      * @param width  the width of the percent column
      */
     private void drawDownloadPercent(@NotNull GlueCanvas canvas, int slot, float left, float top, float width) {
-        LanLobby lobby = this.getLobby();
+        ScrGameRoom lobby = this.getLobby();
 
         if (lobby == null || slot < 0) {
             return;
@@ -1635,28 +1705,28 @@ public final class GameLobbyScreen extends GlueScreen {
      * Draws latency bars in the row, choosing green, yellow or red by their count.
      *
      * @param canvas the glue canvas
-     * @param slot   the slot record index, or {@code -1}
+     * @param slot   the room slot index, or {@code -1}
      * @param left   the left edge of the bars
      * @param top    the top edge of the row
      * @throws IOException if a bar image cannot be read
      */
     private void drawLatency(@NotNull GlueCanvas canvas, int slot, float left, float top) throws IOException {
-        LanLobby lobby = this.getLobby();
+        ScrGameRoom lobby = this.getLobby();
 
         if (lobby == null || slot < 0) {
             return;
         }
 
         MeleeGameSetup.PlayerRecord record = lobby.getRecord(slot);
-        LanClient client = this.getContext().getLanClient();
+        ScrRoomClient client = this.getContext().getRoomClient();
         int bars = client == null || !PlayerSlots.isPlayerRecord(record) ? 0 : client.getLatencyBars(record.getPlayerId());
 
         LatencyBarsUtils.draw(canvas, bars, left, top, ROW_HEIGHT);
     }
 
-    private void drawMapPanel(@NotNull GlueCanvas canvas, @NotNull DialogControl control, float left, float top) {
-        LanClient client = this.getContext().getLanClient();
-        LanGameInformation game = client == null ? null : client.getGameInformation();
+    private void drawMapPanel(@NotNull GlueCanvas canvas, @NotNull ControlDefinition control, float left, float top) {
+        ScrRoomClient client = this.getContext().getRoomClient();
+        GameInformation game = client == null ? null : client.getGameInformation();
         MapInformation information = this.map;
 
         if (game == null || information == null) {
@@ -1699,14 +1769,19 @@ public final class GameLobbyScreen extends GlueScreen {
                                       glueContext.getGluText().get("chatSECONDS"));
         }
 
+        String originalMapName = information.getName();
+        String mapName = glueContext.presentMapText(originalMapName);
+
         MapInformationPanel.drawLobby(canvas,
                                       glueContext.getGluText(),
                                       this.preview,
-                                      game.getName(), information.getName(), GameTemplates.getTypeName(glueContext.getGluText(), game.getGameType()),
+                                      game.getName(), mapName, originalMapName,
+                                      GameTemplates.getTypeName(glueContext.getGluText(), game.getGameType()),
                                       rows,
                                       countdown,
                                       left, top,
-                                      control.getWidth());
+                                      control.getWidth(),
+                                      this.getTooltip());
     }
 
     /**
@@ -1729,19 +1804,19 @@ public final class GameLobbyScreen extends GlueScreen {
      * @return the control's selected font slot
      */
     @Override
-    protected int getEditFontSlot(@NotNull GlueCanvas canvas, @NotNull DialogControl control) {
+    protected int getEditFontSlot(@NotNull GlueCanvas canvas, @NotNull ControlDefinition control) {
         return control.getId() == CHAT_INPUT ? LobbyChatLog.TEXT : super.getEditFontSlot(canvas, control);
     }
 
     /**
-     * Selects the chat message color for the chat input; other edit controls use the screen's color.
+     * Selects the chat input's look ({@link LobbyChatLog#INPUT_STYLE}) for the chat input; other edit controls use the screen's look.
      *
      * @param control an {@code EDITTEXT} control
-     * @return the packed color of its text, or {@code 0} for the dialog's color code {@code 2}
+     * @return the look of its text, {@link EditTextStyle#CLASSIC} for the dialog's color code {@code 2}
      */
     @Override
-    protected int getEditColor(@NotNull DialogControl control) {
-        return control.getId() == CHAT_INPUT ? LobbyChatLog.MESSAGE_COLOR : super.getEditColor(control);
+    protected @NotNull EditTextStyle getEditStyle(@NotNull ControlDefinition control) {
+        return control.getId() == CHAT_INPUT ? LobbyChatLog.INPUT_STYLE : super.getEditStyle(control);
     }
 
     /**
@@ -1756,7 +1831,7 @@ public final class GameLobbyScreen extends GlueScreen {
      */
     @Override
     protected boolean onWheel(float x, float y, boolean down) {
-        DialogControl chat = ScrDialogControlUtils.findControl(this.getDialog(), CHAT_PANEL);
+        ControlDefinition chat = ScrDialogControlUtils.findControl(this.getDialog(), CHAT_PANEL);
 
         if (chat == null || !GlueCanvas.contains(x - this.getDialogLeft(), y - this.getDialogTop(),
                                                  chat.getX(), chat.getY(),
@@ -1770,7 +1845,7 @@ public final class GameLobbyScreen extends GlueScreen {
     }
 
     /**
-     * Called for every pointer move of the screen (after an open combo box or popup takes it).
+     * Called for every pointer move of the screen that no open popup or open combo box takes, while the screen takes input.
      * <p>
      * Drags the chat scroll bar or the chat selection.
      *
@@ -1814,8 +1889,8 @@ public final class GameLobbyScreen extends GlueScreen {
      * Satisfying this method's contract implies a non-{@code null} result must be returned.
      *
      * @apiNote In general, the {@code toString} method returns a string that "textually represents" this object. The result should be a concise but
-     * informative representation that is easy for a person to read. It is recommended that all subclasses override this method. The string output is
-     * not necessarily stable over time or across JVM invocations.
+     *         informative representation that is easy for a person to read. It is recommended that all subclasses override this method. The string output is
+     *         not necessarily stable over time or across JVM invocations.
      * @implSpec Returns a diagnostic string containing the count of chat lines.
      */
     @Override
@@ -1825,7 +1900,7 @@ public final class GameLobbyScreen extends GlueScreen {
 
 
     /**
-     * Releases the videos and the popup.
+     * Closes the open popup and releases the screen's timers, text input and videos.
      * <p>
      * Releases the map preview first.
      */

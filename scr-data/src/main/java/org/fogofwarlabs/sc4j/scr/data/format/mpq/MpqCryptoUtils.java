@@ -21,9 +21,11 @@ public final class MpqCryptoUtils {
     private static final int HASH_SEED_2 = 0xEEEEEEEE;
     private static final int SEED_2_SHIFT = 5;
     private static final int SEED_2_INCREMENT = 3;
+
     private static final int KEY_SHIFT_LEFT = 0x15;
     private static final int KEY_INCREMENT = 0x11111111;
     private static final int KEY_SHIFT_RIGHT = 0x0B;
+
     private static final int BYTE_MASK = 0xFF;
     private static final int MAXIMUM_NAME_BYTE = 0xFF;
 
@@ -104,7 +106,7 @@ public final class MpqCryptoUtils {
     }
 
     /**
-     * Computes the hash table index of the given file name.
+     * Computes the hash table offset hash of the given file name; masked by the hash table size minus one, it is the first entry the lookup visits.
      *
      * @param fileName the file name
      * @return the hash table offset hash
@@ -114,7 +116,7 @@ public final class MpqCryptoUtils {
     }
 
     /**
-     * Computes the hash table index of the given file name.
+     * Computes the hash table offset hash of the given file name; masked by the hash table size minus one, it is the first entry the lookup visits.
      *
      * @param fileName the raw file name bytes
      * @return the hash table offset hash
@@ -228,7 +230,7 @@ public final class MpqCryptoUtils {
     }
 
     /**
-     * Decrypts the given little-endian bytes.
+     * Decrypts the given little-endian bytes into a new array; the given bytes stay unchanged.
      * <p>
      * Only full {@code 4}-byte blocks are decrypted; trailing bytes that do not form a complete block are kept as they are.
      *

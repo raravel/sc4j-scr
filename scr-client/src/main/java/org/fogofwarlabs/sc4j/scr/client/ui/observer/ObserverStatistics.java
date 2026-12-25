@@ -15,15 +15,13 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Collects replay statistics for human and computer player slots in slot order.
+ * Collects replay statistics for the human and computer players of the playable player slots in slot order.
  * <p>
- * Mineral and gas displays start at {@code 0} for a new game and approach the current values at the counting tick rate
- * ({@link ResourceBar#calculateShownValue}), never showing a negative count. Supply totals add the shown supply of each
- * race ({@link ResourceBar#calculateShownSupply}). Worker counts follow the player race, and APM comes from {@link ApmTracker}.
+ * Mineral and gas displays start at {@code 0} for a new game and approach the current values by one counting step per interface tick ({@link #tick},
+ * {@link ResourceBar#calculateShownValue}), never showing a negative count. Supply totals add the shown supply of each race
+ * ({@link ResourceBar#calculateShownSupply}). Worker counts follow the player race, and APM comes from {@link ApmTracker}.
  */
 public final class ObserverStatistics {
-    private static final int MAXIMUM_CATCHUP_TICKS = 50;
-    private static final long TICK_NANOSECONDS = 20_000_000L;
     private static final int @NotNull [] WORKERS = {ScrUnitIds.ZERG_DRONE, ScrUnitIds.TERRAN_SCV, ScrUnitIds.PROTOSS_PROBE};
 
     /**
@@ -127,15 +125,13 @@ public final class ObserverStatistics {
 
     private final @NotNull List<Row> rows;
     private @Nullable ScrGameView view;
-    private long lastTick;
 
     /**
      * Creates an {@link ObserverStatistics} instance without rows.
      */
     public ObserverStatistics() {
-        this.rows     = new ArrayList<>();
-        this.view     = null;
-        this.lastTick = 0;
+        this.rows = new ArrayList<>();
+        this.view = null;
     }
 
     /**
@@ -178,28 +174,17 @@ public final class ObserverStatistics {
 
             this.rows.add(new Row(player, name, record.getRace()));
         }
-
-        this.lastTick = 0;
     }
 
     /**
-     * Updates the values.
-     *
-     * @param now         a monotonic clock in nanoseconds
-     * @param apmOfPlayer the APM of each player slot
+     * Moves the shown minerals and gas of every row one counting step toward the player's current values, as {@link ResourceBar#tick} moves
+     * the resource counters.
      */
-    public void update(long now, int @NotNull [] apmOfPlayer) {
+    public void tick() {
         ScrGameView view = this.view;
 
         if (view == null) {
             return;
-        }
-
-        UnitAccounting accounting = view.getPlayerTable().getUnitAccounting();
-        int ticks = this.lastTick == 0 ? 0 : (int) Math.min(MAXIMUM_CATCHUP_TICKS, (now - this.lastTick) / TICK_NANOSECONDS);
-
-        if (this.lastTick == 0 || ticks > 0) {
-            this.lastTick = this.lastTick == 0 ? now : this.lastTick + ticks * TICK_NANOSECONDS;
         }
 
         for (Row row : this.rows) {
@@ -207,11 +192,26 @@ public final class ObserverStatistics {
             int minerals = record == null ? 0 : record.getMinerals();
             int gas = record == null ? 0 : record.getGas();
 
-            for (int tick = 0; tick < ticks; tick++) {
-                row.minerals = Math.max(0, ResourceBar.calculateShownValue(row.minerals, minerals));
-                row.gas      = Math.max(0, ResourceBar.calculateShownValue(row.gas, gas));
-            }
+            row.minerals = Math.max(0, ResourceBar.calculateShownValue(row.minerals, minerals));
+            row.gas      = Math.max(0, ResourceBar.calculateShownValue(row.gas, gas));
+        }
+    }
 
+    /**
+     * Updates the supply totals, the worker counts and the APM of every row from the game view.
+     *
+     * @param apmOfPlayer the APM of each player slot
+     */
+    public void update(int @NotNull [] apmOfPlayer) {
+        ScrGameView view = this.view;
+
+        if (view == null) {
+            return;
+        }
+
+        UnitAccounting accounting = view.getPlayerTable().getUnitAccounting();
+
+        for (Row row : this.rows) {
             int used = 0;
             int available = 0;
 

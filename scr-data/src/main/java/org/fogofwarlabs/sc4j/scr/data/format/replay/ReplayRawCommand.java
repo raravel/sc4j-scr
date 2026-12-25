@@ -7,8 +7,9 @@ import org.jetbrains.annotations.NotNull;
 import java.io.IOException;
 
 /**
- * Represents a native command whose payload the simulation does not interpret: none (Keep Alive, Pause, Stop of a Carrier and the other commands
- * of the current selection without arguments), or bytes kept as recorded (Sync, Latency, Save Game and the other session commands).
+ * Represents a native command whose payload the simulation does not interpret: none (the Keep Alive, Pause and Carrier Stop commands and the
+ * other commands of the current selection without arguments), or bytes kept as recorded (the Sync, Latency and Save Game commands and the
+ * other session commands).
  */
 public final class ReplayRawCommand {
     /**

@@ -1,6 +1,8 @@
 package org.fogofwarlabs.sc4j.scr.game.player;
 
 import org.fogofwarlabs.sc4j.base.exception.Exceptions;
+import org.fogofwarlabs.sc4j.engine.game.GameOutcome;
+import org.fogofwarlabs.sc4j.engine.game.PlayerOutcome;
 import org.fogofwarlabs.sc4j.scr.content.ScrOrderIds;
 import org.fogofwarlabs.sc4j.scr.core.GameSettings;
 import org.fogofwarlabs.sc4j.scr.data.format.replay.ReplaySettings;
@@ -10,7 +12,7 @@ import org.fogofwarlabs.sc4j.scr.game.extension.ScrSimulationPlugins;
 import org.fogofwarlabs.sc4j.scr.game.sprite.SelectionImages;
 import org.fogofwarlabs.sc4j.scr.game.state.Game;
 import org.fogofwarlabs.sc4j.scr.game.state.VictoryCondition;
-import org.fogofwarlabs.sc4j.scr.game.trigger.TriggerContext;
+import org.fogofwarlabs.sc4j.scr.game.trigger.ScrTriggerContext;
 import org.fogofwarlabs.sc4j.scr.game.unit.Unit;
 import org.fogofwarlabs.sc4j.scr.game.unit.UnitPool;
 import org.fogofwarlabs.sc4j.scr.game.visibility.LocalVision;
@@ -21,7 +23,7 @@ import org.jetbrains.annotations.NotNull;
  * Applies the player-scoped commands that change allegiance, vision or player presence.
  * <p>
  * Alliance changes clear targets that become friendly, vision changes update relations and sight, and departures record the outcome before removing
- * or neutralizing units.
+ * or neutralizing units. A player's result, of a departure or of the triggers, is committed here ({@link #commitVictoryState}).
  */
 public final class PlayerDeparture {
     /**
@@ -59,7 +61,8 @@ public final class PlayerDeparture {
 
     /**
      * Sets a player's alliance row, rebuilds the local relation table with the selection circles ({@link SelectionImages#updateLocalRelations}) and
-     * drops enemy-order targets that became allies.
+     * clears the order target of each of the player's units whose order uses weapon targeting and whose target belongs to a player the row allies
+     * and is no longer an enemy.
      * <p>
      * The recorded DWORD holds two bits per player, player {@code 0} in the lowest bits. The command changes nothing unless the game options allow
      * alliances ({@link PlayerRelations#areAlliancesAllowed(int, int)}), in replay playback too.
@@ -177,9 +180,10 @@ public final class PlayerDeparture {
 
 
     /**
-     * Applies a leave command: the drop reason sets {@link Player#VICTORY_STATE_DROPPED}, any other reason (a departure)
-     * {@link Player#VICTORY_STATE_DEFEATED}. The departure message enters the message lines and the player's running triggers are discarded; a player
-     * that already has a victory state keeps its units and controller.
+     * Applies a leave command: the drop reason commits {@link Player#VICTORY_STATE_DROPPED}, any other reason (a departure)
+     * {@link Player#VICTORY_STATE_DEFEATED} ({@link #commitVictoryState}), and either decides a defeat in the outcome of the game. The departure
+     * message enters the message lines and the player's running triggers are discarded; a player that already has a victory state keeps its units
+     * and controller.
      *
      * @param owner            the leaving player
      * @param reason           the signed recorded reason byte
@@ -201,23 +205,56 @@ public final class PlayerDeparture {
             simulation.reportPlayerLeft(owner, reason);
         }
 
-        TriggerContext triggers = this.game.getTriggerContext();
+        ScrTriggerContext triggers = this.game.getTriggerContext();
 
         if (triggers != null) {
             triggers.clearPlayerRecords(owner);
         }
 
-        if (player.getVictoryState() != 0) {
+        if (player.getVictoryState() != Player.VICTORY_STATE_NONE) {
             return;
         }
 
-        player.setVictoryState(reason == DROP_REASON ? Player.VICTORY_STATE_DROPPED : Player.VICTORY_STATE_DEFEATED);
+        this.commitVictoryState(owner, player, reason == DROP_REASON ? Player.VICTORY_STATE_DROPPED : Player.VICTORY_STATE_DEFEATED);
+        this.removePlayer(owner, instructionLimit);
+    }
+
+    /**
+     * Commits a player's result: the player record takes the victory state ({@link Player#setVictoryState}), the outcome of the game decides it
+     * ({@link #decideOutcome}) and the simulation plugins hear it. A leave and the propagation of the trigger results commit here.
+     *
+     * @param owner        the player slot
+     * @param player       the player record of the slot
+     * @param victoryState the victory state, truncated to its unsigned byte representation
+     */
+    public void commitVictoryState(int owner, @NotNull Player player, int victoryState) {
+        player.setVictoryState(victoryState);
+        this.decideOutcome(owner, player.getVictoryState());
+
+        ScrSimulationPlugins simulation = this.game.getSimulationPlugins();
 
         if (simulation != null) {
             simulation.reportPlayerResult(owner, player.getVictoryState());
         }
+    }
 
-        this.removePlayer(owner, instructionLimit);
+    /**
+     * Decides a victory state in the outcome of the game ({@link GameOutcome#decide}, {@link Player#toOutcome}): no victory state decides nothing,
+     * and a decided player keeps its outcome, also when its victory state changes later.
+     *
+     * @param owner        the player slot
+     * @param victoryState the victory state byte
+     */
+    public void decideOutcome(int owner, int victoryState) {
+        PlayerOutcome outcome = Player.toOutcome(victoryState);
+
+        if (outcome == PlayerOutcome.PLAYING) {
+            return;
+        }
+
+        org.fogofwarlabs.sc4j.engine.game.Game engineGame = this.game.getEngineGame();
+
+        engineGame.getOutcome().decide(engineGame.getPlayer(owner), outcome);
     }
 
     /**
@@ -231,7 +268,7 @@ public final class PlayerDeparture {
      *
      * @param owner            the removed player
      * @param instructionLimit the order and animation script budget
-     * @throws UnsupportedOperationException if the game options are not established or the unit pool is not initialized
+     * @throws UnsupportedOperationException if the game options are not set or the unit pool is not initialized
      * @throws NullPointerException          if the world was built without game data
      */
     public void removePlayer(int owner, int instructionLimit) {

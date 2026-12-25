@@ -6,9 +6,7 @@ import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 
 /**
- * Checks that a count index past its table addresses the game-context table that follows it, which the tests reach past the last row and by linear
- * DWORD index because the EUD-visible layout of {@link PlayerUnitCounts#NATIVE_COUNT} DWORDs (unit type rows of player columns) before the next table
- * is the contract.
+ * Verifies that a count index past its table addresses the game-context table that follows it.
  */
 final class PlayerUnitCountsTest {
     /**
@@ -19,6 +17,7 @@ final class PlayerUnitCountsTest {
      * The player of the counts.
      */
     private static final int PLAYER = 3;
+
     /**
      * The count in the first row of the following table.
      */
@@ -27,6 +26,7 @@ final class PlayerUnitCountsTest {
      * The count added to the second row past the table.
      */
     private static final int ADDED_COUNT = 5;
+
     /**
      * The first row of the following table, which the row of {@link #EMPTY_TYPE} reaches.
      */

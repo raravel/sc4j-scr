@@ -1,7 +1,7 @@
 plugins {
     id 'java-library'
     // Shared game test fixtures (org.fogofwarlabs.sc4j.scr.game.test): InstallationTestResources, GameTestResources, ReplayRunScenario,
-    // SharedReplayRunScenario, StateDigestCheck, CommandAcceptanceCheck, CommandValidityCheck, ReplaySurveyCheck.
+    // SharedReplayRunScenario, StateDigestCheck, CommandAcceptanceCheck, CommandValidityCheck, ReplaySurveyCheck, SystemSnapshotScenario.
     id 'java-test-fixtures'
     id 'org.fogofwarlabs.sc4j.scr.java'
 }

@@ -17,6 +17,7 @@ import java.nio.ByteBuffer;
  */
 final class MapTriggerTransmissionTest {
     private static final int FRAME_DURATION = GameSpeed.FASTEST_DURATION;
+
     /**
      * The replay mode argument while replaying.
      */
@@ -27,13 +28,13 @@ final class MapTriggerTransmissionTest {
     private static final int REPLAY_OBSERVER = 8;
 
     /**
-     * Creates a {@link TriggerContext} instance with the transmission wait fixture.
+     * Creates a {@link ScrTriggerContext} instance with the transmission wait fixture.
      *
      * @param evaluationOverride the transmission evaluation control
      * @param players            the fully initialized player slots
-     * @return the created {@link TriggerContext} instance
+     * @return the created {@link ScrTriggerContext} instance
      */
-    private static @NotNull TriggerContext createContext(int evaluationOverride, @NotNull Player @NotNull [] players) {
+    private static @NotNull ScrTriggerContext createContext(int evaluationOverride, @NotNull Player @NotNull [] players) {
         byte[] records = new byte[TriggerRecordCodec.RECORD_SIZE];
         ByteBuffer record = TriggerRecordScenario.createRecord(records, 0);
 
@@ -57,7 +58,7 @@ final class MapTriggerTransmissionTest {
 
         int[] types = {PlayerTypes.HUMAN, PlayerTypes.NONE, PlayerTypes.NONE, PlayerTypes.NONE, PlayerTypes.NONE, PlayerTypes.NONE,
                        PlayerTypes.NONE, PlayerTypes.NONE, PlayerTypes.NONE, PlayerTypes.NONE, PlayerTypes.NONE, PlayerTypes.NONE};
-        TriggerContext context = new TriggerContext();
+        ScrTriggerContext context = new ScrTriggerContext();
 
         context.initializeClassicPlayerRecords(players);
         context.loadRecords(records);
@@ -89,7 +90,7 @@ final class MapTriggerTransmissionTest {
     @Test
     void transmission_waits_for_set_duration_with_evaluation_override() {
         Player[] players = createPlayers();
-        TriggerContext context = createContext(1, players);
+        ScrTriggerContext context = createContext(1, players);
 
         for (int call = 0; call < 10; call++) {
             ScrTriggerSystem.update(context, FRAME_DURATION, REPLAY_GAME, 0, 0);
@@ -101,7 +102,7 @@ final class MapTriggerTransmissionTest {
     @Test
     void transmission_waits_without_expiry_without_evaluation_override() {
         Player[] players = createPlayers();
-        TriggerContext context = createContext(0, players);
+        ScrTriggerContext context = createContext(0, players);
 
         for (int call = 0; call < 200; call++) {
             ScrTriggerSystem.update(context, FRAME_DURATION, REPLAY_GAME, 0, 0);

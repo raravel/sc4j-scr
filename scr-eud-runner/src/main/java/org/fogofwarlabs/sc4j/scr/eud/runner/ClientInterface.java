@@ -52,7 +52,11 @@ final class ClientInterface {
         this.view  = new ScrGameView(game);
         this.model = new ConsoleModel(this.view, new ScrPresentation(game));
         // Live play: the commands go into the session's turn buffer and execute on a later frame.
-        this.world = new WorldInterface(this.model, (issuer, opcode, payload) -> live.submit(opcode, payload), true);
+        var sink = new org.fogofwarlabs.sc4j.scr.client.ui.command.EncodedCommandSink(
+            (issuer, opcode, payload) -> live.submit(opcode, payload));
+        this.world = new WorldInterface(this.model, sink,
+                                        new org.fogofwarlabs.sc4j.scr.game.replay.ReplayCommandExecutor().getCommandTypes(), true,
+                                        () -> (long) game.getCurrentFrame() * GameSpeed.FASTEST_DURATION);
 
         this.model.setOwnLocalSelection(this.player);
         this.installed = false;

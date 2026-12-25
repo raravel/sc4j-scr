@@ -24,8 +24,9 @@ public final class CreditsScreen extends GlueScreen {
     private static final @NotNull String DIALOG = "CreditsScreen";
     private static final @NotNull String PALETTE_FOLDER = "glue/Battlenet";
     private static final @NotNull String PAGE_SCRIPT = "webui/dist/CreditsPanel/CreditsPanel.js";
+
     /**
-     * The start of one credits entry of the page script, {@code {name:"...",style:N}} (double or single quotes).
+     * The start of one credits entry of the page script, {@code {name:"...",style:N}} with double or single quotes.
      */
     private static final @NotNull String ENTRY_START = "{name:";
     /**
@@ -33,7 +34,7 @@ public final class CreditsScreen extends GlueScreen {
      */
     private static final @NotNull String ENTRY_STYLE = ",style:";
     /**
-     * The most digits a style number has (an int).
+     * The most digits a style number has.
      */
     private static final int MAXIMUM_STYLE_DIGITS = 9;
     /**
@@ -43,7 +44,7 @@ public final class CreditsScreen extends GlueScreen {
     private static final char DOUBLE_QUOTE = '"';
     private static final char SINGLE_QUOTE = '\'';
     /**
-     * The character that starts an escape sequence inside a quoted name, and the length of the two-character sequence.
+     * The character that starts an escape sequence inside a quoted name.
      */
     private static final char ESCAPE = '\\';
     private static final int ESCAPE_LENGTH = 2;
@@ -65,15 +66,16 @@ public final class CreditsScreen extends GlueScreen {
     private static final int NAME_STYLE = 4;
     private static final int GAP_STYLE = 5;
     private static final int RULE_STYLE = 6;
+
     /**
-     * The client's own credits, before the page's first entry and laid out by the page's styles: a section heading (style {@code 2}, as
-     * {@code SPECIAL THANKS}), its name (style {@code 4}) and two gaps (style {@code 5}) that separate them from the page.
+     * The client's own credit names, placed before the page's entries: a section heading, a name and two gaps.
      */
     private static final @NotNull String @NotNull [] CLIENT_CREDIT_NAMES = {
             "SC4J (Simulation Core for Java) Developer", "박정환 (Park Jeonghwan)",
             "", ""
     };
     private static final int @NotNull [] CLIENT_CREDIT_STYLES = {SECTION_STYLE, NAME_STYLE, GAP_STYLE, GAP_STYLE};
+
     /**
      * The title size and its vertical margin in interface pixels.
      */
@@ -92,7 +94,7 @@ public final class CreditsScreen extends GlueScreen {
     private static final float GAP_LINE = 8;
     private static final float GAP_BOTTOM = 25;
     /**
-     * The rule's holder: one body line ({@code 16} px text) with the {@code 2} px rule in its middle.
+     * The height of the line that holds a rule, with the rule centered in it.
      */
     private static final float RULE_HOLDER = 18;
     private static final float RULE_THICKNESS = 2;
@@ -218,25 +220,29 @@ public final class CreditsScreen extends GlueScreen {
 
     private final @NotNull List<String> names;
     private final @NotNull List<Integer> styles;
+
     private final @NotNull List<Block> blocks;
     private float contentHeight;
 
     private float scrollTop;
     private float scrollValue;
+
     private boolean upHeld;
     private boolean downHeld;
     private boolean keyScrolling;
+
     private boolean autoScrolling;
     private long autoScrollAt;
+
     private long lastFrameTime;
+
     private boolean ended;
 
     /**
      * Creates a {@link CreditsScreen} instance.
      *
-     * @param music    the glue music track the screen starts (Show Credits: track {@code 6}, {@code terran2}), or {@code null} to
-     *                 keep the music that plays
-     * @param finished what follows the credits
+     * @param music    the glue music track the screen starts, or {@code null} to keep the current music
+     * @param finished the action run when the credits end
      */
     public CreditsScreen(@Nullable String music, @NotNull Runnable finished) {
         super(DIALOG, PALETTE_FOLDER, null);
@@ -244,20 +250,25 @@ public final class CreditsScreen extends GlueScreen {
         this.music    = music;
         this.finished = finished;
 
-        this.names         = new ArrayList<>();
-        this.styles        = new ArrayList<>();
+        this.names  = new ArrayList<>();
+        this.styles = new ArrayList<>();
+
         this.blocks        = new ArrayList<>();
         this.contentHeight = -1;
 
-        this.scrollTop     = 0;
-        this.scrollValue   = 0;
-        this.upHeld        = false;
-        this.downHeld      = false;
-        this.keyScrolling  = false;
+        this.scrollTop   = 0;
+        this.scrollValue = 0;
+
+        this.upHeld       = false;
+        this.downHeld     = false;
+        this.keyScrolling = false;
+
         this.autoScrolling = false;
         this.autoScrollAt  = -1;
+
         this.lastFrameTime = -1;
-        this.ended         = false;
+
+        this.ended = false;
     }
 
     /**
@@ -274,7 +285,7 @@ public final class CreditsScreen extends GlueScreen {
         }
 
         try {
-            parseEntries(new String(glueContext.getCanvas().getStorage().readFile(PAGE_SCRIPT), StandardCharsets.UTF_8), this.names, this.styles);
+            parseEntries(new String(glueContext.getCanvas().getResources().readFile(PAGE_SCRIPT), StandardCharsets.UTF_8), this.names, this.styles);
         } catch (IOException exception) {
             LOGGER.warning("CREDITS UNAVAILABLE: " + exception.getMessage());
         }
@@ -323,7 +334,7 @@ public final class CreditsScreen extends GlueScreen {
     }
 
     /**
-     * Called when a navigation key ({@link #KEY_UP}, {@link #KEY_DOWN}, ...) is released, for a screen that follows held
+     * Called when a glue key ({@link #KEY_UP}, {@link #KEY_DOWN}, {@link #KEY_ESCAPE}, ...) is released, for a screen that follows held
      * keys (the credits page's scrolling).
      * <p>
      * Releasing Up or Down ends key scrolling once neither key is held.
@@ -437,7 +448,8 @@ public final class CreditsScreen extends GlueScreen {
     }
 
     /**
-     * Draws the screen and its popup.
+     * Draws the screen, then the open combo box's list and the tooltip its controls asked for ({@link #getTooltip}); the glue draws an
+     * open popup over it.
      * <p>
      * The credits draw over an opaque black fill, and the clipped credit entries follow the screen; the entries are laid out on the first draw.
      *

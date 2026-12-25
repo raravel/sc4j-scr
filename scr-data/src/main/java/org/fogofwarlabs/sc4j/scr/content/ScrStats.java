@@ -1,6 +1,7 @@
 package org.fogofwarlabs.sc4j.scr.content;
 
-import org.fogofwarlabs.sc4j.engine.content.modifier.Stat;
+import org.fogofwarlabs.sc4j.engine.content.type.Stat;
+import org.fogofwarlabs.sc4j.engine.content.type.UnitType;
 import org.jetbrains.annotations.NotNull;
 
 import java.util.List;
@@ -13,18 +14,22 @@ public final class ScrStats {
     /**
      * The number of units a Carrier or Reaver type builds into its hangar and launches (Interceptors, Scarabs).
      */
-    public static final @NotNull Stat HANGAR_CAPACITY = new Stat("hangar capacity");
+    public static final @NotNull Stat<UnitType> HANGAR_CAPACITY = new Stat<>(ScrContentIds.of("hangar capacity"), UnitType.KIND);
     /**
      * The armor of the shields of a unit type, with eight fraction bits: what the shield damage layer takes off a hit before it absorbs the rest.
      */
-    public static final @NotNull Stat SHIELD_ARMOR = new Stat("shield armor");
+    public static final @NotNull Stat<UnitType> SHIELD_ARMOR = new Stat<>(ScrContentIds.of("shield armor"), UnitType.KIND);
+    /**
+     * The maximum energy of a unit type, with eight fraction bits.
+     */
+    public static final @NotNull Stat<UnitType> MAXIMUM_ENERGY = new Stat<>(ScrContentIds.of("maximum energy"), UnitType.KIND);
 
-    private static final @NotNull List<@NotNull Stat> TYPE_LIST = List.of(HANGAR_CAPACITY, SHIELD_ARMOR);
+    private static final @NotNull List<@NotNull Stat<UnitType>> TYPE_LIST = List.of(HANGAR_CAPACITY, SHIELD_ARMOR, MAXIMUM_ENERGY);
 
     /**
      * @return every SC:R stat in registration order
      */
-    public static @NotNull List<@NotNull Stat> getTypes() {
+    public static @NotNull List<@NotNull Stat<UnitType>> getTypes() {
         return TYPE_LIST;
     }
 

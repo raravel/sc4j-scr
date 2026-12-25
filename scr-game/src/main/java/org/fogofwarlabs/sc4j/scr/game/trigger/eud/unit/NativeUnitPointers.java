@@ -14,11 +14,6 @@ import org.jetbrains.annotations.Nullable;
  */
 public final class NativeUnitPointers {
     /**
-     * The mask of the low WORD.
-     */
-    private static final int WORD_MASK = 0xFFFF;
-
-    /**
      * The native offset of the previous unit of the unit's list (creation, hidden, dying, revealer), or the previous free slot.
      */
     public static final int PREVIOUS_LINK = 0x00;
@@ -72,6 +67,10 @@ public final class NativeUnitPointers {
      */
     public static final int PSI_NEXT_OR_RALLY_UNIT = 0x178;
 
+    /**
+     * The mask of the low WORD.
+     */
+    private static final int WORD_MASK = 0xFFFF;
     /**
      * The shift of the Y WORD in the rally position DWORD.
      */

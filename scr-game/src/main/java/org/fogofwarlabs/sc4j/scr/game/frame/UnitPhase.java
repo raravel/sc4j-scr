@@ -1,21 +1,27 @@
 package org.fogofwarlabs.sc4j.scr.game.frame;
 
 import org.fogofwarlabs.sc4j.base.exception.Exceptions;
-import org.fogofwarlabs.sc4j.engine.movement.MovementFlags;
+import org.fogofwarlabs.sc4j.engine.state.snapshot.StateSnapshotReader;
+import org.fogofwarlabs.sc4j.engine.state.snapshot.StateSnapshotWriter;
 import org.fogofwarlabs.sc4j.scr.content.ScrOrderIds;
 import org.fogofwarlabs.sc4j.scr.content.ScrUnitIds;
 import org.fogofwarlabs.sc4j.scr.content.ScrUpgradeIds;
 import org.fogofwarlabs.sc4j.scr.data.type.constant.UnitGroupFlags;
 import org.fogofwarlabs.sc4j.scr.data.type.constant.UnitTypeFlags;
 import org.fogofwarlabs.sc4j.scr.game.movement.FlingyMotionUtils;
+import org.fogofwarlabs.sc4j.scr.game.movement.FlingyMovementFlags;
 import org.fogofwarlabs.sc4j.scr.game.movement.UnitMovement;
+import org.fogofwarlabs.sc4j.scr.game.order.UnitOrderEligibility;
 import org.fogofwarlabs.sc4j.scr.game.player.PlayerTable;
 import org.fogofwarlabs.sc4j.scr.game.player.PlayerTypes;
 import org.fogofwarlabs.sc4j.scr.game.player.UnitAccounting;
-import org.fogofwarlabs.sc4j.scr.game.presentation.GameDisplayState;
+import org.fogofwarlabs.sc4j.scr.game.presentation.InterfaceLink;
+import org.fogofwarlabs.sc4j.scr.game.presentation.LocalInterfaceMode;
+import org.fogofwarlabs.sc4j.scr.game.presentation.LocalSelection;
 import org.fogofwarlabs.sc4j.scr.game.sprite.Sprite;
 import org.fogofwarlabs.sc4j.scr.game.sprite.script.IscriptExecutor;
 import org.fogofwarlabs.sc4j.scr.game.state.Game;
+import org.fogofwarlabs.sc4j.scr.game.state.ScrSnapshotUtils;
 import org.fogofwarlabs.sc4j.scr.game.unit.Unit;
 import org.fogofwarlabs.sc4j.scr.game.unit.UnitPool;
 import org.fogofwarlabs.sc4j.scr.game.unit.UnitQueries;
@@ -24,6 +30,7 @@ import org.fogofwarlabs.sc4j.scr.game.visibility.UnitCloaking;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
+import java.io.IOException;
 import java.util.Arrays;
 
 /**
@@ -70,11 +77,11 @@ public final class UnitPhase {
      */
     private static final int LAST_EXTENDED_OWNER = 131;
     /**
-     * The host tick difference above which native runs its host-timing diagnostics.
+     * The host tick difference above which the host-timing diagnostics run.
      */
     private static final int HOST_TIMING_DIAGNOSTIC_TICKS = 7500;
     /**
-     * The host tick difference from which native skips the host-timing diagnostics.
+     * The host tick difference from which the host-timing diagnostics are skipped.
      */
     private static final int HOST_TIMING_DIAGNOSTIC_LIMIT = 0x0FFFFFFF;
     /**
@@ -91,11 +98,12 @@ public final class UnitPhase {
     private static final int HASH_MULTIPLIER = 31;
 
     /**
-     * Retains unit scheduling, recent lurker hit history and shared display-state ownership.
+     * Holds the order redistribution timers, the interceptor status and the Lurker hit history of the unit phase.
      */
     public static final class Context {
         private int primaryRedistributionTimer;
         private int secondaryRedistributionTimer;
+
         private int interceptorStatusProcessed;
 
         private @Nullable Unit @Nullable [] lurkerHitSources;
@@ -103,10 +111,8 @@ public final class UnitPhase {
         private int lurkerHitWindowIndex;
         private int lurkerHitCount;
 
-        private final @NotNull GameDisplayState displayState;
-
         /**
-         * Creates a {@link Context} instance with the retained order-redistribution timers. The pool initializer supplies
+         * Creates a {@link Context} instance with the order redistribution timers. The pool initializer supplies
          * {@link UnitPhase#INITIAL_PRIMARY_REDISTRIBUTION_TIMER} and {@link UnitPhase#INITIAL_SECONDARY_REDISTRIBUTION_TIMER}.
          *
          * @param primaryRedistributionTimer   the primary order redistribution DWORD
@@ -115,25 +121,24 @@ public final class UnitPhase {
         public Context(int primaryRedistributionTimer, int secondaryRedistributionTimer) {
             this.primaryRedistributionTimer   = primaryRedistributionTimer;
             this.secondaryRedistributionTimer = secondaryRedistributionTimer;
-            this.interceptorStatusProcessed   = 0;
+
+            this.interceptorStatusProcessed = 0;
 
             this.lurkerHitSources     = null;
             this.lurkerHitTargets     = null;
             this.lurkerHitWindowIndex = 0;
             this.lurkerHitCount       = 0;
-
-            this.displayState = new GameDisplayState();
         }
 
         /**
-         * @return the retained primary-order redistribution DWORD
+         * @return the primary order redistribution DWORD
          */
         public int getPrimaryRedistributionTimer() {
             return this.primaryRedistributionTimer;
         }
 
         /**
-         * @return the retained secondary-order redistribution DWORD
+         * @return the secondary order redistribution DWORD
          */
         public int getSecondaryRedistributionTimer() {
             return this.secondaryRedistributionTimer;
@@ -147,23 +152,16 @@ public final class UnitPhase {
         }
 
         /**
-         * @return the number of entries retained in the current window, at most {@code 16}
+         * @return the number of pairs in the current window, at most {@code 16}
          */
         public int getLurkerHitCount() {
             return this.lurkerHitCount;
         }
 
-        /**
-         * @return the single display-state owner shared with host display updates
-         */
-        public @NotNull GameDisplayState getDisplayState() {
-            return this.displayState;
-        }
-
 
         /**
-         * Initializes {@code 32} windows of {@code 16} source/target pairs. Unit references retain pool-slot identity across reuse, matching the
-         * original pointer comparison.
+         * Initializes {@code 32} windows of {@code 16} source/target pairs. A pair compares units by reference, so it still matches when a later
+         * unit takes the pool slot.
          */
         public void initializeLurkerHitHistory() {
             this.lurkerHitSources     = new Unit[LURKER_HIT_WINDOWS * LURKER_HIT_WINDOW_SIZE];
@@ -173,11 +171,11 @@ public final class UnitPhase {
         }
 
         /**
-         * Checks whether any retained window holds a source/target pair.
+         * Checks whether any window holds a source/target pair.
          *
          * @param source the Lurker
          * @param target the candidate
-         * @return {@code true} if any retained window holds the pair, {@code false} otherwise
+         * @return {@code true} if any window holds the pair, {@code false} otherwise
          * @throws UnsupportedOperationException if the hit history is not initialized
          */
         public boolean hasLurkerHit(@NotNull Unit source, @NotNull Unit target) {
@@ -218,10 +216,71 @@ public final class UnitPhase {
         }
 
         /**
-         * Mixes the scheduling, display state and retained source/target identities into a diagnostic hash.
+         * Writes the redistribution timers, the interceptor status, whether the Lurker hit history exists, its pairs as unit slots, its window
+         * and its count.
+         *
+         * @param writer the writer of the snapshot
+         */
+        public void writeSnapshot(@NotNull StateSnapshotWriter writer) {
+            writer.writeInt(this.primaryRedistributionTimer);
+            writer.writeInt(this.secondaryRedistributionTimer);
+            writer.writeInt(this.interceptorStatusProcessed);
+
+            Unit[] sources = this.lurkerHitSources;
+            Unit[] targets = this.lurkerHitTargets;
+
+            writer.writeBoolean(sources != null && targets != null);
+
+            if (sources != null && targets != null) {
+                for (int index = 0; index < sources.length; index++) {
+                    ScrSnapshotUtils.writeUnit(writer, sources[index]);
+                    ScrSnapshotUtils.writeUnit(writer, targets[index]);
+                }
+            }
+
+            writer.writeInt(this.lurkerHitWindowIndex);
+            writer.writeInt(this.lurkerHitCount);
+        }
+
+        /**
+         * Reads the values written by {@link #writeSnapshot} back, replacing the current values.
+         *
+         * @param reader   the reader of the snapshot
+         * @param unitPool the unit pool of the game, or {@code null} if the game has none
+         * @throws IOException if the snapshot ends early or names a unit slot the pool does not have
+         */
+        public void readSnapshot(@NotNull StateSnapshotReader reader, @Nullable UnitPool unitPool) throws IOException {
+            this.primaryRedistributionTimer   = reader.readInt();
+            this.secondaryRedistributionTimer = reader.readInt();
+
+            this.interceptorStatusProcessed = reader.readInt();
+
+            if (reader.readBoolean()) {
+                Unit[] sources = new Unit[LURKER_HIT_WINDOWS * LURKER_HIT_WINDOW_SIZE];
+                Unit[] targets = new Unit[LURKER_HIT_WINDOWS * LURKER_HIT_WINDOW_SIZE];
+
+                for (int index = 0; index < sources.length; index++) {
+                    sources[index] = ScrSnapshotUtils.readUnit(reader, unitPool);
+                    targets[index] = ScrSnapshotUtils.readUnit(reader, unitPool);
+                }
+
+                this.lurkerHitSources = sources;
+                this.lurkerHitTargets = targets;
+            } else {
+                this.lurkerHitSources = null;
+                this.lurkerHitTargets = null;
+            }
+
+            this.lurkerHitWindowIndex = reader.readInt();
+            this.lurkerHitCount       = reader.readInt();
+        }
+
+        /**
+         * Mixes the redistribution timers, the interceptor status, the Lurker hit window and count, whether the Lurker hit history exists and the
+         * pool slots of its pairs into a diagnostic hash.
          *
          * @param hash the preceding diagnostic hash
-         * @return the hash including scheduling, display state and retained source/target identities
+         * @return the hash including these values
          */
         public int computeStateHash(int hash) {
             hash = HASH_MULTIPLIER * hash + this.primaryRedistributionTimer;
@@ -229,7 +288,6 @@ public final class UnitPhase {
             hash = HASH_MULTIPLIER * hash + this.interceptorStatusProcessed;
             hash = HASH_MULTIPLIER * hash + this.lurkerHitWindowIndex;
             hash = HASH_MULTIPLIER * hash + this.lurkerHitCount;
-            hash = this.displayState.computeStateHash(hash);
             hash = HASH_MULTIPLIER * hash + (this.lurkerHitSources == null ? 0 : 1);
 
             if (this.lurkerHitSources != null) {
@@ -250,7 +308,7 @@ public final class UnitPhase {
      * Advances the Lurker hit history to its next window and clears that window: the window index wraps around after the last window and the window's
      * count restarts.
      *
-     * @param context the owner of the {@code 32} retained hit windows
+     * @param context the unit phase context, which holds the {@code 32} hit windows
      * @throws UnsupportedOperationException if the hit history is not initialized
      */
     public static void advanceLurkerHitHistory(@NotNull Context context) {
@@ -295,31 +353,26 @@ public final class UnitPhase {
     }
 
     /**
-     * Updates the unit lists, visibility, orders, building power and hit history in phase order.
+     * Updates the unit lists, visibility, orders, building power and hit history in phase order. First the local interface's cursor modes end
+     * when no unit of the local selection is enabled.
      *
-     * @param context                the initialized auxiliary lists, lurker hit history and retained timers
-     * @param movementContext        the shared movement control fields supplied by the outer frame
-     * @param ownerPlayerTypes       the original normalized player-type BYTE values
-     * @param buildingRefreshEnabled whether the caller's building refresh is enabled
-     * @param statusRefreshEnabled   whether the caller's status refresh is enabled
-     * @param buildingPowerRefresh   whether the native building power refresh gate DWORD is nonzero
-     * @param elapsedHostTicks       the exact DWORD host tick difference of the frame
-     * @param instructionLimit       the per-invocation script and movement transition bound
-     * @throws UnsupportedOperationException if the building or status refresh is enabled, the unit accounting is missing, a unit owner has no
-     *                                       retained player type, or the host tick difference lies in the host-timing diagnostic range, or the unit
-     *                                       pool or the building power gate is not initialized
+     * @param context              the unit phase context, with the Lurker hit history initialized
+     * @param movementContext      the movement context of the frame
+     * @param ownerPlayerTypes     the player-type BYTEs of every player slot
+     * @param buildingPowerRefresh whether the building power refresh gate of the frame is nonzero
+     * @param elapsedHostTicks     the host tick difference of the frame, a DWORD
+     * @param instructionLimit     the instruction limit of each animation program run
+     * @throws UnsupportedOperationException if required state is missing or the host tick difference lies in the host-timing diagnostic range
      */
     public void update(@NotNull Context context,
                        UnitMovement.@NotNull Context movementContext,
                        int @NotNull [] ownerPlayerTypes,
-                       boolean buildingRefreshEnabled, boolean statusRefreshEnabled, boolean buildingPowerRefresh,
+                       boolean buildingPowerRefresh,
                        int elapsedHostTicks,
                        int instructionLimit) {
         context.interceptorStatusProcessed = 0;
 
-        if (buildingRefreshEnabled || statusRefreshEnabled) {
-            throw Exceptions.newUnsupportedOperationException("The building and status refresh of the local selection is not represented.");
-        }
+        this.leaveModesOfDisabledSelection();
 
         this.redistributeOrders(context);
         this.clearRestrictionFlags();
@@ -388,9 +441,9 @@ public final class UnitPhase {
             throw Exceptions.newUnsupportedOperationException("The unit phase's host-timing diagnostics are not represented.");
         }
 
-        // Reads the building power gate after visible-unit orders so power changes from this loop are applied in this frame.
+        // Reads the building power gate again after the visible-unit orders.
         if (buildingPowerRefresh || this.game.requireBuildingPowerRefresh() != 0) {
-            this.refreshBuildingPower(context, ownerPlayerTypes, instructionLimit);
+            this.refreshBuildingPower(ownerPlayerTypes, instructionLimit);
         }
 
         advanceLurkerHitHistory(context);
@@ -432,33 +485,28 @@ public final class UnitPhase {
     }
 
     /**
-     * Refreshes the building power ({@link #refreshBuildingPower(Context, int[], int)}) with an unlimited instruction budget.
+     * Refreshes the building power ({@link #refreshBuildingPower(int[], int)}) with an unlimited instruction budget.
      *
-     * @param context          the explicitly supplied display controls
-     * @param ownerPlayerTypes the normalized player-type BYTE values
-     * @throws UnsupportedOperationException if the building power gate, the active unit list, an owner type or a powered building sprite is
-     *                                       missing, the display refresh is not initialized, or its nonzero panel identity has no matching
-     *                                       represented panel and selection state
+     * @param ownerPlayerTypes the player-type BYTEs of every player slot
+     * @throws UnsupportedOperationException if required state is missing or the local interface refuses the display refresh
      */
-    public void refreshBuildingPower(@NotNull Context context, int @NotNull [] ownerPlayerTypes) {
-        this.refreshBuildingPower(context, ownerPlayerTypes, Integer.MAX_VALUE);
+    public void refreshBuildingPower(int @NotNull [] ownerPlayerTypes) {
+        this.refreshBuildingPower(ownerPlayerTypes, Integer.MAX_VALUE);
     }
 
     /**
-     * Refreshes provider coverage and associated power animations within the phase instruction budget: a grounded Protoss building of an owner that
+     * Refreshes the psionic power of the Protoss buildings while the building power refresh gate is set: a grounded Protoss building of an owner that
      * is not rescue-passive is enabled when it requires no psionic power or is powered, and disabled otherwise; a completed building whose state
-     * changes plays its enable or disable animation. Then the gate is cleared and the display state refreshed.
+     * changes plays its enable or disable animation. Then the gate is cleared and the local interface's display state is refreshed
+     * ({@link InterfaceLink#requestDisplayRefresh}).
      *
-     * @param context          the unit phase and display controls
-     * @param ownerPlayerTypes the normalized owner types
-     * @param instructionLimit the animation instruction budget
-     * @throws UnsupportedOperationException if the building power gate, the active unit list, an owner type or a powered building sprite is
-     *                                       missing, the display refresh is not initialized, or its nonzero panel identity has no matching
-     *                                       represented panel and selection state
+     * @param ownerPlayerTypes the player-type BYTEs of every player slot
+     * @param instructionLimit the instruction limit of each animation program run
+     * @throws UnsupportedOperationException if required state is missing or the local interface refuses the display refresh
      * @throws IllegalStateException         if a completed building enabled again has no sprite
      * @throws NullPointerException          if the world was built without game data
      */
-    public void refreshBuildingPower(@NotNull Context context, int @NotNull [] ownerPlayerTypes, int instructionLimit) {
+    public void refreshBuildingPower(int @NotNull [] ownerPlayerTypes, int instructionLimit) {
         if (this.game.requireBuildingPowerRefresh() == 0) {
             return;
         }
@@ -541,7 +589,7 @@ public final class UnitPhase {
         }
 
         this.game.setBuildingPowerRefresh(0);
-        context.displayState.refreshDisplayState();
+        this.game.getInterfaceLink().requestDisplayRefresh();
     }
 
     /**
@@ -549,7 +597,7 @@ public final class UnitPhase {
      * primary order countdowns {@code 0..7} in turn, and every {@link #SECONDARY_REDISTRIBUTION_INTERVAL} frames the visibility update countdowns
      * {@code 0..29}.
      *
-     * @param context the retained native redistribution timers
+     * @param context the unit phase context, which holds the redistribution timers
      * @throws UnsupportedOperationException if the active unit list is missing
      */
     public void redistributeOrders(@NotNull Context context) {
@@ -631,8 +679,8 @@ public final class UnitPhase {
      * Applies the movement and sight sequence of one unit: its movement, its sight when the movement reports a change, and the movement of the turret
      * of a completed unit that is not itself a subunit.
      *
-     * @param context         the shared native movement control fields
-     * @param unit            the retained native unit
+     * @param context         the shared movement control fields
+     * @param unit            the unit
      * @param transitionLimit the movement dispatcher budget
      * @throws NullPointerException if the world was built without game data
      */
@@ -654,10 +702,36 @@ public final class UnitPhase {
     }
 
     /**
+     * Ends the local interface's cursor modes ({@link LocalInterfaceMode#leaveModes}) when every unit of the local selection up to its first empty
+     * slot is disabled ({@link UnitOrderEligibility#isDisabled}), also when the local selection is empty.
+     *
+     * @throws UnsupportedOperationException if the unit pool is not initialized
+     */
+    private void leaveModesOfDisabledSelection() {
+        InterfaceLink link = this.game.getInterfaceLink();
+        LocalSelection selection = link.getLocalSelection();
+        UnitPool pool = this.game.getUnitSystem().requireUnitPool();
+
+        for (int position = 0; position < LocalSelection.CAPACITY; position++) {
+            int poolIndex = selection.getSelectedPoolIndex(position);
+
+            if (poolIndex == LocalSelection.EMPTY_SLOT) {
+                break;
+            }
+
+            if (!UnitOrderEligibility.isDisabled(pool.getUnit(poolIndex))) {
+                return;
+            }
+        }
+
+        link.getLocalInterfaceMode().leaveModes();
+    }
+
+    /**
      * Applies the turret continuation of the unit movement: the turret turns with its base, follows its exact position and special overlay point,
      * switches between Walking and WalkingToIdle with the base's movement, and then runs its own movement.
      *
-     * @param context               the shared native movement control fields
+     * @param context               the shared movement control fields
      * @param unit                  the base unit
      * @param subunit               the turret of the base unit
      * @param previousTargetHeading the base unit's target heading before its movement
@@ -712,13 +786,14 @@ public final class UnitPhase {
                                                                  this.game.getMap().getHeight());
         this.game.getUnitStorageConstructor().attachSubunitImage(unit, subunit);
 
-        boolean moving = (unit.getMovementFlags() & MovementFlags.ACCELERATING) != 0;
+        boolean moving = (unit.getMovementFlags() & FlingyMovementFlags.ACCELERATING) != 0;
         boolean walking = (subunit.getStatus() & UnitStatusFlags.TURRET_WALKING) != 0;
 
         if (moving != walking) {
             subunit.setStatus(moving ? subunit.getStatus() | UnitStatusFlags.TURRET_WALKING : subunit.getStatus() & ~UnitStatusFlags.TURRET_WALKING);
 
-            if ((moving || (unit.getStatus() & UnitStatusFlags.CAN_MOVE) != 0) && (subunit.getMovementFlags() & MovementFlags.STARTING_ATTACK) == 0) {
+            if ((moving || (unit.getStatus() & UnitStatusFlags.CAN_MOVE) != 0) &&
+                (subunit.getMovementFlags() & FlingyMovementFlags.STARTING_ATTACK) == 0) {
                 this.game.getIscriptExecutor().runSpriteAnimation(sprite,
                                                                   subunit,
                                                                   moving ? IscriptExecutor.ANIMATION_WALKING

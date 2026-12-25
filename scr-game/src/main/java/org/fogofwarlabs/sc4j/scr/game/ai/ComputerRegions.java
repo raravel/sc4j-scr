@@ -2,6 +2,7 @@ package org.fogofwarlabs.sc4j.scr.game.ai;
 
 import org.fogofwarlabs.sc4j.base.exception.Exceptions;
 import org.fogofwarlabs.sc4j.scr.content.ScrOrderIds;
+import org.fogofwarlabs.sc4j.scr.content.ScrOrders;
 import org.fogofwarlabs.sc4j.scr.content.ScrRaceIds;
 import org.fogofwarlabs.sc4j.scr.content.ScrUnitIds;
 import org.fogofwarlabs.sc4j.scr.core.LcgRandom;
@@ -25,10 +26,9 @@ import java.nio.ByteBuffer;
 import java.util.Arrays;
 
 /**
- * Retains the per-player regional records of the computer players and advances them through their states
- * ({@link ComputerRegionStates}).
+ * Holds the region records of the computer players and advances them through their states ({@link ComputerRegionStates}).
  * <p>
- * Each owner has one record per region, stored player-major. Record fields keep the widths of the original record: the
+ * Each owner has one record per region, stored player-major. Record fields keep the native field widths: the
  * linked region WORD, the state, state timer, cooldown, flags and retry BYTEs, the required ground and air strength
  * WORDs, the region and assigned strength WORDs, the enemy air and ground strength WORDs, the two selected targets and
  * the military record list.
@@ -67,7 +67,7 @@ final class ComputerRegions {
     private static final int UNAVAILABLE_DEFENSE = 999;
     private static final int SMALL_TOWN_TILES = 16;
     /**
-     * The half size of the campaign unit query around a region center, in pixels.
+     * The half size of the campaign unit query around a region center, in map pixels.
      */
     private static final int CAMPAIGN_QUERY_RADIUS = 0x100;
     /**
@@ -193,8 +193,7 @@ final class ComputerRegions {
     private static final int HASH_MULTIPLIER = 31;
 
     /**
-     * Tests whether a region state keeps its patrol unit: the states {@code 1}, {@code 2} and {@code 7..9}. The state test
-     * is an unsigned byte compare after subtracting {@code 7}.
+     * Tests whether a region state keeps its patrol unit: the states {@code 1}, {@code 2} and {@code 7..9}.
      */
     private static boolean canKeepPatrol(int mode) {
         return mode != ComputerRegionStates.IDLE &&
@@ -253,11 +252,13 @@ final class ComputerRegions {
      * The slowest unit of the region's military, chosen as leader (campaign owners only).
      */
     private final @Nullable Unit @NotNull [] leaders;
+
     private final @Nullable ComputerUnitRecord @NotNull [] firstMilitaryRecords;
     /**
      * The number of non-flying units in the military list.
      */
     private final short @NotNull [] militaryCounts;
+
     private final int @NotNull [] scoutCandidates;
 
     /**
@@ -289,13 +290,15 @@ final class ComputerRegions {
         this.enemyAirStrength       = new short[count];
         this.enemyGroundStrength    = new short[count];
 
-        this.airTargets           = new Unit[count];
-        this.groundTargets        = new Unit[count];
-        this.patrolUnits          = new Unit[count];
-        this.leaders              = new Unit[count];
+        this.airTargets    = new Unit[count];
+        this.groundTargets = new Unit[count];
+        this.patrolUnits   = new Unit[count];
+        this.leaders       = new Unit[count];
+
         this.firstMilitaryRecords = new ComputerUnitRecord[count];
         this.militaryCounts       = new short[count];
-        this.scoutCandidates      = new int[SCOUT_CANDIDATE_CAPACITY];
+
+        this.scoutCandidates = new int[SCOUT_CANDIDATE_CAPACITY];
     }
 
     /**
@@ -502,7 +505,7 @@ final class ComputerRegions {
     }
 
     /**
-     * Sets the linked region WORD, as the attack preparation does for a staging region.
+     * Sets the linked region WORD.
      *
      * @param index  the record index
      * @param region the linked region
@@ -768,13 +771,12 @@ final class ComputerRegions {
     }
 
     /**
-     * Tests whether the owner still attacks (aiscript {@code wait_finishattack}).
+     * Tests whether the owner still attacks (aiscript {@code wait_finishattack}): a region {@code 1..count-1} of the owner is in an attack state
+     * ({@link ComputerRegionStates#ATTACK}, {@link ComputerRegionStates#ATTACK_ENGAGED}, {@link ComputerRegionStates#ATTACK_GATHERING} or
+     * {@link ComputerRegionStates#ATTACK_LAUNCHED}).
      *
      * @param owner the script owner
-     * @return {@code true} if a region {@code 1..count-1} of the owner is in an attack state
-     * ({@link ComputerRegionStates#ATTACK}, {@link ComputerRegionStates#ATTACK_ENGAGED},
-     * {@link ComputerRegionStates#ATTACK_GATHERING} or {@link ComputerRegionStates#ATTACK_LAUNCHED}),
-     * {@code false} otherwise
+     * @return {@code true} if a region of the owner is in an attack state, {@code false} otherwise
      */
     boolean isAttacking(int owner) {
         int count = this.game.getComputerTerrain().getRegions().getRegionCount();
@@ -951,8 +953,7 @@ final class ComputerRegions {
      * Moves the military records of a region into another: each unit leaves its record and joins the target, or with
      * {@code target} {@code -1} the region under the unit.
      *
-     * @param filter {@link #TRANSFER_ALL}, {@link #TRANSFER_ATTACKERS} ({@link ComputerAttack#isTransferable}) or
-     *               {@link #TRANSFER_UNBUNKERED} (Bunker occupants stay outside campaigns)
+     * @param filter {@link #TRANSFER_ALL}, {@link #TRANSFER_ATTACKERS} ({@link ComputerAttack#isTransferable}) or {@link #TRANSFER_UNBUNKERED} (Bunker occupants stay outside campaigns)
      */
     private void transferMilitary(@NotNull ComputerPlayerPhase phase, int from, int target, int filter) {
         ComputerMilitary military = phase.getMilitary();
@@ -1088,8 +1089,8 @@ final class ComputerRegions {
     /**
      * Applies one idle-state update with an explicit packed enemy strength and player controls.
      * <p>
-     * This isolated form of the record update writes the enemy strengths, then runs the idle-state strength refresh and
-     * the required-strength decay for a non-campaign player.
+     * Writes the enemy strengths, clears the scouted flag and counts the cooldown down, then runs the idle-state strength refresh and the
+     * required-strength decay of a non-campaign owner.
      *
      * @param owner         the owner in {@code 0..7}
      * @param region        the region index
@@ -1278,7 +1279,6 @@ final class ComputerRegions {
                     return;
                 }
 
-                // The leader is chosen when missing.
                 if (this.leaders[index] == null) {
                     this.updateLeader(phase, index);
                 }
@@ -1431,10 +1431,11 @@ final class ComputerRegions {
     }
 
     /**
-     * Selects a defender unless a neighbor is already linked here in the defending state. Eligible target-free
-     * neighbors must pass the state and first-town route guards. A larger tile count replaces the largest slot;
-     * otherwise a larger count replaces the second slot. The previous largest is not shifted when replaced.
-     * The second slot, when present, is selected before the largest slot.
+     * Links a neighbor region as the defender of the region, unless a neighbor already defends it. Candidates are neighbors without
+     * targets that pass the state test and whose route from the first town is quiet.
+     * <p>
+     * A candidate with more tiles than the largest slot replaces it; otherwise a candidate with more tiles than the second slot replaces
+     * that one. A replaced largest candidate does not move to the second slot. The second slot, when filled, wins over the largest slot.
      *
      * @throws UnsupportedOperationException if the neighbor count of an inaccessible region underflows
      */
@@ -1452,7 +1453,6 @@ final class ComputerRegions {
                 throw Exceptions.newUnsupportedOperationException("Computer path neighbor count underflows: region={0}", region);
             }
         } else {
-            // An accessible region reads its walkable neighbors.
             count = terrain.getWalkableNeighborCount(region);
         }
 
@@ -1649,7 +1649,7 @@ final class ComputerRegions {
             if ((unit.getStatus() & UnitStatusFlags.BURROWED) != 0) {
                 this.game.getComputerOrders().unburrowToAttack(unit, phase.getInstructionLimit());
             } else if (orderTarget == null) {
-                phase.issueOrder(unit, ScrOrderIds.COMPUTER_AI);
+                phase.assignOrder(unit, ScrOrders.COMPUTER_AI);
             }
         }
     }
@@ -1918,7 +1918,7 @@ final class ComputerRegions {
     }
 
     /**
-     * Continues the patrol of a unit assigned to a military region: a region left the military states releases the
+     * Continues the patrol of a unit assigned to a military region: a region that left the military states releases the
      * unit where it stands; otherwise the unit stops near the region center or moves there.
      *
      * @param unit the patrolling unit
@@ -1940,12 +1940,11 @@ final class ComputerRegions {
 
                 Sprite sprite = unit.requireSprite();
 
-                this.game.getComputerOrders().moveTo(unit, (short) sprite.getX(), (short) sprite.getY());
+                this.game.getUnitPointMovement().moveToPoint(unit, (short) sprite.getX(), (short) sprite.getY());
 
                 return false;
             }
 
-            // Within the arrival distance of the region center the unit stops, otherwise it moves there.
             TerrainRegions terrain = this.game.getComputerTerrain().getRegions();
             int centerX = terrain.getCenterX(region);
             int centerY = terrain.getCenterY(region);
@@ -1953,7 +1952,7 @@ final class ComputerRegions {
             if (ComputerTargets.isNear(unit, PATROL_ARRIVAL_DISTANCE, centerX, centerY)) {
                 this.game.getUnitPointMovement().stopAndFaceDestination(unit);
             } else {
-                this.game.getComputerOrders().moveTo(unit, centerX, centerY);
+                this.game.getUnitPointMovement().moveToPoint(unit, centerX, centerY);
             }
 
             return true;
@@ -1987,9 +1986,9 @@ final class ComputerRegions {
 
             this.patrolUnits[index] = unit;
 
-            this.game.getComputerOrders().moveTo(unit,
-                                                 this.game.getComputerTerrain().getRegions().getCenterX(region),
-                                                 this.game.getComputerTerrain().getRegions().getCenterY(region));
+            this.game.getUnitPointMovement().moveToPoint(unit,
+                                                         this.game.getComputerTerrain().getRegions().getCenterX(region),
+                                                         this.game.getComputerTerrain().getRegions().getCenterY(region));
 
             return true;
         }

@@ -5,8 +5,8 @@ import org.jetbrains.annotations.NotNull;
 /**
  * Names the wireframe that a mod ships in its jar for an added unit type, in the three views of the status panel: the single selection, a slot
  * of a group selection and a cargo slot. Each is a strip of square cells as in the installed wireframe sheets: cells {@code 0..3} are the white
- * masks of the four damage parts, cells {@code 4} and {@code 5} the shield outlines; the HD strips may hold further cells. The HD qualities draw
- * every view from the single-selection strip, as they do for installed wireframes.
+ * masks of the four damage parts, cells {@code 4} and {@code 5} the shield outlines; the HD strips may hold further cells. HD and HD2 draw
+ * every view from the single-selection strip.
  */
 public final class ScrModWireframe {
     private final @NotNull ScrModSheetFrame single;

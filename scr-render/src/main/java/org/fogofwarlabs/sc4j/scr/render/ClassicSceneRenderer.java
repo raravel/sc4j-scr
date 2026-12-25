@@ -1,6 +1,7 @@
 package org.fogofwarlabs.sc4j.scr.render;
 
 import org.fogofwarlabs.sc4j.base.exception.Exceptions;
+import org.fogofwarlabs.sc4j.engine.client.render.Texture;
 import org.fogofwarlabs.sc4j.scr.data.format.image.AnimFile;
 import org.fogofwarlabs.sc4j.scr.data.resource.ScrImageSheet;
 import org.fogofwarlabs.sc4j.scr.data.resource.ScrResourceProvider;
@@ -13,7 +14,7 @@ import java.util.function.IntFunction;
 import java.util.function.IntUnaryOperator;
 
 /**
- * Draws the scene with the classic palette and GRP renderer, dispatching image modifiers.
+ * Draws the scene in the SD graphics with the palette and GRP renderer of {@link WorldRenderer}, by the draw function of each image.
  * <p>
  * Selection circles recolor GRP indices {@code 0..7} with the {@code game/tselect.pcx} group of the relation; health bars use the
  * {@code game/thpbar.pcx} colors; the fog of war darkens the world as described by {@link OverlayPass}.
@@ -23,6 +24,7 @@ public final class ClassicSceneRenderer implements SceneRenderer, AutoCloseable 
      * The opacity of the building placement ghost.
      */
     private static final float PLACEMENT_GHOST_OPACITY = 0.5f;
+
     /**
      * The weights of the hallucination tint's luminance: {@code (77, 151, 28) / 255}.
      */
@@ -35,6 +37,7 @@ public final class ClassicSceneRenderer implements SceneRenderer, AutoCloseable 
     private static final float HALLUCINATION_RED = 0.75f;
     private static final float HALLUCINATION_GREEN = 1.125f;
     private static final float HALLUCINATION_BLUE = 2.65f;
+
     /**
      * The positions of the left edge, the top edge, the width and the height in {@link SceneRenderer#getFrameRectangle}'s result.
      */
@@ -46,6 +49,7 @@ public final class ClassicSceneRenderer implements SceneRenderer, AutoCloseable 
      * The top and bottom outline rows, which the vertical outline sides leave out.
      */
     private static final int OUTLINE_ROWS = 2;
+
     /**
      * The mask of the warp texture frame WORD in the modifier data of draw function {@code 12}.
      */
@@ -54,6 +58,7 @@ public final class ClassicSceneRenderer implements SceneRenderer, AutoCloseable 
      * The mask of an unsigned color channel byte.
      */
     private static final int BYTE_MASK = 0xFF;
+
     /**
      * The positions of the frame, the relation and the flip in {@link #createTextureKey}.
      */
@@ -92,9 +97,9 @@ public final class ClassicSceneRenderer implements SceneRenderer, AutoCloseable 
     private boolean closed;
 
     /**
-     * Creates a {@link ClassicSceneRenderer} instance on the current OpenGL context.
+     * Creates a {@link ClassicSceneRenderer} instance on the world renderer's graphics device.
      *
-     * @param renderer  the classic world renderer that owns the map assets and the world frame
+     * @param renderer  the world renderer that owns the map assets and the world frame
      * @param resources the resource provider of the installation
      * @param tileset   the map tileset index
      */
@@ -135,9 +140,9 @@ public final class ClassicSceneRenderer implements SceneRenderer, AutoCloseable 
     }
 
     /**
-     * Sets the game context's player color rows (eight {@code tunit.pcx} palette indices per player), read at every draw for the classic remapping of
-     * palette indices {@code 8..15}. Player colors {@link #PLAYER_COLOR}{@code + player} then draw with them; an EUD write to the rows recolors the
-     * player's units.
+     * Sets the player color rows the players are drawn with (eight {@code tunit.pcx} palette indices per player), the game context's rows or the
+     * rows a player color mode shows the players with, read at every draw for the SD remapping of palette indices {@code 8..15}. Player colors
+     * {@link #PLAYER_COLOR}{@code + player} then draw with them; an EUD write to the game context's rows recolors the player's units.
      *
      * @param rows the twelve rows of eight palette indices
      */
@@ -165,35 +170,35 @@ public final class ClassicSceneRenderer implements SceneRenderer, AutoCloseable 
 
 
     /**
-     * Draws the visible terrain from the current game tile identifiers, including creep edges.
+     * Draws the visible terrain from the current game tile IDs, including creep edges.
      *
-     * @param tileIdentifiers the current row-major tile identifier for each tile index of the loaded map extent
-     * @throws IOException if a tile identifier is outside the installed assets
+     * @param tileIds the current row-major tile ID for each tile index of the loaded map extent
+     * @throws IOException if a tile ID is outside the installed assets
      */
     @Override
-    public void drawTerrain(@NotNull IntUnaryOperator tileIdentifiers) throws IOException {
+    public void drawTerrain(@NotNull IntUnaryOperator tileIds) throws IOException {
         this.overlay.end(false);
-        this.renderer.drawTerrain(tileIdentifiers);
+        this.renderer.drawTerrain(tileIds);
     }
 
     /**
-     * Draws the visible terrain from the current game tile identifiers, including creep edges, with megatile pictures that replace installed ones
+     * Draws the visible terrain from the current game tile IDs, including creep edges, with megatile pictures that replace installed ones
      * ({@link WorldRenderer#drawTerrain(IntUnaryOperator, IntFunction)}).
      *
-     * @param tileIdentifiers the current row-major tile identifier for each tile index of the loaded map extent
-     * @param megatiles       the picture of a megatile index, the same array while it is unchanged, or {@code null} for the installed picture
-     * @throws IOException if a tile identifier is outside the installed assets
+     * @param tileIds   the current row-major tile ID for each tile index of the loaded map extent
+     * @param megatiles the picture of a megatile index, the same array while it is unchanged, or {@code null} for the installed picture
+     * @throws IOException if a tile ID is outside the installed assets
      */
     @Override
-    public void drawTerrain(@NotNull IntUnaryOperator tileIdentifiers, @NotNull IntFunction<byte @Nullable []> megatiles) throws IOException {
+    public void drawTerrain(@NotNull IntUnaryOperator tileIds, @NotNull IntFunction<byte @Nullable []> megatiles) throws IOException {
         this.overlay.end(false);
-        this.renderer.drawTerrain(tileIdentifiers, megatiles);
+        this.renderer.drawTerrain(tileIds, megatiles);
     }
 
     /**
      * Draws one image of a sprite.
      *
-     * @param imageIndex   the image identifier
+     * @param imageIndex   the image ID
      * @param frameIndex   the image frame
      * @param modifier     the image draw modifier
      * @param modifierData the image modifier data
@@ -257,7 +262,7 @@ public final class ClassicSceneRenderer implements SceneRenderer, AutoCloseable 
      * The baked-remap and warp-texture draws fall back to the palette draw of the sheet's frame.
      *
      * @param sheet        the indexed frames the image draws, their canvas centered on the image position
-     * @param imageIndex   the image identifier
+     * @param imageIndex   the image ID
      * @param frameIndex   the image frame, a frame of the sheet
      * @param modifier     the image draw modifier
      * @param modifierData the image modifier data
@@ -285,7 +290,7 @@ public final class ClassicSceneRenderer implements SceneRenderer, AutoCloseable 
      * Draws a building placement ghost: one image frame with RGB {@code (1, 1, 1)} at alpha {@code 0.5}, colored with the local player's team color,
      * without a shadow.
      *
-     * @param imageIndex  the unit's image identifier
+     * @param imageIndex  the unit's image ID
      * @param frameIndex  the image frame
      * @param playerColor the local player's color index
      * @param worldX      the canvas center world coordinate
@@ -302,7 +307,7 @@ public final class ClassicSceneRenderer implements SceneRenderer, AutoCloseable 
      * Draws an image of draw function {@code 9} with its baked remap when available, or with the normal image renderer otherwise. This backend
      * ignores the color remapping argument.
      *
-     * @param imageIndex     the image identifier
+     * @param imageIndex     the image ID
      * @param frameIndex     the image frame
      * @param colorRemapping the image's color remapping ({@code 1} ofire through {@code 7} green), ignored
      * @param playerColor    the owner's player color index
@@ -325,7 +330,7 @@ public final class ClassicSceneRenderer implements SceneRenderer, AutoCloseable 
     /**
      * Draws the baked-remap diffuse frame with straight alpha, applying the hallucination tint when requested.
      *
-     * @param imageIndex   the image identifier
+     * @param imageIndex   the image ID
      * @param frameIndex   the image frame
      * @param hallucinated whether the hallucination tint is applied
      * @param worldX       the canvas center world coordinate
@@ -354,9 +359,9 @@ public final class ClassicSceneRenderer implements SceneRenderer, AutoCloseable 
         }
 
         long key = createTextureKey(imageIndex, frameIndex, hallucinated ? 1 : 0, flipped);
-        int texture = this.bakedTextures.getTexture(key);
+        Texture texture = this.bakedTextures.getTexture(key);
 
-        if (texture == 0) {
+        if (texture == null) {
             byte[] atlas = this.renderer.decodeSdDiffuse(imageIndex);
             int atlasWidth = entry.getLayerWidth(RenderAssets.DIFFUSE_LAYER);
             byte[] pixels = new byte[frameWidth * frameHeight * OverlayPass.RGBA_BYTES];
@@ -386,7 +391,7 @@ public final class ClassicSceneRenderer implements SceneRenderer, AutoCloseable 
                 }
             }
 
-            texture = OverlayPass.uploadRgba(pixels, frameWidth, frameHeight);
+            texture = OverlayPass.uploadRgba(this.renderer.getDevice(), pixels, frameWidth, frameHeight);
             this.bakedTextures.putTexture(key, texture);
         }
 
@@ -406,7 +411,7 @@ public final class ClassicSceneRenderer implements SceneRenderer, AutoCloseable 
      * {@code 12}, the shadow's multiply alpha is that image's data (the warp texture frame) over the frame count of the SD Warp Texture anim
      * ({@link SceneRenderer#getShadowWarpAlpha}).
      *
-     * @param imageIndex       the image identifier
+     * @param imageIndex       the image ID
      * @param frameIndex       the image frame
      * @param primaryWarpFrame the primary image's modifier data when its draw function is {@code 12}, else {@code -1}
      * @param worldX           the canvas center world coordinate
@@ -429,7 +434,7 @@ public final class ClassicSceneRenderer implements SceneRenderer, AutoCloseable 
      * Draws the frame rectangle of draw function {@code 15} as a one-pixel outline in {@link #UPDATE_RECTANGLE_COLOR}. The frame image itself is not
      * drawn.
      *
-     * @param imageIndex the image identifier
+     * @param imageIndex the image ID
      * @param frameIndex the image frame
      * @param worldX     the canvas center world coordinate
      * @param worldY     the canvas center world coordinate
@@ -482,7 +487,7 @@ public final class ClassicSceneRenderer implements SceneRenderer, AutoCloseable 
      * Draws an image with draw function {@code 13}: the frame's shape in one solid color, the relation color of the player in the image's modifier
      * data. Selection circles are such images, and EUD maps can give any image this draw function.
      *
-     * @param imageIndex the image identifier
+     * @param imageIndex the image ID
      * @param frameIndex the image frame
      * @param relation   {@link #RELATION_OWN}, {@link #RELATION_NEUTRAL} or {@link #RELATION_ENEMY}
      * @param worldX     the canvas center world coordinate
@@ -506,9 +511,9 @@ public final class ClassicSceneRenderer implements SceneRenderer, AutoCloseable 
         int width = frame.getWidth();
         int height = frame.getHeight();
         long key = createTextureKey(imageIndex, frameIndex, relation, flipped);
-        int texture = this.relationTextures.getTexture(key);
+        Texture texture = this.relationTextures.getTexture(key);
 
-        if (texture == 0) {
+        if (texture == null) {
             int color = overlayAssets.getRelationColor(relation);
             byte[] coverage = frame.getCoverage();
             byte[] pixels = new byte[width * height * OverlayPass.RGBA_BYTES];
@@ -528,12 +533,11 @@ public final class ClassicSceneRenderer implements SceneRenderer, AutoCloseable 
                 }
             }
 
-            texture = OverlayPass.uploadRgba(pixels, width, height);
+            texture = OverlayPass.uploadRgba(this.renderer.getDevice(), pixels, width, height);
             this.relationTextures.putTexture(key, texture);
         }
 
-        // The image's palette index is recorded as for any classic image (draw function 13 draws it in the sprite's image
-        // list): remaps, shadows and cloak refraction drawn over it later start from it, not the terrain below.
+        // Records the image's palette index like any SD image; remaps, shadows and cloak refraction drawn over it later read it.
         float left = worldX - (flipped ? width - width / RenderAssets.HALF_DIVISOR : width / RenderAssets.HALF_DIVISOR);
         float top = worldY - height / RenderAssets.HALF_DIVISOR;
 
@@ -567,21 +571,40 @@ public final class ClassicSceneRenderer implements SceneRenderer, AutoCloseable 
     }
 
     /**
-     * Darkens the world by the fog of war with the game's level of visible tiles; this is the last world drawing of a scene.
+     * Darkens the world by the fog of war with the levels of visible and explored tiles; this is the last world drawing of a scene. Unexplored
+     * tiles are black.
      * <p>
      * An observer slot darkens through the observer table, whose alpha stops at {@code 218}, so unexplored ground stays faintly visible. The replay
      * viewer is not an observer (its local human is a player slot).
      *
-     * @param tileFlags    the current tile flag DWORD for each row-major tile index (low byte: not visible per player, second byte: not explored per
-     *                     player)
-     * @param visionMask   the eight-bit mask of players whose vision is shown
-     * @param visibleLevel the fog level of visible tiles, the game's visible level BYTE (default {@code 31}); explored tiles get half of it
-     * @param observer     whether the local human is an observer slot ({@code 0x80..0x83})
+     * @param tileFlags     the current tile flag DWORD for each row-major tile index (low byte: not visible per player, second byte: not explored per player)
+     * @param visionMask    the eight-bit mask of players whose vision is shown
+     * @param visibleLevel  the fog level of visible tiles, the game's visible level BYTE (default {@code 31})
+     * @param exploredLevel the fog level of explored tiles that are not visible, a BYTE (by default {@link OverlayPass#getNativeExploredLevel})
+     * @param observer      whether the local human is an observer slot ({@code 0x80..0x83})
      */
     @Override
-    public void drawFog(@NotNull IntUnaryOperator tileFlags, int visionMask, int visibleLevel, boolean observer) {
+    public void drawFog(@NotNull IntUnaryOperator tileFlags, int visionMask, int visibleLevel, int exploredLevel, boolean observer) {
         this.overlay.begin(false);
-        this.overlay.drawFog(tileFlags, this.renderer.getMapWidth(), this.renderer.getMapHeight(), visionMask, visibleLevel, observer);
+        this.overlay.drawFog(tileFlags, this.renderer.getMapWidth(), this.renderer.getMapHeight(), visionMask, visibleLevel, exploredLevel, observer);
+    }
+
+    /**
+     * Lets another renderer draw into the scene between the scene's own draws, such as above the terrain and below the sprites: submits the
+     * pending draws, runs the drawing with the scene's target, then restores the scene's state. The drawing's coordinates are the target's
+     * pixels from its top left corner: a map position is at {@code (x - cameraX) * scale} of the {@link WorldRenderer} the scene draws with, and
+     * the view covers the top left {@link WorldRenderer#getViewWidth} by {@link WorldRenderer#getViewHeight} pixels. The fog of war and the
+     * lighting of the scene apply to what the drawing draws.
+     * <p>
+     * The drawing writes the colors of the world frame ({@link WorldRenderer#drawExternal}); the palette indices of the SD effects keep those
+     * of the terrain.
+     *
+     * @param drawing the drawing
+     */
+    @Override
+    public void drawExternal(@NotNull ExternalDrawing drawing) {
+        this.overlay.end(false);
+        this.renderer.drawExternal(drawing);
     }
 
     /**
@@ -599,48 +622,48 @@ public final class ClassicSceneRenderer implements SceneRenderer, AutoCloseable 
      * {@code try}-with-resources statement.
      *
      * @apiNote While this interface method is declared to throw {@code
-     * Exception}, implementers are <em>strongly</em> encouraged to
-     * declare concrete implementations of the {@code close} method to
-     * throw more specific exceptions, or to throw no exception at all
-     * if the close operation cannot fail.
+     *         Exception}, implementers are <em>strongly</em> encouraged to
+     *         declare concrete implementations of the {@code close} method to
+     *         throw more specific exceptions, or to throw no exception at all
+     *         if the close operation cannot fail.
      *
-     * <p>
-     * Cases where the close operation may fail require careful
-     * attention by implementers. It is strongly advised to relinquish
-     * the underlying resources and to internally <em>mark</em> the
-     * resource as closed, prior to throwing the exception. The {@code
-     * close} method is unlikely to be invoked more than once and so
-     * this ensures that the resources are released in a timely manner.
-     * Furthermore it reduces problems that could arise when the resource
-     * wraps, or is wrapped, by another resource.
+     *         <p>
+     *         Cases where the close operation may fail require careful
+     *         attention by implementers. It is strongly advised to relinquish
+     *         the underlying resources and to internally <em>mark</em> the
+     *         resource as closed, prior to throwing the exception. The {@code
+     *         close} method is unlikely to be invoked more than once and so
+     *         this ensures that the resources are released in a timely manner.
+     *         Furthermore it reduces problems that could arise when the resource
+     *         wraps, or is wrapped, by another resource.
      *
-     * <p>
-     * <em>Implementers of this interface are also strongly advised
-     * to not have the {@code close} method throw {@link
-     * InterruptedException}.</em>
+     *         <p>
+     *         <em>Implementers of this interface are also strongly advised
+     *         to not have the {@code close} method throw {@link
+     *         InterruptedException}.</em>
      *
-     * <p>
-     * This exception interacts with a thread's interrupted status,
-     * and runtime misbehavior is likely to occur if an {@code
-     * InterruptedException} is {@linkplain Throwable#addSuppressed
-     * suppressed}.
+     *         <p>
+     *         This exception interacts with a thread's interrupted status,
+     *         and runtime misbehavior is likely to occur if an {@code
+     *         InterruptedException} is {@linkplain Throwable#addSuppressed
+     *         suppressed}.
      *
-     * <p>
-     * More generally, if it would cause problems for an
-     * exception to be suppressed, the {@code AutoCloseable.close}
-     * method should not throw it.
+     *         <p>
+     *         More generally, if it would cause problems for an
+     *         exception to be suppressed, the {@code AutoCloseable.close}
+     *         method should not throw it.
      *
-     * <p>
-     * Note that unlike the {@link Closeable#close close}
-     * method of {@link Closeable}, this {@code close} method
-     * is <em>not</em> required to be idempotent.  In other words,
-     * calling this {@code close} method more than once may have some
-     * visible side effect, unlike {@code Closeable.close} which is
-     * required to have no effect if called more than once.
+     *         <p>
+     *         Note that unlike the {@link Closeable#close close}
+     *         method of {@link Closeable}, this {@code close} method
+     *         is <em>not</em> required to be idempotent.  In other words,
+     *         calling this {@code close} method more than once may have some
+     *         visible side effect, unlike {@code Closeable.close} which is
+     *         required to have no effect if called more than once.
      *
-     * <p>
-     * However, implementers of this interface are strongly encouraged
-     * to make their {@code close} methods idempotent.
+     *         <p>
+     *         However, implementers of this interface are strongly encouraged
+     *         to make their {@code close} methods idempotent.
      * @implSpec Releases the overlay textures and program. The borrowed world renderer stays open.
      */
     @Override
@@ -651,8 +674,8 @@ public final class ClassicSceneRenderer implements SceneRenderer, AutoCloseable 
 
         this.closed = true;
 
-        this.bakedTextures.deleteTextures();
-        this.relationTextures.deleteTextures();
+        this.bakedTextures.closeTextures();
+        this.relationTextures.closeTextures();
 
         this.overlay.close();
     }

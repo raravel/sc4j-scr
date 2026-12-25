@@ -1,10 +1,14 @@
 package org.fogofwarlabs.sc4j.scr.game.sprite.script;
 
-import org.fogofwarlabs.sc4j.scr.core.LcgRandom;
+import org.fogofwarlabs.sc4j.scr.content.ScrSounds;
 import org.fogofwarlabs.sc4j.scr.core.test.ExternalInput;
 import org.fogofwarlabs.sc4j.scr.core.test.RequiresInstallation;
+import org.fogofwarlabs.sc4j.scr.core.test.TestWorkUtils;
+import org.fogofwarlabs.sc4j.scr.data.format.casc.CascStorage;
 import org.fogofwarlabs.sc4j.scr.data.format.iscript.IscriptInstruction;
-import org.fogofwarlabs.sc4j.scr.game.presentation.SoundEvents;
+import org.fogofwarlabs.sc4j.scr.data.resource.ScrResourceProvider;
+import org.fogofwarlabs.sc4j.scr.data.resource.ScrSoundFiles;
+import org.fogofwarlabs.sc4j.scr.game.presentation.UnitSounds;
 import org.fogofwarlabs.sc4j.scr.game.sprite.Sprite;
 import org.fogofwarlabs.sc4j.scr.game.sprite.SpriteImage;
 import org.fogofwarlabs.sc4j.scr.game.sprite.SpriteScenario;
@@ -41,6 +45,7 @@ final class IscriptSoundTest {
      * The seed of the game random generator.
      */
     private static final int RANDOM_SEED = 1;
+
     /**
      * The capacity of the image pool.
      */
@@ -58,6 +63,11 @@ final class IscriptSoundTest {
      */
     private static final int IMAGE_TYPE = 17;
     /**
+     * The sprite type of the sounding sprite, which the sound event does not depend on.
+     */
+    private static final int SPRITE_TYPE = 0;
+
+    /**
      * The script offset of a {@code playsnd} instruction.
      */
     private static final int PLAY_SOUND_OFFSET = 15664;
@@ -69,10 +79,7 @@ final class IscriptSoundTest {
      * The instruction limit of the interrupted sprite execution.
      */
     private static final int INSTRUCTION_LIMIT = 1;
-    /**
-     * The source unit type of a sound without a unit.
-     */
-    private static final int NO_UNIT_TYPE = 228;
+
     /**
      * The byte size of a RIFF header: the {@code RIFF} tag, the chunk size and the {@code WAVE} tag.
      */
@@ -89,6 +96,7 @@ final class IscriptSoundTest {
      * The byte length of a RIFF tag.
      */
     private static final int TAG_LENGTH = 4;
+
     /**
      * The frame after the first frame.
      */
@@ -101,16 +109,12 @@ final class IscriptSoundTest {
      * The index of the first sound event.
      */
     private static final int FIRST_EVENT = 0;
-    /**
-     * The sprite type of the sounding sprite, which the sound event does not depend on.
-     */
-    private static final int SPRITE_TYPE = 0;
 
     private static @Nullable GameData gameData;
 
     @BeforeAll
     static void loadGameData() throws IOException {
-        gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath());
+        gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute());
     }
 
     @AfterAll
@@ -123,7 +127,7 @@ final class IscriptSoundTest {
 
     @Test
     void execute_sprite_should_emit_script_sound_with_position_and_load_its_original_wave() throws IOException {
-        Game game = Game.create(gameData, new GameMap(MAP_DIMENSION, MAP_DIMENSION, TILESET, new int[MAP_TILE_COUNT]), new LcgRandom(RANDOM_SEED));
+        Game game = Game.create(gameData, new GameMap(MAP_DIMENSION, MAP_DIMENSION, TILESET, new int[MAP_TILE_COUNT]), RANDOM_SEED);
 
         game.getSpriteSystem().initializeImagePool(IMAGE_POOL_CAPACITY);
 
@@ -145,27 +149,32 @@ final class IscriptSoundTest {
 
         Assertions.assertTrue(failure.getMessage().contains("instruction limit"));
 
-        SoundEvents events = game.getInterfaceLink().getSoundEvents();
+        UnitSounds sounds = game.getUnitSounds();
 
-        Assertions.assertEquals(EMITTED_EVENT_COUNT, events.getCount());
+        Assertions.assertEquals(EMITTED_EVENT_COUNT, sounds.getCount());
 
         int soundId = instruction.getOperands()[0];
 
-        Assertions.assertEquals(soundId, events.getSoundId(FIRST_EVENT));
-        Assertions.assertEquals(SPRITE_POSITION_X, events.getPositionX(FIRST_EVENT));
-        Assertions.assertEquals(SPRITE_POSITION_Y, events.getPositionY(FIRST_EVENT));
-        Assertions.assertEquals(NO_UNIT_TYPE, events.getSourceUnitType(FIRST_EVENT));
+        Assertions.assertEquals(soundId, sounds.getValues(FIRST_EVENT).getSoundId());
+        Assertions.assertSame(ScrSounds.get(soundId), sounds.getSound(FIRST_EVENT));
+        Assertions.assertEquals(SPRITE_POSITION_X, sounds.getX(FIRST_EVENT));
+        Assertions.assertEquals(SPRITE_POSITION_Y, sounds.getY(FIRST_EVENT));
+        Assertions.assertSame(sprite, sounds.getSource(FIRST_EVENT));
         Assertions.assertEquals(0, game.getRandom().getTotalRandomCounts());
 
-        byte[] wave = gameData.readSound(soundId);
+        byte[] wave;
+
+        try (CascStorage storage = CascStorage.open(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute())) {
+            wave = new ScrSoundFiles(ScrResourceProvider.borrow(storage)).read(gameData.getSoundTypes(), soundId);
+        }
 
         Assertions.assertTrue(wave.length > RIFF_HEADER_SIZE);
         Assertions.assertEquals("RIFF", new String(wave, RIFF_TAG_OFFSET, TAG_LENGTH, StandardCharsets.US_ASCII));
         Assertions.assertEquals("WAVE", new String(wave, WAVE_TAG_OFFSET, TAG_LENGTH, StandardCharsets.US_ASCII));
 
-        // The frame increment keeps the events: commands raise sounds before it within the same loop iteration.
+        // The frame increment keeps the sounds.
         game.setCurrentFrame(NEXT_FRAME);
 
-        Assertions.assertEquals(EMITTED_EVENT_COUNT, events.getCount());
+        Assertions.assertEquals(EMITTED_EVENT_COUNT, sounds.getCount());
     }
 }

@@ -49,16 +49,16 @@ final class RecordFormatUtils {
 
         List<SampleDefinition<?>> selected = new ArrayList<>(definitions);
 
-        selected.sort(Comparator.comparingInt(SampleDefinition::getIdentifier));
+        selected.sort(Comparator.comparingInt(SampleDefinition::getId));
 
-        int previousIdentifier = -1;
+        int previousId = -1;
 
         for (SampleDefinition<?> definition : selected) {
-            if (definition.getIdentifier() <= previousIdentifier || SampleDefinitions.findByIdentifier(definition.getIdentifier()) != definition) {
+            if (definition.getId() <= previousId || SampleDefinitions.findById(definition.getId()) != definition) {
                 throw Exceptions.newIOException("Sample definitions must be unique canonical definitions");
             }
 
-            previousIdentifier = definition.getIdentifier();
+            previousId = definition.getId();
         }
 
         return List.copyOf(selected);
@@ -78,7 +78,7 @@ final class RecordFormatUtils {
         output.putInt(0).putInt(record.getDefinitions().size()).putInt(metadata.length).putInt(0);
 
         for (SampleDefinition<?> definition : record.getDefinitions()) {
-            output.putInt(definition.getIdentifier());
+            output.putInt(definition.getId());
         }
 
         output.put(metadata);
@@ -136,23 +136,23 @@ final class RecordFormatUtils {
         header.position(FIXED_HEADER_BYTES);
 
         List<SampleDefinition<?>> definitions = new ArrayList<>(sampleCount);
-        int previousIdentifier = -1;
+        int previousId = -1;
 
         for (int sampleIndex = 0; sampleIndex < sampleCount; sampleIndex++) {
-            int identifier = header.getInt();
+            int id = header.getInt();
 
-            if (identifier <= previousIdentifier) {
+            if (id <= previousId) {
                 throw Exceptions.newIOException("Sample identifiers must be unique and ordered");
             }
 
-            SampleDefinition<?> definition = SampleDefinitions.findByIdentifier(identifier);
+            SampleDefinition<?> definition = SampleDefinitions.findById(id);
 
             if (definition == null) {
-                throw Exceptions.newIOException("Unsupported sample identifier: {0}", identifier);
+                throw Exceptions.newIOException("Unsupported sample identifier: {0}", id);
             }
 
             definitions.add(definition);
-            previousIdentifier = identifier;
+            previousId = id;
         }
 
         return new Record(definitions, RecordMetadata.decode(header.slice().order(ByteOrder.LITTLE_ENDIAN)));

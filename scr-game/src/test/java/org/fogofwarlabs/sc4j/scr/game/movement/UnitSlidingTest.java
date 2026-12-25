@@ -1,9 +1,8 @@
 package org.fogofwarlabs.sc4j.scr.game.movement;
 
-import org.fogofwarlabs.sc4j.engine.movement.MovementFlags;
-import org.fogofwarlabs.sc4j.scr.core.LcgRandom;
 import org.fogofwarlabs.sc4j.scr.core.test.ExternalInput;
 import org.fogofwarlabs.sc4j.scr.core.test.RequiresInstallation;
+import org.fogofwarlabs.sc4j.scr.core.test.TestWorkUtils;
 import org.fogofwarlabs.sc4j.scr.data.type.ScrFlingyTypeView;
 import org.fogofwarlabs.sc4j.scr.game.path.PathPool;
 import org.fogofwarlabs.sc4j.scr.game.sprite.SpriteScenario;
@@ -28,14 +27,17 @@ import java.io.IOException;
 final class UnitSlidingTest {
     private static final int MAP_DIMENSION = 16;
     private static final int MAP_TILE_COUNT = MAP_DIMENSION * MAP_DIMENSION;
+
     private static final int UNIT_POSITION = 100;
     private static final int DESTINATION_X = 200;
     private static final int FIXED_POSITION_SHIFT = 8;
+
     private static final int ESCAPE_SPEED = 700;
     private static final int INSTRUCTION_LIMIT = 100;
     private static final int SATURATED_PATH_COUNTDOWN = 255;
+
     /**
-     * The path ages below and at the age from which a zero-speed slide no longer continues on its path.
+     * The path ages below and at the age from which a zero-speed slide stops following its path.
      */
     private static final int YOUNG_PATH_AGE = 149;
     private static final int OLD_PATH_AGE = 150;
@@ -44,7 +46,7 @@ final class UnitSlidingTest {
 
     @BeforeAll
     static void loadGameData() throws IOException {
-        gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath());
+        gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute());
     }
 
     @AfterAll
@@ -55,7 +57,7 @@ final class UnitSlidingTest {
     }
 
     private static @NotNull Game createState() {
-        Game game = Game.create(gameData, new GameMap(MAP_DIMENSION, MAP_DIMENSION, 0, new int[MAP_TILE_COUNT]), new LcgRandom(0));
+        Game game = Game.create(gameData, new GameMap(MAP_DIMENSION, MAP_DIMENSION, 0, new int[MAP_TILE_COUNT]), 0);
 
         game.getUnitSystem().initializeUnitPool(1);
         game.getPathSystem().setPathPool(new PathPool());
@@ -66,7 +68,7 @@ final class UnitSlidingTest {
 
         Unit unit = unitPool.getUnit(1);
 
-        unit.setSprite(SpriteScenario.createSprite(0, UNIT_POSITION, UNIT_POSITION, 0));
+        unit.setSprite(SpriteScenario.createUnitSprite(game, 0, UNIT_POSITION, UNIT_POSITION, 0));
         unit.setPositionX(UNIT_POSITION);
         unit.setPositionY(UNIT_POSITION);
         unit.setFixedPositionX(UNIT_POSITION << FIXED_POSITION_SHIFT);
@@ -156,7 +158,6 @@ final class UnitSlidingTest {
                 PathPool pathPool = game.getPathSystem().getPathPool();
 
                 Assertions.assertNotNull(pathPool);
-
                 Assertions.assertEquals(pathIndex, pathPool.getFirstFreeIndex());
             }
         }
@@ -183,7 +184,7 @@ final class UnitSlidingTest {
             Assertions.assertEquals(SATURATED_PATH_COUNTDOWN, unit.getPathRecalculationCountdown());
             Assertions.assertEquals(UNIT_POSITION, unit.getPositionX());
             Assertions.assertEquals(UNIT_POSITION, unit.getPositionY());
-            Assertions.assertEquals(MovementFlags.ORDERED, unit.getMovementFlags() & MovementFlags.ORDERED);
+            Assertions.assertEquals(FlingyMovementFlags.ORDERED, unit.getMovementFlags() & FlingyMovementFlags.ORDERED);
             Assertions.assertEquals(0, game.getRandom().getTotalRandomCounts());
         }
     }

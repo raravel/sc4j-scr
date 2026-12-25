@@ -1,12 +1,14 @@
 package org.fogofwarlabs.sc4j.scr.game.combat;
 
 import org.fogofwarlabs.sc4j.scr.content.ScrUnitIds;
-import org.fogofwarlabs.sc4j.scr.core.LcgRandom;
 import org.fogofwarlabs.sc4j.scr.core.test.ExternalInput;
 import org.fogofwarlabs.sc4j.scr.core.test.RequiresInstallation;
+import org.fogofwarlabs.sc4j.scr.core.test.TestWorkUtils;
 import org.fogofwarlabs.sc4j.scr.data.format.terrain.TerrainTileset;
 import org.fogofwarlabs.sc4j.scr.data.type.ScrFlingyTypeView;
+import org.fogofwarlabs.sc4j.scr.game.ai.ComputerPlayerPhase;
 import org.fogofwarlabs.sc4j.scr.game.ai.ComputerUnitRecord;
+import org.fogofwarlabs.sc4j.scr.game.ai.ComputerUnitRecordScenario;
 import org.fogofwarlabs.sc4j.scr.game.replay.ReplayRuntime;
 import org.fogofwarlabs.sc4j.scr.game.state.Game;
 import org.fogofwarlabs.sc4j.scr.game.state.GameData;
@@ -26,9 +28,7 @@ import java.util.Arrays;
 import java.util.List;
 
 /**
- * Checks the tile visibility tests of a unit's order target position and of a position, including positions off the map, the attack test of an
- * Arbiter with a computer record, nearest-query self exclusion and candidate evaluation, and the stopping distance of a unit whose squared speed
- * overflows.
+ * Checks the target and position visibility tests, the attack test, the nearest-unit query and the halt distance of {@link UnitTargeting}.
  */
 final class UnitTargetingTest {
     private static final int MAP_WIDTH = 4;
@@ -100,7 +100,7 @@ final class UnitTargetingTest {
         flags[VISIBLE_TILE]          = SEEN_BY_FIRST_PLAYER;
         flags[VISIBLE_PREVIOUS_TILE] = SEEN_BY_FIRST_PLAYER;
 
-        return Game.create(null, new GameMap(MAP_WIDTH, MAP_HEIGHT, 0, new int[TILE_COUNT], flags), new LcgRandom(1));
+        return Game.create(null, new GameMap(MAP_WIDTH, MAP_HEIGHT, 0, new int[TILE_COUNT], flags), 1);
     }
 
     /**
@@ -168,7 +168,7 @@ final class UnitTargetingTest {
     @RequiresInstallation
     @Test
     void can_attack_target_should_reject_every_target_of_an_arbiter_with_a_computer_record() throws IOException {
-        try (GameData data = GameData.loadFrom(ExternalInput.INSTALLATION.getPath())) {
+        try (GameData data = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute())) {
             ReplayRuntime runtime = RunningGameScenario.start(data);
 
             RunningGameScenario.runInCommandDispatch(runtime, () -> {
@@ -182,7 +182,9 @@ final class UnitTargetingTest {
 
                 Assertions.assertTrue(game.getUnitTargeting().canAttackTarget(arbiter, marine));
 
-                arbiter.setComputerRecord(new ComputerUnitRecord(ComputerUnitRecord.KIND_MILITARY, arbiter.getIndex()));
+                ComputerPlayerPhase phase = game.requireComputerPlayerPhase();
+
+                arbiter.setComputerRecord(ComputerUnitRecordScenario.takeFreeRecord(phase, ComputerUnitRecord.KIND_MILITARY));
 
                 Assertions.assertFalse(game.getUnitTargeting().canAttackTarget(arbiter, marine));
             });
@@ -192,7 +194,7 @@ final class UnitTargetingTest {
     @RequiresInstallation
     @Test
     void find_nearest_unit_should_exclude_the_searching_unit() throws IOException {
-        try (GameData data = GameData.loadFrom(ExternalInput.INSTALLATION.getPath())) {
+        try (GameData data = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute())) {
             ReplayRuntime runtime = RunningGameScenario.start(data);
 
             RunningGameScenario.runInCommandDispatch(runtime, () -> {
@@ -223,7 +225,7 @@ final class UnitTargetingTest {
     @RequiresInstallation
     @Test
     void find_nearest_unit_should_test_candidates_before_comparing_distance() throws IOException {
-        try (GameData data = GameData.loadFrom(ExternalInput.INSTALLATION.getPath())) {
+        try (GameData data = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute())) {
             ReplayRuntime runtime = RunningGameScenario.start(data);
 
             RunningGameScenario.runInCommandDispatch(runtime, () -> {
@@ -306,7 +308,7 @@ final class UnitTargetingTest {
     @RequiresInstallation
     @Test
     void find_nearest_unit_should_return_an_accepted_other_unit_and_no_rejected_unit() throws IOException {
-        try (GameData data = GameData.loadFrom(ExternalInput.INSTALLATION.getPath())) {
+        try (GameData data = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute())) {
             ReplayRuntime runtime = RunningGameScenario.start(data);
 
             RunningGameScenario.runInCommandDispatch(runtime, () -> {
@@ -345,8 +347,8 @@ final class UnitTargetingTest {
     @RequiresInstallation
     @Test
     void get_halt_distance_should_wrap_the_squared_speed_to_a_signed_dword() throws IOException {
-        try (GameData data = GameData.loadFrom(ExternalInput.INSTALLATION.getPath())) {
-            Game game = Game.create(data, new GameMap(MAP_WIDTH, MAP_HEIGHT, 0, new int[TILE_COUNT], new int[TILE_COUNT]), new LcgRandom(1));
+        try (GameData data = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute())) {
+            Game game = Game.create(data, new GameMap(MAP_WIDTH, MAP_HEIGHT, 0, new int[TILE_COUNT], new int[TILE_COUNT]), 1);
             Unit unit = UnitTestUtils.createUnit(1);
 
             unit.setMovementControl(ScrFlingyTypeView.MOVEMENT_CONTROL_FLINGY);

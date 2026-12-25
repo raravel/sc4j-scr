@@ -6,7 +6,7 @@ import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 
 /**
- * Creates the little-endian record views through which trigger fixtures encode trigger records by hand.
+ * Creates little-endian trigger record views for hand-encoded trigger fixtures.
  */
 final class TriggerRecordScenario {
     /**
@@ -21,7 +21,7 @@ final class TriggerRecordScenario {
     }
 
     /**
-     * Creates a little-endian view of one encoded trigger record that starts at a byte offset of the supplied bytes.
+     * Creates a little-endian view of one encoded trigger record at a byte offset.
      *
      * @param bytes  the backing bytes
      * @param offset the first record byte

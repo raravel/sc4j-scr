@@ -1,19 +1,25 @@
 package org.fogofwarlabs.sc4j.scr.game.path;
 
 import org.fogofwarlabs.sc4j.base.exception.Exceptions;
-import org.fogofwarlabs.sc4j.engine.movement.MovementFlags;
+import org.fogofwarlabs.sc4j.engine.state.snapshot.StateSnapshotReader;
+import org.fogofwarlabs.sc4j.engine.state.snapshot.StateSnapshotWriter;
 import org.fogofwarlabs.sc4j.scr.data.format.terrain.TerrainTileset;
 import org.fogofwarlabs.sc4j.scr.data.type.ScrFlingyTypeView;
 import org.fogofwarlabs.sc4j.scr.game.movement.FlingyMotionUtils;
+import org.fogofwarlabs.sc4j.scr.game.movement.FlingyMovementFlags;
 import org.fogofwarlabs.sc4j.scr.game.movement.MovementStates;
 import org.fogofwarlabs.sc4j.scr.game.movement.ScrFlingyProperties;
 import org.fogofwarlabs.sc4j.scr.game.state.Game;
+import org.fogofwarlabs.sc4j.scr.game.state.ScrSnapshotUtils;
 import org.fogofwarlabs.sc4j.scr.game.terrain.RegionPathSearch;
 import org.fogofwarlabs.sc4j.scr.game.terrain.TerrainRegionLookupUtils;
 import org.fogofwarlabs.sc4j.scr.game.unit.Unit;
+import org.fogofwarlabs.sc4j.scr.game.unit.UnitPool;
 import org.fogofwarlabs.sc4j.scr.game.unit.UnitStatusFlags;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
+
+import java.io.IOException;
 
 /**
  * Drives the paths of units: searches a route into the retained {@link PathRequest} with {@link LocalPathSearch}, stores it in a {@link PathPool}
@@ -65,6 +71,10 @@ public final class UnitPath {
      * The shift of the vertical WORD of a packed position.
      */
     private static final int WORD_BITS = 16;
+    /**
+     * The multiplier that combines the fields of {@link #computeStateHash(int)}.
+     */
+    private static final int HASH_MULTIPLIER = 31;
 
     /**
      * Applies the movement-state guard of the path states.
@@ -86,7 +96,7 @@ public final class UnitPath {
 
         if ((short) unit.requireSprite().getX() == (short) getPackedMovementDestination(unit) &&
             (short) unit.requireSprite().getY() == (short) (getPackedMovementDestination(unit) >>> WORD_BITS) ||
-            (unit.getMovementFlags() & MovementFlags.BRAKING) != 0) {
+            (unit.getMovementFlags() & FlingyMovementFlags.BRAKING) != 0) {
             nextState = MovementStates.AT_MOVE_TARGET;
         } else if ((unit.getStatus() & (UnitStatusFlags.COLLISION | UnitStatusFlags.GROUND_UNIT)) ==
                    (UnitStatusFlags.COLLISION | UnitStatusFlags.GROUND_UNIT)) {
@@ -174,7 +184,7 @@ public final class UnitPath {
         Unit target = unit.getMovementTargetUnit();
         int unitDestination = destination;
 
-        if (target != null && (target.getMovementFlags() & MovementFlags.ACCELERATING) != 0) {
+        if (target != null && (target.getMovementFlags() & FlingyMovementFlags.ACCELERATING) != 0) {
             long prediction = calculateTargetPrediction(unit, target.getTargetHeading(), flingyTypes);
             int horizontal = (short) target.requireSprite().getX() + ((int) prediction >> FIXED_POINT_SHIFT);
             int vertical = (short) target.requireSprite().getY() +
@@ -186,7 +196,7 @@ public final class UnitPath {
         }
 
         if (getPackedMovementDestination(unit) != unitDestination) {
-            unit.setMovementFlags(unit.getMovementFlags() & ~MovementFlags.BRAKING | MovementFlags.ORDERED);
+            unit.setMovementFlags(unit.getMovementFlags() & ~FlingyMovementFlags.BRAKING | FlingyMovementFlags.ORDERED);
             unit.setMovementDestinationX(unitDestination);
             unit.setMovementDestinationY(unitDestination >>> WORD_BITS);
             unit.setMovementWaypointX(unitDestination);
@@ -253,14 +263,54 @@ public final class UnitPath {
 
 
     /**
+     * Writes the retained state of the workspace: the unit it considers for collision and the route request
+     * ({@link PathRequest#writeSnapshot}), whose fields a later search reads.
+     *
+     * @param writer the writer of the snapshot
+     */
+    void writeSnapshot(@NotNull StateSnapshotWriter writer) {
+        ScrSnapshotUtils.writeUnit(writer, this.consideredCollisionUnit);
+        this.request.writeSnapshot(writer);
+    }
+
+    /**
+     * Reads the state written by {@link #writeSnapshot} back, replacing the current values.
+     *
+     * @param reader the reader of the snapshot
+     * @param units  the unit pool of the game, or {@code null} if the game has none
+     * @throws IOException if the snapshot ends early, names a unit slot the game does not have or holds route slots of another capacity
+     */
+    void readSnapshot(@NotNull StateSnapshotReader reader, @Nullable UnitPool units) throws IOException {
+        this.consideredCollisionUnit = ScrSnapshotUtils.readUnit(reader, units);
+        this.request.readSnapshot(reader);
+    }
+
+    /**
+     * Adds the state written by {@link #writeSnapshot} to a diagnostic hash: the slot of the unit the workspace considers for collision
+     * ({@code 0} for none), then the route request ({@link PathRequest#computeStateHash}).
+     *
+     * @param hash the previous hash
+     * @return the updated hash
+     */
+    int computeStateHash(int hash) {
+        Unit unit = this.consideredCollisionUnit;
+
+        hash = HASH_MULTIPLIER * hash + (unit == null ? 0 : unit.getIndex());
+
+        return this.request.computeStateHash(hash);
+    }
+
+
+    /**
      * Requests a path to a destination with the considered collision unit and without other moving units, and projects its current waypoint.
      *
      * @param game        the game with its path workspaces
      * @param unit        the unit requesting the route
      * @param destination the packed destination WORD pair
      * @return {@code true} if the unit has a path afterwards, {@code false} otherwise
-     * @throws NullPointerException  if the path pool or the local path workspace is not initialized, or the world was built without game data
-     * @throws IllegalStateException if the unit has no sprite
+     * @throws NullPointerException          if the path pool or the local path workspace is not initialized, or the world was built without game data
+     * @throws IllegalStateException         if the unit has no sprite
+     * @throws UnsupportedOperationException if the terrain contours are not initialized
      */
     public boolean update(@NotNull Game game, @NotNull Unit unit, int destination) {
         return this.update(game, unit, destination, this.consideredCollisionUnit, false);
@@ -271,7 +321,8 @@ public final class UnitPath {
      * <p>
      * A unit still away from its current waypoint keeps it. A unit without the ground-unit status gets a one-waypoint path straight to the
      * destination. A ground unit first advances its stored path; past its last waypoint the stored region route is continued while enough regions
-     * remain, else a new route is searched. An adjusted destination replaces the unit's movement destination and sets its immovable status.
+     * remain, else a new route is searched. An adjusted destination replaces the unit's movement destination, and the destination-adjusted bit of
+     * the request becomes its immovable status.
      *
      * @param game          the game with its path workspaces
      * @param unit          the unit requesting the route
@@ -279,8 +330,9 @@ public final class UnitPath {
      * @param collisionUnit the moving unit that still blocks the route, or {@code null}
      * @param includeMoving whether every moving unit blocks the route
      * @return {@code true} if the unit has a path afterwards, {@code false} otherwise
-     * @throws NullPointerException  if the path pool or the local path workspace is not initialized, or the world was built without game data
-     * @throws IllegalStateException if the unit has no sprite
+     * @throws NullPointerException          if the path pool or the local path workspace is not initialized, or the world was built without game data
+     * @throws IllegalStateException         if the unit has no sprite
+     * @throws UnsupportedOperationException if the terrain contours are not initialized
      */
     public boolean update(@NotNull Game game, @NotNull Unit unit, int destination, @Nullable Unit collisionUnit, boolean includeMoving) {
         PathPool pool = game.getPathSystem().getPathPool();
@@ -325,7 +377,7 @@ public final class UnitPath {
             return true;
         }
 
-        unit.setMovementFlags(unit.getMovementFlags() & ~MovementFlags.BRAKE_ON_PATH_STEP | MovementFlags.MOVING);
+        unit.setMovementFlags(unit.getMovementFlags() & ~FlingyMovementFlags.BRAKE_ON_PATH_STEP | FlingyMovementFlags.MOVING);
 
         LocalPathSearch search = game.getPathSystem().getLocalPathSearch();
         boolean continued = false;
@@ -511,22 +563,22 @@ public final class UnitPath {
         pool.setWaypointPosition(pathIndex, waypoint);
 
         if (waypoint == getPackedMovementDestination(unit)) {
-            unit.setMovementFlags(unit.getMovementFlags() & ~MovementFlags.MOVING);
+            unit.setMovementFlags(unit.getMovementFlags() & ~FlingyMovementFlags.MOVING);
         } else if (RegionPathSearch.calculateDistance((short) waypoint, (short) destination,
                                                       (short) (waypoint >>> WORD_BITS), (short) (destination >>> WORD_BITS)) < BRAKE_DISTANCE) {
-            unit.setMovementFlags(unit.getMovementFlags() | MovementFlags.BRAKE_ON_PATH_STEP);
+            unit.setMovementFlags(unit.getMovementFlags() | FlingyMovementFlags.BRAKE_ON_PATH_STEP);
         }
 
         unit.setDirectionTargetX(waypoint);
         unit.setDirectionTargetY(waypoint >>> WORD_BITS);
 
         if ((unit.getMovementWaypointX() | unit.getMovementWaypointY() << WORD_BITS) != waypoint) {
-            unit.setMovementFlags(unit.getMovementFlags() | MovementFlags.ORDERED);
+            unit.setMovementFlags(unit.getMovementFlags() | FlingyMovementFlags.ORDERED);
             unit.setMovementWaypointX(waypoint);
             unit.setMovementWaypointY(waypoint >>> WORD_BITS);
         }
 
-        // The keep-waypoint test only reads state; its result is deliberately unused here.
+        // The keep-waypoint test only reads state; its result is unused.
         this.isKeepingCurrentWaypoint(game, unit, pool);
     }
 }

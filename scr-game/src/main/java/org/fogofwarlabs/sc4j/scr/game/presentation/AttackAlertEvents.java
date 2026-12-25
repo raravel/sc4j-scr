@@ -40,6 +40,7 @@ public final class AttackAlertEvents {
         }
     }
 
+
     private final @NotNull FrameEventBuffer<Event> events;
 
     /**

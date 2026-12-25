@@ -5,14 +5,13 @@ import org.fogofwarlabs.sc4j.engine.client.text.Font;
 import org.fogofwarlabs.sc4j.engine.client.text.TextStyle;
 import org.fogofwarlabs.sc4j.scr.render.RenderAssets;
 import org.jetbrains.annotations.NotNull;
-import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.ToDoubleFunction;
 
 /**
- * Wraps, aligns and draws interface text with inline color and alignment codes. Interface coordinates are transformed to screen pixels; optional
+ * Wraps, aligns and draws interface text with inline colour and alignment codes. Interface coordinates are transformed to screen pixels; optional
  * clipping limits drawing to the text rectangle.
  */
 public final class InterfaceText {
@@ -46,6 +45,10 @@ public final class InterfaceText {
      */
     public static final int BOTTOM = 0x40;
     /**
+     * Format {@code 0x80}: no TrueType baseline tweak in the vertical pass (also set by the layout for multi-line texts).
+     */
+    public static final int NO_BASELINE_TWEAK = 0x80;
+    /**
      * Disables one-pixel kerning.
      */
     public static final int NO_KERNING = 0x10000;
@@ -53,16 +56,13 @@ public final class InterfaceText {
      * Selects character wrapping instead of word wrapping.
      */
     public static final int CHARACTER_WRAP = 0x20000;
-    /**
-     * Format {@code 0x80}: no TrueType baseline tweak in the vertical pass (also set by the layout for multi-line texts).
-     */
-    public static final int NO_BASELINE_TWEAK = 0x80;
+
     /**
      * The line step beyond the text height ({@code line height = text height + 3}).
      */
     public static final int LINE_GAP = 3;
     /**
-     * The colors of the game's text color codes ({@code tfontgam}, {@link InterfaceFont#getCodeColor}).
+     * The colours of the game's text colour codes ({@code tfontgam}, {@link InterfaceFont#getCodeColor}).
      */
     public static final int @NotNull [] GAME_CODE_COLORS = createGameCodeColors();
 
@@ -70,6 +70,7 @@ public final class InterfaceText {
      * The formats that run the measuring pass.
      */
     private static final int MEASURED_FORMATS = CENTER_ONE_LINE | MIDDLE | BOTTOM;
+
     /**
      * Inline code {@code 0x12}: the rest of the line is right aligned.
      */
@@ -82,6 +83,7 @@ public final class InterfaceText {
      * Inline code {@code 0x04} before the hotkey letter of a hotkey string ({@link #isHotkeyString}).
      */
     private static final char HOTKEY_COLOR_CODE = 0x04;
+
     /**
      * The layout control characters: tab, line feed, form feed, carriage return, substitute and space.
      */
@@ -91,6 +93,7 @@ public final class InterfaceText {
     private static final char CARRIAGE_RETURN = 0x0D;
     private static final char SUBSTITUTE = 0x1A;
     private static final char SPACE = ' ';
+
     /**
      * The edit caret glyph ({@code U+00A6}).
      */
@@ -100,6 +103,11 @@ public final class InterfaceText {
      */
     private static final @NotNull String CARET_MARK = "\u0004" + CARET_GLYPH;
     /**
+     * The shift of the caret glyph from its pen on the TrueType glyph path, in interface pixels; the bitmap path draws it at its pen.
+     */
+    private static final float TRUE_TYPE_CARET_SHIFT = -3.25f;
+
+    /**
      * The growth of the bounds words at the end of a layout call ({@link #measureBounds}).
      */
     private static final int BOUNDS_MARGIN = 2;
@@ -107,8 +115,6 @@ public final class InterfaceText {
      * The left bounds word before the first line ({@link #measureBounds}).
      */
     private static final int BOUNDS_LEFT_START = Short.MAX_VALUE;
-
-    private static @Nullable Probe probe;
 
     /**
      * Selects word or character boundaries for text wrapping.
@@ -122,24 +128,6 @@ public final class InterfaceText {
          * Ends pieces before the character that passes the right edge.
          */
         CHARACTER
-    }
-
-    /**
-     * Receives every laid-out text (diagnostics, for the text-position harness).
-     */
-    public interface Probe {
-        /**
-         * Called when a text is laid out.
-         *
-         * @param text      the text
-         * @param format    the format bits
-         * @param top       the rectangle top
-         * @param bottom    the inclusive rectangle bottom, or {@code top - 1} without a rectangle
-         * @param inkTop    the ink top of the first line
-         * @param inkBottom the ink bottom of the last line
-         * @param trueType  whether the TrueType path drew the text
-         */
-        void onLaidOut(@NotNull String text, int format, float top, float bottom, float inkTop, float inkBottom, boolean trueType);
     }
 
     /**
@@ -203,17 +191,7 @@ public final class InterfaceText {
     }
 
     /**
-     * Sets the diagnostics probe.
-     *
-     * @param textProbe the probe, or {@code null}
-     */
-    public static void setProbe(@Nullable Probe textProbe) {
-        probe = textProbe;
-    }
-
-
-    /**
-     * Draws a text into a rectangle with a starting color code of the game table.
+     * Draws a text into a rectangle with a starting colour code of the game table.
      *
      * @param renderer  the interface renderer between {@code begin} and {@code end}
      * @param transform the interface-to-screen transform
@@ -224,7 +202,7 @@ public final class InterfaceText {
      * @param width     the rectangle width; {@code 0} or less disables wrapping
      * @param height    the rectangle height
      * @param format    the format bits
-     * @param colorCode the starting color code
+     * @param colorCode the starting colour code
      * @param clip      whether drawing is limited to the rectangle
      */
     public static void draw(@NotNull InterfaceRenderer renderer, @NotNull InterfaceTransform transform,
@@ -247,7 +225,7 @@ public final class InterfaceText {
      * @param penY      the pen y (first line top)
      * @param clipRight the inclusive clip right the inline alignment codes align against
      * @param format    the format bits
-     * @param colorCode the starting color code
+     * @param colorCode the starting colour code
      */
     public static void drawUnwrapped(@NotNull InterfaceRenderer renderer, @NotNull InterfaceTransform transform,
                                      @NotNull InterfaceFont font, @NotNull String text,
@@ -258,7 +236,7 @@ public final class InterfaceText {
     }
 
     /**
-     * Draws a text into a rectangle with an explicit starting color and color table (glue screens load their own {@code tfont.pcx} table).
+     * Draws a text into a rectangle with an explicit starting colour and colour table (glue screens load their own {@code tfont.pcx} table).
      *
      * @param renderer   the interface renderer between {@code begin} and {@code end}
      * @param transform  the interface-to-screen transform
@@ -269,8 +247,8 @@ public final class InterfaceText {
      * @param width      the rectangle width; {@code 0} or less disables wrapping
      * @param height     the rectangle height
      * @param format     the format bits
-     * @param color      the packed {@code 0xRRGGBBAA} starting color
-     * @param codeColors the packed colors by code ({@code 32} entries)
+     * @param color      the packed {@code 0xRRGGBBAA} starting colour
+     * @param codeColors the packed colours by code ({@code 32} entries)
      * @param clip       whether drawing is limited to the rectangle
      */
     public static void drawColored(@NotNull InterfaceRenderer renderer, @NotNull InterfaceTransform transform,
@@ -293,7 +271,7 @@ public final class InterfaceText {
      * @param x         the pen x
      * @param y         the pen y (line top)
      * @param right     the inclusive clip right of the caller
-     * @param colorCode the starting color code
+     * @param colorCode the starting colour code
      */
     public static void drawAt(@NotNull InterfaceRenderer renderer, @NotNull InterfaceTransform transform,
                               @NotNull InterfaceFont font, @NotNull String text,
@@ -311,7 +289,7 @@ public final class InterfaceText {
     /**
      * Draws a text from an anchor without wrapping or fitting: the lines, broken at line and form feeds, go down from {@code y}, each placed on
      * {@code x} by the horizontal alignment of the format ({@link #LEFT} starts at {@code x}, {@link #CENTER} centers on it, {@link #RIGHT} ends
-     * at it). Inline alignment codes do not move the pen; the color carries across the lines as in {@link #draw}.
+     * at it). Inline alignment codes do not move the pen; the colour carries across the lines as in {@link #draw}.
      *
      * @param canvas     the interface renderer between {@code begin} and {@code end}
      * @param transform  the interface-to-screen transform
@@ -320,8 +298,8 @@ public final class InterfaceText {
      * @param x          the x the lines align on
      * @param y          the top of the first line
      * @param format     the format bits: {@link #LEFT}, {@link #CENTER} or {@link #RIGHT}, and {@link #NO_KERNING}
-     * @param color      the packed {@code 0xRRGGBBAA} starting color
-     * @param codeColors the packed colors by code ({@code 32} entries)
+     * @param color      the packed {@code 0xRRGGBBAA} starting colour
+     * @param codeColors the packed colours by code ({@code 32} entries)
      */
     public static void drawAligned(@NotNull Canvas canvas, @NotNull InterfaceTransform transform,
                                    @NotNull InterfaceFont font, @NotNull String text,
@@ -383,14 +361,9 @@ public final class InterfaceText {
         boolean kerning = (format & NO_KERNING) == 0;
         TextStyle style = createStyle(transform, codeColors, kerning);
         float right = left + width - 1;
+        WrapMode wrapMode = (format & CHARACTER_WRAP) != 0 ? WrapMode.CHARACTER : WrapMode.WORD;
         // The wrap limit is the clip width right - left (the wrap breaks when floor(pen) passes the right edge).
-        List<String> lines = truncateLines(text,
-                                           wrap(font,
-                                                text,
-                                                width > 0 ? right - left : 0,
-                                                kerning,
-                                                (format & CHARACTER_WRAP) != 0 ? WrapMode.CHARACTER : WrapMode.WORD),
-                                           height > 0 ? (int) height : 0);
+        List<String> lines = truncateLines(text, wrap(font, text, width > 0 ? right - left : 0, kerning, wrapMode), height > 0 ? (int) height : 0);
         float bottom = top + height - 1;
 
         if (height > 0) {
@@ -430,22 +403,6 @@ public final class InterfaceText {
                              (int) Math.ceil(transform.toScreenY(top + height)) - screenTop);
         }
 
-        Probe listener = probe;
-
-        if (listener != null) {
-            float[] first = font.getInkBounds(lines.getFirst());
-            float[] last = font.getInkBounds(lines.getLast());
-            float lastTop = y;
-
-            for (int index = 0; index < lines.size() - 1; index++) {
-                lastTop += font.getTextHeight(lines.get(index)) + LINE_GAP;
-            }
-
-            if (first != null && last != null) {
-                listener.onLaidOut(text, format, top, bottom, y + first[0], lastTop + last[1], font.isTrueType(lines.getFirst()));
-            }
-        }
-
         drawLines(renderer, transform, font, lines, left, right, y, format, alignmentRight, color, style);
 
         if (clip) {
@@ -466,7 +423,7 @@ public final class InterfaceText {
      * @param top            the top of the first line
      * @param format         the format bits
      * @param alignmentRight the inclusive clip right the inline alignment codes align against, or {@code NaN} for none
-     * @param color          the packed {@code 0xRRGGBBAA} starting color
+     * @param color          the packed {@code 0xRRGGBBAA} starting colour
      * @param style          the style of the layout ({@link #createStyle})
      */
     private static void drawLines(@NotNull Canvas canvas, @NotNull InterfaceTransform transform,
@@ -495,11 +452,11 @@ public final class InterfaceText {
     }
 
     /**
-     * Returns lines as they are drawn: each line starts with the color codes of the lines before it, so that the pen color of the end of a line
-     * is the color of the start of the next one and code {@code 1} switches back across line breaks.
+     * Returns lines as they are drawn: each line starts with the colour codes of the lines before it. The pen colour at the end of a line is the
+     * colour at the start of the next one, and code {@code 1} switches back across line breaks.
      *
      * @param lines the laid-out lines
-     * @return the lines with the color codes of the lines before them
+     * @return the lines with the colour codes of the lines before them
      */
     static @NotNull List<String> carryColorCodes(@NotNull List<String> lines) {
         List<String> drawnLines = new ArrayList<>(lines.size());
@@ -520,10 +477,10 @@ public final class InterfaceText {
 
     /**
      * Creates the engine text style of a layout: the code table as an {@link InterfaceCodeColors} hook, the kerning switch and the transform's screen
-     * pixels per interface pixel as the scale, so that each segment is drawn through the engine {@link Font} with its pen in screen pixels.
+     * pixels per interface pixel as the scale.
      *
      * @param transform  the interface-to-screen transform
-     * @param codeColors the packed colors by code
+     * @param codeColors the packed colours by code
      * @param kerning    whether the one-pixel kerning is added
      * @return the created {@link TextStyle} instance
      */
@@ -532,8 +489,9 @@ public final class InterfaceText {
     }
 
     /**
-     * Draws one line with inline alignment jumps and persistent color codes. The caret does not advance the pen and is drawn after the line at its
-     * saved position. Each segment is drawn through the engine {@link Font} form in the layout's style, with its pen in screen pixels.
+     * Draws one line with inline alignment jumps and persistent colour codes. The caret does not advance the pen and is drawn after the line on
+     * its own glyph path, at the pen {@link #findCaretPen} gives. Each segment is drawn through the engine {@link Font} form in the layout's
+     * style, with its pen in screen pixels.
      *
      * @param canvas    the interface renderer between {@code begin} and {@code end}
      * @param transform the interface-to-screen transform
@@ -542,7 +500,7 @@ public final class InterfaceText {
      * @param x         the pen x
      * @param y         the pen y (line top)
      * @param right     the inclusive clip right the inline alignment codes align against, or {@code NaN} for none (no jumps)
-     * @param color     the packed {@code 0xRRGGBBAA} starting color
+     * @param color     the packed {@code 0xRRGGBBAA} starting colour
      * @param style     the style of the layout ({@link #createStyle})
      */
     private static void drawLine(@NotNull Canvas canvas, @NotNull InterfaceTransform transform,
@@ -556,7 +514,6 @@ public final class InterfaceText {
         int[] shifts = Float.isNaN(right) ? new int[0] : computeAlignmentShifts(drawn, x, right, text -> font.measure(text, kerning));
         StringBuilder colorCodes = new StringBuilder();
         float pen = x;
-        float caretPen = x;
         int start = 0;
         int shift = 0;
 
@@ -566,10 +523,6 @@ public final class InterfaceText {
             }
 
             String segment = drawn.substring(start, index);
-
-            if (caret >= start && caret < index || caret == index && index == drawn.length()) {
-                caretPen = pen + font.measure(segment.substring(0, Math.min(segment.length(), caret + 1 - start)), kerning);
-            }
 
             if (!segment.isEmpty()) {
                 font.draw(canvas, colorCodes + segment, transform.toScreenX(pen), screenY, color, style);
@@ -590,18 +543,64 @@ public final class InterfaceText {
             start = index + 1;
         }
 
-        if (caret >= 0) {
-            // The color codes before the caret, its own code 0x04 included, give the caret glyph its color.
-            StringBuilder caretCodes = new StringBuilder();
+        if (caret < 0) {
+            return;
+        }
 
-            for (int code = 0; code <= caret; code++) {
-                if (InterfaceFont.isColorCode(drawn.charAt(code))) {
-                    caretCodes.append(drawn.charAt(code));
-                }
+        // The colour codes before the caret, its own code 0x04 included, give the caret glyph its colour.
+        StringBuilder caretCodes = new StringBuilder();
+
+        for (int code = 0; code <= caret; code++) {
+            if (InterfaceFont.isColorCode(drawn.charAt(code))) {
+                caretCodes.append(drawn.charAt(code));
+            }
+        }
+
+        String caretGlyph = caretCodes + CARET_GLYPH;
+        float caretPen = findCaretPen(drawn, caret, x, shifts, (text, end) -> font.measure(text, end, kerning), font.isTrueType(caretGlyph));
+
+        font.draw(canvas, caretGlyph, transform.toScreenX(caretPen), screenY, color, style);
+    }
+
+    /**
+     * Finds the pen the edit caret glyph of a drawn line is drawn at. The caret advances nothing and stands at the pen of the glyph after it: the
+     * advance of the caret's segment up to its code {@code 0x04}, measured within the whole segment so the glyph before the caret keeps its
+     * kerning with the glyph after it, plus the advances and alignment jumps of the segments before it. The caret glyph takes its own glyph
+     * path: on the TrueType path it is drawn {@link #TRUE_TYPE_CARET_SHIFT} from that pen, between the glyphs around it; on the bitmap path at
+     * that pen truncated to a whole interface pixel, as bitmap glyph quads are placed.
+     *
+     * @param line     the drawn line without the caret glyph ({@link #removeCaretGlyph})
+     * @param caret    the index of the caret's code {@code 0x04} in the line
+     * @param x        the pen x where the line starts
+     * @param shifts   the jumps of the line's alignment codes in order ({@link #computeAlignmentShifts})
+     * @param measure  the advance of a text's characters before an end index as the whole text draws them, in interface pixels
+     * @param trueType whether the caret glyph takes the TrueType glyph path ({@link InterfaceFont#isTrueType})
+     * @return the pen of the caret glyph in interface pixels
+     */
+    static float findCaretPen(@NotNull String line, int caret, float x, int @NotNull [] shifts, @NotNull LineMeasure measure, boolean trueType) {
+        float pen = x;
+        int start = 0;
+        int shift = 0;
+
+        for (int index = 0; index <= line.length(); index++) {
+            if (index < line.length() && !isAlignmentCode(line.charAt(index))) {
+                continue;
             }
 
-            font.draw(canvas, caretCodes + CARET_GLYPH, transform.toScreenX(caretPen), screenY, color, style);
+            String segment = line.substring(start, index);
+
+            if (caret < index) {
+                pen += measure.measure(segment, caret + 1 - start);
+
+                break;
+            }
+
+            pen += measure.measure(segment, segment.length()) + (shift < shifts.length ? shifts[shift++] : 0);
+            start = index + 1;
         }
+
+        // Flooring the pen floors the quad left, since the bitmap glyph x offset is whole.
+        return trueType ? pen + TRUE_TYPE_CARET_SHIFT : (float) Math.floor(pen);
     }
 
     /**
@@ -785,7 +784,7 @@ public final class InterfaceText {
     }
 
     /**
-     * Removes the caret glyph that follows code {@code 0x04}; the code itself stays, so the colors after it are unchanged.
+     * Removes the caret glyph that follows code {@code 0x04}; the code itself stays, so the colours after it are unchanged.
      *
      * @param text the text
      * @return the text without the caret glyph
@@ -856,21 +855,11 @@ public final class InterfaceText {
     }
 
     private static int @NotNull [] wrapBreaks(@NotNull String text, float width, @NotNull WrapMode mode, @NotNull ToDoubleFunction<String> measure) {
-        float right = width > 0 ? width : Float.NaN;
         List<Integer> ends = new ArrayList<>();
         int start = 0;
 
         while (start < text.length()) {
-            int end = findLineEnd(text, start, 0, right, mode, measure);
-
-            // Fall back to character wrapping when the first word cannot fit.
-            if (end == start && mode == WrapMode.WORD) {
-                end = findLineEnd(text, start, 0, right, WrapMode.CHARACTER, measure);
-            }
-
-            if (end == start) {
-                end = start + 1;
-            }
+            int end = findPieceEnd(text, start, width, mode, measure);
 
             ends.add(end);
             start = end;
@@ -887,6 +876,30 @@ public final class InterfaceText {
         }
 
         return result;
+    }
+
+    /**
+     * Returns the end of the wrap piece that starts at an index, as {@link #wrapBreaks(String, float, ToDoubleFunction)} cuts it: the piece starts
+     * at pen {@code 0}, word wrapping falls back to character wrapping when the first word does not fit, and a piece holds at least one
+     * character. A layout's first line in a wrap mode is the piece from index {@code 0} at the layout's width less one.
+     *
+     * @param text    the text
+     * @param start   the index where the piece starts, below the text's length
+     * @param width   the wrap width; {@code 0} or less only breaks at line and form feeds
+     * @param mode    the wrap mode
+     * @param measure the advance of a text in interface pixels
+     * @return the end index of the piece
+     */
+    public static int findPieceEnd(@NotNull String text, int start, float width, @NotNull WrapMode mode, @NotNull ToDoubleFunction<String> measure) {
+        float right = width > 0 ? width : Float.NaN;
+        int end = findLineEnd(text, start, 0, right, mode, measure);
+
+        // Fall back to character wrapping when the first word cannot fit.
+        if (end == start && mode == WrapMode.WORD) {
+            end = findLineEnd(text, start, 0, right, WrapMode.CHARACTER, measure);
+        }
+
+        return end == start ? start + 1 : end;
     }
 
     /**
@@ -1049,7 +1062,7 @@ public final class InterfaceText {
 
 
     /**
-     * Removes the hotkey prefix of a {@code WS_HOTKEY} / {@code WS_HOTVKEY} control string: the control text skips the first UTF-8 character.
+     * Removes the hotkey prefix of a {@code WS_HOTKEY} / {@code WS_HOTVKEY} control string: its first character.
      *
      * @param text the control string
      * @return the text without its first character
@@ -1071,7 +1084,7 @@ public final class InterfaceText {
 
     /**
      * Tests whether a string carries a hotkey prefix: its first character is the hotkey, and the rest marks the same letter, ignoring case, with
-     * the hotkey color code {@code 0x04} ({@code l<04>L<01>ow}, {@code e<04>E<01>xtra High}, {@code lLow (<04>L<01>)} with a translated label).
+     * the hotkey colour code {@code 0x04} ({@code l<04>L<01>ow}, {@code e<04>E<01>xtra High}, {@code lLow (<04>L<01>)} with a translated label).
      * The page strings of the installed tables use it without a {@code WS_HOTKEY} control; the page shows the label without the hotkey character
      * and the marked letter highlighted.
      *

@@ -18,7 +18,7 @@ import java.util.List;
  * Defines players payload reading, writing and bulk memory sampling.
  */
 public final class PlayersSampleDefinition extends SampleDefinition<PlayersSample> {
-    private static final int SAMPLE_IDENTIFIER = 1;
+    private static final int SAMPLE_ID = 1;
     private static final int PLAYER_COUNT = 8;
     private static final int ROW_BYTES = 53;
 
@@ -54,7 +54,7 @@ public final class PlayersSampleDefinition extends SampleDefinition<PlayersSampl
         }
 
         List<PlayerState> rows = new ArrayList<>(rowCount);
-        int previousIdentifier = -1;
+        int previousId = -1;
 
         for (int rowIndex = 0; rowIndex < rowCount; rowIndex++) {
             PlayerState row = new PlayerState(Byte.toUnsignedInt(input.get()),
@@ -63,12 +63,12 @@ public final class PlayersSampleDefinition extends SampleDefinition<PlayersSampl
                                               input.getInt(), input.getInt(), input.getInt(),
                                               input.getInt(), input.getInt(), input.getInt());
 
-            if (row.getIdentifier() <= previousIdentifier || row.getIdentifier() >= PLAYER_COUNT) {
+            if (row.getId() <= previousId || row.getId() >= PLAYER_COUNT) {
                 throw Exceptions.newIOException("Invalid or noncanonical player identifier");
             }
 
             rows.add(row);
-            previousIdentifier = row.getIdentifier();
+            previousId = row.getId();
         }
 
         return new PlayersSample(rows);
@@ -85,7 +85,7 @@ public final class PlayersSampleDefinition extends SampleDefinition<PlayersSampl
         output.order(ByteOrder.LITTLE_ENDIAN).putInt(rows.size());
 
         for (PlayerState row : rows) {
-            output.put((byte) row.getIdentifier());
+            output.put((byte) row.getId());
             output.putInt(row.getMinerals());
             output.putInt(row.getGas());
             output.putInt(row.getGatheredMinerals());
@@ -110,18 +110,18 @@ public final class PlayersSampleDefinition extends SampleDefinition<PlayersSampl
         }
 
         boolean ordered = true;
-        int previousIdentifier = -1;
+        int previousId = -1;
 
         for (PlayerState row : rows) {
-            if (row.getIdentifier() < 0 || row.getIdentifier() >= PLAYER_COUNT) {
+            if (row.getId() < 0 || row.getId() >= PLAYER_COUNT) {
                 throw Exceptions.newIOException("Invalid player value");
             }
 
-            if (row.getIdentifier() <= previousIdentifier) {
+            if (row.getId() <= previousId) {
                 ordered = false;
             }
 
-            previousIdentifier = row.getIdentifier();
+            previousId = row.getId();
         }
 
         if (ordered) {
@@ -130,10 +130,10 @@ public final class PlayersSampleDefinition extends SampleDefinition<PlayersSampl
 
         List<PlayerState> sortedRows = new ArrayList<>(rows);
 
-        sortedRows.sort((first, second) -> Integer.compare(first.getIdentifier(), second.getIdentifier()));
+        sortedRows.sort((first, second) -> Integer.compare(first.getId(), second.getId()));
 
         for (int rowIndex = 1; rowIndex < sortedRows.size(); rowIndex++) {
-            if (sortedRows.get(rowIndex - 1).getIdentifier() == sortedRows.get(rowIndex).getIdentifier()) {
+            if (sortedRows.get(rowIndex - 1).getId() == sortedRows.get(rowIndex).getId()) {
                 throw Exceptions.newIOException("Duplicate player identifier");
             }
         }
@@ -146,7 +146,7 @@ public final class PlayersSampleDefinition extends SampleDefinition<PlayersSampl
      * Creates a {@link PlayersSampleDefinition} instance.
      */
     public PlayersSampleDefinition() {
-        super(SAMPLE_IDENTIFIER, "players", PlayersSample.class, Integer.BYTES + PLAYER_COUNT * ROW_BYTES);
+        super(SAMPLE_ID, "players", PlayersSample.class, Integer.BYTES + PLAYER_COUNT * ROW_BYTES);
     }
 
 

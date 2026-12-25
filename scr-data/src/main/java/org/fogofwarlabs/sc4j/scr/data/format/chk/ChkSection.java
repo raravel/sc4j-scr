@@ -5,14 +5,15 @@ import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
 /**
- * Preserves one CHK header encountered during signed-offset traversal.
+ * Holds one CHK section header that the traversal of the signed section lengths reached, with its payload when the buffer holds it.
  * <p>
- * A header remains visible to tag-presence inspection even when its declared payload is unavailable.
+ * A header whose payload the buffer does not hold still counts as a present section ({@link ChkFile#hasSection}).
  */
 public final class ChkSection {
     private final @NotNull String name;
     private final int headerOffset;
     private final int declaredSize;
+
     private final byte @Nullable [] payload;
 
     /**
@@ -27,7 +28,8 @@ public final class ChkSection {
         this.name         = name;
         this.headerOffset = headerOffset;
         this.declaredSize = declaredSize;
-        this.payload      = payload;
+
+        this.payload = payload;
     }
 
     /**
@@ -38,14 +40,14 @@ public final class ChkSection {
     }
 
     /**
-     * @return the header offset in the original supplied CHK buffer
+     * @return the header offset in the supplied CHK buffer
      */
     public int getHeaderOffset() {
         return this.headerOffset;
     }
 
     /**
-     * @return the payload offset in the original supplied CHK buffer
+     * @return the payload offset in the supplied CHK buffer
      */
     public int getPayloadOffset() {
         return this.headerOffset + ChkFile.SECTION_HEADER_SIZE;

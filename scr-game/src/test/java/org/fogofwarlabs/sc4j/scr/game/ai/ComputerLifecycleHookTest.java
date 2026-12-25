@@ -4,6 +4,7 @@ import org.fogofwarlabs.sc4j.scr.content.ScrOrderIds;
 import org.fogofwarlabs.sc4j.scr.content.ScrUnitIds;
 import org.fogofwarlabs.sc4j.scr.core.test.ExternalInput;
 import org.fogofwarlabs.sc4j.scr.core.test.RequiresInstallation;
+import org.fogofwarlabs.sc4j.scr.core.test.TestWorkUtils;
 import org.fogofwarlabs.sc4j.scr.game.player.PlayerTable;
 import org.fogofwarlabs.sc4j.scr.game.replay.ReplayRuntime;
 import org.fogofwarlabs.sc4j.scr.game.save.SaveReferences;
@@ -14,6 +15,7 @@ import org.fogofwarlabs.sc4j.scr.game.test.RunningGameScenario;
 import org.fogofwarlabs.sc4j.scr.game.test.UnitTestUtils;
 import org.fogofwarlabs.sc4j.scr.game.unit.Unit;
 import org.fogofwarlabs.sc4j.scr.game.unit.UnitPool;
+import org.fogofwarlabs.sc4j.scr.game.unit.UnitPoolScenario;
 import org.jetbrains.annotations.NotNull;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
@@ -28,13 +30,16 @@ import java.nio.ByteOrder;
 final class ComputerLifecycleHookTest {
     private static final int TOWN_POSITION_X = 3808;
     private static final int TOWN_POSITION_Y = 2384;
+
     private static final int TRAINED_SLOT = 1;
     private static final int OBSERVER_SLOT = 2;
     private static final int MINERAL_SLOT = 3;
     private static final int WORKER_SLOT = 2;
+
     private static final int SCENARIO_POSITION = 320;
     private static final int THREE_TURRETS = 3;
     private static final int FOUR_TURRETS = 4;
+
     private static final int BUILDING_POOL_COUNT = 1000;
     private static final int GUARD_POOL_COUNT = 1000;
     private static final int BUILDING_RECORD_SIZE = 0x2C;
@@ -47,6 +52,7 @@ final class ComputerLifecycleHookTest {
      * The bytes of the two guard list heads of one owner.
      */
     private static final int OWNER_GUARD_HEADS_SIZE = Integer.BYTES * 2;
+
     private static final int SAVED_BUILDING_WORD = 0x0E;
     private static final int SAVED_GUARD_WORD = 0x0A;
     private static final int SAVED_TOWN_BYTE = 0x1F;
@@ -66,6 +72,7 @@ final class ComputerLifecycleHookTest {
         void run(@NotNull Game game, @NotNull ComputerPlayerPhase phase, @NotNull Unit producer);
     }
 
+
     @Test
     void notify_queue_slot_cleared_should_clear_only_trained_slot_of_building_record() {
         ComputerTown town = new ComputerTown(0);
@@ -80,7 +87,11 @@ final class ComputerLifecycleHookTest {
         record.queueKinds[OBSERVER_SLOT]   = ComputerPlayer.REQUEST_KIND_OBSERVER;
         record.queueTargets[OBSERVER_SLOT] = town;
 
-        Unit producer = UnitTestUtils.createUnit(1);
+        UnitPool units = new UnitPool(1);
+
+        UnitPoolScenario.bindComputerRecords(units, ComputerUnitRecordScenario.createRecordPools(record));
+
+        Unit producer = units.getUnit(1);
 
         producer.setComputerRecord(record);
 
@@ -102,7 +113,11 @@ final class ComputerLifecycleHookTest {
 
         record.town = town;
 
-        Unit drone = UnitTestUtils.createUnit(1);
+        UnitPool units = new UnitPool(WORKER_SLOT);
+
+        UnitPoolScenario.bindComputerRecords(units, ComputerUnitRecordScenario.createRecordPools(record));
+
+        Unit drone = units.getUnit(1);
 
         drone.setUnitId(ScrUnitIds.ZERG_DRONE);
         drone.setComputerRecord(record);
@@ -112,7 +127,7 @@ final class ComputerLifecycleHookTest {
 
         Assertions.assertSame(drone, town.reservedWorker);
 
-        Unit worker = UnitTestUtils.createUnit(WORKER_SLOT);
+        Unit worker = units.getUnit(WORKER_SLOT);
 
         worker.setUnitId(ScrUnitIds.TERRAN_SCV);
         worker.setComputerRecord(record);
@@ -199,7 +214,7 @@ final class ComputerLifecycleHookTest {
     @Test
     @RequiresInstallation
     void register_hooks_bind_worker_and_town_building_to_town_of_town_record_producer() throws IOException {
-        try (GameData data = GameData.loadFrom(ExternalInput.INSTALLATION.getPath())) {
+        try (GameData data = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute())) {
             ReplayRuntime runtime = RunningGameScenario.start(data);
 
             RunningGameScenario.runInCommandDispatch(runtime, () -> {
@@ -245,7 +260,7 @@ final class ComputerLifecycleHookTest {
     @Test
     @RequiresInstallation
     void computer_pool_reuse_preserves_imported_building_guard_and_activated_town_payloads() throws IOException {
-        try (GameData data = GameData.loadFrom(ExternalInput.INSTALLATION.getPath())) {
+        try (GameData data = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute())) {
             ReplayRuntime runtime = RunningGameScenario.start(data);
 
             RunningGameScenario.runInCommandDispatch(runtime, () -> {
@@ -336,7 +351,7 @@ final class ComputerLifecycleHookTest {
     @Test
     @RequiresInstallation
     void neutral_medic_death_and_owner_change_keep_tracked_computer_medic() throws IOException {
-        try (GameData data = GameData.loadFrom(ExternalInput.INSTALLATION.getPath())) {
+        try (GameData data = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute())) {
             ReplayRuntime runtime = RunningGameScenario.start(data);
 
             RunningGameScenario.runInCommandDispatch(runtime, () -> {
@@ -368,8 +383,9 @@ final class ComputerLifecycleHookTest {
         }
     }
 
+
     private void runTurretCase(int turretCount, boolean exhaustBuildings, boolean queueTurret, boolean existingTarget, boolean addsGuard) throws IOException {
-        try (GameData data = GameData.loadFrom(ExternalInput.INSTALLATION.getPath())) {
+        try (GameData data = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute())) {
             ReplayRuntime runtime = RunningGameScenario.start(data);
 
             RunningGameScenario.runInCommandDispatch(runtime, () -> {
@@ -505,9 +521,12 @@ final class ComputerLifecycleHookTest {
 
     /**
      * Runs the check with a computer Marine holding a military record and with a computer Firebat holding a guard record.
+     *
+     * @param check the check run with each producer
+     * @throws IOException if the game data cannot be loaded
      */
     private void runRecordProducerCases(@NotNull ProducerCase check) throws IOException {
-        try (GameData data = GameData.loadFrom(ExternalInput.INSTALLATION.getPath())) {
+        try (GameData data = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute())) {
             ReplayRuntime runtime = RunningGameScenario.start(data);
 
             RunningGameScenario.runInCommandDispatch(runtime, () -> {

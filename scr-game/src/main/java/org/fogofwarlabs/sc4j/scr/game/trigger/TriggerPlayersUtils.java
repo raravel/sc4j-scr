@@ -21,20 +21,20 @@ final class TriggerPlayersUtils {
 
     /**
      * Returns the next player of a selector's walk: a single-player selector ({@link #resolveSinglePlayer}) selects only
-     * that player; a group selector selects the players of the active-player walk ({@link TriggerContext#getNextActivePlayer})
+     * that player; a group selector selects the players of the active-player walk ({@link ScrTriggerContext#getNextActivePlayer})
      * that {@link #selectsPlayer} accepts at the time of the step, then, for {@link TriggerPlayerSelectors#ALL_PLAYERS},
      * players {@code 8}-{@code 11}.
      *
      * @param context  the trigger context
      * @param selector the player selector
-     * @param player   the player the walk returned last, or {@link TriggerContext#WALK_START}
+     * @param player   the player the walk returned last, or {@link ScrTriggerContext#WALK_START}
      * @return the next selected player, or {@link PlayerTable#PLAYER_SLOTS} at the end of the walk
      */
-    static int getNextSelectedPlayer(@NotNull TriggerContext context, int selector, int player) {
+    static int getNextSelectedPlayer(@NotNull ScrTriggerContext context, int selector, int player) {
         int single = resolveSinglePlayer(context, selector);
 
         if (single >= 0) {
-            return player == TriggerContext.WALK_START ? single : PlayerTable.PLAYER_SLOTS;
+            return player == ScrTriggerContext.WALK_START ? single : PlayerTable.PLAYER_SLOTS;
         }
 
         if (player >= PlayerTable.PLAYABLE_PLAYER_SLOTS) {
@@ -53,7 +53,7 @@ final class TriggerPlayersUtils {
 
     /**
      * Tests whether a selector selects the owner of a unit: the owner must be one of the players of the selector's walk
-     * ({@link #getNextSelectedPlayer}), so a group selector of a team network game selects only the force leaders and,
+     * ({@link #getNextSelectedPlayer}), so a group selector of a team game selects only the force leaders and,
      * for {@link TriggerPlayerSelectors#ALL_PLAYERS}, players {@code 8}-{@code 11}.
      *
      * @param context  the trigger context
@@ -61,8 +61,8 @@ final class TriggerPlayersUtils {
      * @param owner    the owner
      * @return {@code true} if the selector's walk visits the owner, {@code false} otherwise
      */
-    static boolean isOwnerSelected(@NotNull TriggerContext context, int selector, int owner) {
-        for (int selected = getNextSelectedPlayer(context, selector, TriggerContext.WALK_START); selected < PlayerTable.PLAYER_SLOTS;
+    static boolean isOwnerSelected(@NotNull ScrTriggerContext context, int selector, int owner) {
+        for (int selected = getNextSelectedPlayer(context, selector, ScrTriggerContext.WALK_START); selected < PlayerTable.PLAYER_SLOTS;
              selected = getNextSelectedPlayer(context, selector, selected)) {
             if (selected == owner) {
                 return true;
@@ -80,7 +80,7 @@ final class TriggerPlayersUtils {
      * @param selector the player selector
      * @return the selected player, or {@code -1} for a group selector
      */
-    static int resolveSinglePlayer(@NotNull TriggerContext context, int selector) {
+    static int resolveSinglePlayer(@NotNull ScrTriggerContext context, int selector) {
         if (selector == TriggerPlayerSelectors.CURRENT_PLAYER) {
             return context.currentPlayer;
         }
@@ -104,7 +104,7 @@ final class TriggerPlayersUtils {
      * @param player   the player
      * @return {@code true} if the selector selects the player, {@code false} otherwise
      */
-    private static boolean selectsPlayer(@NotNull TriggerContext context, int selector, int player) {
+    private static boolean selectsPlayer(@NotNull ScrTriggerContext context, int selector, int player) {
         if (player >= PlayerTable.PLAYABLE_PLAYER_SLOTS) {
             return selector == TriggerPlayerSelectors.ALL_PLAYERS;
         }
@@ -115,9 +115,12 @@ final class TriggerPlayersUtils {
 
         return switch (selector) {
             case TriggerPlayerSelectors.ALL_PLAYERS -> true;
-            case TriggerPlayerSelectors.FOES -> player != context.currentPlayer && readAlliance(context, context.currentPlayer, player) == PlayerRelations.ENEMY;
-            case TriggerPlayerSelectors.ALLIES -> player != context.currentPlayer && readAlliance(context, context.currentPlayer, player) == PlayerRelations.ALLIED_VICTORY;
-            case TriggerPlayerSelectors.NEUTRAL_PLAYERS -> player != context.currentPlayer && readAlliance(context, context.currentPlayer, player) == PlayerRelations.ALLIED;
+            case TriggerPlayerSelectors.FOES -> player != context.currentPlayer &&
+                                                readAlliance(context, context.currentPlayer, player) == PlayerRelations.ENEMY;
+            case TriggerPlayerSelectors.ALLIES -> player != context.currentPlayer &&
+                                                  readAlliance(context, context.currentPlayer, player) == PlayerRelations.ALLIED_VICTORY;
+            case TriggerPlayerSelectors.NEUTRAL_PLAYERS -> player != context.currentPlayer &&
+                                                           readAlliance(context, context.currentPlayer, player) == PlayerRelations.ALLIED;
             case TriggerPlayerSelectors.FORCE_1,
                  TriggerPlayerSelectors.FORCE_2,
                  TriggerPlayerSelectors.FORCE_3,
@@ -134,12 +137,12 @@ final class TriggerPlayersUtils {
      * {@code 12 * source + target}, with unchecked indexes; a byte outside the alliance table is read through the EUD address space.
      *
      * @param context the trigger context
-     * @param source  the source player index, any value
-     * @param target  the target player index, any value
+     * @param source  the source player slot, any value
+     * @param target  the target player slot, any value
      * @return the alliance byte
      * @throws UnsupportedOperationException if the address space does not represent a byte outside the table
      */
-    static int readAlliance(@NotNull TriggerContext context, int source, int target) {
+    static int readAlliance(@NotNull ScrTriggerContext context, int source, int target) {
         int offset = getAllianceOffset(source, target);
 
         return PlayerRelations.hasAllianceOffset(offset) ? context.requireRelations().readContextByte(offset)
@@ -150,12 +153,12 @@ final class TriggerPlayersUtils {
      * Writes the alliance byte of a source and a target player at the game-context offset {@link #readAlliance} reads.
      *
      * @param context the trigger context
-     * @param source  the source player index, any value
-     * @param target  the target player index, any value
+     * @param source  the source player slot, any value
+     * @param target  the target player slot, any value
      * @param value   the alliance byte
      * @throws UnsupportedOperationException if the address space does not represent a byte outside the table
      */
-    static void writeAlliance(@NotNull TriggerContext context, int source, int target, int value) {
+    static void writeAlliance(@NotNull ScrTriggerContext context, int source, int target, int value) {
         int offset = getAllianceOffset(source, target);
 
         if (PlayerRelations.hasAllianceOffset(offset)) {

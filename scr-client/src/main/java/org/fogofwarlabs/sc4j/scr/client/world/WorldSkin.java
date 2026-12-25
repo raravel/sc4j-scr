@@ -1,11 +1,7 @@
 package org.fogofwarlabs.sc4j.scr.client.world;
 
 import org.fogofwarlabs.sc4j.base.exception.Exceptions;
-import org.fogofwarlabs.sc4j.base.log.Logger;
-import org.fogofwarlabs.sc4j.scr.content.ScrAddedGraphics;
-import org.fogofwarlabs.sc4j.scr.data.format.casc.CascStorage;
 import org.fogofwarlabs.sc4j.scr.data.resource.ScrResourceProvider;
-import org.fogofwarlabs.sc4j.scr.game.terrain.GameMap;
 import org.fogofwarlabs.sc4j.scr.render.ClassicSceneRenderer;
 import org.fogofwarlabs.sc4j.scr.render.WorldRenderer;
 import org.fogofwarlabs.sc4j.scr.render.hd.HdImageSet;
@@ -15,24 +11,14 @@ import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
 import java.io.IOException;
+import java.util.function.IntUnaryOperator;
 
 /**
- * Holds the SC:R skin of the world pass: the selected graphics (classic SD, or an HD quality whose image set carries the HD or Carbot skin) and
- * the scene backends that draw it, the classic backend for the renderer in use and the HD backend of the loaded map. The selection reaches the
+ * Holds the SC:R skin of the world pass: the selected graphics (SD, or an HD quality whose image set carries the HD or Carbot skin) and
+ * the scene backends that draw it, the SD backend for the renderer in use and the HD backend of the loaded map. The selection reaches the
  * engine world view only through the SC:R world layers of {@link ScrWorldPass}.
  */
 public final class WorldSkin {
-    private static final @NotNull Logger LOGGER = Logger.of(WorldSkin.class);
-
-    /**
-     * The upload time budget for each synchronous high-definition scene preload call.
-     */
-    private static final long HIGH_DEFINITION_PRELOAD_BUDGET_NANOSECONDS = Long.MAX_VALUE / 4;
-    /**
-     * Nanoseconds in one host millisecond.
-     */
-    private static final int NANOSECONDS_PER_MILLISECOND = 1_000_000;
-
     private HdRenderAssets.@Nullable Quality quality;
     private int lightingDebugView;
 
@@ -42,7 +28,7 @@ public final class WorldSkin {
     /**
      * Creates a {@link WorldSkin} instance with the given graphics and no scene backend yet.
      *
-     * @param quality the HD quality, or {@code null} for the classic graphics
+     * @param quality the HD quality, or {@code null} for the SD graphics
      */
     public WorldSkin(HdRenderAssets.@Nullable Quality quality) {
         this.quality           = quality;
@@ -53,7 +39,7 @@ public final class WorldSkin {
     }
 
     /**
-     * @return the selected HD quality, or {@code null} for the classic graphics
+     * @return the selected HD quality, or {@code null} for the SD graphics
      */
     public HdRenderAssets.@Nullable Quality getQuality() {
         return this.quality;
@@ -62,7 +48,7 @@ public final class WorldSkin {
     /**
      * Sets the selected graphics and closes the HD scene backend of the previous selection.
      *
-     * @param quality the HD quality, or {@code null} for the classic graphics
+     * @param quality the HD quality, or {@code null} for the SD graphics
      */
     public void setQuality(HdRenderAssets.@Nullable Quality quality) {
         this.closeHdScene();
@@ -105,37 +91,39 @@ public final class WorldSkin {
 
 
     /**
-     * Returns the classic scene backend for the renderer, creating it again for the loaded map when the renderer changed.
+     * Returns the SD scene backend for the renderer, creating it again for the loaded map when the renderer changed.
      *
-     * @param renderer      the world renderer in use
-     * @param storage       the game data storage the backend reads its images from
-     * @param addedGraphics the added graphics of the game, whose images the backend reads from the mod files
-     * @param tileset       the loaded map's tileset
-     * @return the classic scene backend
+     * @param renderer  the world renderer in use
+     * @param resources the game's resources, which the backend reads its images from (with the images the mods add)
+     * @param tileset   the loaded map's tileset
+     * @return the SD scene backend
      */
-    public @NotNull ClassicSceneRenderer prepareClassicScene(@NotNull WorldRenderer renderer, @NotNull CascStorage storage,
-                                                             @NotNull ScrAddedGraphics addedGraphics, int tileset) {
+    public @NotNull ClassicSceneRenderer prepareClassicScene(@NotNull WorldRenderer renderer, @NotNull ScrResourceProvider resources, int tileset) {
         if (this.classicScene == null || !this.classicScene.isDrawingWith(renderer)) {
             this.closeClassicScene();
-            this.classicScene = new ClassicSceneRenderer(renderer, ScrResourceProvider.borrow(storage, addedGraphics), tileset);
+            this.classicScene = new ClassicSceneRenderer(renderer, resources, tileset);
         }
 
         return this.classicScene;
     }
 
     /**
-     * Opens the HD scene backend of the selected quality for the loaded map and preloads its terrain in one step.
+     * Opens the HD scene backend of the selected quality for the loaded map and starts the preload of its terrain, which the caller advances
+     * ({@link HdSceneRenderer#continuePreload}) before the scene draws.
      *
      * @param renderer      the world renderer in use
      * @param tilesetAssets the HD assets of the map's tileset
      * @param images        the HD image set of the selected quality
-     * @param map           the loaded map
+     * @param tileIds       the tile IDs of the loaded map by row-major tile index ({@link ScrGameView#createTileReader})
      * @param lighting      whether HD lighting is on
      * @param streaming     whether images missing from the preload stream in; a screenshot run waits for every image instead
+     * @return the opened HD scene backend, preloading
      * @throws IOException if the HD backend cannot read its assets
      */
-    public void openHdScene(@NotNull WorldRenderer renderer, @NotNull HdRenderAssets tilesetAssets, @NotNull HdImageSet images,
-                            @NotNull GameMap map, boolean lighting, boolean streaming) throws IOException {
+    public @NotNull HdSceneRenderer openHdScene(@NotNull WorldRenderer renderer,
+                                                @NotNull HdRenderAssets tilesetAssets, @NotNull HdImageSet images,
+                                                @NotNull IntUnaryOperator tileIds,
+                                                boolean lighting, boolean streaming) throws IOException {
         HdSceneRenderer scene = new HdSceneRenderer(renderer, tilesetAssets, images);
 
         try {
@@ -143,15 +131,7 @@ public final class WorldSkin {
             scene.setLightingDebugView(Math.max(this.lightingDebugView, 0));
             scene.setStreaming(streaming);
 
-            scene.startPreload(map::getTileIdentifier);
-
-            long started = System.nanoTime();
-
-            while (scene.isPreloading()) {
-                scene.continuePreload(HIGH_DEFINITION_PRELOAD_BUDGET_NANOSECONDS);
-            }
-
-            LOGGER.debug("HD TERRAIN: " + (System.nanoTime() - started) / NANOSECONDS_PER_MILLISECOND + " ms");
+            scene.startPreload(tileIds);
         } catch (RuntimeException exception) {
             scene.close();
 
@@ -159,17 +139,20 @@ public final class WorldSkin {
         }
 
         this.hdScene = scene;
+
+        return scene;
     }
 
     /**
-     * Returns the open HD scene backend with the frame's graphics settings applied.
+     * Returns the open HD scene backend with the frame's graphics settings and scene time applied.
      *
      * @param smoothTurning      whether units turn smoothly
      * @param environmentEffects whether the environment effects are drawn
+     * @param sceneTime          the scene time of the client's frame in milliseconds, which the terrain effect animates by
      * @return the HD scene backend
      * @throws IllegalStateException if no HD scene backend is open
      */
-    public @NotNull HdSceneRenderer prepareHdScene(boolean smoothTurning, boolean environmentEffects) {
+    public @NotNull HdSceneRenderer prepareHdScene(boolean smoothTurning, boolean environmentEffects, long sceneTime) {
         HdSceneRenderer scene = this.hdScene;
 
         if (scene == null) {
@@ -178,6 +161,7 @@ public final class WorldSkin {
 
         scene.setSmoothTurning(smoothTurning);
         scene.setEnvironmentEffects(environmentEffects);
+        scene.setSceneTime(sceneTime);
 
         return scene;
     }
@@ -193,7 +177,7 @@ public final class WorldSkin {
     }
 
     /**
-     * Closes the classic scene backend, if one is open.
+     * Closes the SD scene backend, if one is open.
      */
     public void closeClassicScene() {
         if (this.classicScene != null) {

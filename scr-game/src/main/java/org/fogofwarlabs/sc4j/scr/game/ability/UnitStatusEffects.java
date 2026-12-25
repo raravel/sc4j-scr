@@ -10,10 +10,11 @@ import org.fogofwarlabs.sc4j.scr.game.unit.UnitStatusFlags;
 import org.jetbrains.annotations.NotNull;
 
 /**
- * Re-creates the status-effect overlay images of a unit whose sprite images were rebuilt.
+ * Re-creates the status effect overlays of a unit whose sprite images were rebuilt.
  * <p>
- * Spell handlers rebuild effects with temporary timer resets; invalid defensive matrix or irradiation is removed. Acid spores recreate the overlay on
- * the unit or its subunit.
+ * Defensive Matrix re-creates its overlays. Lockdown, Maelstrom, Irradiate, Ensnare, Stasis Field and Plague run their apply routine with the timer
+ * cleared, then get their timer back. Defensive Matrix and Irradiate end when the unit is not a valid target (Defensive Matrix also on an
+ * invincible unit). Acid Spores add the overlay of their stage to the unit or its subunit.
  */
 public final class UnitStatusEffects {
     private final @NotNull Game game;

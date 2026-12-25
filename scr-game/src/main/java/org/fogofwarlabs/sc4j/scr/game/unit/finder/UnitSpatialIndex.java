@@ -1,12 +1,13 @@
 package org.fogofwarlabs.sc4j.scr.game.unit.finder;
 
 import org.fogofwarlabs.sc4j.base.exception.Exceptions;
-import org.fogofwarlabs.sc4j.engine.collision.BlockingTest;
-import org.fogofwarlabs.sc4j.engine.collision.UnitCollisionSearch;
-import org.fogofwarlabs.sc4j.engine.spatial.SearchCounter;
-import org.fogofwarlabs.sc4j.engine.spatial.SortedEdgeIndex;
+import org.fogofwarlabs.sc4j.engine.spatial.SpatialIndex;
 import org.fogofwarlabs.sc4j.engine.spatial.UnitFilter;
 import org.fogofwarlabs.sc4j.engine.spatial.UnitList;
+import org.fogofwarlabs.sc4j.engine.state.snapshot.LocalSnapshotContributor;
+import org.fogofwarlabs.sc4j.engine.state.snapshot.SnapshotContributor;
+import org.fogofwarlabs.sc4j.engine.state.snapshot.StateSnapshotReader;
+import org.fogofwarlabs.sc4j.engine.state.snapshot.StateSnapshotWriter;
 import org.fogofwarlabs.sc4j.scr.content.ScrAddedUnitTypes;
 import org.fogofwarlabs.sc4j.scr.content.ScrUnitIds;
 import org.fogofwarlabs.sc4j.scr.core.LcgRandom;
@@ -22,21 +23,26 @@ import org.fogofwarlabs.sc4j.scr.game.unit.*;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
+import java.io.IOException;
 import java.util.Arrays;
 import java.util.function.BiPredicate;
 import java.util.function.Predicate;
 
 /**
- * Serves the SC:R unit finder over the engine sorted-edge index ({@link SortedEdgeIndex}): primary units are indexed by two sorted edges on each
- * axis of their sprite position and {@code units.dat} dimensions ({@link ScrUnitBounds}), with their four reciprocal edge indices on the unit.
- * The engine index holds the edge arrays in the classic layout that EUD reads ({@link #readHorizontalFinderByte}) and the state hash mixes, the
+ * Serves the SC:R unit finder over a sorted-edge index ({@link SortedEdgeIndex}): primary units are indexed by two sorted edges on each axis of
+ * their sprite position and {@code units.dat} dimensions ({@link ScrUnitBounds}), with their four reciprocal edge indices on the unit. The
+ * sorted-edge index holds the edge arrays in the classic layout that EUD reads ({@link #readHorizontalFinderByte}) and the state hash mixes, the
  * query markers and the minimum query dimensions; its unexpanded queries advance the search counter of the host process.
  * <p>
- * The finder adds what is SC:R: the checks of the classic insertion (pool, type range, subunits), the minimum query dimensions from the
- * {@code units.dat} extents, the collision, placement, movement, Larva and path target queries over the engine queries, and the flying-unit count
- * grid of the flyer repulsion. Terrain occupancy and region notification are separate.
+ * The finder adds the SC:R rules: the checks of the insertion (pool, type range, subunits), the minimum query dimensions from the
+ * {@code units.dat} extents, the collision, placement, movement, Larva and path target queries over the sorted-edge queries, and the flying-unit
+ * count grid of the flyer repulsion. Terrain occupancy and region notification are separate.
+ * <p>
+ * The finder writes its edges and flying-unit counts to a state snapshot and reads them back in place ({@link #writeSnapshot},
+ * {@link #readSnapshot}). The query markers and the search counter follow the queries this machine ran, the local interface's attack-alert
+ * query among them, so they are in the local section ({@link #writeLocalSnapshot}).
  */
-public final class UnitSpatialIndex {
+public final class UnitSpatialIndex implements SnapshotContributor, LocalSnapshotContributor {
     /**
      * The number of cells of the flying-unit count grid on each axis.
      */
@@ -86,7 +92,7 @@ public final class UnitSpatialIndex {
     private static final int VERTICAL_FALLBACK_EDGE = EDGES_PER_UNIT * UnitPool.CLASSIC_UNIT_CAPACITY - 1;
 
     /**
-     * The size in bytes of a horizontal finder entry: the unit index DWORD, then the coordinate DWORD.
+     * The size in bytes of a horizontal finder entry: the one-based pool index DWORD, then the coordinate DWORD.
      */
     private static final int FINDER_ENTRY_SIZE = 2 * Integer.BYTES;
     /**
@@ -121,7 +127,7 @@ public final class UnitSpatialIndex {
     private static final int QUERY_HALF_EXTENT_SHIFT = 1;
 
     /**
-     * Runs the placement blocking rule of one search as an engine search test: the rules and the type table of the running
+     * Runs the placement blocking rule of one search as a search test: the rules and the type table of the running
      * {@link #findPlacementBlocker} query.
      */
     private static final class PlacementTest implements BlockingTest<Unit> {
@@ -163,6 +169,7 @@ public final class UnitSpatialIndex {
     private final @NotNull UnitPool pool;
     private final @NotNull ScrUnitBounds bounds;
     private final @NotNull SortedEdgeIndex<Unit> edges;
+
     private final @NotNull UnitCollisionSearch<Unit> collision;
     private final @NotNull PlacementTest placementTest;
 
@@ -216,14 +223,14 @@ public final class UnitSpatialIndex {
     }
 
     /**
-     * @return the engine sorted-edge index this finder serves, for the engine {@link org.fogofwarlabs.sc4j.engine.spatial.SpatialIndex} view
+     * @return the sorted-edge index this finder serves, for the engine {@link SpatialIndex} view
      */
     public @NotNull SortedEdgeIndex<Unit> getEdges() {
         return this.edges;
     }
 
     /**
-     * @return the engine blocker searches over the edges of this finder
+     * @return the blocker searches over the edges of this finder
      */
     public @NotNull UnitCollisionSearch<Unit> getCollisionSearch() {
         return this.collision;
@@ -286,8 +293,7 @@ public final class UnitSpatialIndex {
     }
 
     /**
-     * @return the owned count grid ({@link #FLYING_GRID_SIZE} bytes), borrowed by state hashing and by the EUD region of the grid, or {@code null}
-     * before allocation
+     * @return the owned count grid ({@link #FLYING_GRID_SIZE} bytes), which state hashing and EUD read, or {@code null} before allocation
      */
     public byte @Nullable [] getFlyingUnitCounts() {
         return this.repulsion.getCellCounts();
@@ -347,8 +353,7 @@ public final class UnitSpatialIndex {
     }
 
     /**
-     * Empties edge storage, query markers and the flying-unit grid before saved units are registered again. The grid
-     * retains its storage for EUD access.
+     * Empties edge storage, query markers and the flying-unit grid before saved units are registered again. The grid keeps its storage.
      */
     public void clear() {
         this.repulsion.clear();
@@ -356,14 +361,73 @@ public final class UnitSpatialIndex {
     }
 
     /**
-     * Registers a moving non-building flyer in its flying-unit grid cell ({@link FlyerRepulsion#register}): a flyer without an adjustment index
-     * first draws its repulsion direction and adjustment index (random source {@code 37}), then its cell is stored and the cell count rises up
-     * to the byte limit.
+     * Writes this part of the simulation state.
+     * <p>
+     * Writes the sorted edges with the query dimensions ({@link SortedEdgeIndex#writeSnapshot}), then whether the flying-unit count grid is
+     * allocated and its counts. The edge indices on the units are written with the units.
+     *
+     * @param writer the writer of the snapshot
+     */
+    @Override
+    public void writeSnapshot(@NotNull StateSnapshotWriter writer) {
+        this.edges.writeSnapshot(writer);
+
+        byte[] flyingCounts = this.repulsion.getCellCounts();
+
+        if (writer.writePresence(flyingCounts)) {
+            writer.writeBytes(flyingCounts);
+        }
+    }
+
+    /**
+     * Reads this part of the simulation state back, replacing the current values.
+     *
+     * @param reader the reader of the snapshot
+     * @throws IOException if the snapshot ends early or its values do not fit this part
+     */
+    @Override
+    public void readSnapshot(@NotNull StateSnapshotReader reader) throws IOException {
+        this.edges.readSnapshot(reader);
+
+        byte[] flyingCounts = this.repulsion.getCellCounts();
+
+        if (reader.readPresence(flyingCounts, "flying unit grid")) {
+            reader.readBytes(flyingCounts);
+        }
+    }
+
+    /**
+     * Writes the local values of this part into the local section of a state snapshot.
+     * <p>
+     * Writes the query markers and the search counter value ({@link SortedEdgeIndex#writeLocalSnapshot}).
+     *
+     * @param writer the writer of the snapshot
+     */
+    @Override
+    public void writeLocalSnapshot(@NotNull StateSnapshotWriter writer) {
+        this.edges.writeLocalSnapshot(writer);
+    }
+
+    /**
+     * Reads the local values of this part back from the local section of a state snapshot, replacing the current values.
+     *
+     * @param reader the reader of the snapshot
+     * @throws IOException if the local section ends early or its values do not fit this part
+     */
+    @Override
+    public void readLocalSnapshot(@NotNull StateSnapshotReader reader) throws IOException {
+        this.edges.readLocalSnapshot(reader);
+    }
+
+    /**
+     * Registers a repulsion flyer (a movable unit that is neither a building nor exempt from air repulsion) in its flying-unit grid cell
+     * ({@link FlyerRepulsion#register}): a flyer without an adjustment index first draws its repulsion direction and adjustment index (random
+     * source {@code 37}), then its cell is stored and the cell count rises up to the byte limit. Other units are ignored.
      *
      * @param unit   the flyer to register
      * @param units  the unit type table
      * @param random the game random generator
-     * @throws IllegalStateException         if the unit's cell lies outside the flying-unit grid
+     * @throws IllegalStateException         if the grid is not allocated or the unit's cell lies outside it
      * @throws UnsupportedOperationException if the unit has no sprite
      */
     public void registerFlyingUnit(@NotNull Unit unit, @NotNull ScrUnitTypeView units, @NotNull LcgRandom random) {
@@ -372,11 +436,11 @@ public final class UnitSpatialIndex {
     }
 
     /**
-     * Removes a moving non-building flyer's contribution to its repulsion cell.
+     * Removes a repulsion flyer's count from its flying-unit grid cell. Other units are ignored.
      *
      * @param unit  the unit leaving the visible world
      * @param units the unit type table
-     * @throws IllegalStateException if the unit's repulsion cell is outside the grid
+     * @throws IllegalStateException if the grid is not allocated or the unit's cell lies outside it
      */
     public void unregisterFlyingUnit(@NotNull Unit unit, @NotNull ScrUnitTypeView units) {
         this.repulsionRules.setUnitTypes(units);
@@ -403,8 +467,8 @@ public final class UnitSpatialIndex {
     }
 
     /**
-     * Moves a flyer to the grid cell of its sprite when it left its cell, and makes a displaced flyer close to its
-     * destination take the given position as its destination ({@link FlyerRepulsion#updateCell}).
+     * Moves a flyer to the grid cell of its sprite when it left its cell, and makes a displaced flyer close to its destination take the given
+     * position as its destination ({@link FlyerRepulsion#updateCell}).
      *
      * @param unit      the flyer to move between cells
      * @param units     the unit type table
@@ -425,8 +489,7 @@ public final class UnitSpatialIndex {
     }
 
     /**
-     * Initializes the minimum query dimensions with the largest unit width and height, scanning the native unit types from the last to the first,
-     * then the added unit types, which raise the dimensions only when they are larger than every native type.
+     * Sets the minimum query dimensions to the largest unit width and height among the native and the added unit types.
      *
      * @param units the unit type table containing all {@code 228} native types and the added types
      */
@@ -456,14 +519,14 @@ public final class UnitSpatialIndex {
     }
 
     /**
-     * Inserts sprite coordinates and signed WORD unit extents, minimum edges before maximum edges ({@link SortedEdgeIndex#insert}).
+     * Inserts the four edges of a unit, from its sprite coordinates and signed WORD extents, minimum edges before maximum edges
+     * ({@link SortedEdgeIndex#insert}).
      * <p>
-     * Subunits do not enter the index. A primary unit may still be the uncommitted free head because building registration precedes pool commitment.
+     * Subunits do not enter the index. A primary unit may still be the uncommitted free head of the pool.
      *
      * @param unit  the unit to insert
      * @param units the unit type table
-     * @throws UnsupportedOperationException if the unit is not from the owning pool, its type lies past {@link ScrUnitIds#NONE}, it has no sprite or
-     *                                       the edge storage is full
+     * @throws UnsupportedOperationException if the unit is not from this pool, its type is past {@link ScrUnitIds#NONE} and not added, it has no sprite or no edge is free
      */
     public void insert(@NotNull Unit unit, @NotNull ScrUnitTypeView units) {
         int unitIndex = unit.getIndex();
@@ -498,15 +561,14 @@ public final class UnitSpatialIndex {
     }
 
     /**
-     * Removes both edges on each axis without changing the order of surviving entries: the count drops by one, the
-     * maximum edges go, the count drops again and the minimum edges go. Each removal renumbers the following entries'
-     * units and moves them down one slot, leaving the old last entry in place past the count, so the bytes past the
-     * count retain the removed traversal's trailing entries.
+     * Removes both edges on each axis without changing the order of surviving entries: the count drops by one, the maximum edges go, the count
+     * drops again and the minimum edges go. Each removal renumbers the following entries' units and moves them down one slot, leaving the old
+     * last entry in place past the count, so the entries past the count keep what the removals left.
      * <p>
      * All reciprocal indices of the removed unit become {@code -1}. Pool allocation, terrain occupancy and flying-unit registration remain the
      * caller's responsibility.
      *
-     * @param unit the indexed unit, including an uncommitted constructor slot
+     * @param unit the indexed unit, also the uncommitted free head of the pool
      * @throws IllegalArgumentException if the unit belongs to another pool
      * @throws IllegalStateException    if its reciprocal edge indices do not identify its entries
      */
@@ -521,11 +583,11 @@ public final class UnitSpatialIndex {
     }
 
     /**
-     * Reads the horizontal unit finder array as the classic EUD address serves it: entries of eight bytes, the one-based unit index then the
+     * Reads the horizontal unit finder array as the classic EUD address serves it: entries of eight bytes, the one-based pool index then the
      * coordinate, over the whole capacity (past the count: what the removals left, {@code -1} where nothing was ever stored).
      *
      * @param offset the byte offset
-     * @return the byte
+     * @return the unsigned byte value
      */
     public int readHorizontalFinderByte(int offset) {
         int entry = offset >>> FINDER_ENTRY_SHIFT;
@@ -536,8 +598,8 @@ public final class UnitSpatialIndex {
     }
 
     /**
-     * Moves a unit's edges by the displacement of its sprite and swaps them past their neighbors until the arrays are
-     * sorted again (the leading edge first).
+     * Moves a unit's edges by the displacement of its sprite and swaps them past their neighbors until the arrays are sorted again (the leading
+     * edge first).
      *
      * @param unit             the unit whose sprite has already moved
      * @param horizontalChange the signed DWORD horizontal displacement
@@ -548,8 +610,8 @@ public final class UnitSpatialIndex {
     }
 
     /**
-     * Notifies the collisions of a unit with the indexed candidates of its extent: a grounded building candidate marks
-     * the unit as colliding, and an overlapping ground candidate is marked as colliding.
+     * Notifies the collisions of a unit with the indexed candidates of its extent: a grounded building candidate marks the unit as colliding. When
+     * the unit is indexed, an overlapping ground candidate is marked as colliding, a gathering one only when the unit is a grounded building.
      * <p>
      * Candidates are traversed in query order with inclusive overlap comparisons, using shared result storage.
      *
@@ -590,8 +652,8 @@ public final class UnitSpatialIndex {
     }
 
     /**
-     * Returns the first candidate of the expanded query at the placement position that blocks the placement
-     * ({@link UnitCollisionRules#blocksPlacement}, the engine {@link UnitCollisionSearch#findFirstBlocker}).
+     * Finds the first candidate of the expanded query at the placement position that blocks the placement
+     * ({@link UnitCollisionRules#blocksPlacement}, {@link UnitCollisionSearch#findFirstBlocker}).
      *
      * @param rules     the collision rules of the game
      * @param incoming  the unit being placed
@@ -660,7 +722,7 @@ public final class UnitSpatialIndex {
     }
 
     /**
-     * Finds the units whose bounds intersect a rectangle for the engine {@link org.fogofwarlabs.sc4j.engine.spatial.SpatialIndex} view: the
+     * Finds the units whose bounds intersect a rectangle for the engine {@link SpatialIndex} view: the
      * candidates of {@link #findAllInRectangle} in its query order, accepted by the filter ({@link SortedEdgeIndex#findInRectangle}).
      *
      * @param units  the unit type table
@@ -751,7 +813,7 @@ public final class UnitSpatialIndex {
     }
 
     /**
-     * Selects the overlapping movement candidate with the greatest signed footprint area ({@link UnitCollisionRules#getMovementTest}, the engine
+     * Finds the overlapping movement candidate with the greatest signed footprint area ({@link UnitCollisionRules#getMovementTest},
      * {@link UnitCollisionSearch#findLargestBlocker}).
      *
      * @param rules     the collision rules of the game
@@ -759,7 +821,7 @@ public final class UnitSpatialIndex {
      * @param units     the unit type table
      * @param positionX the requested horizontal WORD coordinate
      * @param positionY the requested vertical WORD coordinate
-     * @return the first greatest-area candidate, or {@code null} before the terrain fallback
+     * @return the first greatest-area candidate, or {@code null} if no candidate blocks the movement
      * @throws UnsupportedOperationException if the query bounds are not initialized
      */
     public @Nullable Unit findMovementBlocker(@NotNull UnitCollisionRules rules,
@@ -781,15 +843,15 @@ public final class UnitSpatialIndex {
     }
 
     /**
-     * Collects moving ground candidates near an indexed unit in four ordered edge scans (horizontal forward and
-     * backward, then vertical forward and backward), up to a limit.
+     * Collects the moving ground units near an indexed unit that block its movement, in four ordered edge scans (horizontal forward and backward,
+     * then vertical forward and backward), up to a limit. A hidden incoming unit collects none.
      *
      * @param rules    the collision rules of the game
      * @param incoming the indexed incoming unit
-     * @param range    the original unsigned WORD expansion on both axes
+     * @param range    the unsigned WORD expansion on both axes
      * @param limit    the positive accepted-entry limit
      * @param results  caller-owned storage for one-based pool indices
-     * @return the number of accepted entries, including original duplicates
+     * @return the number of accepted entries, including duplicates
      * @throws IllegalArgumentException if the limit is not positive or exceeds the result storage
      * @throws IllegalStateException    if the incoming unit or a scanned candidate has no sprite
      */
@@ -853,16 +915,16 @@ public final class UnitSpatialIndex {
     }
 
     /**
-     * Returns the first unit of the ordered destination query whose extent, grown by the moving unit's extent, contains
-     * the destination and that blocks the path of the moving unit.
+     * Finds the first unit of the unexpanded query around the destination whose extent, grown by the moving unit's extent, contains the
+     * destination and that blocks the path of the moving unit ({@link PathObstacleCollector#isBlockingPath}).
      *
      * @param rules             the collision rules of the game
      * @param incoming          the moving unit
      * @param units             the unit type table
      * @param positionX         the destination horizontal WORD
      * @param positionY         the destination vertical WORD
-     * @param includeMoving     the explicit moving-unit inclusion DWORD
-     * @param selectedUnitIndex the explicit selected unit identity
+     * @param includeMoving     a value other than {@code 0} if every moving unit blocks
+     * @param selectedUnitIndex the pool index of the moving unit that still blocks, or {@code 0}
      * @return the first eligible overlapping unit, or {@code null}
      * @throws UnsupportedOperationException if the query bounds or a candidate's sprite are missing
      */
@@ -911,8 +973,8 @@ public final class UnitSpatialIndex {
     }
 
     /**
-     * Collects the units of the unexpanded rectangle query into the shared result storage, read back with
-     * {@link #getPlacementCandidate}; the next query of the index replaces them.
+     * Collects the units of the unexpanded rectangle query into the shared result storage, read back with {@link #getPlacementCandidate}; the
+     * next query of the index replaces them.
      *
      * @param left  the left WORD boundary
      * @param upper the upper WORD boundary
@@ -951,7 +1013,7 @@ public final class UnitSpatialIndex {
     }
 
     /**
-     * Finds the nearest accepted unit around a unit, passing that unit as the candidate test's borrowed context.
+     * Finds the nearest accepted unit around a unit, passing that unit as the candidate test's context.
      *
      * @param unit      the searching unit and candidate-test context
      * @param radius    the unsigned WORD radius
@@ -963,10 +1025,10 @@ public final class UnitSpatialIndex {
     }
 
     /**
-     * Finds the nearest accepted unit in a signed WORD rectangle, starting at the searching unit's edges or hidden position.
+     * Finds the nearest accepted unit in a signed WORD rectangle, starting at the searching unit's edges, or at its center when it is not placed.
      * <p>
-     * Bounds are half-open. Each round visits left, right, up and down before shrinking the box. Candidate callbacks precede distance comparison. The
-     * shared rectangle-query markers, results and search counter are unchanged.
+     * Bounds are half-open. Each round visits left, right, up and down before shrinking the box. Candidate tests precede the distance comparison.
+     * The shared rectangle-query markers, results and search counter are unchanged.
      *
      * @param unit      the searching unit, excluded before the candidate test
      * @param left      the inclusive left WORD bound
@@ -981,10 +1043,10 @@ public final class UnitSpatialIndex {
     }
 
     /**
-     * Finds the nearest accepted unit in a signed WORD rectangle, passing the searching unit as borrowed candidate-test context.
+     * Finds the nearest accepted unit in a signed WORD rectangle, passing the searching unit as the candidate test's context.
      * <p>
-     * Bounds are half-open. Each round visits left, right, up and down before shrinking the box. Candidate callbacks precede distance comparison. The
-     * shared rectangle-query markers, results and search counter are unchanged.
+     * Bounds are half-open. Each round visits left, right, up and down before shrinking the box. Candidate tests precede the distance comparison.
+     * The shared rectangle-query markers, results and search counter are unchanged.
      *
      * @param unit      the searching unit and candidate-test context, excluded before the candidate test
      * @param left      the inclusive left WORD bound
@@ -1014,8 +1076,8 @@ public final class UnitSpatialIndex {
     /**
      * Finds the nearest accepted unit in a signed WORD rectangle around a position.
      * <p>
-     * Bounds are half-open. Each round visits left, right, up and down before shrinking the box. Candidate callbacks precede distance comparison. The
-     * shared rectangle-query markers, results and search counter are unchanged.
+     * Bounds are half-open. Each round visits left, right, up and down before shrinking the box. Candidate tests precede the distance comparison.
+     * The shared rectangle-query markers, results and search counter are unchanged.
      *
      * @param positionX the horizontal WORD position
      * @param positionY the vertical WORD position

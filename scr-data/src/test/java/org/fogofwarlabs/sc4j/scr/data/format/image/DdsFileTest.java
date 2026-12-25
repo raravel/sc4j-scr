@@ -14,6 +14,7 @@ final class DdsFileTest {
      * The number of bytes of the {@code 3}-bit alpha indices of a DXT5 block.
      */
     private static final int ALPHA_INDEX_BYTE_COUNT = 6;
+
     private static final int RGB_ALPHA_PIXEL_FORMAT = 0x41;
     private static final int RGB32_BIT_COUNT = 32;
     private static final int RED_CHANNEL_MASK = 0x00FF0000;

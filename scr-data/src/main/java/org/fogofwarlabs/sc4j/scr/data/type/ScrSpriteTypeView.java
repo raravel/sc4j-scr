@@ -79,23 +79,23 @@ public final class ScrSpriteTypeView {
     }
 
     /**
-     * @param spriteTypeIdentifier the sprites.dat entry
+     * @param spriteTypeId the sprites.dat entry
      * @return the images.dat entry of the primary image
      */
-    public int getImage(int spriteTypeIdentifier) {
+    public int getImage(int spriteTypeId) {
         DatColumn values = this.image;
 
-        return spriteTypeIdentifier >= 0 && spriteTypeIdentifier < values.getLength()
-               ? values.get(spriteTypeIdentifier)
-               : this.overrunReader.read(Column.IMAGE, spriteTypeIdentifier);
+        return spriteTypeId >= 0 && spriteTypeId < values.getLength()
+               ? values.get(spriteTypeId)
+               : this.overrunReader.read(Column.IMAGE, spriteTypeId);
     }
 
     /**
-     * @param spriteTypeIdentifier the sprites.dat entry
+     * @param spriteTypeId the sprites.dat entry
      * @return the health bar width in pixels (stored for sprites from {@link #FIRST_SELECTABLE_SPRITE} on)
      */
-    public int getHealthBarWidth(int spriteTypeIdentifier) {
-        int element = spriteTypeIdentifier - FIRST_SELECTABLE_SPRITE;
+    public int getHealthBarWidth(int spriteTypeId) {
+        int element = spriteTypeId - FIRST_SELECTABLE_SPRITE;
         DatColumn values = this.healthBarWidth;
 
         return element >= 0 && element < values.getLength()
@@ -104,23 +104,23 @@ public final class ScrSpriteTypeView {
     }
 
     /**
-     * @param spriteTypeIdentifier the sprites.dat entry
+     * @param spriteTypeId the sprites.dat entry
      * @return non-zero if the sprite starts visible
      */
-    public int getVisible(int spriteTypeIdentifier) {
+    public int getVisible(int spriteTypeId) {
         DatColumn values = this.visible;
 
-        return spriteTypeIdentifier >= 0 && spriteTypeIdentifier < values.getLength()
-               ? values.get(spriteTypeIdentifier)
-               : this.overrunReader.read(Column.VISIBLE, spriteTypeIdentifier);
+        return spriteTypeId >= 0 && spriteTypeId < values.getLength()
+               ? values.get(spriteTypeId)
+               : this.overrunReader.read(Column.VISIBLE, spriteTypeId);
     }
 
     /**
-     * @param spriteTypeIdentifier the sprites.dat entry
+     * @param spriteTypeId the sprites.dat entry
      * @return the selection circle (stored for sprites from {@link #FIRST_SELECTABLE_SPRITE} on)
      */
-    public int getSelectionCircle(int spriteTypeIdentifier) {
-        int element = spriteTypeIdentifier - FIRST_SELECTABLE_SPRITE;
+    public int getSelectionCircle(int spriteTypeId) {
+        int element = spriteTypeId - FIRST_SELECTABLE_SPRITE;
         DatColumn values = this.selectionCircle;
 
         return element >= 0 && element < values.getLength()
@@ -129,11 +129,11 @@ public final class ScrSpriteTypeView {
     }
 
     /**
-     * @param spriteTypeIdentifier the sprites.dat entry
+     * @param spriteTypeId the sprites.dat entry
      * @return the signed vertical offset of the selection circle in pixels (stored for sprites from {@link #FIRST_SELECTABLE_SPRITE} on)
      */
-    public int getSelectionCircleOffset(int spriteTypeIdentifier) {
-        int element = spriteTypeIdentifier - FIRST_SELECTABLE_SPRITE;
+    public int getSelectionCircleOffset(int spriteTypeId) {
+        int element = spriteTypeId - FIRST_SELECTABLE_SPRITE;
         DatColumn values = this.selectionCircleOffset;
 
         return element >= 0 && element < values.getLength()

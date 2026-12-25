@@ -4,8 +4,10 @@ import org.fogofwarlabs.sc4j.engine.animation.*;
 import org.fogofwarlabs.sc4j.engine.animation.instruction.Jump;
 import org.fogofwarlabs.sc4j.engine.animation.instruction.ShowFrame;
 import org.fogofwarlabs.sc4j.engine.animation.instruction.Wait;
+import org.fogofwarlabs.sc4j.engine.content.type.AnimationKind;
 import org.fogofwarlabs.sc4j.scr.core.test.ExternalInput;
 import org.fogofwarlabs.sc4j.scr.core.test.RequiresInstallation;
+import org.fogofwarlabs.sc4j.scr.core.test.TestWorkUtils;
 import org.fogofwarlabs.sc4j.scr.data.format.iscript.IscriptFile;
 import org.fogofwarlabs.sc4j.scr.data.format.iscript.IscriptHeader;
 import org.fogofwarlabs.sc4j.scr.data.format.iscript.IscriptInstruction;
@@ -30,9 +32,9 @@ import java.io.IOException;
 import java.util.Map;
 
 /**
- * Checks that the iscript library holds, at the position of every WORD offset, the instruction class, operands and
- * successor that {@link IscriptFile#decodeInstruction} decodes there, that the offset map is a bijection with the reachable
- * code first, and that the sets start the declared animations at the positions of their offsets.
+ * Checks that the iscript library holds the instruction class, operands and successor that {@link IscriptFile#decodeInstruction} decodes at
+ * every WORD offset, that the offset map is a bijection with the reachable code first, and that the sets start the declared animations at the
+ * positions of their offsets.
  */
 @RequiresInstallation
 final class ScrIscriptImporterTest {
@@ -128,7 +130,7 @@ final class ScrIscriptImporterTest {
 
     @Test
     void import_library_should_hold_the_decoded_instruction_of_every_iscript_offset() throws IOException {
-        try (GameData gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath())) {
+        try (GameData gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute())) {
             IscriptFile iscript = gameData.getIscript();
             AnimationProgram program = gameData.getIscriptProgram();
             ScrIscriptOffsets offsets = gameData.getIscriptOffsets();
@@ -140,6 +142,7 @@ final class ScrIscriptImporterTest {
                 AnimationInstruction instruction = program.get(position);
 
                 Assertions.assertEquals(offset, offsets.getOffset(position), "offset " + offset);
+
                 IscriptInstruction decoded;
                 int size;
 
@@ -194,7 +197,7 @@ final class ScrIscriptImporterTest {
 
     @Test
     void create_should_place_the_reachable_offsets_first_in_ascending_order() throws IOException {
-        try (GameData gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath())) {
+        try (GameData gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute())) {
             ScrIscriptOffsets offsets = gameData.getIscriptOffsets();
             int reachable = offsets.getReachableCount();
 
@@ -216,19 +219,20 @@ final class ScrIscriptImporterTest {
 
     @Test
     void import_library_should_start_each_declared_animation_at_its_native_offset() throws IOException {
-        try (GameData gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath())) {
+        try (GameData gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute())) {
             IscriptFile iscript = gameData.getIscript();
             AnimationLibrary library = gameData.getIscriptLibrary();
 
-            Assertions.assertEquals(IscriptHeader.ANIMATION_TYPE_NAMES.length, library.getKinds().size());
+            Assertions.assertEquals(AnimationKind.getEngineKinds().size() + IscriptHeader.ANIMATION_TYPE_NAMES.length, library.getKinds().getCount());
 
-            for (int scriptIdentifier = 0; scriptIdentifier < library.getSets().size(); scriptIdentifier++) {
-                AnimationSet set = library.getSet(scriptIdentifier);
-                IscriptHeader header = iscript.findHeader(scriptIdentifier);
+            for (int scriptId = 0; scriptId < library.getSets().getCount(); scriptId++) {
+                AnimationSet set = library.getSets().get(scriptId);
+                IscriptHeader header = iscript.findHeader(scriptId);
 
-                for (AnimationKind kind : library.getKinds()) {
-                    int offset = header == null || kind.getIndex() > header.getType() ? 0 : header.getAnimationOffset(kind.getIndex());
-                    String context = "script " + scriptIdentifier + ", " + kind;
+                for (int nativeType = 0; nativeType < ScrAnimationKinds.COUNT; nativeType++) {
+                    AnimationKind kind = ScrAnimationKinds.get(nativeType);
+                    int offset = header == null || nativeType > header.getType() ? 0 : header.getAnimationOffset(nativeType);
+                    String context = "script " + scriptId + ", " + kind;
 
                     if (offset == 0) {
                         Assertions.assertFalse(set.contains(kind), context);
@@ -240,7 +244,7 @@ final class ScrIscriptImporterTest {
             }
 
             for (IscriptHeader header : iscript.getHeaders()) {
-                Assertions.assertTrue(header.getId() < library.getSets().size(), "script " + header.getId());
+                Assertions.assertTrue(header.getId() < library.getSets().getCount(), "script " + header.getId());
             }
         }
     }

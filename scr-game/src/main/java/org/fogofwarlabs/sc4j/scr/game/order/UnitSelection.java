@@ -2,6 +2,11 @@ package org.fogofwarlabs.sc4j.scr.game.order;
 
 import org.fogofwarlabs.sc4j.base.binary.LittleEndianUtils;
 import org.fogofwarlabs.sc4j.base.exception.Exceptions;
+import org.fogofwarlabs.sc4j.engine.state.StateHash;
+import org.fogofwarlabs.sc4j.engine.state.StateScope;
+import org.fogofwarlabs.sc4j.engine.state.snapshot.SnapshotContributor;
+import org.fogofwarlabs.sc4j.engine.state.snapshot.StateSnapshotReader;
+import org.fogofwarlabs.sc4j.engine.state.snapshot.StateSnapshotWriter;
 import org.fogofwarlabs.sc4j.scr.content.ScrUnitIds;
 import org.fogofwarlabs.sc4j.scr.data.format.replay.SelectionRequest;
 import org.fogofwarlabs.sc4j.scr.data.type.ScrUnitTypeView;
@@ -20,25 +25,29 @@ import org.fogofwarlabs.sc4j.scr.game.unit.UnitQueries;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
+import java.io.IOException;
 import java.util.Arrays;
 import java.util.Objects;
 
 /**
- * Executes the selection commands against the persistent unit pool: the selection changes in packet order, the hotkey records (control groups and the
- * recent-selection history) with their timestamps, and the scope accounting of the production statistics. Handles are resolved through the pool; this
- * state does not create units or infer handles from CHK serials or provisional list positions.
+ * Executes the selection commands against the persistent unit pool: the selection changes in command order, the hotkey records (control groups and
+ * the recent-selection history) with their timestamps, and the scope accounting of the production statistics. Handles are resolved through the pool;
+ * this state creates no units.
  * <p>
  * A stored or recalled selection-history record takes the current timestamp: the low WORD of the game's turn count ({@link Game#getTurnCount()}),
  * which the session counts and which does not follow the frame counter.
  * <p>
- * Callers establish the zeroed selection, history and accounting state and the supplied context. The command recording of a live game, after the
- * dispatch of every command, belongs to the session, which records the executed commands ({@code LiveGame}). One simulation thread owns this state.
+ * The state starts zeroed. The command recording of a live game belongs to the session. One simulation thread owns this state.
  * <p>
  * In a team game a command has two identities ({@link #beginCommand}): the owner of the units it commands and the slot of the selection and hotkeys
  * it uses. A teammate's selection marks its units with the dashed team circle count in the sprite flags {@link Sprite#FLAG_TEAM_SELECTION_CIRCLE_1}
  * and {@link Sprite#FLAG_TEAM_SELECTION_CIRCLE_2} and the dashed circle of {@link SelectionImages}.
+ * <p>
+ * The state snapshot ({@link #writeSnapshot}) holds the command identities, the selections, the hotkey records with their timestamps and the scope
+ * accounting. The slots of a team, the local slot and whether the scope accounting is active come from the setup, and the team marks are local
+ * state that the restore rebuilds ({@link SelectionImages#rebuildNodes}).
  */
-public final class UnitSelection {
+public final class UnitSelection implements SnapshotContributor {
     /**
      * The most units one selection holds.
      */
@@ -184,7 +193,7 @@ public final class UnitSelection {
 
     private static long mix(long hash, int @NotNull [] values) {
         for (int value : values) {
-            hash = (hash ^ Integer.toUnsignedLong(value)) * Game.STATE_HASH_PRIME;
+            hash = (hash ^ Integer.toUnsignedLong(value)) * StateHash.PRIME;
         }
 
         return hash;
@@ -207,6 +216,7 @@ public final class UnitSelection {
 
     private int commandOwner;
     private int commandSlot;
+
     private @Nullable ProductionStatistics statistics;
 
     /**
@@ -234,7 +244,8 @@ public final class UnitSelection {
 
         this.commandOwner = NO_COMMAND;
         this.commandSlot  = NO_COMMAND;
-        this.statistics   = null;
+
+        this.statistics = null;
     }
 
     /**
@@ -257,8 +268,7 @@ public final class UnitSelection {
      * @param playerIndex the command player index from {@code 0..7}
      * @param position    the selection position from {@code 0..11}
      * @return the selected unit, or {@code null} at the end of the selection
-     * @throws IndexOutOfBoundsException if the resolved selection slot or position is outside its table, or a stored nonzero index is outside the
-     *                                   unit pool
+     * @throws IndexOutOfBoundsException if the resolved selection slot or position is outside its table, or a stored nonzero index is outside the unit pool
      */
     public @Nullable Unit getSelectedUnit(int playerIndex, int position) {
         int poolIndex = this.getSelectedPoolIndex(playerIndex, position);
@@ -413,12 +423,12 @@ public final class UnitSelection {
     }
 
     /**
-     * Checks the complete represented handler path without applying its effects.
+     * Checks whether a selection request is supported: runs the checks of {@link #execute} without applying its effects.
      *
      * @param game        the game
      * @param command     the decoded selection request
      * @param playerIndex the full resolved command player DWORD
-     * @return {@code true} if the path is represented, {@code false} otherwise
+     * @return {@code true} if the request is supported, {@code false} otherwise
      * @throws NullPointerException  if the world was built without game data
      * @throws IllegalStateException if a requested unit to insert, other than a Nuclear Missile of a replacing selection, has no sprite
      */
@@ -433,14 +443,15 @@ public final class UnitSelection {
     }
 
     /**
-     * Applies a supported selection request after checking all required effects.
+     * Applies a selection request after its checks: the selection change, the team marks, the selection-history record and the scope accounting.
+     * <p>
+     * The request is unsupported when the local slot of a team selection names no represented player record or every history timestamp is
+     * {@code 0xFFFF}.
      *
      * @param game        the game
      * @param command     the decoded selection request
      * @param playerIndex the full resolved command player DWORD
-     * @throws UnsupportedOperationException if the command player is outside the playable player slots, a legacy selection request holds more than
-     *                                       {@code 12} WORD handles, the local slot of a team selection names no represented player record or every
-     *                                       history timestamp is {@code 0xFFFF}
+     * @throws UnsupportedOperationException if the command player is not playable, a request of WORD handles holds more than {@code 12} handles or a required record is not represented
      * @throws NullPointerException          if the world was built without game data
      * @throws IllegalStateException         if a requested unit to insert, other than a Nuclear Missile of a replacing selection, has no sprite
      */
@@ -493,8 +504,8 @@ public final class UnitSelection {
 
 
     /**
-     * Sets the identities of the dispatched command, as the dispatcher sets the command owner and the command selection slot from the sender's storm
-     * id.
+     * Sets the identities of the dispatched command, as the dispatcher sets the command owner and the command selection slot from the sender's
+     * network player ID.
      * <p>
      * In a team game each human gets the leader of its force as owner but keeps its own record position as the slot of its selection and hotkeys, so
      * teammates select apart and command the same units. Until {@link #endCommand()} the selection of the owner is the selection of the slot. Outside
@@ -522,7 +533,8 @@ public final class UnitSelection {
      * check: record {@code player * 18 + group}, so records from {@code 18} are the following players' records. A record holds its leading nonzero
      * handles. A recall of a record from {@code 10} takes the current timestamp of history timestamp {@code player * 8 + n} for record
      * {@code 10 + n}; a recall of a group below {@code 10} becomes the newest selection-history record instead. A record BYTE above {@code 18} or an
-     * operation other than {@code 0..2} does nothing.
+     * operation other than {@code 0..2} does nothing. A record, history timestamp or append past the represented storage, a team selection whose
+     * local slot names no represented player record, or a history whose timestamps are all {@code 0xFFFF} is unsupported.
      *
      * @param game        the game
      * @param playerIndex the command player from {@code 0..7}
@@ -530,9 +542,7 @@ public final class UnitSelection {
      * @param operation   {@code 0} to set, {@code 1} to recall, or {@code 2} to append
      * @return {@code true} if a unit was stored or recalled, {@code false} otherwise
      * @throws IndexOutOfBoundsException     if the command player is outside the playable player slots
-     * @throws UnsupportedOperationException if a hotkey record, its history timestamp or an append to a full record lies past the represented
-     *                                       storage, the local slot of a team selection names no represented player record or every history timestamp
-     *                                       is {@code 0xFFFF}
+     * @throws UnsupportedOperationException if the operation reaches unrepresented storage or records
      * @throws NullPointerException          if the world was built without game data
      * @throws IllegalStateException         if a recalled unit has no sprite
      */
@@ -684,11 +694,11 @@ public final class UnitSelection {
     }
 
     /**
-     * Removes a retired or hidden unit from active selections without issuing a selection command. Control-group and history handles remain available
-     * for their normal stale-handle checks.
+     * Removes a unit that leaves the game or hides from every selection and clears its team marks, outside a selection command. The control groups
+     * and the selection history keep its handle.
      *
      * @param game the game whose sprites hold the team marks
-     * @param unit the unit being deselected by its lifecycle
+     * @param unit the unit to deselect
      * @throws IllegalArgumentException if the unit is not in the unit pool
      */
     public void removeUnit(@NotNull Game game, @NotNull Unit unit) {
@@ -769,20 +779,22 @@ public final class UnitSelection {
     }
 
     /**
-     * Computes a diagnostic hash of the selection context and storage.
+     * Computes a diagnostic hash of the selection context and storage, as the pass of a scope holds it; the local player index differs between
+     * machines and stays out. The production statistics and the selection scope totals and changes are machine state, which only the full pass
+     * mixes.
      *
+     * @param scope the scope of the pass, {@link StateScope#SHARED} for the shared state hash or {@link StateScope#MACHINE} for the full one
      * @return the diagnostic hash
      */
-    public long computeStateHash() {
-        long hash = Game.STATE_HASH_OFFSET_BASIS;
+    public long computeStateHash(@NotNull StateScope scope) {
+        long hash = StateHash.OFFSET_BASIS;
 
-        hash = (hash ^ this.unitPool.getCapacity()) * Game.STATE_HASH_PRIME;
-        hash = (hash ^ (this.scopeAccountingEnabled ? 1 : 0)) * Game.STATE_HASH_PRIME;
-        hash = (hash ^ this.teamSize) * Game.STATE_HASH_PRIME;
-        hash = (hash ^ this.localPlayerIndex) * Game.STATE_HASH_PRIME;
+        hash = (hash ^ this.unitPool.getCapacity()) * StateHash.PRIME;
+        hash = (hash ^ (this.scopeAccountingEnabled ? 1 : 0)) * StateHash.PRIME;
+        hash = (hash ^ this.teamSize) * StateHash.PRIME;
 
-        if (this.statistics != null) {
-            hash = (hash ^ Integer.toUnsignedLong(this.statistics.computeStateHash(1))) * Game.STATE_HASH_PRIME;
+        if (scope == StateScope.MACHINE && this.statistics != null) {
+            hash = (hash ^ Integer.toUnsignedLong(this.statistics.computeStateHash(1))) * StateHash.PRIME;
         }
 
         for (int[] selection : this.selections) {
@@ -799,7 +811,7 @@ public final class UnitSelection {
 
         for (int playerIndex = 0; playerIndex < PlayerTable.PLAYABLE_PLAYER_SLOTS; playerIndex++) {
             for (int groupIndex = 0; groupIndex < CONTROL_GROUP_COUNT; groupIndex++) {
-                hash = (hash ^ this.countRecordHandles(playerIndex * RECORDS_PER_PLAYER + groupIndex)) * Game.STATE_HASH_PRIME;
+                hash = (hash ^ this.countRecordHandles(playerIndex * RECORDS_PER_PLAYER + groupIndex)) * StateHash.PRIME;
             }
         }
 
@@ -810,15 +822,102 @@ public final class UnitSelection {
         }
 
         hash = mix(hash, this.timestamps);
-        hash = mix(hash, this.scopeTotals);
-        hash = mix(hash, this.scopeChanges);
 
-        for (int playerIndex = 0; playerIndex < PlayerTable.PLAYABLE_PLAYER_SLOTS; playerIndex++) {
-            hash = (hash ^ Float.floatToRawIntBits(this.scopeFloatTotals[playerIndex])) * Game.STATE_HASH_PRIME;
-            hash = (hash ^ Float.floatToRawIntBits(this.scopeFloatChanges[playerIndex])) * Game.STATE_HASH_PRIME;
+        if (scope == StateScope.MACHINE) {
+            hash = mix(hash, this.scopeTotals);
+            hash = mix(hash, this.scopeChanges);
+
+            for (int playerIndex = 0; playerIndex < PlayerTable.PLAYABLE_PLAYER_SLOTS; playerIndex++) {
+                hash = (hash ^ Float.floatToRawIntBits(this.scopeFloatTotals[playerIndex])) * StateHash.PRIME;
+                hash = (hash ^ Float.floatToRawIntBits(this.scopeFloatChanges[playerIndex])) * StateHash.PRIME;
+            }
         }
 
         return hash;
+    }
+
+    /**
+     * Writes this part of the simulation state.
+     * <p>
+     * Writes the command identities ({@link #beginCommand}), whether the scope accounting is bound to the production statistics
+     * ({@link #bindStatistics}), the selections of the eight player slots as one-based pool indexes, the hotkey records, the history timestamps and
+     * the scope accounting kept here. The bound production statistics are the player table's part. Writing changes nothing: no team mark, sprite
+     * or selection image.
+     *
+     * @param writer the writer of the snapshot
+     */
+    @Override
+    public void writeSnapshot(@NotNull StateSnapshotWriter writer) {
+        writer.writeInt(this.commandOwner);
+        writer.writeInt(this.commandSlot);
+        writer.writePresence(this.statistics);
+
+        for (int[] selection : this.selections) {
+            writer.writeInts(selection);
+        }
+
+        writer.writeInts(this.records);
+        writer.writeInts(this.timestamps);
+
+        writer.writeInts(this.scopeTotals);
+        writer.writeInts(this.scopeChanges);
+
+        for (int playerIndex = 0; playerIndex < PlayerTable.PLAYABLE_PLAYER_SLOTS; playerIndex++) {
+            writer.writeInt(Float.floatToRawIntBits(this.scopeFloatTotals[playerIndex]));
+            writer.writeInt(Float.floatToRawIntBits(this.scopeFloatChanges[playerIndex]));
+        }
+    }
+
+    /**
+     * Reads this part of the simulation state back, replacing the current values.
+     * <p>
+     * The team marks of the selections are local state; the restore links them again ({@link SelectionImages#rebuildNodes}).
+     *
+     * @param reader the reader of the snapshot
+     * @throws IOException if the snapshot ends early or its values do not fit this part
+     */
+    @Override
+    public void readSnapshot(@NotNull StateSnapshotReader reader) throws IOException {
+        int owner = reader.readInt();
+        int slot = reader.readInt();
+
+        if ((owner == NO_COMMAND) != (slot == NO_COMMAND) ||
+            (slot != NO_COMMAND && (slot < 0 || slot >= PlayerTable.PLAYABLE_PLAYER_SLOTS)) ||
+            (this.teamSize == 0 && slot != owner)) {
+            throw Exceptions.newIOException("Invalid command identities {0}, {1} in the state snapshot.", owner, slot);
+        }
+
+        reader.readPresence(this.statistics, "selection accounting statistics");
+
+        for (int[] selection : this.selections) {
+            reader.readInts(selection);
+
+            for (int poolIndex : selection) {
+                if (poolIndex < 0 || poolIndex > this.unitPool.getCapacity()) {
+                    throw Exceptions.newIOException("The state snapshot selects the unit slot {0}, which the game does not have.", poolIndex);
+                }
+            }
+        }
+
+        reader.readInts(this.records);
+        reader.readInts(this.timestamps);
+
+        for (int timestamp : this.timestamps) {
+            if ((timestamp & ~WORD_MASK) != 0) {
+                throw Exceptions.newIOException("Invalid selection history timestamp {0} in the state snapshot.", timestamp);
+            }
+        }
+
+        reader.readInts(this.scopeTotals);
+        reader.readInts(this.scopeChanges);
+
+        for (int playerIndex = 0; playerIndex < PlayerTable.PLAYABLE_PLAYER_SLOTS; playerIndex++) {
+            this.scopeFloatTotals[playerIndex]  = Float.intBitsToFloat(reader.readInt());
+            this.scopeFloatChanges[playerIndex] = Float.intBitsToFloat(reader.readInt());
+        }
+
+        this.commandOwner = owner;
+        this.commandSlot  = slot;
     }
 
     /**
@@ -865,7 +964,7 @@ public final class UnitSelection {
     }
 
     /**
-     * Counts one more teammate's selection on the unit's sprite in the owner's circle color, at most one less than the team size
+     * Counts one more teammate's selection on the unit's sprite in the owner's circle colour, at most one less than the team size
      * ({@link SelectionImages#addTeamMark}).
      *
      * @param game the game whose sprites hold the team marks
@@ -993,9 +1092,7 @@ public final class UnitSelection {
      * @param playerIndex the full resolved command player DWORD
      * @param commit      whether to apply the effects after the checks
      * @param accounted   whether a committed request counts in the scope accounting
-     * @throws UnsupportedOperationException if the command player is outside the playable player slots, a legacy selection request holds more than
-     *                                       {@code 12} WORD handles, the local slot of a team selection names no represented player record or every
-     *                                       history timestamp is {@code 0xFFFF}
+     * @throws UnsupportedOperationException if the command player is not playable, a request of WORD handles holds more than {@code 12} handles or a required record is not represented
      * @throws NullPointerException          if the world was built without game data
      * @throws IllegalStateException         if a requested unit to insert, other than a Nuclear Missile of a replacing selection, has no sprite
      */
@@ -1008,7 +1105,7 @@ public final class UnitSelection {
 
         if (requestedCount > MAXIMUM_SELECTED) {
             if (command.getHandleWidthBytes() == Short.BYTES) {
-                throw Exceptions.newUnsupportedOperationException("A legacy selection of {0} WORD handles writes past the selection buffer.",
+                throw Exceptions.newUnsupportedOperationException("A selection request of {0} WORD handles writes past the selection buffer.",
                                                                   requestedCount);
             }
 
@@ -1115,7 +1212,7 @@ public final class UnitSelection {
         }
 
         if (teamMarks) {
-            // The handlers' order: the clear or each removal, then each insertion.
+            // Unmarks the cleared or removed units first, then marks each inserted unit.
             if (clearsMarks) {
                 this.unmarkSelection(game, this.selections[slot]);
             }

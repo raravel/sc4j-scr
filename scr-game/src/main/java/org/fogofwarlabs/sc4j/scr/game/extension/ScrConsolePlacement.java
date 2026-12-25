@@ -10,17 +10,18 @@ import java.util.Map;
 
 /**
  * How a plugin places the console of a classic screen: the top-left corners of console dialogs and of their controls moved in the classic screen,
- * the dialogs and controls not shown, the mask of the pixels where the console and its dialogs are shown, and the pictures the dialogs show over it
- * ({@link #getSurfaces()}). A dialog or control that is neither moved nor hidden keeps its place in its dialog; a control is named by its
- * identifier in the dialog's definition. Without a mask the whole console is shown.
+ * the dialogs and controls not shown, the dialogs not drawn but still hit ({@link #coverDialog}), the console readouts not shown
+ * ({@link Readout}), whether the console art is shown ({@link #hideArt}), the mask of the pixels where the console and its dialogs are shown, and
+ * the pictures the dialogs show over it ({@link #getSurfaces()}). A dialog or control that is neither moved nor hidden keeps its place in its
+ * dialog; a control is named by its ID in the dialog's definition. Without a mask the whole console is shown.
  * <p>
  * The classic screen of a dialog's positions stands centered in an interface wider than {@value #CLASSIC_WIDTH} units, or at its left or right
- * edge ({@link #setDialogAnchor}), so that a layout at an edge follows the interface width; the mask and the surfaces stay centered. The minimap
+ * edge ({@link #setDialogAnchor}); a layout at an edge follows the interface width, and the mask and the surfaces stay centered. The minimap
  * area, {@value #MINIMAP_SIZE} units on each side, may be drawn at another size from its top left ({@link #setMinimapSize}); the minimap dialog
  * grows or shrinks with it.
  * <p>
- * The change count grows with every move, every hidden or restored dialog, every hidden or restored control, every anchor and minimap size change
- * and every mask change.
+ * The change count grows with every move, every hidden or restored dialog, every covered or uncovered dialog, every hidden or restored control,
+ * every hidden or restored readout, every hidden or restored art, every anchor and minimap size change and every mask change.
  */
 public final class ScrConsolePlacement {
     /**
@@ -32,7 +33,7 @@ public final class ScrConsolePlacement {
      */
     public static final int MINIMAP_SIZE = 128;
     /**
-     * The identifier of the minimap area control in the minimap dialog's definition.
+     * The ID of the minimap area control in the minimap dialog's definition.
      */
     public static final int MINIMAP_AREA_CONTROL = 1;
 
@@ -68,6 +69,25 @@ public final class ScrConsolePlacement {
          * The text box of the chat.
          */
         TEXT_BOX
+    }
+
+    /**
+     * A text the console draws apart from its dialogs. A readout the placement hides is not drawn; a readout it does not hide is drawn as the
+     * client shows it, by the player's option where one turns it on.
+     */
+    public enum Readout {
+        /**
+         * The game time of the race console with its plate, shown by the player's game timer option.
+         */
+        GAME_TIMER,
+        /**
+         * The local player's actions per minute with their plate, shown by the player's APM option; while hidden they give no low APM alert.
+         */
+        APM,
+        /**
+         * The message lines: the game messages, the chat lines and the system line.
+         */
+        MESSAGES
     }
 
     /**
@@ -110,6 +130,7 @@ public final class ScrConsolePlacement {
     private static final class ControlPlace {
         private boolean moved;
         private boolean hidden;
+
         private int left;
         private int top;
 
@@ -119,47 +140,65 @@ public final class ScrConsolePlacement {
         private ControlPlace() {
             this.moved  = false;
             this.hidden = false;
-            this.left   = 0;
-            this.top    = 0;
+
+            this.left = 0;
+            this.top  = 0;
         }
     }
 
     private final int width;
     private final int height;
+
     private final @NotNull ScrScreenOverlay surfaces;
+
     private final boolean @NotNull [] moved;
     private final boolean @NotNull [] hidden;
+    private final boolean @NotNull [] covered;
     private final int @NotNull [] lefts;
     private final int @NotNull [] tops;
     private final @NotNull Anchor @NotNull [] anchors;
-    private final boolean @NotNull [] mask;
     private final @NotNull Map<Dialog, Map<Integer, ControlPlace>> controls;
 
+    private final boolean @NotNull [] hiddenReadouts;
+    private boolean artHidden;
+
+    private final boolean @NotNull [] mask;
     private boolean masked;
+
     private int minimapSize;
+
     private long changeCount;
 
     /**
-     * Creates a {@link ScrConsolePlacement} instance with no moved dialog or control, no mask and no surface pixel.
+     * Creates a {@link ScrConsolePlacement} instance with no moved, hidden or covered dialog, no moved or hidden control, no hidden readout, the
+     * art shown, no mask and no surface pixel.
      *
      * @param width  the screen width in pixels
      * @param height the screen height in pixels
      * @throws IllegalArgumentException if a size is not positive
      */
     public ScrConsolePlacement(int width, int height) {
-        this.width    = width;
-        this.height   = height;
+        this.width  = width;
+        this.height = height;
+
         this.surfaces = new ScrScreenOverlay(width, height);
+
         this.moved    = new boolean[Dialog.values().length];
         this.hidden   = new boolean[Dialog.values().length];
+        this.covered  = new boolean[Dialog.values().length];
         this.lefts    = new int[Dialog.values().length];
         this.tops     = new int[Dialog.values().length];
         this.anchors  = new Anchor[Dialog.values().length];
-        this.mask     = new boolean[width * height];
         this.controls = new EnumMap<>(Dialog.class);
 
-        this.masked      = false;
+        this.hiddenReadouts = new boolean[Readout.values().length];
+        this.artHidden      = false;
+
+        this.mask   = new boolean[width * height];
+        this.masked = false;
+
         this.minimapSize = MINIMAP_SIZE;
+
         this.changeCount = 0;
 
         Arrays.fill(this.anchors, Anchor.CENTER);
@@ -180,8 +219,7 @@ public final class ScrConsolePlacement {
     }
 
     /**
-     * @return the number of dialog and control moves, hidden and restored dialogs and controls, anchor and minimap size changes and mask changes
-     * so far
+     * @return the number of changes so far: moves, hides, restores, covers, uncovers, anchors, minimap sizes and masks
      */
     public long getChangeCount() {
         return this.changeCount;
@@ -209,7 +247,8 @@ public final class ScrConsolePlacement {
     }
 
     /**
-     * Hides a dialog: it is neither drawn nor hit.
+     * Hides a dialog: it is neither drawn nor hit, and its controls take no hotkey. A dialog that stays in use under another picture is covered
+     * instead ({@link #coverDialog}).
      *
      * @param dialog the dialog
      */
@@ -238,6 +277,41 @@ public final class ScrConsolePlacement {
 
         this.moved[index]  = false;
         this.hidden[index] = false;
+        this.changeCount++;
+    }
+
+    /**
+     * Covers a dialog: the console draws neither it nor the tooltips of its controls, and for the minimap dialog not the minimap draw lists
+     * ({@link ScrDrawList.Space#MINIMAP}) either; it keeps its place, its hit tests and the hotkeys of its controls, so that a picture drawn over
+     * its place ({@link #getSurfaces()}) stands in for it. The cover is apart from the place: a move, a hide and a restore keep it, and a hidden
+     * dialog is neither drawn nor hit whether it is covered or not.
+     *
+     * @param dialog the dialog
+     */
+    public void coverDialog(@NotNull Dialog dialog) {
+        int index = dialog.ordinal();
+
+        if (this.covered[index]) {
+            return;
+        }
+
+        this.covered[index] = true;
+        this.changeCount++;
+    }
+
+    /**
+     * Uncovers a dialog: the console draws it again while it is not hidden.
+     *
+     * @param dialog the dialog
+     */
+    public void uncoverDialog(@NotNull Dialog dialog) {
+        int index = dialog.ordinal();
+
+        if (!this.covered[index]) {
+            return;
+        }
+
+        this.covered[index] = false;
         this.changeCount++;
     }
 
@@ -279,7 +353,7 @@ public final class ScrConsolePlacement {
      * <p>
      * The minimap dialog grows or shrinks with the area, by {@code minimapSize - }{@value #MINIMAP_SIZE} in width and height, and its other
      * controls keep their offsets from the dialog's top left. A moved dialog keeps its top left; at its installed place the dialog keeps its
-     * bottom-left corner, so that the area stays inside the console.
+     * bottom-left corner.
      *
      * @param minimapSize the side in interface units
      * @throws IllegalArgumentException if the side is not positive
@@ -303,6 +377,14 @@ public final class ScrConsolePlacement {
      */
     public boolean isDialogHidden(@NotNull Dialog dialog) {
         return this.hidden[dialog.ordinal()];
+    }
+
+    /**
+     * @param dialog the dialog
+     * @return {@code true} if the dialog is covered, whether it is hidden or not, {@code false} otherwise
+     */
+    public boolean isDialogCovered(@NotNull Dialog dialog) {
+        return this.covered[dialog.ordinal()];
     }
 
     /**
@@ -339,7 +421,7 @@ public final class ScrConsolePlacement {
      * Moves a control of a dialog and shows it.
      *
      * @param dialog  the dialog
-     * @param control the control identifier
+     * @param control the control ID
      * @param left    the screen column of its left edge
      * @param top     the screen row of its top edge
      */
@@ -358,10 +440,11 @@ public final class ScrConsolePlacement {
     }
 
     /**
-     * Hides a control of a dialog: it is neither drawn nor hit.
+     * Hides a control of a dialog: it is neither drawn nor hit, and it takes no hotkey. A hidden control keeps its place: a moved one its moved
+     * place, another one its place in its dialog.
      *
      * @param dialog  the dialog
-     * @param control the control identifier
+     * @param control the control ID
      */
     public void hideControl(@NotNull Dialog dialog, int control) {
         ControlPlace place = this.placeControl(dialog, control);
@@ -375,10 +458,10 @@ public final class ScrConsolePlacement {
     }
 
     /**
-     * Restores a control of a dialog to its place in its dialog: neither moved nor hidden, and no longer placed.
+     * Restores a control of a dialog to its place in its dialog: neither moved nor hidden, and removed from the placed controls.
      *
      * @param dialog  the dialog
-     * @param control the control identifier
+     * @param control the control ID
      */
     public void restoreControl(@NotNull Dialog dialog, int control) {
         Map<Integer, ControlPlace> places = this.controls.get(dialog);
@@ -392,15 +475,23 @@ public final class ScrConsolePlacement {
 
     /**
      * @param dialog the dialog
-     * @return the identifiers of the dialog's moved or hidden controls, in the order they were first placed
+     * @return the IDs of the dialog's moved or hidden controls, in the order they were first placed
      */
     public int @NotNull [] getPlacedControls(@NotNull Dialog dialog) {
         return this.controls.getOrDefault(dialog, Map.of()).keySet().stream().mapToInt(Integer::intValue).toArray();
     }
 
     /**
+     * @param dialog the dialog
+     * @return {@code true} if a control of the dialog is moved or hidden, {@code false} otherwise
+     */
+    public boolean hasPlacedControls(@NotNull Dialog dialog) {
+        return !this.controls.getOrDefault(dialog, Map.of()).isEmpty();
+    }
+
+    /**
      * @param dialog  the dialog
-     * @param control the control identifier
+     * @param control the control ID
      * @return {@code true} if the control is hidden, {@code false} otherwise
      */
     public boolean isControlHidden(@NotNull Dialog dialog, int control) {
@@ -411,7 +502,7 @@ public final class ScrConsolePlacement {
 
     /**
      * @param dialog  the dialog
-     * @param control the control identifier
+     * @param control the control ID
      * @return {@code true} if the control is moved, a hidden control included, {@code false} otherwise
      */
     public boolean isControlMoved(@NotNull Dialog dialog, int control) {
@@ -422,7 +513,7 @@ public final class ScrConsolePlacement {
 
     /**
      * @param dialog  the dialog
-     * @param control the identifier of a moved control
+     * @param control the ID of a moved control
      * @return the screen column of its left edge
      * @throws IllegalStateException if the control is not moved
      */
@@ -432,12 +523,85 @@ public final class ScrConsolePlacement {
 
     /**
      * @param dialog  the dialog
-     * @param control the identifier of a moved control
+     * @param control the ID of a moved control
      * @return the screen row of its top edge
      * @throws IllegalStateException if the control is not moved
      */
     public int getControlTop(@NotNull Dialog dialog, int control) {
         return this.requireMoved(dialog, control).top;
+    }
+
+    /**
+     * Hides a readout: it is not drawn, whatever the player's option for it.
+     *
+     * @param readout the readout
+     */
+    public void hideReadout(@NotNull Readout readout) {
+        int index = readout.ordinal();
+
+        if (this.hiddenReadouts[index]) {
+            return;
+        }
+
+        this.hiddenReadouts[index] = true;
+        this.changeCount++;
+    }
+
+    /**
+     * Restores a readout: it is drawn as the client shows it again.
+     *
+     * @param readout the readout
+     */
+    public void restoreReadout(@NotNull Readout readout) {
+        int index = readout.ordinal();
+
+        if (!this.hiddenReadouts[index]) {
+            return;
+        }
+
+        this.hiddenReadouts[index] = false;
+        this.changeCount++;
+    }
+
+    /**
+     * @param readout the readout
+     * @return {@code true} if the readout is hidden, {@code false} otherwise
+     */
+    public boolean isReadoutHidden(@NotNull Readout readout) {
+        return this.hiddenReadouts[readout.ordinal()];
+    }
+
+    /**
+     * Hides the console art: the art files of the race console ({@link ScrConsoleArt}) are neither drawn nor hit, so the map shows through the
+     * console. The dialogs and the readouts keep their own settings. By default the play view is then the whole game screen height
+     * ({@link ScrGamePlugin#isPlayViewFullHeight}).
+     */
+    public void hideArt() {
+        if (this.artHidden) {
+            return;
+        }
+
+        this.artHidden = true;
+        this.changeCount++;
+    }
+
+    /**
+     * Restores the console art: it is drawn and hit again.
+     */
+    public void restoreArt() {
+        if (!this.artHidden) {
+            return;
+        }
+
+        this.artHidden = false;
+        this.changeCount++;
+    }
+
+    /**
+     * @return {@code true} if the console art is hidden, {@code false} otherwise
+     */
+    public boolean isArtHidden() {
+        return this.artHidden;
     }
 
     /**
@@ -465,9 +629,23 @@ public final class ScrConsolePlacement {
     }
 
     /**
+     * Removes the mask: the console is shown at every pixel again, until the next mask pixel is set.
+     */
+    public void restoreMask() {
+        if (!this.masked) {
+            return;
+        }
+
+        Arrays.fill(this.mask, false);
+
+        this.masked = false;
+        this.changeCount++;
+    }
+
+    /**
      * @param column the screen column
      * @param row    the screen row
-     * @return {@code true} if the console is shown at the pixel: inside the screen, and the console is not masked or the mask shows it
+     * @return {@code true} if the pixel is inside the screen and the console is not masked or the mask shows it, {@code false} otherwise
      */
     public boolean isShown(int column, int row) {
         if (column < 0 || row < 0 || column >= this.width || row >= this.height) {
@@ -484,14 +662,14 @@ public final class ScrConsolePlacement {
         return this.surfaces;
     }
 
+    private @NotNull ControlPlace placeControl(@NotNull Dialog dialog, int control) {
+        return this.controls.computeIfAbsent(dialog, key -> new LinkedHashMap<>()).computeIfAbsent(control, id -> new ControlPlace());
+    }
+
     private void requireMoved(@NotNull Dialog dialog) {
         if (!this.moved[dialog.ordinal()]) {
             throw Exceptions.newIllegalStateException("The dialog {0} is not moved.", dialog);
         }
-    }
-
-    private @NotNull ControlPlace placeControl(@NotNull Dialog dialog, int control) {
-        return this.controls.computeIfAbsent(dialog, key -> new LinkedHashMap<>()).computeIfAbsent(control, identifier -> new ControlPlace());
     }
 
     private @NotNull ControlPlace requireMoved(@NotNull Dialog dialog, int control) {

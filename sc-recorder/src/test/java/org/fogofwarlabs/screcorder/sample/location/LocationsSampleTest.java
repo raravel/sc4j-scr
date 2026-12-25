@@ -20,6 +20,7 @@ final class LocationsSampleTest {
     private static final int LOCATION_OFFSET = 0xEB70;
     private static final long MODULE_BASE = 0x140000000L;
     private static final long CONTEXT_ADDRESS = 0x200000000L;
+
     private static final int LOCATION_COUNT = 255;
     private static final int LOCATION_STRIDE = 20;
     private static final int LOCATION_BYTES = LOCATION_COUNT * LOCATION_STRIDE;
@@ -81,12 +82,12 @@ final class LocationsSampleTest {
 
         LocationState first = sample.getLocations().getFirst();
 
-        Assertions.assertEquals(1, first.getIdentifier());
+        Assertions.assertEquals(1, first.getId());
         Assertions.assertEquals(0xFFFFFFFFL, first.getLeft());
         Assertions.assertEquals(0x80000000L, first.getTop());
-        Assertions.assertEquals(65535, first.getStringIdentifier());
+        Assertions.assertEquals(65535, first.getStringId());
         Assertions.assertEquals(0x8000, first.getFlags());
-        Assertions.assertEquals(255, sample.getLocations().getLast().getIdentifier());
+        Assertions.assertEquals(255, sample.getLocations().getLast().getId());
         Assertions.assertEquals(1234, sample.getLocations().getLast().getLeft());
 
         ByteBuffer output = ByteBuffer.allocate(definition.getEncodedSize(sample));
@@ -116,7 +117,7 @@ final class LocationsSampleTest {
 
         definition.getWriter().write(output, unordered);
         output.flip();
-        Assertions.assertEquals(1, definition.getReader().read(output).getLocations().getFirst().getIdentifier());
+        Assertions.assertEquals(1, definition.getReader().read(output).getLocations().getFirst().getId());
         Assertions.assertThrows(IOException.class, () -> definition.getEncodedSize(new LocationsSample(List.of(first, first))));
         Assertions.assertThrows(IOException.class,
                                 () -> definition.getEncodedSize(new LocationsSample(List.of(new LocationState(1, 0x100000000L, 0, 0, 0, 0, 0)))));

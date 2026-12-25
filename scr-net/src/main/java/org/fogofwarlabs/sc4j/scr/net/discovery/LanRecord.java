@@ -11,7 +11,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * A LAN discovery record with a name, revision and ordered key/value attributes.
+ * Holds a LAN discovery record with a name, revision and ordered key/value attributes.
  * Nested messages remain raw bytes; text attributes are decoded as UTF-8.
  * Parsing accepts unknown fields and preserves repeated attributes in message order.
  */
@@ -40,7 +40,7 @@ public final class LanRecord {
     private static final int ATTRIBUTE_OVERHEAD = 4;
 
     /**
-     * One attribute: a key and its value.
+     * Holds one attribute: a key and its value.
      */
     public static final class Attribute {
         private final @NotNull String key;
@@ -293,7 +293,7 @@ public final class LanRecord {
     }
 
     /**
-     * Encodes the record data in the SDK's field order: name, revision, attributes.
+     * Encodes the record data in the field order of the native record: name, revision, attributes.
      *
      * @return the record data
      */

@@ -20,17 +20,23 @@ public final class IscriptFile {
      */
     public static final int MAXIMUM_OPCODE = 0x44;
 
-    private static final int MAGIC_SCPE = 0x45504353;
+    /**
+     * The mask that keeps the unsigned value of an opcode byte.
+     */
+    private static final int BYTE_MASK = 0xFF;
+
     private static final int TABLE_TERMINATOR_ID = 65535;
     /**
-     * The size of the identifier table offset DWORD at the start of the file.
+     * The size of the ID table offset DWORD at the start of the file.
      */
     private static final int TABLE_OFFSET_SIZE = 4;
     /**
-     * One identifier table entry: the script identifier WORD and the header offset WORD.
+     * One ID table entry: the iscript ID WORD and the header offset WORD.
      */
     private static final int TABLE_ENTRY_SIZE = 4;
     private static final int TABLE_ENTRY_HEADER_OFFSET = 2;
+
+    private static final int MAGIC_SCPE = 0x45504353;
     private static final int HEADER_TYPE_OFFSET = 4;
     /**
      * The offset of the animation offset table inside a header, after the magic and the type.
@@ -38,10 +44,7 @@ public final class IscriptFile {
     private static final int HEADER_ANIMATIONS_OFFSET = 8;
     private static final int ANIMATION_ENTRY_SIZE = 2;
     private static final int MAXIMUM_ANIMATION_INDEX = 0xFF;
-    /**
-     * The mask that keeps the unsigned value of an opcode byte.
-     */
-    private static final int BYTE_MASK = 0xFF;
+
     /**
      * The bytes shown in the message of a block that fails to decode.
      */
@@ -59,18 +62,18 @@ public final class IscriptFile {
             throw Exceptions.newIOException("The iscript.bin file is too small: {0}", data.length);
         }
 
-        long identifierTableOffset = LittleEndianUtils.readUnsigned32(data, 0);
+        long idTableOffset = LittleEndianUtils.readUnsigned32(data, 0);
 
-        if (identifierTableOffset >= data.length) {
-            throw Exceptions.newIOException("The iscript.bin file has an invalid identifier table offset: {0}", identifierTableOffset);
+        if (idTableOffset >= data.length) {
+            throw Exceptions.newIOException("The iscript.bin file has an invalid identifier table offset: {0}", idTableOffset);
         }
 
         List<int[]> rawEntries = new ArrayList<>();
         TreeSet<Integer> boundaries = new TreeSet<>();
 
-        boundaries.add((int) identifierTableOffset);
+        boundaries.add((int) idTableOffset);
 
-        int entryOffset = (int) identifierTableOffset;
+        int entryOffset = (int) idTableOffset;
 
         while (entryOffset <= data.length - TABLE_ENTRY_SIZE) {
             int id = LittleEndianUtils.readUnsigned16(data, entryOffset);
@@ -86,7 +89,7 @@ public final class IscriptFile {
             entryOffset += TABLE_ENTRY_SIZE;
         }
 
-        // First pass: validate all headers and collect every animation offset for boundaries.
+        // Validates the headers and collects every animation offset as a block boundary.
         for (int[] rawEntry : rawEntries) {
             int id = rawEntry[0];
             int headerOffset = rawEntry[1];
@@ -117,7 +120,6 @@ public final class IscriptFile {
             }
         }
 
-        // Second pass: decode the animation blocks.
         List<IscriptHeader> headers = new ArrayList<>(rawEntries.size());
 
         for (int[] rawEntry : rawEntries) {
@@ -220,10 +222,10 @@ public final class IscriptFile {
 
 
     private final @NotNull List<IscriptHeader> headers;
+
     private final byte @NotNull [] data;
     /**
-     * The instructions {@link #decodeInstruction} decoded so far, by offset. The file bytes never change, so a decoded instruction stays valid;
-     * interpreters decode the same offsets every frame.
+     * The instructions {@link #decodeInstruction} decoded so far, by offset.
      */
     private final @Nullable IscriptInstruction @NotNull [] decodedInstructions;
 
@@ -234,7 +236,8 @@ public final class IscriptFile {
      * @param data    the raw iscript.bin content
      */
     private IscriptFile(@NotNull List<IscriptHeader> headers, byte @NotNull [] data) {
-        this.headers             = headers;
+        this.headers = headers;
+
         this.data                = data;
         this.decodedInstructions = new IscriptInstruction[data.length];
     }
@@ -256,15 +259,15 @@ public final class IscriptFile {
     }
 
     /**
-     * Reads an unsigned animation entry directly from the file's byte-indexed table. The declared inspection-table size does not bound this lookup.
+     * Reads an animation offset of an iscript through the file's ID table, without the bound of the header's declared type.
      *
-     * @param scriptIdentifier the complete script identifier compared with unsigned table words
-     * @param animationIndex   the unsigned animation byte
-     * @return the unsigned instruction offset, including {@code 0} when stored
+     * @param scriptId       the iscript ID, compared with the unsigned table words
+     * @param animationIndex the unsigned animation byte
+     * @return the unsigned animation offset, {@code 0} if the entry is unused
      * @throws IllegalArgumentException if the animation index is outside the unsigned byte range
-     * @throws IOException              if the identifier is absent or the lookup exceeds the file
+     * @throws IOException              if the ID is absent or the lookup exceeds the file
      */
-    public int getAnimationOffset(int scriptIdentifier, int animationIndex) throws IOException {
+    public int getAnimationOffset(int scriptId, int animationIndex) throws IOException {
         if (animationIndex < 0 || animationIndex > MAXIMUM_ANIMATION_INDEX) {
             throw Exceptions.newIllegalArgumentException("Animation index is outside the unsigned byte range: {0}", animationIndex);
         }
@@ -276,9 +279,9 @@ public final class IscriptFile {
         }
 
         for (int entryOffset = (int) tableOffset; entryOffset <= this.data.length - TABLE_ENTRY_SIZE; entryOffset += TABLE_ENTRY_SIZE) {
-            int identifier = LittleEndianUtils.readUnsigned16(this.data, entryOffset);
+            int id = LittleEndianUtils.readUnsigned16(this.data, entryOffset);
 
-            if (identifier == scriptIdentifier) {
+            if (id == scriptId) {
                 int animationOffset = LittleEndianUtils.readUnsigned16(this.data, entryOffset + TABLE_ENTRY_HEADER_OFFSET) +
                                       HEADER_ANIMATIONS_OFFSET + animationIndex * ANIMATION_ENTRY_SIZE;
 
@@ -289,12 +292,12 @@ public final class IscriptFile {
                 return LittleEndianUtils.readUnsigned16(this.data, animationOffset);
             }
 
-            if (identifier == TABLE_TERMINATOR_ID) {
+            if (id == TABLE_TERMINATOR_ID) {
                 break;
             }
         }
 
-        throw Exceptions.newIOException("The iscript identifier does not exist: {0}", Integer.toUnsignedString(scriptIdentifier));
+        throw Exceptions.newIOException("The iscript identifier does not exist: {0}", Integer.toUnsignedString(scriptId));
     }
 
     /**
@@ -342,7 +345,7 @@ public final class IscriptFile {
     }
 
     /**
-     * Finds the header at a file offset, as a saved image keeps its script by the header offset.
+     * Finds the header at a file offset.
      *
      * @param offset the file offset of the header
      * @return the matching header, or {@code null} if no header starts there
@@ -360,7 +363,8 @@ public final class IscriptFile {
     /**
      * Decodes a single instruction at the given absolute offset.
      * <p>
-     * Offset {@code 0} is executable, and bytes above opcode {@code 0x44} decode as one-byte instructions without operands.
+     * Offset {@code 0} is executable, and bytes above opcode {@code 0x44} decode as one-byte instructions without operands. Every call for an
+     * offset returns the same instance.
      *
      * @param offset the absolute file offset
      * @return the decoded instruction

@@ -19,8 +19,8 @@ final class BattleNetServiceHeaderTest {
 
         BattleNetServiceHeader decoded = BattleNetServiceHeader.parse(expected);
 
-        Assertions.assertEquals(1, decoded.getServiceIdentifier());
-        Assertions.assertEquals(2, decoded.getMethodIdentifier());
+        Assertions.assertEquals(1, decoded.getServiceId());
+        Assertions.assertEquals(2, decoded.getMethodId());
         Assertions.assertEquals(0x12345678L, decoded.getToken());
         Assertions.assertEquals(300, decoded.getPayloadSize());
         Assertions.assertEquals(0x89ABCDEFL, decoded.getServiceHash());
@@ -31,12 +31,12 @@ final class BattleNetServiceHeaderTest {
         byte[] encoded = HexFormat.of().parseHex("08ffffffff0f10ffffffff0f18ffffffff0f20ffffffffffffffffff0128ffffffff0f40808080808080808080015dffffffff");
         BattleNetServiceHeader header = BattleNetServiceHeader.parse(encoded);
 
-        Assertions.assertEquals(0xFFFFFFFFL, header.getServiceIdentifier());
-        Assertions.assertEquals(0xFFFFFFFFL, header.getMethodIdentifier());
+        Assertions.assertEquals(0xFFFFFFFFL, header.getServiceId());
+        Assertions.assertEquals(0xFFFFFFFFL, header.getMethodId());
         Assertions.assertEquals(0xFFFFFFFFL, header.getToken());
         Assertions.assertEquals(0xFFFFFFFFL, header.getPayloadSize());
         Assertions.assertEquals(0xFFFFFFFFL, header.getServiceHash());
-        Assertions.assertEquals(-1L, header.getObjectIdentifier());
+        Assertions.assertEquals(-1L, header.getObjectId());
         Assertions.assertEquals(Long.MIN_VALUE, header.getTimeout());
         Assertions.assertArrayEquals(encoded, header.getEncodedBytes());
     }
@@ -45,7 +45,7 @@ final class BattleNetServiceHeaderTest {
     void parse_should_read_a_response_without_inferring_service_policy() throws Exception {
         BattleNetServiceHeader header = BattleNetServiceHeader.parse(HexFormat.of().parseHex("08fe0118113081808080084801"));
 
-        Assertions.assertEquals(254, header.getServiceIdentifier());
+        Assertions.assertEquals(254, header.getServiceId());
         Assertions.assertEquals(17, header.getToken());
         Assertions.assertEquals(0x80000001L, header.getStatus());
         Assertions.assertTrue(header.isResponse());
@@ -62,7 +62,7 @@ final class BattleNetServiceHeaderTest {
         Assertions.assertTrue(header.hasScalarField(3));
         Assertions.assertFalse(header.hasScalarField(2));
         Assertions.assertFalse(header.hasScalarField(11));
-        Assertions.assertEquals(0, header.getMethodIdentifier());
+        Assertions.assertEquals(0, header.getMethodId());
         Assertions.assertEquals(0, header.getServiceHash());
         Assertions.assertFalse(header.isResponse());
         Assertions.assertThrows(IllegalArgumentException.class, () -> header.hasScalarField(7));
@@ -74,7 +74,7 @@ final class BattleNetServiceHeaderTest {
         byte[] encoded = HexFormat.of().parseHex("080118033a0e0a060a040804100510061807200852040809100a");
         BattleNetServiceHeader header = BattleNetServiceHeader.parse(encoded);
 
-        Assertions.assertEquals(1, header.getServiceIdentifier());
+        Assertions.assertEquals(1, header.getServiceId());
         Assertions.assertEquals(3, header.getToken());
         Assertions.assertArrayEquals(encoded, header.getEncodedBytes());
     }
@@ -84,7 +84,7 @@ final class BattleNetServiceHeaderTest {
         byte[] encoded = HexFormat.of().parseHex("1804080108050d7856341260016901020304050607087203abcdef7d123456785001");
         BattleNetServiceHeader header = BattleNetServiceHeader.parse(encoded);
 
-        Assertions.assertEquals(5, header.getServiceIdentifier());
+        Assertions.assertEquals(5, header.getServiceId());
         Assertions.assertEquals(4, header.getToken());
         Assertions.assertArrayEquals(encoded, header.getEncodedBytes());
 
@@ -101,7 +101,7 @@ final class BattleNetServiceHeaderTest {
     void parse_should_handle_scalar_overflow_and_noncanonical_variable_integers() throws Exception {
         BattleNetServiceHeader header = BattleNetServiceHeader.parse(HexFormat.of().parseHex("0881800018ffffffffffffffffff014802"));
 
-        Assertions.assertEquals(1, header.getServiceIdentifier());
+        Assertions.assertEquals(1, header.getServiceId());
         Assertions.assertEquals(0xFFFFFFFFL, header.getToken());
         Assertions.assertTrue(header.isResponse());
     }

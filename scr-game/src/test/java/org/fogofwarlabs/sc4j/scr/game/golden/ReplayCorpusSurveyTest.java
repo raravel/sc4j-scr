@@ -49,10 +49,10 @@ final class ReplayCorpusSurveyTest {
     /**
      * Creates one test per corpus replay.
      * <p>
-     * A replay that is not on the known problem list must be {@code ok}; a listed replay must keep its listed class, so a fixed replay is removed
-     * from the list. The list names replays by file name, so it serves any corpus folder layout. Every replay appends one line to
-     * {@code <results>/replay-survey.tsv}: class, signals with their first frame, run length, failure or native end, cost, per-player command totals,
-     * per-window counts ({@link ReplaySurveyCheck#describeWindows()}) and the end values.
+     * A replay that is not on the known problem list must be {@code ok}; a listed replay must keep its listed class, so a listed replay that
+     * plays {@code ok} fails until it is removed from the list. The list names replays by file name, so it serves any corpus folder layout.
+     * Every replay appends one line to {@code <results>/replay-survey.tsv}: class, signals with their first frame, run length, failure or native
+     * end, cost, per-player command totals, per-window counts ({@link ReplaySurveyCheck#describeWindows()}) and the end values.
      *
      * @param resources the installed game resources
      * @return one test per corpus replay

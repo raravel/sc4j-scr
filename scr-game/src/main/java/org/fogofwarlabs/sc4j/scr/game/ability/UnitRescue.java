@@ -18,7 +18,8 @@ import org.jetbrains.annotations.NotNull;
 /**
  * Applies the {@link ScrOrderIds#RESCUE_PASSIVE} order ({@code 161}) of rescuable players.
  * <p>
- * Scans nearby human-owned units and transfers the rescued unit, or its resource depot owner's living units, to the first rescuer found.
+ * Scans nearby human-owned units and gives the rescued unit, or every unit of its owner when it is a resource depot, to the owner of the first
+ * rescuer found.
  */
 public final class UnitRescue {
     /**
@@ -26,7 +27,7 @@ public final class UnitRescue {
      */
     private static final int RESCUE_SCAN_TIMER = 1;
     /**
-     * The half size of the box around the unit searched for a rescuer, in pixels.
+     * The half size of the box around the unit searched for a rescuer, in map pixels.
      */
     private static final int RESCUE_RADIUS = 0x40;
     /**
@@ -46,16 +47,15 @@ public final class UnitRescue {
     }
 
     /**
-     * Applies {@link ScrOrderIds#RESCUE_PASSIVE}: while the main order timer is {@code 0} it is set to {@code 1} and the units in the box within
-     * {@link #RESCUE_RADIUS} pixels of the unit are visited; the first whose owner is a human rescues: a completed resource depot hands every living
-     * unit of its owner over, otherwise only this unit, each through the owner change (score counted), and then receives
-     * {@link ScrOrderIds#BUNKER_GUARD} inside a Bunker or its {@code units.dat} Human AI Idle order. Then the rescue sound ({@link #playRescueSound})
-     * plays; the interface refresh is presentation.
+     * Applies {@link ScrOrderIds#RESCUE_PASSIVE}: when the main order timer is {@code 0} it is set to {@code 1} and the units in the box within
+     * {@link #RESCUE_RADIUS} map pixels of the unit are visited; the first whose owner is a human rescues: a completed resource depot hands every
+     * unit of its owner that is neither dead nor hidden over, otherwise only this unit, each through the owner change (score counted), and then
+     * receives {@link ScrOrderIds#BUNKER_GUARD} inside a Bunker or its {@code units.dat} Human AI Idle order. Then the rescue sound
+     * ({@link #playRescueSound}) plays.
      *
      * @param unit             the unit executing {@link ScrOrderIds#RESCUE_PASSIVE}
      * @param instructionLimit the ownership and order budget
-     * @throws UnsupportedOperationException if the computer player phase (the unit rectangle query) is unavailable or the unit pool is not
-     *                                       initialized
+     * @throws UnsupportedOperationException if the computer player phase (the unit rectangle query) is unavailable or the unit pool is not initialized
      * @throws NullPointerException          if the world was built without game data
      */
     public void update(@NotNull Unit unit, int instructionLimit) {

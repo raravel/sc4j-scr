@@ -1,24 +1,23 @@
 package org.fogofwarlabs.sc4j.scr.client.configuration;
 
 import org.fogofwarlabs.sc4j.base.exception.Exceptions;
+import org.fogofwarlabs.sc4j.engine.client.host.VsyncMode;
 import org.fogofwarlabs.sc4j.scr.render.OverlayPass;
 import org.jetbrains.annotations.NotNull;
 
 /**
- * Stores display pacing, gamma and window settings used by the client. Settings-file values initialize these options, and explicit launch options
- * override them without changing simulation speed.
+ * Holds the display pacing, gamma, window and graphics options of the client. The run's options set them and the launch options given for the
+ * run override them; none of them changes the game speed.
  */
 public final class GraphicsSettings {
     /**
      * The lowest display gamma value.
      */
     public static final int MINIMUM_GAMMA = 60;
-
     /**
      * The highest display gamma value.
      */
     public static final int MAXIMUM_GAMMA = 140;
-
     /**
      * The neutral {@code Gamma} value (factor {@code 1.0}, the identity ramp).
      */
@@ -28,12 +27,10 @@ public final class GraphicsSettings {
      * The windowed display mode.
      */
     public static final int WINDOWED = 0;
-
     /**
      * The default desktop-resolution fullscreen mode.
      */
     public static final int WINDOWED_FULLSCREEN = 1;
-
     /**
      * The fullscreen video mode.
      */
@@ -49,22 +46,10 @@ public final class GraphicsSettings {
      */
     public static final int MAXIMUM_SD_FILTER_MODE = 3;
 
-    /**
-     * The swap interval that presents without waiting for the display.
-     */
-    public static final int SWAP_INTERVAL_OFF = 0;
-
-    /**
-     * The swap interval that waits for one display refresh, the fallback of adaptive VSync.
-     */
-    public static final int SWAP_INTERVAL_ON = 1;
-
     private static final float GAMMA_FACTOR_SCALE = 100.0f;
     private static final float MINIMUM_GAMMA_FACTOR = 0.6f;
     private static final float MAXIMUM_GAMMA_FACTOR = 1.4f;
     private static final float GAMMA_RAMP_MAXIMUM = 65535.0f;
-
-    private static final int SWAP_INTERVAL_ADAPTIVE = -1;
 
     private static final int DEFAULT_SD_FILTER_MODE = 1;
 
@@ -83,7 +68,18 @@ public final class GraphicsSettings {
         /**
          * {@code VSync} value {@code 2}: wait for the vertical blank unless the frame is late (swap interval {@code -1} where supported).
          */
-        ADAPTIVE
+        ADAPTIVE;
+
+        /**
+         * @return the window's vertical sync mode of the value
+         */
+        public @NotNull VsyncMode getMode() {
+            return switch (this) {
+                case OFF -> VsyncMode.OFF;
+                case ON -> VsyncMode.ON;
+                case ADAPTIVE -> VsyncMode.ADAPTIVE;
+            };
+        }
     }
 
     /**
@@ -148,14 +144,10 @@ public final class GraphicsSettings {
     }
 
     /**
-     * @return the window swap interval ({@code HostWindow.SWAP_INTERVAL_*}): {@code 0} off, {@code 1} on, {@code -1} adaptive
+     * @return the window's vertical sync mode of the VSync option
      */
-    public int getSwapInterval() {
-        return switch (this.vsync) {
-            case OFF -> SWAP_INTERVAL_OFF;
-            case ON -> SWAP_INTERVAL_ON;
-            case ADAPTIVE -> SWAP_INTERVAL_ADAPTIVE;
-        };
+    public @NotNull VsyncMode getVsyncMode() {
+        return this.vsync.getMode();
     }
 
     /**
@@ -279,16 +271,16 @@ public final class GraphicsSettings {
     }
 
     /**
-     * @return {@code true} if the game keeps its original {@code 4:3} layout and {@code 640}-pixel game width, {@code false} otherwise
+     * @return {@code true} if the game keeps the native {@code 4:3} layout and {@code 640}-pixel game width, {@code false} otherwise
      */
     public boolean isOriginalAspectRatio() {
         return this.originalAspectRatio;
     }
 
     /**
-     * Sets whether the original game aspect ratio is retained.
+     * Sets whether the game keeps the native {@code 4:3} aspect ratio.
      *
-     * @param originalAspectRatio whether the game keeps the original {@code 4:3} screen ({@code OriginalAspectRatio})
+     * @param originalAspectRatio whether the game keeps the native {@code 4:3} screen ({@code OriginalAspectRatio})
      */
     public void setOriginalAspectRatio(boolean originalAspectRatio) {
         this.originalAspectRatio = originalAspectRatio;

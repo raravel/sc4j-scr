@@ -3,6 +3,7 @@ package org.fogofwarlabs.sc4j.scr.game.trigger;
 import org.fogofwarlabs.sc4j.scr.content.ScrUnitIds;
 import org.fogofwarlabs.sc4j.scr.core.test.ExternalInput;
 import org.fogofwarlabs.sc4j.scr.core.test.RequiresInstallation;
+import org.fogofwarlabs.sc4j.scr.core.test.TestWorkUtils;
 import org.fogofwarlabs.sc4j.scr.game.ability.UnitHangar;
 import org.fogofwarlabs.sc4j.scr.game.replay.ReplayRuntime;
 import org.fogofwarlabs.sc4j.scr.game.sprite.Sprite;
@@ -28,10 +29,11 @@ final class TriggerHangarStorageTest {
     private static final int CREATION_TAG = 0xABCD;
     private static final int ADDED_COUNT = 2;
 
+
     @ParameterizedTest
     @ValueSource(ints = {ScrUnitIds.PROTOSS_CARRIER, ScrUnitIds.HERO_GANTRITHOR, ScrUnitIds.PROTOSS_REAVER, ScrUnitIds.HERO_WARBRINGER})
     void modify_hangar_should_keep_completed_hidden_children_and_tags(int parentType) throws IOException {
-        try (GameData gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath())) {
+        try (GameData gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute())) {
             ReplayRuntime runtime = RunningGameScenario.start(gameData);
 
             RunningGameScenario.runInCommandDispatch(runtime, () -> {

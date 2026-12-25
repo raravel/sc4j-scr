@@ -29,19 +29,18 @@ public final class ScrSetSpawnFrame extends ScrInstruction {
 
 
     /**
-     * Runs this instruction for the animated object of the context.
-     * <p>
-     * Fails with an {@link IllegalStateException} without a unit context.
+     * Runs this instruction for the animated entity of the context.
      *
-     * @param context the running animation of one object
+     * @param context the running animation of one entity
      * @return how the program continues
      * @throws UnsupportedOperationException if a bounded update without a unit context meets the instruction
+     * @throws IllegalStateException         if the context has no unit
      */
     @Override
     public @NotNull AnimationStep execute(@NotNull AnimationContext context) {
         ScrImageTarget target = getTarget(context);
 
-        this.checkPreviewSupport(context, target);
+        this.checkPreviewSupport(target);
 
         FlingyMotionUtils.faceFrameDirection(this.requireUnit(target), this.frameDirection);
 

@@ -1,9 +1,9 @@
 package org.fogofwarlabs.sc4j.scr.game.map;
 
 import org.fogofwarlabs.sc4j.scr.core.GameSettings;
-import org.fogofwarlabs.sc4j.scr.core.LcgRandom;
 import org.fogofwarlabs.sc4j.scr.core.test.ExternalInput;
 import org.fogofwarlabs.sc4j.scr.core.test.RequiresInstallation;
+import org.fogofwarlabs.sc4j.scr.core.test.TestWorkUtils;
 import org.fogofwarlabs.sc4j.scr.data.format.chk.ChkFile;
 import org.fogofwarlabs.sc4j.scr.data.format.chk.ChkSection;
 import org.fogofwarlabs.sc4j.scr.data.format.chk.ChkThingy;
@@ -49,6 +49,7 @@ final class MapSpriteEffectLoaderTest {
      * The bytes of a CHK section header: the name and the size DWORD.
      */
     private static final int SECTION_HEADER_SIZE = 8;
+
     /**
      * The number of records in each synthetic {@code THG2} section.
      */
@@ -82,7 +83,7 @@ final class MapSpriteEffectLoaderTest {
      */
     private static final int UNIT_EFFECT_RECORD_FLAGS = 0x8000;
     /**
-     * The victory condition ID of the synthetic settings, nonzero so that the setup does not use the map settings.
+     * The victory condition ID of the synthetic settings; a nonzero ID keeps the setup off the map settings.
      */
     private static final int NON_MAP_SETTINGS_VICTORY = 1;
     /**
@@ -92,13 +93,14 @@ final class MapSpriteEffectLoaderTest {
     private static final int SYNTHETIC_SPRITE_CAPACITY = 3;
     private static final int SYNTHETIC_IMAGE_CAPACITY = 8;
     /**
-     * The iscript instruction bound of the replay map test.
-     */
-    private static final int INSTRUCTION_LIMIT = 1024;
-    /**
      * The iscript instruction bound of the synthetic section and post-creation effect tests.
      */
     private static final int SYNTHETIC_INSTRUCTION_LIMIT = 128;
+
+    /**
+     * The iscript instruction bound of the replay map test.
+     */
+    private static final int INSTRUCTION_LIMIT = 1024;
     /**
      * The game random seed of the replay map test.
      */
@@ -120,13 +122,14 @@ final class MapSpriteEffectLoaderTest {
      */
     private static final int SPRITE_EFFECT_UPDATE_COUNT = 7;
     /**
-     * The highest sprite type identifier whose map sprites in the replay map carry two images.
+     * The highest sprite type ID whose map sprites in the replay map carry two images.
      */
     private static final int LAST_TWO_IMAGE_SPRITE_TYPE = 30;
     /**
      * The local vision comparison mask of the replay map test: the bit of player {@code 0}.
      */
     private static final int LOCAL_PLAYER_MASK = 1;
+
     /**
      * The unit memory offset of the status flags DWORD.
      */
@@ -148,7 +151,7 @@ final class MapSpriteEffectLoaderTest {
 
     @BeforeAll
     static void loadGameData() throws IOException {
-        gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath());
+        gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute());
     }
 
     @AfterAll
@@ -173,7 +176,7 @@ final class MapSpriteEffectLoaderTest {
                                             mapFile.getTileset(),
                                             new int[mapFile.getWidth() * mapFile.getHeight()],
                                             new int[mapFile.getWidth() * mapFile.getHeight()]),
-                                new LcgRandom(RANDOM_SEED));
+                                RANDOM_SEED);
 
         game.getSpriteSystem().initializeSpriteEffectPool(replay.getLimits().getThingyCapacity());
         game.getSpriteSystem().initializeSpritePool(capacities[SPRITE_LIMIT_INDEX]);
@@ -190,7 +193,7 @@ final class MapSpriteEffectLoaderTest {
             List<ChkThingy> occurrenceRecords = records.subList(recordIndex, recordIndex + recordCount);
             GameSettings occurrenceSettings = replay.getHeader().getSettings();
 
-            events.addAll(MapSpriteEffectLoader.load(new UnitCreationContext(false, false, false, false, true, 0), game,
+            events.addAll(MapSpriteEffectLoader.load(new UnitCreationContext(false, false, false, true, 0), game,
                                                      section,
                                                      occurrenceRecords,
                                                      occurrenceSettings,
@@ -229,12 +232,12 @@ final class MapSpriteEffectLoaderTest {
             Sprite sprite = spriteEffects.getSpriteEffect(event.getThingyPoolIndex()).getSprite();
 
             Assertions.assertEquals(capacities[SPRITE_LIMIT_INDEX] - 1 - eventIndex, sprite.getPoolIndex());
-            Assertions.assertEquals(record.getTypeIdentifier(), sprite.getSpriteTypeId());
+            Assertions.assertEquals(record.getTypeId(), sprite.getSpriteTypeId());
             Assertions.assertEquals(record.getHorizontal(), sprite.getX());
             Assertions.assertEquals(record.getVertical(), sprite.getY());
             Assertions.assertEquals(record.getOwner(), sprite.getOwner());
 
-            int expectedImages = record.getTypeIdentifier() <= LAST_TWO_IMAGE_SPRITE_TYPE ? 2 : 1;
+            int expectedImages = record.getTypeId() <= LAST_TWO_IMAGE_SPRITE_TYPE ? 2 : 1;
 
             Assertions.assertEquals(expectedImages, sprite.getImages().size());
 
@@ -323,7 +326,7 @@ final class MapSpriteEffectLoaderTest {
 
         ChkFile mapFile = ChkFile.parseTolerant(source.array());
         GameSettings settings = new GameSettings(NON_MAP_SETTINGS_VICTORY, 0, 0, 0, new boolean[PlayerTable.PLAYABLE_PLAYER_SLOTS], 0);
-        Game game = Game.create(gameData, new GameMap(1, 1, 0, new int[1]), new LcgRandom(0));
+        Game game = Game.create(gameData, new GameMap(1, 1, 0, new int[1]), 0);
 
         game.getSpriteSystem().initializeSpriteEffectPool(SYNTHETIC_THINGY_CAPACITY);
         game.getSpriteSystem().initializeSpritePool(SYNTHETIC_SPRITE_CAPACITY);
@@ -333,7 +336,7 @@ final class MapSpriteEffectLoaderTest {
         ChkSection firstSection = mapFile.getSections(THINGY_SECTION).getFirst();
         List<ChkThingy> firstRecords = mapFile.getThingies().subList(0, SYNTHETIC_SECTION_RECORD_COUNT);
 
-        List<MapSpriteEffectLoader.Creation> first = MapSpriteEffectLoader.load(new UnitCreationContext(false, false, false, false, true, 0), game,
+        List<MapSpriteEffectLoader.Creation> first = MapSpriteEffectLoader.load(new UnitCreationContext(false, false, false, true, 0), game,
                                                                                 firstSection,
                                                                                 firstRecords,
                                                                                 settings,
@@ -346,7 +349,7 @@ final class MapSpriteEffectLoaderTest {
         ChkSection secondSection = mapFile.getSections(THINGY_SECTION).get(1);
         List<ChkThingy> secondRecords = mapFile.getThingies().subList(SYNTHETIC_SECTION_RECORD_COUNT, SYNTHETIC_RECORD_COUNT);
 
-        List<MapSpriteEffectLoader.Creation> second = MapSpriteEffectLoader.load(new UnitCreationContext(false, false, false, false, true, 0), game,
+        List<MapSpriteEffectLoader.Creation> second = MapSpriteEffectLoader.load(new UnitCreationContext(false, false, false, true, 0), game,
                                                                                  secondSection,
                                                                                  secondRecords,
                                                                                  settings,
@@ -368,7 +371,7 @@ final class MapSpriteEffectLoaderTest {
             ChkSection failureSection = mapFile.getSections(THINGY_SECTION).getFirst();
             List<ChkThingy> failureRecords = mapFile.getThingies().subList(SYNTHETIC_SECTION_RECORD_COUNT, SYNTHETIC_RECORD_COUNT);
 
-            MapSpriteEffectLoader.load(new UnitCreationContext(false, false, false, false, true, 0), game,
+            MapSpriteEffectLoader.load(new UnitCreationContext(false, false, false, true, 0), game,
                                        failureSection,
                                        failureRecords,
                                        settings,
@@ -389,7 +392,7 @@ final class MapSpriteEffectLoaderTest {
             }
 
             Assertions.assertDoesNotThrow(() -> {
-                Game game = Game.create(null, new GameMap(1, 1, 0, new int[1]), new LcgRandom(0));
+                Game game = Game.create(null, new GameMap(1, 1, 0, new int[1]), 0);
 
                 MapSpriteEffectLoader.applyPostCreationEffect(game, unit, SYNTHETIC_INSTRUCTION_LIMIT);
             });

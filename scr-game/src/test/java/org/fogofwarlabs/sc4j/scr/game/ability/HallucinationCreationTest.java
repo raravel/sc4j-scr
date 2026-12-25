@@ -6,6 +6,7 @@ import org.fogofwarlabs.sc4j.scr.content.ScrTechIds;
 import org.fogofwarlabs.sc4j.scr.content.ScrUnitIds;
 import org.fogofwarlabs.sc4j.scr.core.test.ExternalInput;
 import org.fogofwarlabs.sc4j.scr.core.test.RequiresInstallation;
+import org.fogofwarlabs.sc4j.scr.core.test.TestWorkUtils;
 import org.fogofwarlabs.sc4j.scr.game.movement.FlingyMotionUtils;
 import org.fogofwarlabs.sc4j.scr.game.player.PlayerTable;
 import org.fogofwarlabs.sc4j.scr.game.player.UnitAccounting;
@@ -28,7 +29,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Verifies created hallucinations' accounting, constructor metadata and counted hangar copies while keeping preplaced conversion distinct.
+ * Verifies the units, hangar copies and accounting that the Hallucination cast and the preplaced conversion create.
  */
 @RequiresInstallation
 final class HallucinationCreationTest {
@@ -37,18 +38,22 @@ final class HallucinationCreationTest {
     private static final int CASTER_DISTANCE = 96;
     private static final int MAXIMUM_CASTER_ENERGY = 200;
     private static final int FIXED_POINT_FRACTION_BITS = 8;
-    private static final int COPY_COUNT = 2;
-    private static final int SOURCE_LIST_LENGTH = 2;
-    private static final int CREATION_RANDOM_SOURCE = 14;
-    private static final int WORD_MASK = 0xFFFF;
 
+    private static final int COPY_COUNT = 2;
+    private static final int CREATION_RANDOM_SOURCE = 14;
+    private static final int HEADING_RANDOM_SOURCE = 30;
+
+    private static final int SOURCE_LIST_LENGTH = 2;
     private static final int MAXIMUM_BYTE_COUNT = 255;
     private static final int INSIDE_TAG_BASE = 0x1100;
     private static final int OUTSIDE_TAG_BASE = 0x2200;
     private static final int WIDTH_TAG_BASE = 0x3300;
+    private static final int WORD_MASK = 0xFFFF;
     private static final int PARTIAL_FREE_SLOTS = 3;
     private static final int PARTIAL_CREATION_ATTEMPTS = 5;
+
     private static final int HALLUCINATION_REMOVAL_TIMER = 1350;
+    private static final int ORDINARY_MODIFIER = 0;
     private static final int HALLUCINATION_MODIFIER = 16;
     private static final int HALLUCINATION2_ORDER = 149;
     private static final int CAST_HALLUCINATION_ORDER = 148;
@@ -59,7 +64,7 @@ final class HallucinationCreationTest {
 
     @BeforeAll
     static void loadGameData() throws IOException {
-        gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath());
+        gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute());
     }
 
     @AfterAll
@@ -79,11 +84,11 @@ final class HallucinationCreationTest {
         return RunningGameScenario.createUnit(game, type, SOURCE_X, SOURCE_Y, RunningGameScenario.HUMAN);
     }
 
-    private static @NotNull Unit createCaster(@NotNull Game game, @NotNull Unit target) {
+    private static @NotNull Unit createCaster(@NotNull Game game, @NotNull Unit target, int owner) {
         Unit caster = RunningGameScenario.createUnit(game,
                                                      ScrUnitIds.PROTOSS_HIGH_TEMPLAR,
                                                      SOURCE_X + CASTER_DISTANCE, SOURCE_Y,
-                                                     RunningGameScenario.HUMAN);
+                                                     owner);
         Sprite targetSprite = target.requireSprite();
         Sprite casterSprite = caster.requireSprite();
         int direction = FlingyMotionUtils.calculateDirection(targetSprite.getX() - casterSprite.getX(), targetSprite.getY() - casterSprite.getY());
@@ -136,7 +141,7 @@ final class HallucinationCreationTest {
             Sprite sprite = candidate.getSpriteOrNull();
 
             if (candidate != source && candidate.getUnitId() == source.getUnitId() &&
-                candidate.getOwnerIndex() == RunningGameScenario.HUMAN && (candidate.getStatus() & UnitStatusFlags.HALLUCINATION) != 0 &&
+                candidate.getOwnerIndex() == caster.getOwnerIndex() && (candidate.getStatus() & UnitStatusFlags.HALLUCINATION) != 0 &&
                 candidate.getHangarParent() == null && sprite != null && (sprite.getFlags() & Sprite.FLAG_HIDDEN) == 0) {
                 copies.add(candidate);
             }
@@ -151,7 +156,16 @@ final class HallucinationCreationTest {
         Assertions.assertEquals(COMPLETED_HALLUCINATION_STATUS_FLAGS, unit.getStatus() & (UnitStatusFlags.COMPLETED | UnitStatusFlags.HALLUCINATION));
         Assertions.assertEquals(game.requireGameData().getUnitTypes().getHitPoints(unit.getUnitId()), unit.getHitPoints());
         Assertions.assertEquals(HALLUCINATION_REMOVAL_TIMER, unit.getRemainingLifetime());
-        Assertions.assertNotEquals(HALLUCINATION2_ORDER, unit.getSecondaryOrder());
+        Assertions.assertEquals(HALLUCINATION2_ORDER, unit.getSecondaryOrder());
+        Assertions.assertEquals(HALLUCINATION_MODIFIER, getMainImageModifier(unit), "A replay draws every hallucination as one.");
+    }
+
+    private static int getMainImageModifier(@NotNull Unit unit) {
+        SpriteImage image = unit.requireSprite().getMainImage();
+
+        Assertions.assertNotNull(image);
+
+        return image.getModifier();
     }
 
 
@@ -177,7 +191,7 @@ final class HallucinationCreationTest {
 
             Game game = runtime.getGame();
             Unit source = createSource(game, ScrUnitIds.TERRAN_MARINE);
-            Unit caster = createCaster(game, source);
+            Unit caster = createCaster(game, source, RunningGameScenario.HUMAN);
             UnitAccounting accounting = game.getPlayerTable().getUnitAccounting();
 
             Assertions.assertNotNull(accounting);
@@ -208,13 +222,13 @@ final class HallucinationCreationTest {
 
     @ParameterizedTest
     @ValueSource(ints = {0, 0x1ABCD})
-    void update_hallucination_should_inherit_source_word_tags_without_converting_turrets(int tag) {
+    void update_hallucination_should_inherit_source_word_tags_and_convert_turrets(int tag) {
         RunningGameScenario.runInCommandDispatch(runtime, () -> {
             Assertions.assertNotNull(runtime);
 
             Game game = runtime.getGame();
             Unit source = createSource(game, ScrUnitIds.TERRAN_SIEGE_TANK_TANK_MODE);
-            Unit caster = createCaster(game, source);
+            Unit caster = createCaster(game, source, RunningGameScenario.HUMAN);
             UnitPool pool = game.getUnitSystem().getUnitPool();
 
             Assertions.assertNotNull(pool);
@@ -227,7 +241,11 @@ final class HallucinationCreationTest {
                 Unit turret = copy.getSubunit();
 
                 Assertions.assertNotNull(turret);
-                Assertions.assertEquals(0, turret.getStatus() & UnitStatusFlags.HALLUCINATION);
+                Assertions.assertEquals(COMPLETED_HALLUCINATION_STATUS_FLAGS,
+                                        turret.getStatus() & (UnitStatusFlags.COMPLETED | UnitStatusFlags.HALLUCINATION));
+                Assertions.assertEquals(game.requireGameData().getUnitTypes().getHitPoints(turret.getUnitId()), turret.getHitPoints());
+                Assertions.assertNotEquals(HALLUCINATION2_ORDER, turret.getSecondaryOrder(), "A subunit keeps its secondary order.");
+                Assertions.assertEquals(HALLUCINATION_MODIFIER, getMainImageModifier(turret));
                 Assertions.assertEquals(tag & WORD_MASK, pool.getCreationTag(turret.getIndex()));
                 checkCreated(game, copy);
             }
@@ -242,7 +260,7 @@ final class HallucinationCreationTest {
 
             Game game = runtime.getGame();
             Unit source = createSource(game, ScrUnitIds.PROTOSS_REAVER);
-            Unit caster = createCaster(game, source);
+            Unit caster = createCaster(game, source, RunningGameScenario.HUMAN);
             Unit insideTail = createChild(game, source, ScrUnitIds.PROTOSS_SCARAB, false, INSIDE_TAG_BASE + 1);
             Unit insideHead = createChild(game, source, ScrUnitIds.PROTOSS_SCARAB, false, INSIDE_TAG_BASE + SOURCE_LIST_LENGTH);
             Unit outsideTail = createChild(game, source, ScrUnitIds.PROTOSS_SCARAB, true, OUTSIDE_TAG_BASE + 1);
@@ -307,7 +325,7 @@ final class HallucinationCreationTest {
 
             Game game = runtime.getGame();
             Unit source = createSource(game, ScrUnitIds.PROTOSS_REAVER);
-            Unit caster = createCaster(game, source);
+            Unit caster = createCaster(game, source, RunningGameScenario.HUMAN);
             Unit child = createChild(game, source, childType, false, INSIDE_TAG_BASE);
 
             for (Unit copy : cast(game, caster, source, COPY_COUNT)) {
@@ -325,13 +343,51 @@ final class HallucinationCreationTest {
     }
 
     @Test
+    void update_hallucination_should_draw_each_copy_heading_from_the_heading_random_source() {
+        RunningGameScenario.runInCommandDispatch(runtime, () -> {
+            Assertions.assertNotNull(runtime);
+
+            Game game = runtime.getGame();
+            Unit source = createSource(game, ScrUnitIds.TERRAN_MARINE);
+            Unit caster = createCaster(game, source, RunningGameScenario.HUMAN);
+            int headings = game.getRandom().getCallCount(HEADING_RANDOM_SOURCE);
+
+            cast(game, caster, source, COPY_COUNT);
+
+            Assertions.assertEquals(COPY_COUNT, game.getRandom().getCallCount(HEADING_RANDOM_SOURCE) - headings);
+        });
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {RunningGameScenario.COMPUTER, RunningGameScenario.HUMAN})
+    void update_hallucination_should_draw_only_local_player_hallucinations_as_such_in_a_live_game(int owner) throws IOException {
+        Assertions.assertNotNull(gameData);
+
+        ReplayRuntime live = RunningGameScenario.startLiveGame(gameData);
+        int modifier = owner == RunningGameScenario.HUMAN ? HALLUCINATION_MODIFIER : ORDINARY_MODIFIER;
+
+        live.getGame().getRandom().setEnabled(1);
+
+        RunningGameScenario.runInCommandDispatch(live, () -> {
+            Game game = live.getGame();
+            Unit source = RunningGameScenario.createUnit(game, ScrUnitIds.TERRAN_MARINE, SOURCE_X, SOURCE_Y, owner);
+            Unit caster = createCaster(game, source, owner);
+
+            for (Unit copy : cast(game, caster, source, COPY_COUNT)) {
+                Assertions.assertEquals(HALLUCINATION2_ORDER, copy.getSecondaryOrder());
+                Assertions.assertEquals(modifier, getMainImageModifier(copy));
+            }
+        });
+    }
+
+    @Test
     void update_hallucination_should_keep_byte_wrapping_for_counted_successful_children() {
         RunningGameScenario.runInCommandDispatch(runtime, () -> {
             Assertions.assertNotNull(runtime);
 
             Game game = runtime.getGame();
             Unit source = createSource(game, ScrUnitIds.PROTOSS_REAVER);
-            Unit caster = createCaster(game, source);
+            Unit caster = createCaster(game, source, RunningGameScenario.HUMAN);
 
             for (int index = 0; index < MAXIMUM_BYTE_COUNT; index++) {
                 createChild(game, source, ScrUnitIds.PROTOSS_SCARAB, false, WIDTH_TAG_BASE + index);
@@ -367,7 +423,7 @@ final class HallucinationCreationTest {
 
             Game game = runtime.getGame();
             Unit source = createSource(game, ScrUnitIds.PROTOSS_REAVER);
-            Unit caster = createCaster(game, source);
+            Unit caster = createCaster(game, source, RunningGameScenario.HUMAN);
 
             createChild(game, source, ScrUnitIds.PROTOSS_SCARAB, false, INSIDE_TAG_BASE + 1);
             createChild(game, source, ScrUnitIds.PROTOSS_SCARAB, false, INSIDE_TAG_BASE + SOURCE_LIST_LENGTH);

@@ -14,6 +14,9 @@ the clone tool and the overlay.
 
 Changes made here:
 
+- Ported the script bindings to SC4J 0.3.0. ScriptTerrainChanges.java comes from sc4j-scr-enhanced
+  commit `93e137f0d6b65fcaacbe69e7cca71f8d1babf939` (0.3.0).
+
 - `script/ScriptSimulationPlugin.java`: a second constructor that takes a `ScriptLogOutput`, so eud-runner puts the script's log messages
   and errors in its report.
 - `script/ScriptSimulationPlugin.java`: that constructor also takes the host's globals and hands them to the runtime.

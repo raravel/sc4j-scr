@@ -14,7 +14,7 @@ public final class PathPoolAssert {
      * The names and the saved record offsets of the DWORD fields.
      */
     private static final @NotNull String @NotNull [] INTEGER_FIELDS = {
-            "sourcePositionOrFreeLink", "waypointPositionOrIdentifier", "destinations", "creationFrames", "savedSpeeds"
+            "sourcePositionOrFreeLink", "waypointPositionOrId", "destinations", "creationFrames", "savedSpeeds"
     };
     private static final int @NotNull [] INTEGER_OFFSETS = {0, 4, 8, 12, 20};
 
@@ -35,7 +35,6 @@ public final class PathPoolAssert {
      * The number of saved path records.
      */
     private static final int RECORD_COUNT = PathPool.SAVED_SIZE / PathPool.SAVED_RECORD_SIZE;
-
     /**
      * The offset of the region count BYTE in a saved record.
      */

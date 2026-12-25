@@ -139,15 +139,15 @@ public final class GameAccelerators {
      */
     public static final int RESET_ZOOM = 0x428;
     /**
-     * Numpad zero selects the Battle.net action identifier.
+     * Numpad zero selects the Battle.net action ID.
      */
     public static final int BATTLE_NET_ACTION = 0x429;
     /**
-     * The chat history dialog, the multiplayer meaning of {@link #INCREASE_SPEED_OR_CHAT_HISTORY}.
+     * The chat history dialog, the network game meaning of {@link #INCREASE_SPEED_OR_CHAT_HISTORY}.
      */
     public static final int CHAT_HISTORY = 0x42a;
     /**
-     * {@code =}, numpad {@code +}: {@link #INCREASE_SPEED} in single player, {@link #CHAT_HISTORY} in multiplayer.
+     * {@code =}, numpad {@code +}: {@link #INCREASE_SPEED} outside a network game, {@link #CHAT_HISTORY} in a network game.
      */
     public static final int INCREASE_SPEED_OR_CHAT_HISTORY = 0x42b;
     /**
@@ -177,7 +177,7 @@ public final class GameAccelerators {
     private static final int UNDO_OPERATION_OFFSET = 4;
 
     /**
-     * The virtual keys of the tables; the virtual key of a digit or a letter is its upper-case ASCII code.
+     * The virtual key of the digit {@code 1}; the virtual key of a digit or a letter is its upper-case ASCII code.
      */
     private static final int DIGIT_1 = '1';
     private static final int KEY_A = 'A';
@@ -198,6 +198,7 @@ public final class GameAccelerators {
     private static final int KEY_F5 = VirtualKeys.F5;
     private static final int KEY_F6 = VirtualKeys.F6;
     private static final int KEY_F11 = VirtualKeys.F11;
+
     /**
      * The shift of the modifier bits in a table key ({@code modifiers << 8 | key}).
      */
@@ -206,6 +207,7 @@ public final class GameAccelerators {
     private static final @NotNull Map<Integer, Entry> PLAY_TABLE;
     private static final @NotNull Map<Integer, Entry> CHAT_TABLE;
     private static final @NotNull Map<Integer, Entry> POPUP_TABLE;
+
     private static final @NotNull KeyBindingTable<Entry> PLAY_BINDINGS;
     private static final @NotNull KeyBindingTable<Entry> CHAT_BINDINGS;
     private static final @NotNull KeyBindingTable<Entry> POPUP_BINDINGS;
@@ -234,13 +236,15 @@ public final class GameAccelerators {
     public static final class Entry {
         private final int virtualKey;
         private final int modifiers;
-        private final int identifier;
+
+        private final int id;
         private final boolean repeatable;
 
-        private Entry(int virtualKey, int modifiers, int identifier, boolean repeatable) {
+        private Entry(int virtualKey, int modifiers, int id, boolean repeatable) {
             this.virtualKey = virtualKey;
             this.modifiers  = modifiers;
-            this.identifier = identifier;
+
+            this.id         = id;
             this.repeatable = repeatable;
         }
 
@@ -261,8 +265,8 @@ public final class GameAccelerators {
         /**
          * @return the accelerator id the handler switches on
          */
-        public int getIdentifier() {
-            return this.identifier;
+        public int getId() {
+            return this.id;
         }
 
         /**
@@ -374,14 +378,14 @@ public final class GameAccelerators {
 
     private static void putBoth(@NotNull Map<Integer, Entry> play, @NotNull Map<Integer, Entry> chat,
                                 int virtualKey, int modifiers,
-                                int identifier,
+                                int id,
                                 boolean repeatable) {
-        put(play, virtualKey, modifiers, identifier, repeatable);
-        put(chat, virtualKey, modifiers, identifier, repeatable);
+        put(play, virtualKey, modifiers, id, repeatable);
+        put(chat, virtualKey, modifiers, id, repeatable);
     }
 
-    private static void put(@NotNull Map<Integer, Entry> table, int virtualKey, int modifiers, int identifier, boolean repeatable) {
-        table.put(modifiers << MODIFIER_SHIFT | virtualKey, new Entry(virtualKey, modifiers, identifier, repeatable));
+    private static void put(@NotNull Map<Integer, Entry> table, int virtualKey, int modifiers, int id, boolean repeatable) {
+        table.put(modifiers << MODIFIER_SHIFT | virtualKey, new Entry(virtualKey, modifiers, id, repeatable));
     }
 
     /**
@@ -421,37 +425,38 @@ public final class GameAccelerators {
     /**
      * Returns the control group digit of a group accelerator id: the ids of a group range run over the digits {@code 1..9} and then {@code 0}.
      *
-     * @param identifier the accelerator id
-     * @param base       the first id of its range ({@link #GROUP_ADD}, {@link #GROUP_ASSIGN}, {@link #GROUP_RECALL} or {@link #GROUP_CENTER})
+     * @param id   the accelerator id
+     * @param base the first id of its range ({@link #GROUP_ADD}, {@link #GROUP_ASSIGN}, {@link #GROUP_RECALL} or {@link #GROUP_CENTER})
      * @return the digit {@code 0..9}
      */
-    public static int getGroupDigit(int identifier, int base) {
-        return (identifier - base + 1) % GROUP_RANGE;
+    public static int getGroupDigit(int id, int base) {
+        return (id - base + 1) % GROUP_RANGE;
     }
 
     /**
-     * @param identifier the accelerator id
-     * @param base       the first id of a group range
+     * @param id   the accelerator id
+     * @param base the first id of a group range
      * @return {@code true} if the id lies in the group range starting at {@code base}, {@code false} otherwise
      */
-    public static boolean isInGroupRange(int identifier, int base) {
-        return identifier >= base && identifier < base + GROUP_RANGE;
+    public static boolean isInGroupRange(int id, int base) {
+        return id >= base && id < base + GROUP_RANGE;
     }
 
     /**
      * Tells whether a play accelerator acts on the game rather than on the interface: the control group keys, the stored screen positions,
-     * centering on the active unit and the speed keys. {@link #INCREASE_SPEED_OR_CHAT_HISTORY} is resolved before, as it opens the chat history
-     * in a network game.
+     * centering on the active unit and the speed keys. The caller resolves {@link #INCREASE_SPEED_OR_CHAT_HISTORY} first, as it opens the chat
+     * history in a network game.
      *
-     * @param identifier the accelerator id
+     * @param id the accelerator id
      * @return {@code true} if the accelerator acts on the game, {@code false} if it opens a menu or dialog or switches an interface setting
      */
-    public static boolean isGameAction(int identifier) {
-        return isInGroupRange(identifier, GROUP_ADD) || isInGroupRange(identifier, GROUP_ASSIGN) || isInGroupRange(identifier, GROUP_RECALL) ||
-               isInGroupRange(identifier, GROUP_CENTER) ||
-               identifier >= VIEW_STORE && identifier < VIEW_RECALL + VIEW_SLOTS ||
-               identifier == CENTER_ON_UNIT || identifier == INCREASE_SPEED || identifier == DECREASE_SPEED;
+    public static boolean isGameAction(int id) {
+        return isInGroupRange(id, GROUP_ADD) || isInGroupRange(id, GROUP_ASSIGN) || isInGroupRange(id, GROUP_RECALL) ||
+               isInGroupRange(id, GROUP_CENTER) ||
+               id >= VIEW_STORE && id < VIEW_RECALL + VIEW_SLOTS ||
+               id == CENTER_ON_UNIT || id == INCREASE_SPEED || id == DECREASE_SPEED;
     }
+
 
     private GameAccelerators() {
     }

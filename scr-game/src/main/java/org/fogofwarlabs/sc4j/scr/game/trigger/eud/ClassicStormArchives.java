@@ -2,10 +2,13 @@ package org.fogofwarlabs.sc4j.scr.game.trigger.eud;
 
 import org.fogofwarlabs.sc4j.base.binary.LittleEndianUtils;
 import org.fogofwarlabs.sc4j.base.exception.Exceptions;
+import org.fogofwarlabs.sc4j.engine.state.snapshot.StateSnapshotReader;
+import org.fogofwarlabs.sc4j.engine.state.snapshot.StateSnapshotWriter;
 import org.fogofwarlabs.sc4j.scr.game.trigger.eud.region.ClassicStorageRegion;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
+import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.util.ArrayList;
@@ -16,56 +19,51 @@ import java.util.List;
  * Each archive appends its header, block table, hash table and list node in allocation order. Map parsing searches for
  * an MPQ header, decrypts its tables, adjusts block offsets and stores the path, sector size and file size in the object.
  * The list head and node links have separate storage; archive object bytes are shared with their regions.
+ * <p>
+ * The path buffer at the start of an archive object holds the map's path on the local machine, so it follows the machine: the machine state
+ * hash holds it ({@link ClassicRegion#computeMachineStateHash}), the state hash the other bytes of the node.
  */
 public final class ClassicStormArchives {
-    /**
-     * The mask of the low BYTE.
-     */
-    private static final int BYTE_MASK = 0xFF;
-
     /**
      * The classic address of the list head.
      */
     public static final int HEAD_BASE = 0x1505ADF8;
 
-    private static final int CONSTANT_BASE = 0x4FE544;
+    /**
+     * The mask of the low BYTE.
+     */
+    private static final int BYTE_MASK = 0xFF;
 
+    private static final int CONSTANT_BASE = 0x4FE544;
     private static final int CONSTANT_VALUE = 0x15021A00;
 
     private static final int HEAD_SIZE = 12;
-
     /**
      * The head DWORD holding the last node's link.
      */
     private static final int HEAD_LAST_LINK = 1;
-
     /**
      * The head DWORD holding the first node's link.
      */
     private static final int HEAD_FIRST_LINK = 2;
 
     private static final int NODE_SIZE = 0x144;
-
     private static final int OBJECT_SIZE = 0x188;
-
     private static final int LINKS_SIZE = 8;
 
     private static final int OBJECT_SECTOR_SIZE = 0x118;
-
     private static final int OBJECT_ARCHIVE_OFFSET = 0x124;
-
     private static final int OBJECT_HEADER_ADDRESS = 0x128;
-
     private static final int OBJECT_BLOCK_ADDRESS = 0x12C;
-
     private static final int OBJECT_HASH_ADDRESS = 0x130;
-
     private static final int OBJECT_FILE_SIZE = 0x134;
-
     private static final int OBJECT_HEADER = 0x13C;
 
     private static final int PATH_LIMIT = 0x103;
-
+    /**
+     * The size of the path buffer at the start of an archive object: the longest path and its terminating zero.
+     */
+    private static final int PATH_SIZE = PATH_LIMIT + 1;
     private static final int TABLE_ENTRY_SIZE = 16;
 
     /**
@@ -77,59 +75,52 @@ public final class ClassicStormArchives {
      * The divisor that turns a chunk tag into its part.
      */
     private static final int TAG_PART_MODULUS = 10;
-
     /**
      * The chunk part of an MPQ header.
      */
     private static final int PART_HEADER = 1;
-
     /**
      * The chunk part of a block table.
      */
     private static final int PART_BLOCK_TABLE = 2;
-
     /**
      * The chunk part of a hash table.
      */
     private static final int PART_HASH_TABLE = 3;
 
     private static final int HEADER_SIZE = 0x20;
-
     private static final int HEADER_STEP = 0x200;
-
     private static final int MPQ_MAGIC = 0x1A51504D;
-
     /**
      * The MPQ header field holding the header size DWORD.
      */
     private static final int MPQ_HEADER_SIZE_FIELD = 0x04;
-
     /**
      * The MPQ header field holding the sector size shift WORD.
      */
     private static final int MPQ_SECTOR_SHIFT_FIELD = 0x0E;
-
     /**
      * The MPQ header field holding the hash table offset DWORD.
      */
     private static final int MPQ_HASH_TABLE_FIELD = 0x10;
-
     /**
      * The MPQ header field holding the block table offset DWORD.
      */
     private static final int MPQ_BLOCK_TABLE_FIELD = 0x14;
-
     /**
      * The MPQ header field holding the hash table entry count DWORD.
      */
     private static final int MPQ_HASH_COUNT_FIELD = 0x18;
-
     /**
      * The MPQ header field holding the block table entry count DWORD.
      */
     private static final int MPQ_BLOCK_COUNT_FIELD = 0x1C;
-
     private static final int HASH_COUNT_MASK = 0x0FFFFFFF;
+
+    /**
+     * The multiplier that combines state values into a hash.
+     */
+    private static final int HASH_MULTIPLIER = 31;
 
     /**
      * The list head's twelve bytes of storage.
@@ -175,6 +166,46 @@ public final class ClassicStormArchives {
             int shift = (offset % Integer.BYTES) * Byte.SIZE;
 
             head[offset / Integer.BYTES] = LittleEndianUtils.replaceByte(head[offset / Integer.BYTES], shift, value);
+        }
+
+        /**
+         * Adds the region's own state, which {@link #writeSnapshot} writes, to a diagnostic hash.
+         * <p>
+         * Adds the three DWORDs of the head.
+         *
+         * @param hash the hash so far
+         * @return the hash with the region's own state mixed in
+         */
+        @Override
+        public int computeStateHash(int hash) {
+            for (int value : ClassicStormArchives.this.head) {
+                hash = HASH_MULTIPLIER * hash + value;
+            }
+
+            return hash;
+        }
+
+        /**
+         * Writes this part of the simulation state.
+         * <p>
+         * Writes the three DWORDs of the head.
+         *
+         * @param writer the writer of the snapshot
+         */
+        @Override
+        public void writeSnapshot(@NotNull StateSnapshotWriter writer) {
+            writer.writeInts(ClassicStormArchives.this.head);
+        }
+
+        /**
+         * Reads this part of the simulation state back, replacing the current values.
+         *
+         * @param reader the reader of the snapshot
+         * @throws IOException if the snapshot ends early or its values do not fit this part
+         */
+        @Override
+        public void readSnapshot(@NotNull StateSnapshotReader reader) throws IOException {
+            reader.readInts(ClassicStormArchives.this.head);
         }
     }
 
@@ -250,18 +281,72 @@ public final class ClassicStormArchives {
 
             this.object[offset - LINKS_SIZE] = (byte) value;
         }
+
+        /**
+         * Adds the region's own state, which {@link #writeSnapshot} writes, to a diagnostic hash.
+         * <p>
+         * Adds the links and the object bytes after the path buffer, which the header slice of the archive ({@link Slice}) also serves.
+         *
+         * @param hash the hash so far
+         * @return the hash with the region's own state mixed in
+         */
+        @Override
+        public int computeStateHash(int hash) {
+            hash = HASH_MULTIPLIER * hash + this.previous;
+            hash = HASH_MULTIPLIER * hash + this.next;
+
+            return HASH_MULTIPLIER * hash + computeRangeHash(this.object, PATH_SIZE, this.object.length);
+        }
+
+        /**
+         * Adds the region's own state that follows the machine, which {@link #writeSnapshot} also writes, to a diagnostic hash: state that each
+         * machine fills from its own local player or game information and that {@link #computeStateHash} leaves out.
+         * <p>
+         * Adds the path buffer of the object, which holds the map's path on the local machine.
+         *
+         * @param hash the hash so far
+         * @return the hash with the region's machine state mixed in
+         */
+        @Override
+        public int computeMachineStateHash(int hash) {
+            return HASH_MULTIPLIER * hash + computeRangeHash(this.object, 0, PATH_SIZE);
+        }
+
+        /**
+         * Writes this part of the simulation state.
+         * <p>
+         * Writes the links and the object bytes.
+         *
+         * @param writer the writer of the snapshot
+         */
+        @Override
+        public void writeSnapshot(@NotNull StateSnapshotWriter writer) {
+            writer.writeInt(this.previous);
+            writer.writeInt(this.next);
+            writer.writeBytes(this.object);
+        }
+
+        /**
+         * Reads this part of the simulation state back, replacing the current values.
+         *
+         * @param reader the reader of the snapshot
+         * @throws IOException if the snapshot ends early or its values do not fit this part
+         */
+        @Override
+        public void readSnapshot(@NotNull StateSnapshotReader reader) throws IOException {
+            this.previous = reader.readInt();
+            this.next     = reader.readInt();
+            reader.readBytes(this.object);
+        }
     }
 
     /**
-     * A region over part of another buffer.
+     * A region over part of another buffer; the region that owns the buffer writes it to state snapshots.
      */
     private static final class Slice implements ClassicRegion {
         private final int base;
-
         private final byte @NotNull [] bytes;
-
         private final int start;
-
         private final int size;
 
         Slice(int base, byte @NotNull [] bytes, int start, int size) {
@@ -477,18 +562,35 @@ public final class ClassicStormArchives {
         return table;
     }
 
+    /**
+     * Computes the hash of a range of bytes.
+     *
+     * @param bytes the bytes
+     * @param start the first byte of the range
+     * @param end   the end of the range, exclusive
+     * @return the hash of the range
+     */
+    private static int computeRangeHash(byte @NotNull [] bytes, int start, int end) {
+        int hash = 1;
+
+        for (int index = start; index < end; index++) {
+            hash = HASH_MULTIPLIER * hash + bytes[index];
+        }
+
+        return hash;
+    }
+
 
     private final @NotNull List<ClassicRegion> regions;
-
     private final int @NotNull [] head;
 
     private @Nullable Node lastNode;
-
     private int nextBase;
 
     private ClassicStormArchives(int firstBase) {
-        this.regions  = new ArrayList<>();
-        this.head     = new int[HEAD_SIZE / Integer.BYTES];
+        this.regions = new ArrayList<>();
+        this.head    = new int[HEAD_SIZE / Integer.BYTES];
+
         this.lastNode = null;
         this.nextBase = firstBase;
 

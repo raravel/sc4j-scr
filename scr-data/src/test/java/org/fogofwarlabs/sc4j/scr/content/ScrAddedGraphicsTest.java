@@ -17,13 +17,14 @@ final class ScrAddedGraphicsTest {
     private static final int TABLE_OFFSET = 20;
     private static final int FILE_SIZE = 28;
     private static final int GOTO_SIZE = 3;
+
     private static final int WALK_FRAME = 0x11;
     private static final int WALK_WAIT = 2;
     private static final int DEATH_FRAME = 0x22;
 
     /**
-     * Creates an iscript with one script ({@code 0}, type {@code 1}): animation {@code 0} plays frame {@code 0} and ends, animation {@code 1} is
-     * absent.
+     * Creates an iscript with one script ({@code 0}, type {@code 1}): animation {@code 0} plays frame {@code 0} and ends,
+     * animation {@code 1} is absent.
      */
     private static @NotNull IscriptFile createInstalled() throws IOException {
         byte[] data = new byte[FILE_SIZE];

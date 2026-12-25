@@ -1,9 +1,9 @@
 package org.fogofwarlabs.sc4j.scr.game.sprite.script;
 
 import org.fogofwarlabs.sc4j.scr.content.ScrUnitIds;
-import org.fogofwarlabs.sc4j.scr.core.LcgRandom;
 import org.fogofwarlabs.sc4j.scr.core.test.ExternalInput;
 import org.fogofwarlabs.sc4j.scr.core.test.RequiresInstallation;
+import org.fogofwarlabs.sc4j.scr.core.test.TestWorkUtils;
 import org.fogofwarlabs.sc4j.scr.game.sprite.Sprite;
 import org.fogofwarlabs.sc4j.scr.game.sprite.SpriteImage;
 import org.fogofwarlabs.sc4j.scr.game.sprite.SpriteImagePool;
@@ -13,6 +13,7 @@ import org.fogofwarlabs.sc4j.scr.game.state.GameData;
 import org.fogofwarlabs.sc4j.scr.game.terrain.GameMap;
 import org.fogofwarlabs.sc4j.scr.game.unit.Unit;
 import org.fogofwarlabs.sc4j.scr.game.unit.UnitPool;
+import org.fogofwarlabs.sc4j.scr.game.unit.UnitPoolScenario;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 import org.junit.jupiter.api.AfterAll;
@@ -43,6 +44,7 @@ final class IscriptCarryingImageTest {
      * The seed of the game random generator.
      */
     private static final int RANDOM_SEED = 1;
+
     /**
      * The capacity of the image pool.
      */
@@ -63,6 +65,7 @@ final class IscriptCarryingImageTest {
      * The vertical position of the worker sprite.
      */
     private static final int SPRITE_POSITION_Y = 100;
+
     /**
      * The instruction limit of the carried image's creation scripts.
      */
@@ -75,6 +78,7 @@ final class IscriptCarryingImageTest {
      * The owner of the carried powerup.
      */
     private static final int POWERUP_OWNER = 0;
+
     /**
      * The frame bases of the worker's main image whose special overlay offsets the carried image follows.
      */
@@ -103,6 +107,7 @@ final class IscriptCarryingImageTest {
      * The image count and the allocated image count after the carried image is removed: the main image.
      */
     private static final int REMAINING_IMAGE_COUNT = 1;
+
     /**
      * The flipped frame direction of the worker's main image before the carried image is created.
      */
@@ -124,7 +129,7 @@ final class IscriptCarryingImageTest {
 
     @BeforeAll
     static void loadGameData() throws IOException {
-        gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath());
+        gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute());
     }
 
     @AfterAll
@@ -138,7 +143,7 @@ final class IscriptCarryingImageTest {
     @Test
     void mineral_carry_image_uses_installed_scripts_and_follows_special_offsets_until_removed() throws IOException {
         for (int workerType : new int[]{ScrUnitIds.TERRAN_SCV, ScrUnitIds.ZERG_DRONE, ScrUnitIds.PROTOSS_PROBE}) {
-            Game game = Game.create(gameData, new GameMap(MAP_DIMENSION, MAP_DIMENSION, TILESET, new int[MAP_TILE_COUNT]), new LcgRandom(RANDOM_SEED));
+            Game game = Game.create(gameData, new GameMap(MAP_DIMENSION, MAP_DIMENSION, TILESET, new int[MAP_TILE_COUNT]), RANDOM_SEED);
 
             game.getSpriteSystem().initializeImagePool(IMAGE_POOL_CAPACITY);
 
@@ -153,7 +158,7 @@ final class IscriptCarryingImageTest {
             sprite.insertHeadImage(main);
             sprite.setMainImage(main);
 
-            Unit worker = new UnitPool(UNIT_POOL_CAPACITY).getUnit(UNIT_POOL_INDEX);
+            Unit worker = UnitPoolScenario.createPool(game, UNIT_POOL_CAPACITY).getUnit(UNIT_POOL_INDEX);
 
             worker.setUnitId(workerType);
             worker.setSprite(sprite);
@@ -203,8 +208,8 @@ final class IscriptCarryingImageTest {
 
     @Test
     void add_mineral_carry_image_should_create_carried_image_facing_direction_zero() throws IOException {
-        try (GameData gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath())) {
-            Game game = Game.create(gameData, new GameMap(MAP_DIMENSION, MAP_DIMENSION, TILESET, new int[MAP_TILE_COUNT]), new LcgRandom(RANDOM_SEED));
+        try (GameData gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute())) {
+            Game game = Game.create(gameData, new GameMap(MAP_DIMENSION, MAP_DIMENSION, TILESET, new int[MAP_TILE_COUNT]), RANDOM_SEED);
 
             game.getSpriteSystem().initializeImagePool(IMAGE_POOL_CAPACITY);
 
@@ -220,7 +225,7 @@ final class IscriptCarryingImageTest {
             main.setFrameIndexOffset(MAIN_FRAME_DIRECTION);
             main.setFlags(main.getFlags() | HORIZONTALLY_FLIPPED_FLAG);
 
-            Unit worker = new UnitPool(UNIT_POOL_CAPACITY).getUnit(UNIT_POOL_INDEX);
+            Unit worker = UnitPoolScenario.createPool(game, UNIT_POOL_CAPACITY).getUnit(UNIT_POOL_INDEX);
 
             worker.setUnitId(workerType);
             worker.setSprite(sprite);
@@ -247,7 +252,7 @@ final class IscriptCarryingImageTest {
 
     @Test
     void add_powerup_carry_image_should_reject_a_non_positive_instruction_limit() {
-        Game game = Game.create(gameData, new GameMap(MAP_DIMENSION, MAP_DIMENSION, TILESET, new int[MAP_TILE_COUNT]), new LcgRandom(RANDOM_SEED));
+        Game game = Game.create(gameData, new GameMap(MAP_DIMENSION, MAP_DIMENSION, TILESET, new int[MAP_TILE_COUNT]), RANDOM_SEED);
         IscriptExecutor executor = game.getIscriptExecutor();
         Unit worker = new UnitPool(UNIT_POOL_CAPACITY).getUnit(UNIT_POOL_INDEX);
 

@@ -1,7 +1,10 @@
 package org.fogofwarlabs.sc4j.scr.game.production;
 
 import org.fogofwarlabs.sc4j.base.exception.Exceptions;
-import org.fogofwarlabs.sc4j.engine.movement.MovementFlags;
+import org.fogofwarlabs.sc4j.engine.action.ActionRequest;
+import org.fogofwarlabs.sc4j.engine.action.ActionVerdict;
+import org.fogofwarlabs.sc4j.engine.action.PlayerActions;
+import org.fogofwarlabs.sc4j.engine.movement.MovementSystem;
 import org.fogofwarlabs.sc4j.scr.content.ScrOrderIds;
 import org.fogofwarlabs.sc4j.scr.content.ScrUnitIds;
 import org.fogofwarlabs.sc4j.scr.data.format.terrain.TerrainTileset;
@@ -9,6 +12,7 @@ import org.fogofwarlabs.sc4j.scr.data.type.ScrUnitTypeView;
 import org.fogofwarlabs.sc4j.scr.data.type.constant.*;
 import org.fogofwarlabs.sc4j.scr.game.ability.UnitNuclear;
 import org.fogofwarlabs.sc4j.scr.game.creep.CreepField;
+import org.fogofwarlabs.sc4j.scr.game.movement.FlingyMovementFlags;
 import org.fogofwarlabs.sc4j.scr.game.movement.MovementStates;
 import org.fogofwarlabs.sc4j.scr.game.order.OrderPool;
 import org.fogofwarlabs.sc4j.scr.game.order.ScrOrderSystem;
@@ -17,6 +21,7 @@ import org.fogofwarlabs.sc4j.scr.game.path.PathPool;
 import org.fogofwarlabs.sc4j.scr.game.player.Player;
 import org.fogofwarlabs.sc4j.scr.game.player.UnitAccounting;
 import org.fogofwarlabs.sc4j.scr.game.presentation.NotificationEvents;
+import org.fogofwarlabs.sc4j.scr.game.replay.ScrCommandType;
 import org.fogofwarlabs.sc4j.scr.game.sprite.Sprite;
 import org.fogofwarlabs.sc4j.scr.game.sprite.SpriteEffect;
 import org.fogofwarlabs.sc4j.scr.game.sprite.SpriteImage;
@@ -30,7 +35,7 @@ import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
 /**
- * Applies construction reservations, Probe placement, and the Zerg Drone construction lifecycle.
+ * Applies construction reservations, Probe placement, the Zerg Drone construction lifecycle and the cancellation of incomplete units.
  */
 public final class UnitConstruction {
     /**
@@ -93,7 +98,7 @@ public final class UnitConstruction {
      */
     private static final int SECOND_STAGE_DIVISOR = 2;
     /**
-     * A canceled building refunds these quarters of its cost.
+     * A cancelled building refunds these quarters of its cost.
      */
     private static final int REFUND_QUARTERS = 3;
     /**
@@ -109,6 +114,11 @@ public final class UnitConstruction {
      */
     private static final int MINIMUM_MORPH_HIT_POINTS = 1 << HIT_POINT_FRACTION_BITS;
 
+    /**
+     * The queue slot the cancel commands name in the cancel of the player actions; the cancellation of a unit takes no slot.
+     */
+    private static final int CANCEL_SLOT = 0;
+
     private final @NotNull Game game;
 
     /**
@@ -121,32 +131,33 @@ public final class UnitConstruction {
     }
 
     /**
-     * Applies the cancel-construction and cancel-morph commands. The morph variant stops at the first selected unit owned by another player,
-     * returning {@code false} even after earlier cancellations.
+     * Applies the Cancel Build and Cancel Morph commands through the player actions ({@link PlayerActions#cancel}) with the command's request,
+     * whose construction form runs the native cancellation of each unit ({@link ScrConstructionSystem#cancelConstruction(ActionRequest,
+     * org.fogofwarlabs.sc4j.engine.entity.Unit)}). Cancel Build cancels the single selected unit of the request's player and reports success once
+     * the player owns it; Cancel Morph cancels every selected unit that is not destroyed and stops at the first unit of another player, returning
+     * {@code false} even after earlier cancellations.
      *
-     * @param owner            the command player
-     * @param allSelected      whether every selected unit is canceled rather than only a single selection
-     * @param instructionLimit the order, morph, creation, completion, animation, sprite and hit point budget
+     * @param request     the request of the command
+     * @param allSelected whether every selected unit is cancelled rather than only a single selection
      * @return {@code true} if the command reports success, {@code false} otherwise
-     * @throws UnsupportedOperationException if the selection storage is missing
+     * @throws IllegalArgumentException      if the request is a preview
+     * @throws UnsupportedOperationException if the selection storage is missing or no frame runs
      */
-    public boolean cancelSelected(int owner, boolean allSelected, int instructionLimit) {
-        UnitSelection selection = this.game.getSelection();
+    public boolean cancelSelected(@NotNull ActionRequest request, boolean allSelected) {
+        ScrCommandType.requireExecution(request);
 
-        if (selection == null) {
-            throw Exceptions.newUnsupportedOperationException("Cancel commands require initialized selection storage.");
-        }
+        int owner = request.getPlayer().getIndex();
+        UnitSelection selection = this.game.requireSelection();
+        PlayerActions actions = this.game.getEngineGame().getPlayerActions();
 
         if (!allSelected) {
             Unit unit = selection.getSelectedUnit(owner, 0);
 
-            if (unit == null || selection.getSelectedUnit(owner, 1) != null || unit.getOwnerIndex() != owner) {
+            if (unit == null || selection.getSelectedUnit(owner, 1) != null) {
                 return false;
             }
 
-            this.cancelBuildingUnit(unit, instructionLimit);
-
-            return true;
+            return actions.cancel(request, unit, CANCEL_SLOT) != ActionVerdict.NOT_OWNED;
         }
 
         boolean canceled = false;
@@ -162,11 +173,13 @@ public final class UnitConstruction {
                 continue;
             }
 
-            if (unit.getOwnerIndex() != owner) {
+            ActionVerdict verdict = actions.cancel(request, unit, CANCEL_SLOT);
+
+            if (verdict == ActionVerdict.NOT_OWNED) {
                 return false;
             }
 
-            if (this.cancelBuildingUnit(unit, instructionLimit)) {
+            if (verdict.isAllowed()) {
                 canceled = true;
             }
         }
@@ -175,41 +188,31 @@ public final class UnitConstruction {
     }
 
     /**
-     * Cancels an eligible incomplete unit or building, shared by cancel commands, production queue cancellation and the computer's reaction to a hit.
+     * Checks whether the cancellation of an incomplete unit or building ({@link #cancelBuildingUnit}) takes a unit, without its side effects.
      * <p>
      * A dying or completed unit, a Guardian, Lurker, Devourer, Mutalisk or Hydralisk, and a Nydus Canal linked to an exit
-     * ({@link UnitQueries#getLinkedUnit}) are not canceled; a Nydus Canal without an exit is.
-     * <p>
-     * Incomplete Terran and Protoss buildings refund {@code 3/4} and die; incomplete units refund fully and die. An Egg, Cocoon or Lurker Egg refunds
-     * the type in its current queue slot ({@link UnitQueries#getQueueSlotType}), the empty type {@code 228} included; a Cocoon or Lurker Egg reverts
-     * to its previous unit through a {@link ScrOrderIds#ZERG_BIRTH} order. An incomplete unit that is not a grounded building is canceled only when
-     * it can queue the {@link ScrOrderIds#DIE} order ({@link OrderPool#canQueueDieOrder}). An incomplete Zerg building morph reverts to its completed
-     * previous building with its hit points retained; a Drone-built Zerg building refunds {@code 3/4}, restores the Drone with its hit points before
-     * construction and removes the building's creep provider, and a canceled Extractor instead creates a new Drone and dies.
+     * ({@link UnitQueries#getLinkedUnit}) are not cancelled; a Nydus Canal without an exit is. An incomplete unit that is not a grounded building
+     * is cancelled only when it can queue the {@link ScrOrderIds#DIE} order ({@link OrderPool#canQueueDieOrder}).
      *
-     * @param unit             the incomplete unit
-     * @param instructionLimit the order, morph, creation, completion, animation, sprite and hit point budget
-     * @return {@code true} if the unit was canceled, {@code false} otherwise
-     * @throws IllegalStateException if the order pool is missing for a unit that is not a grounded building, or if a reverting Cocoon or Lurker Egg
-     *                               has no sprite
-     * @throws NullPointerException  if the world was built without game data
+     * @param unit the incomplete unit
+     * @return {@code true} if the cancellation takes the unit, {@code false} otherwise
+     * @throws IllegalStateException if the order pool is missing for a unit that is not a grounded building
      */
-    public boolean cancelBuildingUnit(@NotNull Unit unit, int instructionLimit) {
+    boolean canCancelBuildingUnit(@NotNull Unit unit) {
         // The Die order prevents a second cancellation and refund, even before its order state advances.
         if (unit.getPrimaryOrder() == ScrOrderIds.DIE) {
             return false;
         }
 
-        int status = unit.getStatus();
         int unitType = unit.getUnitId();
         int baseType = this.game.getBaseType(unitType);
 
-        if ((status & UnitStatusFlags.COMPLETED) != 0 || baseType == ScrUnitIds.ZERG_GUARDIAN || baseType == ScrUnitIds.ZERG_LURKER ||
+        if ((unit.getStatus() & UnitStatusFlags.COMPLETED) != 0 || baseType == ScrUnitIds.ZERG_GUARDIAN || baseType == ScrUnitIds.ZERG_LURKER ||
             baseType == ScrUnitIds.ZERG_DEVOURER) {
             return false;
         }
 
-        // A Nydus Canal linked to an exit cannot be canceled.
+        // A Nydus Canal linked to an exit cannot be cancelled.
         if (unitType == ScrUnitIds.ZERG_NYDUS_CANAL && UnitQueries.getLinkedUnit(unit) != null) {
             return false;
         }
@@ -218,6 +221,43 @@ public final class UnitConstruction {
             return false;
         }
 
+        if (UnitQueries.isGroundedBuilding(unit)) {
+            return true;
+        }
+
+        OrderPool orders = this.game.getOrderPool();
+
+        if (orders == null) {
+            throw Exceptions.newIllegalStateException("Unit cancellation requires an established order pool.");
+        }
+
+        // A unit that cannot queue the Die order is not cancelled.
+        return orders.canQueueDieOrder(unit);
+    }
+
+    /**
+     * Cancels an eligible incomplete unit or building, shared by cancel commands, production queue cancellation and the computer's reaction to a hit.
+     * <p>
+     * The unit is cancelled when {@link #canCancelBuildingUnit} takes it. Incomplete Terran and Protoss buildings refund {@code 3/4} and die;
+     * incomplete units refund fully and die. An Egg, Cocoon or Lurker Egg refunds the type in its current queue slot
+     * ({@link UnitQueries#getQueueSlotType}), the empty type {@code 228} included; a Cocoon or Lurker Egg reverts to its previous unit through a
+     * {@link ScrOrderIds#ZERG_BIRTH} order. An incomplete Zerg building morph reverts to its completed previous building with its hit points
+     * retained; a Drone-built Zerg building refunds {@code 3/4}, restores the Drone with its hit points before construction and removes the
+     * building's creep provider, and a cancelled Extractor instead creates a new Drone and dies.
+     *
+     * @param unit             the incomplete unit
+     * @param instructionLimit the order, morph, creation, completion, animation, sprite and hit point budget
+     * @return {@code true} if the unit was cancelled, {@code false} otherwise
+     * @throws IllegalStateException if the order pool is missing for a unit that is not a grounded building, or if a reverting Cocoon or Lurker Egg has no sprite
+     * @throws NullPointerException  if the world was built without game data
+     */
+    public boolean cancelBuildingUnit(@NotNull Unit unit, int instructionLimit) {
+        if (!this.canCancelBuildingUnit(unit)) {
+            return false;
+        }
+
+        int unitType = unit.getUnitId();
+        int baseType = this.game.getBaseType(unitType);
         ScrUnitTypeView units = this.game.requireGameData().getUnitTypes();
         Player player = this.game.getPlayerTable().requirePlayer(unit.getOwnerIndex());
 
@@ -231,17 +271,6 @@ public final class UnitConstruction {
             player.setMinerals(player.getMinerals() + units.getMineralCost(unitType) * REFUND_QUARTERS / QUARTER_DIVISOR);
             player.setGas(player.getGas() + units.getGasCost(unitType) * REFUND_QUARTERS / QUARTER_DIVISOR);
         } else {
-            OrderPool orders = this.game.getOrderPool();
-
-            if (orders == null) {
-                throw Exceptions.newIllegalStateException("Unit cancellation requires an established order pool.");
-            }
-
-            // A unit that cannot queue the Die order is not canceled.
-            if (!orders.canQueueDieOrder(unit)) {
-                return false;
-            }
-
             int refundType = unitType;
 
             if (units.isEgg(unitType)) {
@@ -290,8 +319,9 @@ public final class UnitConstruction {
      * Cancels an incomplete Zerg building.
      * <p>
      * A building morph reverts to its completed previous building with its hit points retained. A Drone-built building refunds {@code 3/4}, restores
-     * the Drone with its hit points before construction, and removes the building's creep provider; a canceled Extractor instead creates a new Drone
-     * and dies.
+     * the Drone with its hit points before construction, and removes the building's creep provider; a cancelled Extractor instead creates a new Drone
+     * and dies. The building morph plays the Zerg building placement sound before its almost-built animation, the Drone-built building before its
+     * morph to the Drone.
      *
      * @param building         the incomplete Zerg building
      * @param instructionLimit the order, morph, creation, completion, animation, sprite and hit point budget
@@ -328,12 +358,12 @@ public final class UnitConstruction {
             this.game.getUnitCompletion().initializeBeforePlacement(context, building, instructionLimit);
             this.game.getUnitCompletion().completeAfterPlacement(context, building, player.getType(), instructionLimit);
             this.game.getUnitHealth().setHitPoints(building, hitPoints, instructionLimit);
+            this.game.getUnitSounds().play(SoundIds.ZERG_BUILDING_PLACEMENT, building);
             this.game.getIscriptExecutor().runSpriteAnimation(building.requireSprite(),
                                                               building,
                                                               IscriptExecutor.ANIMATION_ALMOST_BUILT,
                                                               1,
                                                               instructionLimit);
-            this.game.getInterfaceLink().getSoundEvents().add(SoundIds.ZERG_BUILDING_PLACEMENT, positionX, positionY, building.getUnitId());
 
             return;
         }
@@ -387,6 +417,7 @@ public final class UnitConstruction {
             SpriteVisibility.updatePositionTile(spawnSprite, this.game.getMap(), this.game.getLocalVision().getComparisonMask());
         }
 
+        this.game.getUnitSounds().play(SoundIds.ZERG_BUILDING_PLACEMENT, building);
         this.game.getUnitMorphing().morph(building, ScrUnitIds.ZERG_DRONE, instructionLimit);
         this.game.getComputerUnits().notifyBuildingTransformed(building, instructionLimit);
         this.game.getUnitCompletion().initializeBeforePlacement(context, building, instructionLimit);
@@ -409,7 +440,6 @@ public final class UnitConstruction {
         }
 
         creep.removeProvider(this.game, unitType, positionX, positionY, false);
-        this.game.getInterfaceLink().getSoundEvents().add(SoundIds.ZERG_BUILDING_PLACEMENT, positionX, positionY, ScrUnitIds.ZERG_DRONE);
     }
 
 
@@ -424,8 +454,7 @@ public final class UnitConstruction {
      * @param positionX        the building center X
      * @param positionY        the building center Y
      * @param instructionLimit the order issue and build queue reset budget
-     * @return {@code true} if the builder is not a Drone that is building or landing uninterruptibly and the cost and supply test passes,
-     * {@code false} otherwise
+     * @return {@code true} if the builder is not a Drone that is building or landing uninterruptibly and the cost and supply test passes, {@code false} otherwise
      * @throws UnsupportedOperationException if the order is not a construction order
      * @throws NullPointerException          if the world was built without game data
      */
@@ -484,10 +513,10 @@ public final class UnitConstruction {
         int positionY = (short) builder.getOrderTargetY();
 
         if (phase == PROBE_STATE_START) {
-            this.game.getEngineGame().getMovement().setDestination(builder, positionX, positionY);
-            builder.setDirectionTargetX(positionX);
-            builder.setDirectionTargetY(positionY);
-            builder.setPrimaryOrderState(PROBE_STATE_APPROACHING);
+            // A move that starts a computer transport pickup keeps the start state.
+            if (this.game.getUnitPointMovement().moveToPoint(builder, positionX, positionY)) {
+                builder.setPrimaryOrderState(PROBE_STATE_APPROACHING);
+            }
 
             return;
         }
@@ -513,7 +542,7 @@ public final class UnitConstruction {
         // An emptied queue slot (228) is not checked: the walk goes on, and the site builds a unit of that type.
         int unitType = UnitQueries.getQueuedType(builder);
 
-        if (phase == PROBE_STATE_BRAKING && (builder.getMovementFlags() & MovementFlags.ACCELERATING) != 0) {
+        if (phase == PROBE_STATE_BRAKING && (builder.getMovementFlags() & FlingyMovementFlags.ACCELERATING) != 0) {
             return;
         }
 
@@ -522,10 +551,8 @@ public final class UnitConstruction {
                        FIXED_POINT_FRACTION_BITS;
 
         if (distance > (unitType == ScrUnitIds.PROTOSS_ASSIMILATOR ? ASSIMILATOR_PLACEMENT_REACH : PLACEMENT_REACH)) {
-            if (this.game.getEngineGame().getMovement().isAtDestination(builder)) {
-                this.game.getEngineGame().getMovement().setDestination(builder, positionX, positionY);
-                builder.setDirectionTargetX(positionX);
-                builder.setDirectionTargetY(positionY);
+            if (this.game.getEngineGame().getSystem(MovementSystem.KEY).isAtDestination(builder)) {
+                this.game.getUnitPointMovement().moveToPoint(builder, positionX, positionY);
             }
 
             return;
@@ -599,11 +626,7 @@ public final class UnitConstruction {
         builder.setOrderTargetUnit(building);
         builder.setPrimaryOrderState(PROBE_STATE_WARPING);
 
-        Sprite builderSprite = builder.requireSprite();
-
-        this.game.getInterfaceLink().getSoundEvents().add(SoundIds.PROTOSS_BUILDING_WARP_START,
-                                                          builderSprite.getX(), builderSprite.getY(),
-                                                          builder.getUnitId());
+        this.game.getUnitSounds().play(SoundIds.PROTOSS_BUILDING_WARP_START, builder);
     }
 
     /**
@@ -648,12 +671,11 @@ public final class UnitConstruction {
         int phase = drone.getPrimaryOrderState();
 
         if (phase == LAND_STATE_START) {
-            this.game.getEngineGame().getMovement().setDestination(drone, positionX, positionY - LANDING_APPROACH_OFFSET);
-            drone.setDirectionTargetX(positionX);
-            drone.setDirectionTargetY(positionY - LANDING_APPROACH_OFFSET);
-            drone.setPrimaryOrderState(LAND_STATE_APPROACHING);
+            if (this.game.getUnitPointMovement().moveToPoint(drone, positionX, positionY - LANDING_APPROACH_OFFSET)) {
+                drone.setPrimaryOrderState(LAND_STATE_APPROACHING);
+            }
         } else if (phase == LAND_STATE_APPROACHING) {
-            if (!this.game.getEngineGame().getMovement().isAtDestination(drone)) {
+            if (!this.game.getEngineGame().getSystem(MovementSystem.KEY).isAtDestination(drone)) {
                 return;
             }
 
@@ -674,11 +696,11 @@ public final class UnitConstruction {
                                                                        null,
                                                                        0, 0,
                                                                        ScrUnitIds.NONE);
-                        this.game.getEngineGame().getMovement().setDestination(drone, positionX, positionY);
-                        drone.setDirectionTargetX(positionX);
-                        drone.setDirectionTargetY(positionY);
-                        drone.setStatus(drone.getStatus() | UnitStatusFlags.ORDER_NOT_INTERRUPTIBLE);
-                        drone.setPrimaryOrderState(LAND_STATE_LANDING);
+
+                        if (this.game.getUnitPointMovement().moveToPoint(drone, positionX, positionY)) {
+                            drone.setStatus(drone.getStatus() | UnitStatusFlags.ORDER_NOT_INTERRUPTIBLE);
+                            drone.setPrimaryOrderState(LAND_STATE_LANDING);
+                        }
 
                         return;
                     }
@@ -691,15 +713,18 @@ public final class UnitConstruction {
                                FIXED_POINT_FRACTION_BITS;
 
                 if (distance <= LANDING_REACH) {
+                    // A move that starts a computer transport pickup lands only an uninterruptible Drone.
+                    if (!this.game.getUnitPointMovement().moveToPoint(drone, positionX, positionY) &&
+                        (drone.getStatus() & (UnitStatusFlags.ORDER_NOT_INTERRUPTIBLE | UnitStatusFlags.ISCRIPT_NO_BREAK)) == 0) {
+                        return;
+                    }
+
                     SpriteImage shadow = sprite.getImages().getLast();
 
                     if (shadow.getModifier() == SpriteImage.MODIFIER_SHADOW) {
                         shadow.freezeMapY();
                     }
 
-                    this.game.getEngineGame().getMovement().setDestination(drone, positionX, positionY);
-                    drone.setDirectionTargetX(positionX);
-                    drone.setDirectionTargetY(positionY);
                     drone.setStatus(drone.getStatus() | UnitStatusFlags.ORDER_NOT_INTERRUPTIBLE);
                     drone.setPrimaryOrderState(LAND_STATE_LANDING);
                 } else {
@@ -708,13 +733,12 @@ public final class UnitConstruction {
             }
 
             if (!success) {
-                // The landing-interrupted notification.
                 this.game.getInterfaceLink().getNotificationEvents().raise(NotificationEvents.Kind.LANDING_INTERRUPTED, drone);
                 this.game.getOrders().removeQueued(drone, ScrOrderIds.DRONE_BUILD);
                 this.game.getOrders().issueUntargeted(drone, units.getReturnToIdleOrder(drone.getUnitId()), instructionLimit);
             }
         } else if (phase == LAND_STATE_LANDING) {
-            if (!this.game.getEngineGame().getMovement().isAtDestination(drone)) {
+            if (!this.game.getEngineGame().getSystem(MovementSystem.KEY).isAtDestination(drone)) {
                 return;
             }
 
@@ -738,7 +762,6 @@ public final class UnitConstruction {
                     this.game.getOrders().queueFront(drone, ScrOrderIds.RESET_COLLISION, null, 0, 0, ScrUnitIds.NONE);
                 }
             } else {
-                // The landing-interrupted notification.
                 this.game.getInterfaceLink().getNotificationEvents().raise(NotificationEvents.Kind.LANDING_INTERRUPTED, drone);
                 this.game.getOrders().removeQueued(drone, ScrOrderIds.DRONE_BUILD);
 
@@ -879,7 +902,7 @@ public final class UnitConstruction {
         // The geyser under construction takes the cancel-construction button set.
         UnitMorphing.writeButtonSet(units, target, ButtonSetIds.CANCEL_CONSTRUCTION);
         this.game.getIscriptExecutor().createImageBelowMain(target, ImageIds.VESPENE_GEYSER2, instructionLimit);
-        target.setHitPoints(units.getHitPoints(refineryType) / UnitInitializer.CONSTRUCTION_START_DIVISOR);
+        target.setHitPoints(this.game.getUnitHealth().getMaximumHitPoints(target) / UnitInitializer.CONSTRUCTION_START_DIVISOR);
 
         return target;
     }
@@ -906,7 +929,7 @@ public final class UnitConstruction {
                                     ? ButtonSetIds.CANCEL_BUILDING_WITH_RALLY
                                     : ButtonSetIds.CANCEL_BUILDING);
         this.game.getIscriptExecutor().initializeConstructionImage(building, IscriptExecutor.CONSTRUCTION_IMAGE_MODE, instructionLimit);
-        building.setHitPoints(units.getHitPoints(building.getUnitId()) / UnitInitializer.CONSTRUCTION_START_DIVISOR);
+        building.setHitPoints(this.game.getUnitHealth().getMaximumHitPoints(building) / UnitInitializer.CONSTRUCTION_START_DIVISOR);
         this.game.getOrders().issueUntargeted(building, ScrOrderIds.INCOMPLETE_MORPHING, instructionLimit);
         UnitLifecycle.clearCurrentQueueSlot(building);
     }
@@ -947,15 +970,14 @@ public final class UnitConstruction {
 
     /**
      * Advances an incomplete Zerg building or building morph through the {@link IscriptExecutor#ANIMATION_SPECIAL_STATE_1} and
-     * {@link IscriptExecutor#ANIMATION_SPECIAL_STATE_2} animations at {@code 3/4} and {@code 1/2} of the remaining build time,
-     * {@link IscriptExecutor#ANIMATION_ALMOST_BUILT} at completion, and completion when the script signals.
+     * {@link IscriptExecutor#ANIMATION_SPECIAL_STATE_2} animations once the remaining build time falls below {@code 3/4} and {@code 1/2} of the
+     * build time, {@link IscriptExecutor#ANIMATION_ALMOST_BUILT} at completion, and completion when the script signals.
      * <p>
      * A building morph into an added unit type that is no building completes as a unit: the building's creep and Larvae are left behind.
      *
      * @param building         the incomplete building
      * @param instructionLimit the animation, morph, hit point and completion budget
-     * @throws IllegalStateException         if the building's sprite, the creation context, the owner or the creep storage is missing, or the order
-     *                                       state is outside the order's states
+     * @throws IllegalStateException         if the building's sprite, the creation context, the owner or the creep storage is missing, or the order state is outside the order's states
      * @throws NullPointerException          if the world was built without game data
      * @throws UnsupportedOperationException if the unit accounting is not initialized
      */
@@ -1011,7 +1033,6 @@ public final class UnitConstruction {
             case MORPH_STATE_ALMOST_BUILT -> {
                 this.game.getIscriptExecutor().runSpriteAnimation(sprite, building, IscriptExecutor.ANIMATION_ALMOST_BUILT, 1, instructionLimit);
                 building.setPrimaryOrderState(MORPH_STATE_FINISHING);
-                // The building's work-done notification.
                 this.game.getInterfaceLink().getNotificationEvents().raise(NotificationEvents.Kind.WORK_DONE, building);
             }
             case MORPH_STATE_FINISHING -> {
@@ -1089,10 +1110,9 @@ public final class UnitConstruction {
     }
 
     /**
-     * Completes a Zerg building that morphed into a unit: the building's Larvae and Eggs lose their parent, so a Larva dies once the creep under it
-     * recedes; the unit stops spawning Larvae and growing creep and the building stops providing creep, so its creep recedes; a ground unit restores
-     * its ground collision and returns to its idle order, as a Drone does after a canceled construction; a flying unit (its type flies, so the
-     * reinitialization made it a flyer with the air units' elevation) has no ground collision and returns to its idle order at once.
+     * Completes a Zerg building that morphed into a unit: the building's Larvae and Eggs lose their parent, the unit stops spawning Larvae and
+     * growing creep, and the building's creep provider is removed. A ground unit restores its ground collision and returns to its idle order; a
+     * flying unit returns to its idle order at once.
      *
      * @param unit             the unit the building morphed into, whose previous type is the building type
      * @param positionX        the building center X
@@ -1115,7 +1135,7 @@ public final class UnitConstruction {
             }
         }
 
-        // The unit stops the building's Larva spawning and creep growth, as the stop-creep-growth order does, and its creep recedes.
+        // Stops Larva spawning and creep growth and removes the building's creep provider.
         ScrOrderSystem.setSecondaryOrder(unit, ScrOrderIds.NOTHING);
         creep.removeProvider(this.game, unit.getPreviousUnitType(), positionX, positionY, true);
 

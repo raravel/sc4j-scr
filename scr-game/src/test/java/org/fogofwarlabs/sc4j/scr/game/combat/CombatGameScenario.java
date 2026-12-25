@@ -2,7 +2,6 @@ package org.fogofwarlabs.sc4j.scr.game.combat;
 
 import org.fogofwarlabs.sc4j.base.exception.Exceptions;
 import org.fogofwarlabs.sc4j.scr.content.ScrOrderIds;
-import org.fogofwarlabs.sc4j.scr.core.LcgRandom;
 import org.fogofwarlabs.sc4j.scr.data.format.replay.SelectionRequest;
 import org.fogofwarlabs.sc4j.scr.game.ai.ComputerPlayerPhase;
 import org.fogofwarlabs.sc4j.scr.game.ai.UnitStrengthTable;
@@ -31,9 +30,8 @@ import org.junit.jupiter.api.Assertions;
 import java.io.IOException;
 
 /**
- * Builds the small combat worlds of the combat and command tests: a map of {@link #MAP_SIDE_TILES} by {@link #MAP_SIDE_TILES} tiles of the first
- * tileset with its terrain contours, two human players with their pools, the sight coverage and frame state of a combat, and completed units that
- * guard their position. The duel world places a unit of each player and selects the first one.
+ * Builds small combat worlds on a map of {@link #MAP_SIDE_TILES} by {@link #MAP_SIDE_TILES} tiles with two human players and completed units that
+ * guard their position.
  */
 public final class CombatGameScenario {
     /**
@@ -44,6 +42,7 @@ public final class CombatGameScenario {
      * The image and order instruction budget of the created units.
      */
     public static final int INSTRUCTION_LIMIT = 10000;
+
     /**
      * The pool index of the first unit of the duel world.
      */
@@ -52,6 +51,7 @@ public final class CombatGameScenario {
      * The pool index of the second unit of the duel world.
      */
     public static final int SECOND_UNIT_INDEX = 2;
+
     /**
      * The horizontal position of the first unit of the duel world, which belongs to player {@code 0}.
      */
@@ -72,8 +72,7 @@ public final class CombatGameScenario {
     private static final int TILE_COUNT = MAP_SIDE_TILES * MAP_SIDE_TILES;
     private static final int ORDER_CAPACITY = 100;
     /**
-     * The vision bit of player {@code 0}: the shared vision mask of every player is this bit shifted by the player index, and the local vision
-     * compares this bit.
+     * The vision bit of player {@code 0}, which the local vision compares; the shared vision mask of a player is this bit shifted by its index.
      */
     private static final int FIRST_PLAYER_BIT = 1;
 
@@ -87,6 +86,7 @@ public final class CombatGameScenario {
      * The scheduler counters of the computer-player phase of the duel world.
      */
     private static final int COMPUTER_COUNTER_COUNT = 8;
+
     /**
      * The team size of the duel selection outside a team game.
      */
@@ -102,7 +102,7 @@ public final class CombatGameScenario {
 
     /**
      * Creates a {@link Game} instance on a map of {@link #MAP_SIDE_TILES} by {@link #MAP_SIDE_TILES} tiles of the first tileset, with zero tile
-     * identifiers and overlays, its terrain contours and the random seed {@code 1}.
+     * IDs and overlays, its terrain contours and the random seed {@code 1}.
      *
      * @param gameData the installed data that holds the tileset
      * @return the created {@link Game} instance
@@ -112,16 +112,16 @@ public final class CombatGameScenario {
         GameMap map;
 
         try {
-            int[] tileIdentifiers = new int[TILE_COUNT];
+            int[] tileIds = new int[TILE_COUNT];
 
-            map = new GameMap(MAP_SIDE_TILES, MAP_SIDE_TILES, 0, tileIdentifiers, gameData.getTerrainTileset(0).expandTileFlags(tileIdentifiers));
+            map = new GameMap(MAP_SIDE_TILES, MAP_SIDE_TILES, 0, tileIds, gameData.getTerrainTileset(0).expandTileFlags(tileIds));
         } catch (IOException exception) {
             throw Exceptions.newIllegalStateException(exception, "{0}", exception);
         }
 
         GameMapScenario.setOverlays(map, new int[TILE_COUNT]);
 
-        Game game = Game.create(gameData, map, new LcgRandom(1));
+        Game game = Game.create(gameData, map, 1);
 
         try {
             game.getPathSystem().setTerrainContours(TerrainContours.create(map, gameData.getTerrainTileset(0)));
@@ -182,7 +182,7 @@ public final class CombatGameScenario {
         game.getLocalVision().setComparisonMask(FIRST_PLAYER_BIT);
 
         try {
-            game.setFrame(GameFrameScenario.createFrame(gameData));
+            game.setFrame(GameFrameScenario.createFrame(game, gameData));
         } catch (IOException exception) {
             throw Exceptions.newIllegalStateException(exception, "{0}", exception);
         }

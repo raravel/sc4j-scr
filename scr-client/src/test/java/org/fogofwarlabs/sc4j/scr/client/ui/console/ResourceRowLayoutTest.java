@@ -26,7 +26,7 @@ final class ResourceRowLayoutTest {
     private static final float CHARACTER_ADVANCE = 6;
     private static final float CLIP_PIXEL = 1;
     /**
-     * The first printable character; color codes advance nothing.
+     * The first printable character; colour codes advance nothing.
      */
     private static final char FIRST_PRINTABLE = 0x20;
 
@@ -34,7 +34,7 @@ final class ResourceRowLayoutTest {
      * Measures an item's content at the unchanged font size: the icon, the gap and the printable characters of the text, plus
      * the clip pixel.
      *
-     * @param text the item's text with color codes
+     * @param text the item's text with colour codes
      * @return the content width
      */
     private static float calculateContentWidth(@NotNull String text) {
@@ -74,7 +74,6 @@ final class ResourceRowLayoutTest {
 
         return lefts;
     }
-
 
     @Test
     void place_item_should_keep_items_in_their_slots_while_their_texts_fit() {

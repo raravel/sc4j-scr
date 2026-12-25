@@ -1,6 +1,7 @@
 package org.fogofwarlabs.sc4j.scr.game.state;
 
 import org.fogofwarlabs.sc4j.base.exception.Exceptions;
+import org.fogofwarlabs.sc4j.scr.content.ScrUnitIds;
 import org.fogofwarlabs.sc4j.scr.core.GameSettings;
 import org.fogofwarlabs.sc4j.scr.data.format.chk.ChkFile;
 import org.fogofwarlabs.sc4j.scr.data.format.chk.ChkSection;
@@ -23,52 +24,52 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Initializes map objects from game settings and ordered scenario sections.
+ * Creates the map objects of a game from its settings and the CHK sections in file order, and lists the records of a map as an
+ * initialization ledger.
  * <p>
- * Replay decoding and header acceptance belong to the input adapter; this class has no replay-format dependency.
+ * It reads no replay format; replay decoding happens before it.
  */
 public final class GameLoader {
     /**
-     * The Start Location unit type ({@link org.fogofwarlabs.sc4j.scr.content.ScrUnitIds#SPECIAL_START_LOCATION}), kept as a compile-time
-     * constant for callers.
+     * The Start Location unit type ({@link ScrUnitIds#SPECIAL_START_LOCATION}).
      */
     public static final int START_LOCATION_UNIT_ID = 214;
 
-
     /**
-     * Identifies a verified record-routing boundary without predicting construction success.
+     * Names how map creation routes one CHK record; it does not tell whether the construction succeeds.
      */
     public enum InitializationRoute {
         /**
-         * A THG2 record constructed as a sprite.
+         * A {@code THG2} record constructed as a sprite.
          */
         THG2_SPRITE_CONSTRUCTOR,
         /**
-         * A THG2 record constructed as a unit.
+         * A {@code THG2} record constructed as a unit.
          */
         THG2_UNIT_WRAPPER,
         /**
-         * A THG2 record skipped by the creation filter.
+         * A {@code THG2} record skipped by the creation filter.
          */
         THG2_FILTERED,
         /**
-         * A UNIT record.
+         * A {@code UNIT} record.
          */
         UNIT_RECORD
     }
 
     /**
-     * Preserves one ordered map-initialization input and its known routing decision.
+     * Holds one CHK record of the map creation input, in creation order, and its route.
      * <p>
-     * This is an input ledger: it holds no constructor results, pool indices, generations or random states, and it does
-     * not route a UNIT record to a constructor.
+     * It holds no construction results, pool slots, generations or random states, and it does not route a {@code UNIT} record to a
+     * constructor.
      */
     public static final class InitializationRequest {
         private final @NotNull InitializationRoute route;
+
         private final int sectionHeaderOffset;
         private final int recordOffset;
 
-        private final int typeIdentifier;
+        private final int typeId;
         private final int owner;
         private final int horizontal;
         private final int vertical;
@@ -76,50 +77,51 @@ public final class GameLoader {
 
         private InitializationRequest(@NotNull InitializationRoute route,
                                       int sectionHeaderOffset, int recordOffset,
-                                      int typeIdentifier, int owner,
+                                      int typeId, int owner,
                                       int horizontal, int vertical,
                                       int flags) {
-            this.route               = route;
+            this.route = route;
+
             this.sectionHeaderOffset = sectionHeaderOffset;
             this.recordOffset        = recordOffset;
 
-            this.typeIdentifier = typeIdentifier;
-            this.owner          = owner;
-            this.horizontal     = horizontal;
-            this.vertical       = vertical;
-            this.flags          = flags;
+            this.typeId     = typeId;
+            this.owner      = owner;
+            this.horizontal = horizontal;
+            this.vertical   = vertical;
+            this.flags      = flags;
         }
 
         /**
-         * @return the known record-routing boundary
+         * @return the route of the record
          */
         public @NotNull InitializationRoute getRoute() {
             return this.route;
         }
 
         /**
-         * @return the source section header offset in the original supplied CHK buffer
+         * @return the offset of the section header in the supplied CHK data
          */
         public int getSectionHeaderOffset() {
             return this.sectionHeaderOffset;
         }
 
         /**
-         * @return the absolute source record offset in the original supplied CHK buffer
+         * @return the offset of the record in the supplied CHK data
          */
         public int getRecordOffset() {
             return this.recordOffset;
         }
 
         /**
-         * @return the original source type WORD
+         * @return the source type WORD
          */
-        public int getTypeIdentifier() {
-            return this.typeIdentifier;
+        public int getTypeId() {
+            return this.typeId;
         }
 
         /**
-         * @return the owner passed by THG2 routing, or the unmodified UNIT owner byte
+         * @return the owner the {@code THG2} routing passes, or the unmodified {@code UNIT} owner byte
          */
         public int getOwner() {
             return this.owner;
@@ -140,7 +142,7 @@ public final class GameLoader {
         }
 
         /**
-         * @return the unmodified THG2 flags WORD or UNIT state-flags WORD
+         * @return the unmodified {@code THG2} flags WORD or {@code UNIT} state flags WORD
          */
         public int getFlags() {
             return this.flags;
@@ -148,14 +150,14 @@ public final class GameLoader {
     }
 
     /**
-     * Creates an input ledger with THG2 records before UNIT records.
+     * Creates the initialization ledger of a map: the {@code THG2} records, then the {@code UNIT} records.
      * <p>
-     * Duplicate sections retain discovery order within each tag. The ledger does not execute constructors, append
-     * provisional units, assign runtime identities, consume RNG or include the subsequent incomplete starting-unit phase.
+     * Repeated sections of one name keep their file order. Creating the ledger runs no constructor, adds no unit, assigns no pool slot,
+     * draws no random value and lists no starting unit.
      *
-     * @param settings the game policy supplying the map-settings predicate
-     * @param mapFile  the indexed map
-     * @return immutable ordered inputs with known THG2 routing and source offsets
+     * @param settings the game settings, which tell whether the game uses map settings
+     * @param mapFile  the CHK file of the map
+     * @return the unmodifiable records in creation order, with their routes and source offsets
      * @throws IllegalStateException if a record payload cannot be read with its original record size
      */
     public static @NotNull List<InitializationRequest> createInitializationLedger(@NotNull GameSettings settings, @NotNull ChkFile mapFile) {
@@ -175,7 +177,7 @@ public final class GameLoader {
 
                 requests.add(new InitializationRequest(route,
                                                        section.getHeaderOffset(), thingy.getSourceOffset(),
-                                                       thingy.getTypeIdentifier(), thingy.getCreationOwner(),
+                                                       thingy.getTypeId(), thingy.getCreationOwner(),
                                                        thingy.getHorizontal(), thingy.getVertical(),
                                                        thingy.getFlags()));
             }
@@ -200,24 +202,25 @@ public final class GameLoader {
     }
 
     /**
-     * Creates map objects after the caller establishes the pools, random state and creation contexts.
+     * Creates the map objects after the caller establishes the pools, the random generator and the creation contexts.
      * <p>
-     * Every THG2 occurrence precedes every UNIT occurrence. Each UNIT occurrence replaces the start buffer.
-     * The game remains unready until the separate startup, registry and frame prerequisites are established.
+     * Every {@code THG2} section runs before every {@code UNIT} section; a Use Map Settings game applies the {@code MASK} sections and the
+     * player settings between them. Each {@code UNIT} section replaces the start positions. Then the start locations are set, the foliage is
+     * populated and the starting units are created. The game is not ready until the startup, registry and frame steps that follow are done.
      *
-     * @param context                the established creation and completion inputs
-     * @param game                   the construction state with its active initialization random scope
-     * @param settings               the accepted game creation policy
-     * @param foliageSeed            the original setup seed, independent of the current random generator state
-     * @param mapFile                the original ordered map sections
-     * @param expansionEnabled       the accepted expansion mode
+     * @param context                the unit creation context
+     * @param game                   the game, with its world not initialized and its random generator enabled
+     * @param settings               the game settings
+     * @param foliageSeed            the setup seed, independent of the current random generator state
+     * @param mapFile                the ordered map sections
+     * @param expansionEnabled       whether the game is played as Brood War
      * @param restrictPreplacedUnits the preplaced-unit filter
      * @param teamStart              the starting-unit input of a team game, or {@code null}
      * @param cameraPosition         the retained camera tile WORD pair
-     * @param viewportWidth          the original viewport width in pixels
-     * @param viewportHeight         the original viewport height in pixels
-     * @param instructionLimit       the checked script execution bound
-     * @throws IllegalStateException if the construction scope is not fresh, or the foliage is enabled but not created
+     * @param viewportWidth          the viewport width in pixels
+     * @param viewportHeight         the viewport height in pixels
+     * @param instructionLimit       the instruction limit of the iscript runs
+     * @throws IllegalStateException if the world is initialized, the random generator is disabled, a startup sprite effect exists or the enabled foliage is missing
      */
     public static void initializeMapObjects(@NotNull UnitCreationContext context, @NotNull Game game,
                                             @NotNull GameSettings settings,

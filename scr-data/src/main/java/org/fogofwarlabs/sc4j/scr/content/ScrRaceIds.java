@@ -20,6 +20,7 @@ public final class ScrRaceIds {
      * Protoss ({@code 2}).
      */
     public static final int PROTOSS = 2;
+
     /**
      * Independent ({@code 3}): not a playable race.
      */
@@ -28,6 +29,7 @@ public final class ScrRaceIds {
      * Neutral ({@code 4}): not a playable race.
      */
     public static final int NEUTRAL = 4;
+
     /**
      * User selectable ({@code 5}): the player chooses the race in the lobby.
      */
@@ -43,8 +45,9 @@ public final class ScrRaceIds {
      * before it draws the random races.
      */
     public static final int INACTIVE = 7;
+
     /**
-     * The number of playable races, Zerg, Terran and Protoss, the first values.
+     * The number of playable races: Zerg, Terran and Protoss, the first three values.
      */
     public static final int PLAYABLE_COUNT = 3;
 
@@ -54,26 +57,26 @@ public final class ScrRaceIds {
     private static final int VALUE_COUNT = 8;
 
     /**
-     * @param identifier the value to check
+     * @param id the value to check
      * @return {@code true} if the value is a race value of a player slot, {@code false} otherwise
      */
-    public static boolean isValid(int identifier) {
-        return identifier >= 0 && identifier < VALUE_COUNT;
+    public static boolean isValid(int id) {
+        return id >= 0 && id < VALUE_COUNT;
     }
 
     /**
      * Checks that a value is a race value of a player slot.
      *
-     * @param identifier the value to check
+     * @param id the value to check
      * @return the value
      * @throws IllegalArgumentException if the value is not a race value of a player slot
      */
-    public static int requireValid(int identifier) {
-        if (!isValid(identifier)) {
-            throw Exceptions.newIllegalArgumentException("Invalid race value: {0}", identifier);
+    public static int requireValid(int id) {
+        if (!isValid(id)) {
+            throw Exceptions.newIllegalArgumentException("Invalid race value: {0}", id);
         }
 
-        return identifier;
+        return id;
     }
 
 

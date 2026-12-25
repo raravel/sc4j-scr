@@ -10,44 +10,46 @@ import org.jetbrains.annotations.NotNull;
 import java.io.IOException;
 
 /**
- * Binds a stable sample identifier and model to its reader, writer and session sampler.
+ * Binds a stable sample ID and model to its reader, writer and session sampler.
  *
  * @param <SampleValue> the sample model type
  */
 public abstract class SampleDefinition<SampleValue extends Sample> {
     private static final int MAXIMUM_PAYLOAD_BYTES = 64 * 1024 * 1024;
 
-    private final int identifier;
+    private final int id;
     private final @NotNull String name;
     private final @NotNull Class<SampleValue> sampleClass;
+
     private final int maximumPayloadBytes;
 
     /**
      * Creates a {@link SampleDefinition} instance with immutable identity and payload bounds.
      *
-     * @param identifier          the positive wire identifier
+     * @param id                  the positive wire ID
      * @param name                the command-line sample name
      * @param sampleClass         the concrete sample model class
      * @param maximumPayloadBytes the maximum encoded payload size
-     * @throws IllegalArgumentException if {@code identifier} is not positive, {@code name} is blank or {@code maximumPayloadBytes} is out of range
+     * @throws IllegalArgumentException if {@code id} is not positive, {@code name} is blank or {@code maximumPayloadBytes} is out of range
      */
-    protected SampleDefinition(int identifier, @NotNull String name, @NotNull Class<SampleValue> sampleClass, int maximumPayloadBytes) {
-        if (identifier <= 0 || name.isBlank() || maximumPayloadBytes <= 0 || maximumPayloadBytes > MAXIMUM_PAYLOAD_BYTES) {
+    protected SampleDefinition(int id, @NotNull String name, @NotNull Class<SampleValue> sampleClass, int maximumPayloadBytes) {
+        if (id <= 0 || name.isBlank() || maximumPayloadBytes <= 0 || maximumPayloadBytes > MAXIMUM_PAYLOAD_BYTES) {
             throw Exceptions.newIllegalArgumentException("Invalid sample definition: {0}", name);
         }
 
-        this.identifier          = identifier;
-        this.name                = name;
-        this.sampleClass         = sampleClass;
+        this.id          = id;
+        this.name        = name;
+        this.sampleClass = sampleClass;
+
         this.maximumPayloadBytes = maximumPayloadBytes;
     }
 
 
     /**
-     * @return the stable wire identifier
+     * @return the stable wire ID
      */
-    public final int getIdentifier() {
-        return this.identifier;
+    public final int getId() {
+        return this.id;
     }
 
     /**

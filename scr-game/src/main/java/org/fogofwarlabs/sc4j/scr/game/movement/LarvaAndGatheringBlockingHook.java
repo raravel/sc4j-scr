@@ -32,18 +32,16 @@ public final class LarvaAndGatheringBlockingHook implements BlockingHook, GameSy
 
     /**
      * Resolves what this system uses from the game. Called once, after every system exists.
-     * <p>
-     * Binds the SC:R game system of the game.
      *
      * @param game the game
      */
     @Override
     public void attach(org.fogofwarlabs.sc4j.engine.game.@NotNull Game game) {
-        this.game = game.getModSystem(Game.SYSTEM_KEY);
+        this.game = game.getSystem(Game.SYSTEM_KEY);
     }
 
     /**
-     * Answers whether another unit blocks the movement of a unit. The rule asks after it found that both units collide at all.
+     * Answers whether another unit blocks the movement of a unit. Called only for units that collide.
      *
      * @param unit      the moving unit
      * @param otherUnit the unit in the way

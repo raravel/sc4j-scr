@@ -48,14 +48,14 @@ public final class ClassicUnitMemory implements ScrTriggerSystem.ExtendedDeathsO
 
 
     /**
-     * Resolves the arithmetic address used by an extended Deaths operand.
+     * Resolves the classic address that the operands of an EUD Deaths condition or Set Deaths action select.
      * <p>
      * Both inputs are encoded values, not player selectors such as Current Player or All Players. Arithmetic wraps to 32
      * bits. Resolving the address does not grant read or write support.
      *
      * @param playerOperand the encoded player/index DWORD
      * @param unitOperand   the encoded unit operand, narrowed to its unsigned WORD
-     * @return the virtual 32-bit address
+     * @return the classic address
      */
     public static int getDeathsAddress(int playerOperand, int unitOperand) {
         return ClassicAddressSpace.DEATH_TABLE_ADDRESS + Integer.BYTES * ((unitOperand & WORD_MASK) * PlayerTable.PLAYER_SLOTS + playerOperand);
@@ -156,12 +156,15 @@ public final class ClassicUnitMemory implements ScrTriggerSystem.ExtendedDeathsO
 
 
     /**
-     * Applies the bounded Set To operation requested by the trigger scheduler.
+     * Sets a DWORD selected by already encoded operands using a supported modifier. Earlier action mutations remain
+     * visible if this operation fails.
+     * <p>
+     * Supports {@link TriggerModifiers#SET_TO} only ({@link #setDeaths}).
      *
-     * @param playerOperand the encoded address index after player-selection validation
-     * @param unitOperand   the encoded unit operand
-     * @param modifier      {@link TriggerModifiers#SET_TO} for Set To
-     * @param amount        the DWORD to store
+     * @param playerOperand the encoded address index, not a player selector
+     * @param unitOperand   the unsigned unit WORD
+     * @param modifier      the encoded action modifier
+     * @param amount        the action DWORD
      * @throws IllegalArgumentException      if the modifier is unsupported
      * @throws UnsupportedOperationException if the address does not select a supported DWORD field
      */
@@ -171,7 +174,7 @@ public final class ClassicUnitMemory implements ScrTriggerSystem.ExtendedDeathsO
     }
 
     /**
-     * Executes a Set To extended SetDeaths/SetMemory write into a supported DWORD field.
+     * Applies a Set Deaths action with Set To as an EUD write into a supported DWORD field.
      * <p>
      * This bounded operation accepts {@link TriggerModifiers#SET_TO} only. It does not resolve player selectors, advance an
      * action cursor or change trigger preservation flags.
@@ -195,7 +198,7 @@ public final class ClassicUnitMemory implements ScrTriggerSystem.ExtendedDeathsO
     /**
      * Reads a little-endian byte, WORD or DWORD wholly within a supported field.
      *
-     * @param address the virtual 32-bit address
+     * @param address the classic address
      * @param width   the byte width, one of {@code 1}, {@code 2} or {@code 4}
      * @return unsigned byte/WORD values, or all signed integer bits for a DWORD
      * @throws IllegalArgumentException      if the width is not supported
@@ -211,11 +214,11 @@ public final class ClassicUnitMemory implements ScrTriggerSystem.ExtendedDeathsO
     }
 
     /**
-     * Reads the supported DWORD selected by a decoded extended Deaths condition.
+     * Reads a DWORD selected by already encoded operands.
      *
-     * @param playerOperand the encoded address index after player-selection validation
-     * @param unitOperand   the encoded unit operand
-     * @return all bits of the authoritative game field
+     * @param playerOperand the encoded address index, not a player selector
+     * @param unitOperand   the unsigned unit WORD
+     * @return all bits of the selected DWORD
      * @throws UnsupportedOperationException if the address does not select a supported DWORD field
      */
     @Override
@@ -229,7 +232,7 @@ public final class ClassicUnitMemory implements ScrTriggerSystem.ExtendedDeathsO
      * Validation precedes mutation. No allocation, destruction, regeneration, display refresh or other gameplay operation
      * is implied. Resource writes affect the same WORD observed by larva-side state.
      *
-     * @param address the virtual 32-bit address
+     * @param address the classic address
      * @param width   the byte width, one of {@code 1}, {@code 2} or {@code 4}
      * @param value   the low bits to write
      * @throws IllegalArgumentException      if the width is not supported
@@ -250,7 +253,7 @@ public final class ClassicUnitMemory implements ScrTriggerSystem.ExtendedDeathsO
     /**
      * Replaces selected bits in a supported DWORD without maintaining a shadow memory image.
      *
-     * @param address the virtual address of a supported DWORD field
+     * @param address the classic address of a supported DWORD field
      * @param value   the bits selected by the mask
      * @param mask    the bits to replace; zero leaves the value unchanged but still validates the address
      * @throws UnsupportedOperationException if the interval is outside a supported DWORD field
@@ -262,15 +265,14 @@ public final class ClassicUnitMemory implements ScrTriggerSystem.ExtendedDeathsO
     }
 
     /**
-     * Tests an extended Deaths/Memory condition whose encoded operands resolve to a supported DWORD.
+     * Tests an EUD Deaths condition whose encoded operands resolve to a supported DWORD.
      * <p>
      * Player selection and trigger scheduling belong to the caller. The amount and observed value are compared as
      * unsigned DWORDs; normal death counters are outside this unit-only profile.
      *
      * @param playerOperand the encoded address index, not an unresolved player selector
      * @param unitOperand   the encoded unit operand
-     * @param comparison    {@link TriggerModifiers#AT_LEAST}, {@link TriggerModifiers#AT_MOST} or
-     *                      {@link TriggerModifiers#EXACTLY}
+     * @param comparison    {@link TriggerModifiers#AT_LEAST}, {@link TriggerModifiers#AT_MOST} or {@link TriggerModifiers#EXACTLY}
      * @param amount        the comparison DWORD
      * @return {@code true} if the unsigned comparison matches, {@code false} otherwise
      * @throws IllegalArgumentException      if the comparison is unsupported

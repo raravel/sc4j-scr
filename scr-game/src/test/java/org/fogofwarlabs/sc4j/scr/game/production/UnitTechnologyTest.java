@@ -5,6 +5,7 @@ import org.fogofwarlabs.sc4j.scr.content.ScrTechIds;
 import org.fogofwarlabs.sc4j.scr.content.ScrUnitIds;
 import org.fogofwarlabs.sc4j.scr.core.test.ExternalInput;
 import org.fogofwarlabs.sc4j.scr.core.test.RequiresInstallation;
+import org.fogofwarlabs.sc4j.scr.core.test.TestWorkUtils;
 import org.fogofwarlabs.sc4j.scr.game.player.PlayerTechnology;
 import org.fogofwarlabs.sc4j.scr.game.replay.ReplayRuntime;
 import org.fogofwarlabs.sc4j.scr.game.state.Game;
@@ -24,13 +25,14 @@ import org.junit.jupiter.api.Test;
 import java.io.IOException;
 
 /**
- * Checks the cloak and siege commands: cloaking a Ghost orders the cloak and charges its energy, the commands need the research and skip the units
- * they do not apply to.
+ * Checks the cloak commands: cloaking a Ghost orders the cloak and charges its energy, the cloak command needs the research and the decloak
+ * command follows it.
  */
 @RequiresInstallation
 final class UnitTechnologyTest {
     private static final int GHOST_POSITION_X = 3640;
     private static final int GHOST_POSITION_Y = 2280;
+
     /**
      * The Cloak and Decloak orders.
      */
@@ -41,15 +43,11 @@ final class UnitTechnologyTest {
     private static final int INITIAL_ENERGY = 200 << ENERGY_FRACTION_BITS;
 
     /**
-     * The instruction budget of every order and script call.
-     */
-    private static final int INSTRUCTION_LIMIT = 10000;
-    /**
      * The slot of the first player, who owns the unit of the selected-unit game.
      */
     private static final int FIRST_PLAYER = SelectedUnitScenario.FIRST_PLAYER;
     /**
-     * The pool index of the unit of the selected-unit game.
+     * The pool slot of the unit of the selected-unit game.
      */
     private static final int UNIT_POOL_INDEX = SelectedUnitScenario.UNIT_POOL_INDEX;
     /**
@@ -62,7 +60,7 @@ final class UnitTechnologyTest {
 
     @BeforeAll
     static void startGame() throws IOException {
-        gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath());
+        gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute());
         runtime  = RunningGameScenario.start(gameData);
     }
 
@@ -78,6 +76,7 @@ final class UnitTechnologyTest {
 
         gameData = null;
     }
+
 
     /**
      * Creates a {@link Game} instance on a small installed-tileset map with one completed unit of the given type, owned and selected by the first
@@ -114,7 +113,6 @@ final class UnitTechnologyTest {
             game.getUnitTechnology().cloakUnit(ghost);
 
             Assertions.assertEquals(CLOAK_ORDER, ghost.getSecondaryOrder());
-
             Assertions.assertNotNull(gameData);
 
             int cost = gameData.getTechdata().get("Energy", ScrTechIds.PERSONNEL_CLOAKING) << ENERGY_FRACTION_BITS;
@@ -154,25 +152,5 @@ final class UnitTechnologyTest {
         game.getUnitTechnology().cloak(FIRST_PLAYER, false);
 
         Assertions.assertEquals(DECLOAK_ORDER, ghost.getSecondaryOrder());
-    }
-
-    @Test
-    void siege_command_skips_units_that_are_not_tanks_in_the_opposite_mode() {
-        Game game = createGame(ScrUnitIds.TERRAN_GHOST);
-        PlayerTechnology technology = PlayerProgressTestUtils.createPlayerTechnology(true);
-
-        technology.setResearched(FIRST_PLAYER, ScrTechIds.TANK_SIEGE_MODE, true);
-        game.getPlayerTable().setPlayerTechnology(technology);
-
-        UnitPool unitPool = game.getUnitSystem().getUnitPool();
-
-        Assertions.assertNotNull(unitPool);
-
-        int order = unitPool.getUnit(UNIT_POOL_INDEX).getPrimaryOrder();
-
-        Assertions.assertFalse(game.getUnitTechnology().siege(FIRST_PLAYER, true, false, INSTRUCTION_LIMIT));
-        Assertions.assertFalse(game.getUnitTechnology().siege(FIRST_PLAYER, false, false, INSTRUCTION_LIMIT));
-
-        Assertions.assertEquals(order, unitPool.getUnit(UNIT_POOL_INDEX).getPrimaryOrder());
     }
 }

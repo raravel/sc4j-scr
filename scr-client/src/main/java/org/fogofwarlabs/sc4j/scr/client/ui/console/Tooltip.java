@@ -10,12 +10,12 @@ import java.io.IOException;
 import java.util.List;
 
 /**
- * Retains the active tooltip owner and painter and draws common tooltip backgrounds and text boxes. The asset style selects a rectangular or rounded
- * border. Text wrapping and measured bounds determine the box, which is shifted inside the interface.
+ * Holds the owner and the painter of the shown tooltip and draws the common tooltip background and text box. The style selects the SD rectangle
+ * or the HD rounded box. The wrapped and measured text sets the box, which moves to stay inside the interface.
  */
 public final class Tooltip {
     /**
-     * The text color code of the common box (color code {@code 2}).
+     * The text colour code of the common box.
      */
     public static final int TEXT_COLOR_CODE = 2;
     /**
@@ -23,11 +23,11 @@ public final class Tooltip {
      */
     public static final int LINE_GAP_BYTE = 0;
     /**
-     * The target RGB of the fill color byte.
+     * The target RGB of the fill colour byte.
      */
     public static final int FILL_TARGET = 0x000000;
     /**
-     * The target RGB of the border color byte.
+     * The target RGB of the border colour byte.
      */
     public static final int BORDER_TARGET = 0x004BE3;
     /**
@@ -48,15 +48,15 @@ public final class Tooltip {
      */
     private static final int CLIP_BOTTOM = 91;
     /**
-     * The inclusive right edge of the measuring clip rectangle; lines wrap at {@code CLIP_RIGHT - CLIP_LEFT + 1} pixels.
+     * The inclusive right edge of the measuring clip rectangle; lines wrap at {@code CLIP_RIGHT - CLIP_LEFT} interface units.
      */
     private static final int CLIP_RIGHT = 179;
     /**
-     * The fill grows the text rectangle by {@code 2} pixels on every side.
+     * The fill grows the text rectangle by {@code 2} interface units on every side.
      */
     private static final int FILL_GROWTH = 2;
     /**
-     * The SD outline grows the text rectangle by {@code 1} pixel.
+     * The SD outline grows the text rectangle by {@code 1} interface unit.
      */
     private static final int OUTLINE_GROWTH = 1;
     private static final char LINE_FEED = 0x0A;
@@ -119,8 +119,8 @@ public final class Tooltip {
     /**
      * Sets the box style of the current asset set.
      *
-     * @param fillColor   the packed fill color (palette entry nearest to {@link #FILL_TARGET})
-     * @param borderColor the packed border color (palette entry nearest to {@link #BORDER_TARGET})
+     * @param fillColor   the packed fill colour (palette entry nearest to {@link #FILL_TARGET})
+     * @param borderColor the packed border colour (palette entry nearest to {@link #BORDER_TARGET})
      * @param rounded     whether the HD rounded box is drawn instead of the SD rectangle
      */
     public void setStyle(int fillColor, int borderColor, boolean rounded) {
@@ -202,9 +202,7 @@ public final class Tooltip {
         float boxHeight = (bottom - top + 2 * FILL_GROWTH) * scale;
 
         if (this.rounded) {
-            // HD: the rounded fill covers the rectangle grown by 2 and the border lies outside it, the scale rounded up of
-            // output pixels wide. This matches the SC:R menu button tooltip at 1080p: a 3-pixel border whose outer edge lies
-            // 1.33 interface pixels beyond the fill.
+            // The border lies outside the rounded fill and is the scale, rounded up, in output pixels wide.
             float border = (float) Math.ceil(scale);
 
             this.fillRoundedRectangle(x - border, y - border,
@@ -218,7 +216,7 @@ public final class Tooltip {
 
         this.renderer.fillRectangle(x, y, boxWidth, boxHeight, this.fillColor);
 
-        // The grown rectangle puts the outline outside the fill, matching the outer HD border.
+        // The grown rectangle puts the outline outside the fill.
         float outline = OUTLINE_GROWTH + 1;
 
         this.renderer.drawRectangle(console.toScreenX(left - outline), console.toScreenY(top - outline),
@@ -246,12 +244,13 @@ public final class Tooltip {
     }
 
     /**
-     * Draws the common text box in font slot {@code 0} with color code {@code 2}, format {@code 0x11}, line gap {@code 0} and the clip
-     * {@code (2, 0, 179, 91)}: the layout is measured from the pen {@code (2, 0)} ({@link InterfaceText#measureBounds}, bounds grown by {@code 2}
-     * within the clip); the rectangle is {@code left = max(x, 0)}, {@code right = left - boundsLeft + boundsRight}, {@code top = max(y, 0)},
-     * {@code bottom = top - boundsTop + boundsBottom}, less {@code 2} when that exceeds {@code 2}, each pair moved left or up to stay inside the
-     * interface ({@code right} and {@code bottom} at most the size minus {@code 1}); the background grows it by {@code 2} and the text is drawn from
-     * the pen {@code (2, 0)} at the rectangle's origin.
+     * Draws the common text box at an anchor: the text in font slot {@code 0} with colour code {@code 2}, left and top aligned, line gap
+     * {@code 0}, measured in the clip {@code (2, 0, 179, 91)} from the pen {@code (2, 0)} ({@link InterfaceText#measureBounds}).
+     * <p>
+     * The rectangle starts at the anchor, clamped to {@code 0}, and takes the measured width and height; a bottom above {@code 2} moves up by
+     * {@code 2}. The rectangle then moves left or up so that its right and bottom are at most the interface size minus {@code 1}. The background
+     * grows it by {@code 2} ({@link #drawBackground}) and the text is drawn from the pen {@code (2, 0)} at its origin. Without a font or with an
+     * empty text it draws nothing.
      *
      * @param console the console layout
      * @param x       the anchor interface x
@@ -297,7 +296,7 @@ public final class Tooltip {
 
         this.drawBackground(console, left, top, right, bottom);
 
-        // Draws within the same clip words as the measure, relative to the rectangle's origin.
+        // The text uses the measured clip, relative to the rectangle's origin.
         InterfaceText.drawUnwrapped(this.renderer,
                                     console,
                                     boxFont,

@@ -13,7 +13,7 @@ import org.fogofwarlabs.sc4j.scr.game.player.PlayerTechnology;
 import org.fogofwarlabs.sc4j.scr.game.player.PlayerTypes;
 import org.fogofwarlabs.sc4j.scr.game.player.PlayerUpgrades;
 import org.fogofwarlabs.sc4j.scr.game.save.section.GameInformationSection;
-import org.fogofwarlabs.sc4j.scr.game.trigger.TriggerContext;
+import org.fogofwarlabs.sc4j.scr.game.trigger.ScrTriggerContext;
 import org.fogofwarlabs.sc4j.scr.game.trigger.eud.GameStructureView;
 import org.jetbrains.annotations.NotNull;
 
@@ -30,11 +30,11 @@ import java.util.Arrays;
  */
 public final class SavedGameStartUtils {
     /**
-     * The scenario version of a Brood War game (SC:R, {@code STRx} allowed).
+     * The scenario version of a Brood War game, which allows {@code STRx}.
      */
     private static final int VERSION_EXPANSION = 206;
     /**
-     * The scenario version of an original game (SC:R).
+     * The scenario version of a StarCraft game without Brood War.
      */
     private static final int VERSION_ORIGINAL = 64;
 
@@ -61,9 +61,9 @@ public final class SavedGameStartUtils {
     private static final int WORD_MASK = 0xFFFF;
 
     /**
-     * Builds the replay header of the saved game: the engine BYTE (the game structure's expansion byte), the frame count,
-     * the campaign mission WORD, the seed, the game information, the player records, the player colors and the melee unit
-     * players (the human and computer slots).
+     * Builds the replay header of the saved game: the engine BYTE (the game structure's expansion byte), the frame count {@code 0},
+     * the campaign mission WORD, the seed, the game information, the player records, the player colours and the melee unit
+     * flags (set for the human and computer slots).
      *
      * @param file the saved game
      * @param seed the seed DWORD the header records
@@ -127,11 +127,11 @@ public final class SavedGameStartUtils {
         putSection(scenario, ChkFile.FORCE_SECTION, createForces(game));
         putSection(scenario, ChkFile.VERIFICATION_CODE_SECTION, new byte[VCOD_SIZE]);
 
-        byte[] locations = new byte[TriggerContext.LOCATION_COUNT * TriggerContext.LOCATION_RECORD_SIZE];
+        byte[] locations = new byte[ScrTriggerContext.LOCATION_COUNT * ScrTriggerContext.LOCATION_RECORD_SIZE];
 
-        game.get(TriggerContext.LOCATIONS_OFFSET, locations);
+        game.get(ScrTriggerContext.LOCATIONS_OFFSET, locations);
         putSection(scenario, ChkFile.LOCATION_SECTION, locations);
-        putSection(scenario, ChkFile.UNIT_PROPERTIES_SECTION, new byte[TriggerContext.UNIT_PROPERTIES_SIZE]);
+        putSection(scenario, ChkFile.UNIT_PROPERTIES_SECTION, new byte[ScrTriggerContext.UNIT_PROPERTIES_SIZE]);
         putSection(scenario, ChkFile.UNIT_SECTION, createStartLocations(game));
         putSection(scenario, ChkFile.THINGY_SECTION, new byte[0]);
         putSection(scenario, ChkFile.MASK_SECTION, new byte[width * height]);
@@ -184,7 +184,8 @@ public final class SavedGameStartUtils {
     }
 
     /**
-     * Builds the map owner types of the saved players: a human slot for a human, a computer slot for a computer.
+     * Builds the map owner types of the saved players: {@link PlayerTypes#EITHER_PREFER_HUMAN} for a human,
+     * {@link PlayerTypes#EITHER_PREFER_COMPUTER} for a computer, and the saved type for any other record.
      *
      * @param players the saved player records
      * @return the {@code OWNR} section
@@ -312,7 +313,7 @@ public final class SavedGameStartUtils {
     }
 
     /**
-     * Builds the player colors of the game structure.
+     * Builds the player colours of the game structure.
      *
      * @param game the game structure
      * @return the {@code COLR} section

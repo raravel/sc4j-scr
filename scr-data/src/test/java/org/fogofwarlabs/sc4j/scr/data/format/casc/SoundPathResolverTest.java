@@ -2,6 +2,7 @@ package org.fogofwarlabs.sc4j.scr.data.format.casc;
 
 import org.fogofwarlabs.sc4j.scr.core.test.ExternalInput;
 import org.fogofwarlabs.sc4j.scr.core.test.RequiresInstallation;
+import org.fogofwarlabs.sc4j.scr.core.test.TestWorkUtils;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 
@@ -16,7 +17,7 @@ import java.nio.charset.StandardCharsets;
 final class SoundPathResolverTest {
     @Test
     void resolve_should_pick_localized_voices_classic_only_files_and_null_for_missing_sounds() throws IOException {
-        try (CascStorage storage = CascStorage.open(ExternalInput.INSTALLATION.getPath())) {
+        try (CascStorage storage = CascStorage.open(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute())) {
             SoundPathResolver korean = new SoundPathResolver(storage, "koKR", SoundPathResolver.AudioSet.REMASTERED);
 
             // The Dark Archon voice (sfxdata 1065) has a koKR recording.
@@ -39,14 +40,14 @@ final class SoundPathResolverTest {
 
     @Test
     void raw_asset_path_bytes_resolve_in_storage_and_read_nothing_without_map_archive() throws IOException {
-        try (CascStorage storage = CascStorage.open(ExternalInput.INSTALLATION.getPath())) {
+        try (CascStorage storage = CascStorage.open(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute())) {
             SoundPathResolver resolver = new SoundPathResolver(storage, "enUS", SoundPathResolver.AudioSet.CLASSIC);
             byte[] asciiPath = "sound\\Zerg\\Drone\\ZDrErr00.WAV".getBytes(StandardCharsets.US_ASCII);
 
             Assertions.assertEquals(resolver.resolveAsset("sound\\Zerg\\Drone\\ZDrErr00.WAV"), resolver.resolveAsset(asciiPath));
             Assertions.assertNotNull(resolver.readAsset(asciiPath, null));
 
-            // CP949 bytes are not UTF-8: no storage name matches, and without a map archive nothing is read.
+            // CP949 bytes are not UTF-8: no storage name matches, and without a map file nothing is read.
             byte[] koreanPath = "staredit\\wav\\한.wav".getBytes(Charset.forName("x-windows-949"));
 
             Assertions.assertNull(resolver.resolveAsset(koreanPath));

@@ -10,12 +10,14 @@ import org.junit.jupiter.api.Test;
 final class ReplayHeaderBuilderTest {
     private static final int PLAYERS_OFFSET = 0xA1;
     private static final int PLAYER_NAME_OFFSET = 11;
-    private static final int HEX_CHARACTERS_PER_BYTE = 2;
-    private static final int HEX_RADIX = 16;
     /**
      * The name buffer of a player record, terminator included.
      */
     private static final int PLAYER_NAME_SIZE = 25;
+
+    private static final int HEX_CHARACTERS_PER_BYTE = 2;
+    private static final int HEX_RADIX = 16;
+
     /**
      * A player name of Hangul characters and a space.
      */
@@ -31,9 +33,9 @@ final class ReplayHeaderBuilderTest {
         byte[] expected = new byte[EXPECTED_NAME_HEX.length() / HEX_CHARACTERS_PER_BYTE];
 
         for (int index = 0; index < expected.length; index++) {
-            expected[index] = (byte) Integer.parseInt(EXPECTED_NAME_HEX.substring(index * HEX_CHARACTERS_PER_BYTE,
-                                                                                  index * HEX_CHARACTERS_PER_BYTE + HEX_CHARACTERS_PER_BYTE),
-                                                      HEX_RADIX);
+            int start = index * HEX_CHARACTERS_PER_BYTE;
+
+            expected[index] = (byte) Integer.parseInt(EXPECTED_NAME_HEX.substring(start, start + HEX_CHARACTERS_PER_BYTE), HEX_RADIX);
         }
 
         byte[] actual = new byte[PLAYER_NAME_SIZE];

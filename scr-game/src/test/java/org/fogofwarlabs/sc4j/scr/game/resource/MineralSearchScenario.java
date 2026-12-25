@@ -1,6 +1,5 @@
 package org.fogofwarlabs.sc4j.scr.game.resource;
 
-import org.fogofwarlabs.sc4j.scr.core.LcgRandom;
 import org.fogofwarlabs.sc4j.scr.data.format.terrain.TerrainTileset;
 import org.fogofwarlabs.sc4j.scr.game.path.PathPool;
 import org.fogofwarlabs.sc4j.scr.game.sprite.SpriteScenario;
@@ -21,7 +20,7 @@ import java.io.IOException;
 import java.util.Arrays;
 
 /**
- * Prepares the small mineral search games that the computer town searches and the worker orders share.
+ * Creates the small mineral search games shared by the computer town search and worker order tests.
  */
 public final class MineralSearchScenario {
     /**
@@ -31,6 +30,7 @@ public final class MineralSearchScenario {
 
     private static final int UNIT_CAPACITY = 4;
     private static final int ORDER_CAPACITY = 16;
+
     private static final int MINIATURE_TILES = 16;
     private static final int TERRAIN_GROUP_COUNT = 3;
     private static final int MINIATURE_FLAG_STRIDE = 2;
@@ -49,7 +49,7 @@ public final class MineralSearchScenario {
     }
 
     /**
-     * Creates a {@link TerrainTileset} instance of three empty terrain groups whose first sixteen miniature tiles are walkable.
+     * Creates a {@link TerrainTileset} instance of three empty terrain groups whose first sixteen minitiles are walkable.
      *
      * @return the created {@link TerrainTileset} instance
      * @throws IOException if the tileset data cannot be read
@@ -78,7 +78,7 @@ public final class MineralSearchScenario {
 
         map.initializeOverlayTiles();
 
-        Game game = Game.create(gameData, map, new LcgRandom(0));
+        Game game = Game.create(gameData, map, 0);
 
         game.getUnitSystem().initializeUnitPool(UNIT_CAPACITY);
         game.initializeUnitSpatialIndex();
@@ -113,8 +113,9 @@ public final class MineralSearchScenario {
 
         unit.setUnitId(type);
         unit.setOwnerIndex(owner);
-        unit.setSprite(SpriteScenario.createSprite(0, positionX, positionY, 0));
+        unit.setSprite(SpriteScenario.createUnitSprite(game, 0, positionX, positionY, 0));
         unit.setPathCollisionFlags(UnitInitializer.GROUND_ELEVATION_PATH_FLAG);
+
         spatialIndex.insert(unit, game.requireGameData().getUnitTypes());
 
         return unit;

@@ -1,6 +1,7 @@
 package org.fogofwarlabs.sc4j.scr.game.session;
 
 import org.fogofwarlabs.sc4j.base.binary.LittleEndianUtils;
+import org.fogofwarlabs.sc4j.scr.game.state.Game;
 import org.fogofwarlabs.sc4j.scr.game.state.GameCheats;
 import org.fogofwarlabs.sc4j.scr.game.state.RuntimeRandom;
 import org.jetbrains.annotations.NotNull;
@@ -10,11 +11,11 @@ import java.nio.charset.StandardCharsets;
 /**
  * Matches typed single-player text against the stored cheat hashes with zero-padded IDEA CBC blocks.
  * <p>
- * A matching hash toggles its cheat flag; the music-only cheat leaves the flags unchanged. The table includes an
- * unconfirmed cheat text that still matches through its hash.
+ * A matching hash toggles its cheat flag; the music-only cheat leaves the flags unchanged. The table includes a cheat
+ * whose text is unknown; it matches through its hash.
  * <p>
  * The cipher key comes from four draws of a C runtime generator seeded with a fixed seed. A check in a game draws them from
- * the game's shared generator ({@link org.fogofwarlabs.sc4j.scr.game.state.Game#getRuntimeRandom}) and then reseeds it with
+ * the game's shared generator ({@link Game#getRuntimeRandom}) and then reseeds it with
  * the current time, so every checked line changes what the generator's other users draw next.
  */
 public final class CheatCodesUtils {
@@ -138,8 +139,7 @@ public final class CheatCodesUtils {
      *
      * @param text         the typed text
      * @param currentFlags the current cheat flags
-     * @return the new cheat flags when the text is a cheat (equal to {@code currentFlags} for {@code radio free zerg}), else
-     * {@link #NOT_A_CHEAT}
+     * @return the new cheat flags when the text is a cheat (equal to {@code currentFlags} for {@code radio free zerg}), otherwise {@link #NOT_A_CHEAT}
      */
     public static long apply(@NotNull String text, int currentFlags) {
         return match(hash(text), currentFlags);
@@ -154,8 +154,7 @@ public final class CheatCodesUtils {
      * @param currentFlags  the current cheat flags
      * @param runtimeRandom the game's C runtime generator
      * @param unixTime      the current Unix time in seconds, truncated to an {@code int}
-     * @return the new cheat flags when the text is a cheat (equal to {@code currentFlags} for {@code radio free zerg}), else
-     * {@link #NOT_A_CHEAT}
+     * @return the new cheat flags when the text is a cheat (equal to {@code currentFlags} for {@code radio free zerg}), otherwise {@link #NOT_A_CHEAT}
      */
     public static long apply(@NotNull String text, int currentFlags, @NotNull RuntimeRandom runtimeRandom, int unixTime) {
         int[] subkeys = createSubkeys(runtimeRandom);

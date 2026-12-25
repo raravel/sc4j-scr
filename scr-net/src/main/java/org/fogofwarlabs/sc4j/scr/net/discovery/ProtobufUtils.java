@@ -1,6 +1,8 @@
 package org.fogofwarlabs.sc4j.scr.net.discovery;
 
 import org.fogofwarlabs.sc4j.base.exception.Exceptions;
+import org.fogofwarlabs.sc4j.scr.net.proxy.BattleNetServiceHeader;
+import org.fogofwarlabs.sc4j.scr.net.proxy.GameProxyDatagram;
 import org.jetbrains.annotations.NotNull;
 
 import java.io.ByteArrayOutputStream;
@@ -8,9 +10,9 @@ import java.io.IOException;
 import java.nio.ByteBuffer;
 
 /**
- * Reads and writes the protobuf wire encoding of the small SDK messages carried by the LAN protocol ({@link LanRecord},
- * the presence record's nested values) and of the game proxy's envelope ({@link org.fogofwarlabs.sc4j.scr.net.proxy.GameProxyDatagram},
- * {@link org.fogofwarlabs.sc4j.scr.net.proxy.BattleNetServiceHeader}). Groups are not supported.
+ * Reads and writes the protobuf wire encoding of the small messages of the LAN protocol ({@link LanRecord},
+ * the presence record's nested values) and of the game proxy's envelope ({@link GameProxyDatagram},
+ * {@link BattleNetServiceHeader}). Groups are not supported.
  */
 public final class ProtobufUtils {
     /**
@@ -103,6 +105,7 @@ public final class ProtobufUtils {
         long length = switch (wireType) {
             case WIRE_TYPE_VARIABLE_INTEGER -> {
                 readVariableInteger(input);
+
                 yield 0;
             }
             case WIRE_TYPE_FIXED_64 -> Long.BYTES;

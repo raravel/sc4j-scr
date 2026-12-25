@@ -1,7 +1,6 @@
 package org.fogofwarlabs.sc4j.scr.game.trigger.eud;
 
 import org.fogofwarlabs.sc4j.scr.content.ScrRaceIds;
-import org.fogofwarlabs.sc4j.scr.core.LcgRandom;
 import org.fogofwarlabs.sc4j.scr.game.player.Player;
 import org.fogofwarlabs.sc4j.scr.game.player.PlayerTable;
 import org.fogofwarlabs.sc4j.scr.game.player.PlayerTypes;
@@ -25,10 +24,12 @@ final class GameContextFieldsTest {
     private static final int MAP_DIMENSION = 8;
     private static final int TILESET = 0;
     private static final int RANDOM_SEED = 1;
-    private static final int LOBBY_SLOT = 2;
+
+    private static final int ROOM_SLOT = 2;
     private static final int LOCAL_PLAYER = 5;
     private static final int PLAYER_COLOR = 7;
     private static final int PLAYER_TEAM = 1;
+
     private static final int FORCE_SNAPSHOT_SIZE = PlayerTable.PLAYABLE_PLAYER_SLOTS + PlayerTable.FORCE_COUNT;
     private static final int FORCE_SNAPSHOT_VALUE = 3;
 
@@ -59,7 +60,7 @@ final class GameContextFieldsTest {
 
     private static @NotNull Game createGame() {
         GameMap map = new GameMap(MAP_DIMENSION, MAP_DIMENSION, TILESET, new int[MAP_DIMENSION * MAP_DIMENSION]);
-        Game world = Game.create(null, map, new LcgRandom(RANDOM_SEED));
+        Game world = Game.create(null, map, RANDOM_SEED);
 
         for (int playerIndex = 0; playerIndex < PlayerTable.PLAYABLE_PLAYER_SLOTS; playerIndex++) {
             Player player = new Player(playerIndex, playerIndex, PlayerTypes.HUMAN, ScrRaceIds.TERRAN, PLAYER_TEAM);
@@ -82,14 +83,14 @@ final class GameContextFieldsTest {
 
         Arrays.fill(lobbyTypes, (byte) PlayerTypes.COMPUTER);
         Arrays.fill(lobbyRaces, (byte) ScrRaceIds.ZERG);
-        context.setLobby(LOBBY_SLOT, lobbyTypes, lobbyRaces);
+        context.setLobby(ROOM_SLOT, lobbyTypes, lobbyRaces);
 
         Assertions.assertThrows(ArrayIndexOutOfBoundsException.class, () -> new GameContextFields(world, LOCAL_PLAYER));
 
         byte[] partialStorage = context.getContextStorage();
         ByteBuffer partialFields = ByteBuffer.wrap(partialStorage).order(ByteOrder.LITTLE_ENDIAN);
 
-        Assertions.assertEquals(LOBBY_SLOT, partialFields.getInt(GameStructureView.LOCAL_PLAYER_OFFSET));
+        Assertions.assertEquals(ROOM_SLOT, partialFields.getInt(GameStructureView.LOCAL_PLAYER_OFFSET));
         Assertions.assertEquals(COMPUTER_TYPE, partialStorage[GameStructureView.PLAYER_TYPES_OFFSET]);
         Assertions.assertEquals(ZERG_RACE, partialStorage[GameStructureView.PLAYER_RACES_OFFSET]);
         Assertions.assertEquals(PLAYER_COLOR, partialFields.getInt(GameStructureView.PLAYER_COLORS_OFFSET));
@@ -102,7 +103,7 @@ final class GameContextFieldsTest {
         Arrays.fill(repairedTypes, (byte) PlayerTypes.RESCUE_PASSIVE);
         Arrays.fill(repairedRaces, (byte) ScrRaceIds.PROTOSS);
         Arrays.fill(forces, (byte) FORCE_SNAPSHOT_VALUE);
-        context.setLobby(LOBBY_SLOT, repairedTypes, repairedRaces);
+        context.setLobby(ROOM_SLOT, repairedTypes, repairedRaces);
         context.setForceSnapshot(forces);
 
         GameContextFields fields = new GameContextFields(world, LOCAL_PLAYER);
@@ -133,7 +134,7 @@ final class GameContextFieldsTest {
 
         Arrays.fill(lobbyTypes, (byte) PlayerTypes.COMPUTER);
         Arrays.fill(lobbyRaces, (byte) ScrRaceIds.ZERG);
-        context.setLobby(LOBBY_SLOT, lobbyTypes, lobbyRaces);
+        context.setLobby(ROOM_SLOT, lobbyTypes, lobbyRaces);
 
         new GameContextFields(world, LOCAL_PLAYER);
 
@@ -182,6 +183,7 @@ final class GameContextFieldsTest {
             Player player = world.getPlayerTable().getPlayer(playerIndex);
 
             Assertions.assertNotNull(player);
+
             player.setType(playerIndex % 2 == 0 ? PlayerTypes.COMPUTER : PlayerTypes.NONE);
         }
 
@@ -201,7 +203,7 @@ final class GameContextFieldsTest {
 
             Arrays.fill(lobbyTypes, (byte) PlayerTypes.HUMAN);
             Arrays.fill(lobbyRaces, (byte) ScrRaceIds.TERRAN);
-            world.getGameContext().setLobby(LOBBY_SLOT, lobbyTypes, lobbyRaces);
+            world.getGameContext().setLobby(ROOM_SLOT, lobbyTypes, lobbyRaces);
         }
 
         world.setReplayPlayback(replay);
@@ -220,8 +222,8 @@ final class GameContextFieldsTest {
 
         Arrays.fill(lobbyTypes, (byte) PlayerTypes.HUMAN);
         Arrays.fill(lobbyRaces, (byte) ScrRaceIds.ZERG);
-        lobbyRaces[LOBBY_SLOT] = (byte) ScrRaceIds.PROTOSS;
-        world.getGameContext().setLobby(LOBBY_SLOT, lobbyTypes, lobbyRaces);
+        lobbyRaces[ROOM_SLOT] = (byte) ScrRaceIds.PROTOSS;
+        world.getGameContext().setLobby(ROOM_SLOT, lobbyTypes, lobbyRaces);
         world.setReplayPlayback(replay);
 
         GameContextFields fields = new GameContextFields(world, LOCAL_PLAYER);

@@ -11,12 +11,14 @@ import java.nio.ByteOrder;
 /**
  * Checks reads of DAT elements at any index through the game memory layout of the column blocks.
  * <p>
- * The layout is the contract: a read past an array has no bound check, so it returns the bytes that follow the array in the DAT memory.
+ * The layout is the contract: a read past an array has no bound check and returns the bytes that follow the array in the DAT
+ * memory.
  */
 final class DatTableTest {
     private static final int ALIGNMENT = 16;
     private static final int BYTE_COUNT = 3;
     private static final int PAIR_COUNT = 2;
+
     /**
      * The game-memory offset of the DWORD block, after the bytes and their alignment gap.
      */
@@ -31,8 +33,8 @@ final class DatTableTest {
     private static final int SIGNED_OFFSET = 3 * ALIGNMENT;
 
     /**
-     * Creates a {@link DatTable} instance whose blocks lie at {@code 0} (three bytes), {@link #FLAGS_OFFSET} (two DWORDs), {@link #PAIRS_OFFSET} (two
-     * WORD pairs) and {@link #SIGNED_OFFSET} (one signed byte) in the game memory.
+     * Creates a {@link DatTable} instance whose blocks lie at {@code 0} (three bytes), {@link #FLAGS_OFFSET} (two DWORDs),
+     * {@link #PAIRS_OFFSET} (two WORD pairs) and {@link #SIGNED_OFFSET} (one signed byte) in the game memory.
      *
      * @param nativeLayout whether the schema declares the game memory layout
      * @return the created {@link DatTable} instance

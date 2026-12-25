@@ -15,28 +15,66 @@ public final class ReplayValueCommand {
     /**
      * The codec of a one-byte value.
      */
-    public static final @NotNull ReplayCommandCodec<ReplayValueCommand> BYTE = createCodec(Byte.BYTES);
+    public static final @NotNull Codec BYTE = new Codec(Byte.BYTES);
     /**
      * The codec of a two-byte value.
      */
-    public static final @NotNull ReplayCommandCodec<ReplayValueCommand> WORD = createCodec(Short.BYTES);
+    public static final @NotNull Codec WORD = new Codec(Short.BYTES);
     /**
      * The codec of a four-byte value.
      */
-    public static final @NotNull ReplayCommandCodec<ReplayValueCommand> DWORD = createCodec(Integer.BYTES);
+    public static final @NotNull Codec DWORD = new Codec(Integer.BYTES);
 
-    private static @NotNull ReplayCommandCodec<ReplayValueCommand> createCodec(int width) {
-        return new ReplayCommandCodec<>() {
-            @Override
-            public @NotNull ReplayValueCommand read(@NotNull CommandInput input) throws IOException {
-                return new ReplayValueCommand((int) input.readUnsigned(width), width);
-            }
+    /**
+     * Reads and writes the payload of a command type whose payload is one value of a fixed width, and creates the commands of that width.
+     */
+    public static final class Codec implements ReplayCommandCodec<ReplayValueCommand> {
+        private final int width;
 
-            @Override
-            public void write(@NotNull ReplayValueCommand command, @NotNull CommandOutput output) {
-                output.writeUnsigned(command.getValue(), command.getWidth());
-            }
-        };
+        private Codec(int width) {
+            this.width = width;
+        }
+
+        /**
+         * @return the payload width in bytes: {@code 1}, {@code 2} or {@code 4}
+         */
+        public int getWidth() {
+            return this.width;
+        }
+
+
+        /**
+         * Creates a {@link ReplayValueCommand} instance of the codec's width.
+         *
+         * @param value the value; the bytes above the width are dropped when the command is written
+         * @return the created {@link ReplayValueCommand} instance
+         */
+        public @NotNull ReplayValueCommand create(int value) {
+            return new ReplayValueCommand(value, this.width);
+        }
+
+        /**
+         * Reads a command from its payload.
+         *
+         * @param input the payload, positioned at its first byte
+         * @return the command
+         * @throws IOException if the payload is not a command of the type
+         */
+        @Override
+        public @NotNull ReplayValueCommand read(@NotNull CommandInput input) throws IOException {
+            return new ReplayValueCommand((int) input.readUnsigned(this.width), this.width);
+        }
+
+        /**
+         * Writes the payload of a command.
+         *
+         * @param command the command
+         * @param output  the output the payload is appended to
+         */
+        @Override
+        public void write(@NotNull ReplayValueCommand command, @NotNull CommandOutput output) {
+            output.writeUnsigned(command.getValue(), command.getWidth());
+        }
     }
 
 

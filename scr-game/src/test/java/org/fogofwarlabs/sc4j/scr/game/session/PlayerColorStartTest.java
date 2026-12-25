@@ -3,6 +3,7 @@ package org.fogofwarlabs.sc4j.scr.game.session;
 import org.fogofwarlabs.sc4j.scr.content.ScrRaceIds;
 import org.fogofwarlabs.sc4j.scr.core.test.ExternalInput;
 import org.fogofwarlabs.sc4j.scr.core.test.RequiresInstallation;
+import org.fogofwarlabs.sc4j.scr.core.test.TestWorkUtils;
 import org.fogofwarlabs.sc4j.scr.data.format.chk.ChkFile;
 import org.fogofwarlabs.sc4j.scr.data.format.mpq.MpqArchive;
 import org.fogofwarlabs.sc4j.scr.data.format.replay.ReplayFile;
@@ -35,6 +36,7 @@ final class PlayerColorStartTest {
     private static final @NotNull String SCENARIO = "staredit\\scenario.chk";
     private static final @NotNull String HOST_NAME = "host";
     private static final int SEED = 0x1234567;
+
     private static final int HOST_SLOT = 0;
     private static final int HOST_PLAYER = 0;
     /**
@@ -42,6 +44,8 @@ final class PlayerColorStartTest {
      */
     private static final int MAP_COLOR_SLOT = 1;
     private static final int MELEE_FORCE = 1;
+    private static final LobbyResolution.@NotNull Options FIXED_START_MELEE = new LobbyResolution.Options(true, false, 0, true, false);
+
     /**
      * The generated {@code COLR} section: the slots take the colors {@code 3, 9, 2, 0, 11, 5, 6, 7}.
      */
@@ -58,7 +62,6 @@ final class PlayerColorStartTest {
      * The opaque alpha of a custom color.
      */
     private static final int OPAQUE_ALPHA = 0xFF;
-    private static final LobbyResolution.@NotNull Options FIXED_START_MELEE = new LobbyResolution.Options(true, false, 0, true, false);
 
     /**
      * Reads the map data of a Brood War test map with a section appended, which the map loaders read after the map's own sections (its own
@@ -81,7 +84,7 @@ final class PlayerColorStartTest {
     }
 
     private static @NotNull Game start(@NotNull ReplayRuntime runtime) {
-        runtime.start(0, 0);
+        runtime.start(0);
 
         Assertions.assertNull(runtime.getFailure());
 
@@ -156,13 +159,14 @@ final class PlayerColorStartTest {
         return table;
     }
 
+
     @Test
     void the_map_color_section_remaps_the_rows_of_the_game_and_of_its_replay() throws IOException {
         MeleeGameSetup setup = new MeleeGameSetup(readMapData(ChkFile.COLORS_SECTION, MAP_COLORS), HOST_NAME, ScrRaceIds.TERRAN, HOST_SLOT,
                                                   new int[]{ScrRaceIds.ZERG}, GameSpeed.FASTEST);
         LiveGame live = new LiveGame(setup, SEED);
 
-        try (GameData gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath())) {
+        try (GameData gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute())) {
             int[][] tables = gameData.getPlayerColorTables();
 
             assertMapColorRows(start(createRuntime(live, gameData, false)), tables);
@@ -176,7 +180,7 @@ final class PlayerColorStartTest {
                                                             FIXED_START_MELEE, GameTemplate.MELEE, GameSpeed.FASTEST, true);
         LiveGame live = new LiveGame(setup, SEED, HOST_PLAYER);
 
-        try (GameData gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath())) {
+        try (GameData gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute())) {
             for (Game game : new Game[]{start(createRuntime(live, gameData, true)), start(createPlayback(live, gameData))}) {
                 PlayerColorRows rows = game.getPlayerTable().getPlayerColorRows();
 
@@ -194,12 +198,12 @@ final class PlayerColorStartTest {
 
     @Test
     void an_original_map_keeps_its_rows_whatever_its_map_color_section() throws IOException {
-        // The map loaders of the original versions read no COLR section.
+        // Only the map loaders of Brood War maps read the COLR section.
         byte[] mapData = readMapData(GameTestResources.MAP_ARCHIVE_NEW_AVALON, ChkFile.COLORS_SECTION, MAP_COLORS);
         MeleeGameSetup setup = new MeleeGameSetup(mapData, HOST_NAME, ScrRaceIds.TERRAN, HOST_SLOT, new int[]{ScrRaceIds.ZERG}, GameSpeed.FASTEST);
         LiveGame live = new LiveGame(setup, SEED);
 
-        try (GameData gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath())) {
+        try (GameData gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute())) {
             Game game = start(createRuntime(live, gameData, false));
             PlayerColorRows rows = game.getPlayerTable().getPlayerColorRows();
 

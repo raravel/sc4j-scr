@@ -43,6 +43,7 @@ final class SyncSampleTest {
 
         module.putInt(RANDOM_STATE_OFFSET, -1).putInt(RANDOM_TOTAL_OFFSET, 7)
               .putInt(SYNC_DRAWING_REFRESH_FLAG_OFFSET, 9).putInt(SYNC_VISIBILITY_FOLD_OFFSET, 11).putInt(TURN_LENGTH_OFFSET, 16);
+
         moduleStorage[SYNC_HEAD_OFFSET]                        = 1;
         moduleStorage[SYNC_RING_OFFSET]                        = 2;
         moduleStorage[SYNC_RING_OFFSET + SYNC_RING_LAST_INDEX] = 3;

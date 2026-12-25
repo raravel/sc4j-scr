@@ -5,6 +5,7 @@ import org.fogofwarlabs.sc4j.scr.content.ScrRaceIds;
 import org.fogofwarlabs.sc4j.scr.content.ScrWeaponIds;
 import org.fogofwarlabs.sc4j.scr.core.test.CorpusTest;
 import org.fogofwarlabs.sc4j.scr.core.test.ExternalInput;
+import org.fogofwarlabs.sc4j.scr.core.test.TestWorkUtils;
 import org.fogofwarlabs.sc4j.scr.data.format.mpq.MpqArchive;
 import org.fogofwarlabs.sc4j.scr.data.type.ScrUnitTypeView;
 import org.fogofwarlabs.sc4j.scr.game.frame.GameSpeed;
@@ -31,9 +32,11 @@ import java.nio.file.Path;
 final class CloakNearbyUnitsMapTest {
     private static final @NotNull String MAP_NAME = "[EUD]랜덤영웅디펜스_1.09.6(hotfix1).scx";
     private static final @NotNull String SCENARIO_FILE = "staredit\\scenario.chk";
+
     private static final @NotNull String PLAYER_NAME = "tester";
     private static final int GAME_SEED = 0x1234;
-    private static final int HUMAN_LOBBY_SLOT = 0;
+    private static final int HUMAN_ROOM_SLOT = 0;
+
     /**
      * The frame the run reaches.
      */
@@ -64,9 +67,9 @@ final class CloakNearbyUnitsMapTest {
     void play_should_run_the_cloak_nearby_order_of_units_without_an_air_weapon() throws Exception {
         Path mapPath = ExternalInput.MAPS.resolveFile(MAP_NAME);
         byte[] mapData = MpqArchive.open(mapPath).readFile(SCENARIO_FILE);
-        MeleeGameSetup setup = MeleeGameSetup.createUseMapSettings(mapData, PLAYER_NAME, ScrRaceIds.PROTOSS, HUMAN_LOBBY_SLOT, GameSpeed.FASTEST);
+        MeleeGameSetup setup = MeleeGameSetup.createUseMapSettings(mapData, PLAYER_NAME, ScrRaceIds.PROTOSS, HUMAN_ROOM_SLOT, GameSpeed.FASTEST);
 
-        try (GameData gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath())) {
+        try (GameData gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute())) {
             LiveGame live = new LiveGame(setup, GAME_SEED);
             ReplayRuntime runtime = LiveMapGameScenario.startLive(gameData, live, mapPath);
             Game game = runtime.getGame();

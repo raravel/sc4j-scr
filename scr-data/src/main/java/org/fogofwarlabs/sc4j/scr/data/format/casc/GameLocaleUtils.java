@@ -17,8 +17,8 @@ import java.util.regex.Pattern;
 /**
  * Selects an installed locale for interface text and speech.
  * <p>
- * Selection tries the requested installed locale, the installed non-English text locale, then English. A run's text locale
- * ({@link #selectInstalled}) is the requested one when the installation lists it, English otherwise.
+ * Selection tries the requested installed locale, the installed non-English text locale, then English ({@link #select}). A run's text locale
+ * is the requested one when the installation lists it, English otherwise ({@link #selectInstalled}).
  */
 public final class GameLocaleUtils {
     /**
@@ -26,9 +26,29 @@ public final class GameLocaleUtils {
      */
     public static final @NotNull String FALLBACK = "enUS";
 
+    /**
+     * The length of a game locale's language part ({@code ko} of {@code koKR}).
+     */
+    private static final int LANGUAGE_LENGTH = 2;
+
     private static final @NotNull Logger LOGGER = Logger.of(GameLocaleUtils.class);
+
     private static final @NotNull Pattern TEXT_TAG = Pattern.compile("([a-zA-Z]{4}) text\\?");
     private static final @NotNull Pattern LOCALE_FILE = Pattern.compile("(?i)^locales/([a-z]{4})/assets/rez/stat_txt\\.json$");
+
+    /**
+     * Returns the language and country of a game locale, for example Korean in Korea for {@code koKR}.
+     *
+     * @param locale the game locale, such as {@code koKR}
+     * @return the locale of the language and country, or the root locale for an empty game locale
+     */
+    public static @NotNull Locale toLocale(@NotNull String locale) {
+        if (locale.length() <= LANGUAGE_LENGTH) {
+            return locale.isEmpty() ? Locale.ROOT : Locale.of(locale);
+        }
+
+        return Locale.of(locale.substring(0, LANGUAGE_LENGTH), locale.substring(LANGUAGE_LENGTH));
+    }
 
     /**
      * @param storage the installed storage
@@ -112,7 +132,9 @@ public final class GameLocaleUtils {
     }
 
     /**
-     * Resolves the locale to use.
+     * Selects the locale of the installed interface text: the requested locale if its text is installed, otherwise the installed text locale
+     * other than {@value #FALLBACK} ({@link #readInstalledLocale}) if its text is installed, otherwise {@value #FALLBACK}. Logs a warning when
+     * the requested locale is not installed.
      *
      * @param requested     the requested locale such as {@code koKR} (any letter case), or {@code null} for the default
      * @param gameDirectory the installation directory holding {@code .build.info}

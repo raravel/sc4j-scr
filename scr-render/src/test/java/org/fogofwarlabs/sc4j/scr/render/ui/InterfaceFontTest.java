@@ -4,6 +4,7 @@ import org.fogofwarlabs.sc4j.engine.client.text.Font;
 import org.fogofwarlabs.sc4j.engine.client.text.TextStyle;
 import org.fogofwarlabs.sc4j.scr.core.test.ExternalInput;
 import org.fogofwarlabs.sc4j.scr.core.test.RequiresInstallation;
+import org.fogofwarlabs.sc4j.scr.core.test.TestWorkUtils;
 import org.fogofwarlabs.sc4j.scr.data.format.casc.CascStorage;
 import org.fogofwarlabs.sc4j.scr.data.resource.ScrResourceProvider;
 import org.fogofwarlabs.sc4j.scr.render.HiddenContextScenario;
@@ -15,8 +16,8 @@ import org.junit.jupiter.api.Test;
 import java.io.IOException;
 
 /**
- * Checks the text color codes of {@link InterfaceFont} and that the font measures as the engine {@link Font} and in a {@link TextStyle} with a
- * scale and without kerning as the native paths.
+ * Checks the text colour codes of {@link InterfaceFont} and that its measures as an engine {@link Font} and with a scaled {@link TextStyle}
+ * without kerning equal its own measures.
  */
 final class InterfaceFontTest {
     /**
@@ -24,13 +25,15 @@ final class InterfaceFontTest {
      */
     private static final @NotNull String RENDER_SMOKE_PROPERTY = "sc4j.render.smoke";
     private static final @NotNull String RENDER_SMOKE_MESSAGE = "Pass -Psc4j.render.smoke=true to run the GPU check.";
+
     /**
      * The width and height of the hidden context.
      */
     private static final int SIZE = 64;
+
     private static final @NotNull String @NotNull [] FONTS = {"font8", "font10", "font14", "font16", "font16x"};
     /**
-     * A line with a color code switch and a restore, measured by the native and the engine path.
+     * A line with a colour code switch and a restore, measured by the native and the engine path.
      */
     private static final @NotNull String ENGINE_TEXT = "Ag\u0006W\u00011";
     /**
@@ -59,8 +62,9 @@ final class InterfaceFontTest {
                                        .setScale(STYLE_SCALE)
                                        .build();
 
-        HiddenContextScenario.run(SIZE, SIZE, "Interface font as engine font", () -> {
-            try (CascStorage storage = CascStorage.open(ExternalInput.INSTALLATION.getPath()); InterfaceRenderer renderer = new InterfaceRenderer()) {
+        HiddenContextScenario.run(SIZE, SIZE, "Interface font as engine font", device -> {
+            try (CascStorage storage = CascStorage.open(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute());
+                 InterfaceRenderer renderer = new InterfaceRenderer(device)) {
                 ScrResourceProvider resources = ScrResourceProvider.borrow(storage);
 
                 for (String name : FONTS) {

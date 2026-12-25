@@ -3,6 +3,7 @@ package org.fogofwarlabs.sc4j.scr.client.glue.campaign;
 import org.fogofwarlabs.sc4j.scr.client.glue.GlueGameRequest;
 import org.fogofwarlabs.sc4j.scr.core.test.ExternalInput;
 import org.fogofwarlabs.sc4j.scr.core.test.RequiresInstallation;
+import org.fogofwarlabs.sc4j.scr.core.test.TestWorkUtils;
 import org.fogofwarlabs.sc4j.scr.data.format.casc.CascStorage;
 import org.fogofwarlabs.sc4j.scr.data.format.casc.SoundPathResolver;
 import org.fogofwarlabs.sc4j.scr.data.format.chk.ChkFile;
@@ -24,12 +25,12 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Checks the ready room of custom maps: briefing sounds resolve from the open map archive, units without portraits
+ * Checks the ready room of custom maps: briefing sounds resolve from the open map file, units without portraits
  * show no clip, and a Use Map Settings game opens the ready room without a campaign entry.
  */
 final class ReadyRoomScreenTest {
     /**
-     * A single player map whose briefing plays WAVs from the map archive.
+     * A single-player map whose briefing plays WAVs from the map file.
      */
     private static final @NotNull String MAP = GameTestResources.MAP_ARCHIVE_NEW_AVALON;
     /**
@@ -62,7 +63,7 @@ final class ReadyRoomScreenTest {
         MpqArchive archive = MpqArchive.open(map, true);
         ChkFile scenario = ChkFile.parseTolerant(archive.readFile(SCENARIO));
 
-        try (CascStorage storage = CascStorage.open(ExternalInput.INSTALLATION.getPath())) {
+        try (CascStorage storage = CascStorage.open(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute())) {
             DatTable units = UnitsDat.createSchema().parse(storage.readFile(UNITS_FILE));
             Player[] players = new Player[PlayerTable.PLAYABLE_PLAYER_SLOTS];
             int localPlayer = ReadyRoomScreen.readPlayers(scenario, players);
@@ -95,6 +96,7 @@ final class ReadyRoomScreenTest {
 
             for (BriefingSession.SoundEvent event : sounds) {
                 Assertions.assertNotNull(resolver.readAsset(event.getPathBytes(), archive), event.getPath());
+
                 mapOnly |= resolver.readAsset(event.getPathBytes(), null) == null;
             }
 
@@ -108,7 +110,7 @@ final class ReadyRoomScreenTest {
         Path map = GameTestResources.getPath(NO_PORTRAIT_MAP);
         ChkFile scenario = ChkFile.parseTolerant(MpqArchive.open(map, true).readFile(SCENARIO));
 
-        try (CascStorage storage = CascStorage.open(ExternalInput.INSTALLATION.getPath())) {
+        try (CascStorage storage = CascStorage.open(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute())) {
             DatTable units = UnitsDat.createSchema().parse(storage.readFile(UNITS_FILE));
             Player[] players = new Player[PlayerTable.PLAYABLE_PLAYER_SLOTS];
             int localPlayer = ReadyRoomScreen.readPlayers(scenario, players);

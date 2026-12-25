@@ -14,7 +14,6 @@ import org.fogofwarlabs.sc4j.scr.game.ai.ComputerPlayerPhase;
 import org.fogofwarlabs.sc4j.scr.game.extension.ScrSimulationPlugins;
 import org.fogofwarlabs.sc4j.scr.game.movement.FlingyMotionUtils;
 import org.fogofwarlabs.sc4j.scr.game.order.UnitOrderEligibility;
-import org.fogofwarlabs.sc4j.scr.game.order.UnitSelection;
 import org.fogofwarlabs.sc4j.scr.game.sprite.Sprite;
 import org.fogofwarlabs.sc4j.scr.game.sprite.SpriteEffect;
 import org.fogofwarlabs.sc4j.scr.game.sprite.SpriteImage;
@@ -204,10 +203,13 @@ public final class UnitTransport implements TransportCargo {
     }
 
     /**
+     * Checks whether a transport or Bunker can load a unit: the container is completed, enabled, of the same owner and has room for the
+     * unburrowed target. A building takes only units with the Terran group flag, without the Zerg group flag and requiring at most
+     * {@code 1} space.
+     *
      * @param transport the transport or Bunker
      * @param target    the unit to load
-     * @return {@code true} if the completed, enabled container of the same owner has room for the unburrowed target (a building takes only non-Zerg
-     * Terran units requiring at most {@code 1} space), {@code false} otherwise
+     * @return {@code true} if the container can load the target, {@code false} otherwise
      * @throws NullPointerException if the world was built without game data
      */
     public boolean canLoad(@NotNull Unit transport, @NotNull Unit target) {
@@ -241,40 +243,6 @@ public final class UnitTransport implements TransportCargo {
         }
 
         return Integer.compareUnsigned(left, required) >= 0;
-    }
-
-    /**
-     * Issues {@link ScrOrderIds#UNLOAD} to eligible selected transports that hold units.
-     *
-     * @param owner            the command player
-     * @param queue            whether to append the order
-     * @param instructionLimit the order activation budget
-     * @throws UnsupportedOperationException if the selection storage is missing
-     */
-    public void unloadAll(int owner, boolean queue, int instructionLimit) {
-        UnitSelection selection = this.game.getSelection();
-
-        if (selection == null) {
-            throw Exceptions.newUnsupportedOperationException("Unloading requires initialized selection storage.");
-        }
-
-        for (int position = 0; position < UnitSelection.MAXIMUM_SELECTED; position++) {
-            Unit unit = selection.getSelectedUnit(owner, position);
-
-            if (unit == null) {
-                break;
-            }
-
-            if (unit.isDestroyed()) {
-                continue;
-            }
-
-            if (!this.game.getUnitOrderEligibility().canReceiveOrder(unit, ScrOrderIds.UNLOAD, owner) || !this.hasLoadedUnits(unit)) {
-                continue;
-            }
-
-            this.game.getOrders().issue(unit, ScrOrderIds.UNLOAD, null, 0, 0, ScrUnitIds.NONE, queue, instructionLimit);
-        }
     }
 
     /**
@@ -329,7 +297,7 @@ public final class UnitTransport implements TransportCargo {
 
         unit.setDirectionTargetX(targetSprite.getX());
         unit.setDirectionTargetY(targetSprite.getY());
-        this.game.getEngineGame().getCombat().pursueTarget(unit, target, instructionLimit);
+        this.game.getUnitAttack().tryFollowTarget(unit, target, instructionLimit);
 
         if (this.game.getUnitTargeting().isInRange(unit, target, BOARDING_RANGE)) {
             this.load(target, unit, instructionLimit);
@@ -337,8 +305,8 @@ public final class UnitTransport implements TransportCargo {
     }
 
     /**
-     * Runs the transport pickup order. A passenger with a computer record must be waiting for the pickup ({@link ScrOrderIds#PICKUP4}), and a transport
-     * with a computer record waits in its order instead of continuing with {@link ScrOrderIds#PICKUP_IDLE}.
+     * Runs the transport pickup order. A passenger with a computer record must be waiting for the pickup ({@link ScrOrderIds#PICKUP4}). In
+     * boarding range a transport with a computer record waits in its order, and any other transport continues with {@link ScrOrderIds#PICKUP_IDLE}.
      *
      * @param unit             the transport
      * @param instructionLimit the order and script budget
@@ -524,9 +492,7 @@ public final class UnitTransport implements TransportCargo {
             this.game.getOrders().queueFront(unit, ScrOrderIds.UNLOAD, null, 0, 0, ScrUnitIds.NONE);
             this.game.getOrders().activateNext(unit, instructionLimit);
         } else {
-            this.game.getEngineGame().getMovement().setDestination(unit, positionX, positionY);
-            unit.setDirectionTargetX(positionX);
-            unit.setDirectionTargetY(positionY);
+            this.game.getUnitPointMovement().moveToPoint(unit, positionX, positionY);
 
             if (unit.getComputerRecord() != null && this.canUnloadEarly(unit, positionX, positionY, distance)) {
                 this.game.getOrders().queueFront(unit, ScrOrderIds.UNLOAD, null, 0, 0, ScrUnitIds.NONE);
@@ -723,8 +689,8 @@ public final class UnitTransport implements TransportCargo {
     }
 
     /**
-     * Places a loaded unit next to its container and returns it to its idle order (a unit with a computer record to {@link ScrOrderIds#COMPUTER_AI}); a
-     * transport then waits, and the unloaded unit waits to attack.
+     * Places a loaded unit next to its container and returns it to its idle order (a unit with a computer record to
+     * {@link ScrOrderIds#COMPUTER_AI}); a transport then waits, and the unloaded unit waits to attack.
      *
      * @param unit             the loaded unit
      * @param instructionLimit the order and script budget
@@ -792,7 +758,7 @@ public final class UnitTransport implements TransportCargo {
      * Frees the unit's container slot and restores movement state for the unit and its turret.
      *
      * @param unit               the loaded unit
-     * @param containerDestroyed {@code true} if the container dies, which moves the unit to it instead of showing it
+     * @param containerDestroyed {@code true} if the container dies, which moves the unit to the container's position without showing it
      * @throws IllegalStateException         if the unit is missing from its container or the container has no sprite
      * @throws NullPointerException          if the world was built without game data
      * @throws UnsupportedOperationException if the creation context is missing or the unit pool is not initialized
@@ -879,8 +845,8 @@ public final class UnitTransport implements TransportCargo {
     }
 
     /**
-     * Runs {@link ScrOrderIds#BUNKER_GUARD}: a Marine, Firebat or Ghost, including supported hero variants, attacks its target or periodically acquires
-     * a random one.
+     * Runs {@link ScrOrderIds#BUNKER_GUARD}: a Marine, a Firebat, their heroes or a Ghost type attacks its target or periodically acquires a
+     * random one.
      *
      * @param unit             the unit in a Bunker
      * @param instructionLimit the attack animation and sprite initialization budget

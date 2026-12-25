@@ -2,13 +2,26 @@ package org.fogofwarlabs.sc4j.scr.render;
 
 import org.fogofwarlabs.sc4j.base.binary.LittleEndianUtils;
 import org.fogofwarlabs.sc4j.base.exception.Exceptions;
+import org.fogofwarlabs.sc4j.engine.content.definition.UnitProperties;
+import org.fogofwarlabs.sc4j.engine.content.definition.VisualProperties;
+import org.fogofwarlabs.sc4j.engine.content.property.TypeProperty;
+import org.fogofwarlabs.sc4j.engine.content.registry.ContentDefinition;
+import org.fogofwarlabs.sc4j.engine.content.type.MotionProfile;
+import org.fogofwarlabs.sc4j.engine.content.type.TypeRegistry;
+import org.fogofwarlabs.sc4j.engine.content.type.UnitType;
+import org.fogofwarlabs.sc4j.engine.content.type.VisualType;
+import org.fogofwarlabs.sc4j.engine.resource.ResourceKey;
+import org.fogofwarlabs.sc4j.engine.resource.ResourceTypes;
 import org.fogofwarlabs.sc4j.engine.resource.graphics.Palette;
 import org.fogofwarlabs.sc4j.engine.resource.graphics.SpriteFrame;
 import org.fogofwarlabs.sc4j.engine.resource.graphics.SpriteSheet;
 import org.fogofwarlabs.sc4j.engine.resource.graphics.TileGraphics;
-import org.fogofwarlabs.sc4j.scr.content.ScrAddedGraphics;
-import org.fogofwarlabs.sc4j.scr.data.format.casc.CascStorage;
-import org.fogofwarlabs.sc4j.scr.data.format.dat.*;
+import org.fogofwarlabs.sc4j.scr.content.ScrAddedUnitTypes;
+import org.fogofwarlabs.sc4j.scr.content.ScrSpriteType;
+import org.fogofwarlabs.sc4j.scr.content.ScrUnits;
+import org.fogofwarlabs.sc4j.scr.content.table.ScrContentProperties;
+import org.fogofwarlabs.sc4j.scr.content.table.ScrDatKind;
+import org.fogofwarlabs.sc4j.scr.data.format.dat.ImagesDat;
 import org.fogofwarlabs.sc4j.scr.data.format.image.AnimFile;
 import org.fogofwarlabs.sc4j.scr.data.format.image.DdsFile;
 import org.fogofwarlabs.sc4j.scr.data.format.image.ImageRelations;
@@ -16,24 +29,22 @@ import org.fogofwarlabs.sc4j.scr.data.format.terrain.TerrainTileset;
 import org.fogofwarlabs.sc4j.scr.data.resource.ScrResourceKeys;
 import org.fogofwarlabs.sc4j.scr.data.resource.ScrResourceProvider;
 import org.fogofwarlabs.sc4j.scr.data.resource.importer.GrpSheetUtils;
-import org.fogofwarlabs.sc4j.scr.data.type.ScrFlingyTypeView;
-import org.fogofwarlabs.sc4j.scr.data.type.ScrImageTypeView;
-import org.fogofwarlabs.sc4j.scr.data.type.ScrSpriteTypeView;
-import org.fogofwarlabs.sc4j.scr.data.type.ScrUnitTypeView;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
 import java.io.IOException;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.Map;
 
 /**
- * Loads the installed classic graphics assets for presentation without changing simulation state.
+ * Loads the installed SD graphics assets for presentation without changing simulation state.
  * <p>
  * The pictures are engine model objects of the {@link ScrResourceProvider}: the image and creep-edge sprite sheets, the
- * tileset's megatile graphics and palette and the remapping and lighting pictures. The {@code .cv5} groups (which megatile a
- * map tile shows), the {@code images.dat} draw functions, {@code images.rel} and the baked remap coverage of
- * {@code SD/mainSD.anim} are read from the provider's storage. Loaded images and lighting tables are kept.
+ * tileset's megatile graphics and palette and the remapping and lighting pictures; the {@code .cv5} groups (which megatile a
+ * map tile shows), {@code images.rel} and the baked remap coverage of {@code SD/mainSD.anim} are files of the provider. The sprite sheet of an
+ * image ({@link VisualProperties#SPRITE_SHEET}), its {@code images.dat} draw function and color shift and the base image of a unit type are
+ * read from the content definition. Loaded images and lighting tables are kept.
  */
 public final class RenderAssets {
     /**
@@ -104,9 +115,9 @@ public final class RenderAssets {
     private static final int REMAP_IMAGE_HEIGHT = 1;
 
     /**
-     * The largest tile identifier: a tile identifier is a WORD.
+     * The largest tile ID: a tile ID is a WORD.
      */
-    private static final int MAXIMUM_TILE_IDENTIFIER = 0xFFFF;
+    private static final int MAXIMUM_TILE_ID = 0xFFFF;
     /**
      * The mini-tiles per tile row.
      */
@@ -123,6 +134,7 @@ public final class RenderAssets {
      * The size of a VR4 record: the palette indices of one mini-tile.
      */
     public static final int VR4_RECORD_SIZE = TerrainTileset.MINI_TILE_SIZE * TerrainTileset.MINI_TILE_SIZE;
+
     /**
      * The packed frame map offset layout: the horizontal offset in the low {@code 16} bits, the vertical offset above it.
      */
@@ -132,6 +144,7 @@ public final class RenderAssets {
      * The divisor that halves a length, such as a width or height to the offset of its center.
      */
     public static final int HALF_DIVISOR = 2;
+
     /**
      * The {@code SD/mainSD.anim} layer of the diffuse texture.
      */
@@ -141,58 +154,63 @@ public final class RenderAssets {
      */
     private static final int WARP_PIXEL_BYTES = 2;
 
+    private static final @NotNull String IMAGE_RELATIONS_FILE = "images.rel";
+    private static final @NotNull String SD_ANIMATIONS_FILE = "SD/mainSD.anim";
+
     /**
-     * Creates a {@link RenderAssets} instance using installed classic assets.
+     * Creates a {@link RenderAssets} instance with the installed SD assets of a tileset.
      *
      * @param resources the resource provider of the installation
+     * @param content   the content definition of the games, whose image and unit types the assets draw
      * @param tileset   the map tileset index from {@code 0} through {@code 7}
      * @return the created {@link RenderAssets} instance
      * @throws IOException if an asset is missing or malformed
      */
-    public static @NotNull RenderAssets load(@NotNull ScrResourceProvider resources, int tileset) throws IOException {
+    public static @NotNull RenderAssets load(@NotNull ScrResourceProvider resources, @NotNull ContentDefinition content, int tileset) throws IOException {
         if (tileset < 0 || tileset >= TILESET_NAMES.length) {
             throw Exceptions.newIOException("Unsupported tileset index: {0}", tileset);
         }
 
         String prefix = "tileset/" + TILESET_NAMES[tileset];
 
-        return new RenderAssets(resources, prefix,
-                                resources.getStorage().readFile(prefix + ".cv5"), resources.loadTileGraphics(ScrResourceKeys.ofTileset(TILESET_NAMES[tileset])),
-                                resources.loadPalette(ScrResourceKeys.ofPalette(prefix + ".wpe")),
-                                resources.loadSpriteSheet(ScrResourceKeys.ofPcx("game/tunit.pcx")),
-                                resources.loadSpriteSheet(ScrResourceKeys.ofGrp(prefix + ".grp")));
+        return new RenderAssets(resources, content, prefix,
+                                resources.readFile(prefix + ".cv5"),
+                                resources.load(ResourceTypes.TILE_GRAPHICS, ScrResourceKeys.ofTileset(TILESET_NAMES[tileset])),
+                                resources.load(ResourceTypes.PALETTE, ScrResourceKeys.ofTilesetPalette(tileset)),
+                                resources.load(ResourceTypes.SPRITE_SHEET, ScrResourceKeys.ofPcx("game/tunit.pcx")),
+                                resources.load(ResourceTypes.SPRITE_SHEET, ScrResourceKeys.ofGrp(prefix + ".grp")));
     }
 
     /**
      * Finds the megatile a terrain tile shows in the CV5 records, excluding bit {@code 15} from the group reference.
      *
-     * @param groups         the CV5 records
-     * @param tileIdentifier the value from the {@code MTXM} section
+     * @param groups the CV5 records
+     * @param tileId the value from the {@code MTXM} section
      * @return the megatile index
      * @throws IOException if the tile group is outside the given records
      */
-    static int findMegatileIndex(byte @NotNull [] groups, int tileIdentifier) throws IOException {
-        int groupOffset = TerrainTileset.getGroupIndex(tileIdentifier) * TerrainTileset.CV5_RECORD_SIZE;
+    static int findMegatileIndex(byte @NotNull [] groups, int tileId) throws IOException {
+        int groupOffset = TerrainTileset.getGroupIndex(tileId) * TerrainTileset.CV5_RECORD_SIZE;
 
-        if (tileIdentifier < 0 || tileIdentifier > MAXIMUM_TILE_IDENTIFIER || groupOffset + (long) TerrainTileset.CV5_RECORD_SIZE > groups.length) {
-            throw Exceptions.newIOException("Tile group is out of bounds: {0}", tileIdentifier);
+        if (tileId < 0 || tileId > MAXIMUM_TILE_ID || groupOffset + (long) TerrainTileset.CV5_RECORD_SIZE > groups.length) {
+            throw Exceptions.newIOException("Tile group is out of bounds: {0}", tileId);
         }
 
-        return LittleEndianUtils.readUnsigned16(groups, TerrainTileset.getMegatileOffset(tileIdentifier));
+        return LittleEndianUtils.readUnsigned16(groups, TerrainTileset.getMegatileOffset(tileId));
     }
 
     /**
      * Decodes a terrain tile from the CV5 records and the megatile graphics into {@code 32x32} palette indices, excluding bit {@code 15} from the
      * group reference.
      *
-     * @param groups         the CV5 records
-     * @param tiles          the megatile graphics
-     * @param tileIdentifier the value from the {@code MTXM} section
+     * @param groups the CV5 records
+     * @param tiles  the megatile graphics
+     * @param tileId the value from the {@code MTXM} section
      * @return the row-major pixels
      * @throws IOException if the tile group or the megatile is outside the given records
      */
-    static byte @NotNull [] decodeTile(byte @NotNull [] groups, @NotNull TileGraphics tiles, int tileIdentifier) throws IOException {
-        int tileIndex = findMegatileIndex(groups, tileIdentifier);
+    static byte @NotNull [] decodeTile(byte @NotNull [] groups, @NotNull TileGraphics tiles, int tileId) throws IOException {
+        int tileIndex = findMegatileIndex(groups, tileId);
 
         if (tileIndex >= tiles.getTileCount()) {
             throw Exceptions.newIOException("Megatile is out of bounds: {0}", tileIndex);
@@ -242,6 +260,32 @@ public final class RenderAssets {
     }
 
     /**
+     * Copies the colors of a palette into the {@code .wpe} entry layout: red, green and blue bytes, then an unused byte.
+     *
+     * @param palette the palette of {@code 256} colors
+     * @return the {@code 1024} entry bytes
+     * @throws IOException if the palette does not have {@code 256} colors
+     */
+    public static byte @NotNull [] copyPaletteEntries(@NotNull Palette palette) throws IOException {
+        if (palette.getSize() != PALETTE_ENTRIES) {
+            throw Exceptions.newIOException("The WPE palette must have 256 four-byte entries.");
+        }
+
+        byte[] entries = new byte[PALETTE_BYTES];
+
+        for (int index = 0; index < PALETTE_ENTRIES; index++) {
+            int color = palette.getColor(index);
+            int offset = index * PALETTE_ENTRY_SIZE;
+
+            entries[offset]                 = (byte) (color >>> PALETTE_RED_SHIFT);
+            entries[offset + PALETTE_GREEN] = (byte) (color >>> PALETTE_GREEN_SHIFT);
+            entries[offset + PALETTE_BLUE]  = (byte) color;
+        }
+
+        return entries;
+    }
+
+    /**
      * Finds the palette index that an entry of a palette row shows: the rows after the screen palette take the colors of their remapped indices at
      * palette indices {@code 8..15}.
      *
@@ -277,8 +321,56 @@ public final class RenderAssets {
         return result;
     }
 
+    /**
+     * Reads the value of an {@code images.dat} field of every image type of a content definition, {@code 0} where the type has none.
+     *
+     * @param content the content definition
+     * @param field   the {@code images.dat} field held by an SC:R property
+     * @return the values by image index
+     */
+    private static int @NotNull [] readImageValues(@NotNull ContentDefinition content, @NotNull String field) {
+        TypeProperty<?> property = ScrDatKind.IMAGES.getProperty(field);
+        TypeRegistry<VisualType> types = content.getTypes(VisualType.KIND);
+        int[] values = new int[types.getCount()];
+
+        for (int image = 0; image < values.length; image++) {
+            values[image] = content.getDefinition(types.get(image)).get(property) instanceof Integer value ? value : 0;
+        }
+
+        return values;
+    }
+
+    /**
+     * Finds the base image of every unit type of a content definition: the image of the sprite of its flingy. The result is indexed by the SC:R
+     * unit type ID: an added unit type ({@link ScrAddedUnitTypes}) sits {@link ScrAddedUnitTypes#CONTENT_INDEX_SHIFT} after its engine index,
+     * and the IDs between the native and the added types have no image.
+     *
+     * @param content the content definition
+     * @return the image indices by SC:R unit type ID, {@code -1} where a reference is missing or the ID names no unit type
+     */
+    private static int @NotNull [] findUnitImages(@NotNull ContentDefinition content) {
+        TypeRegistry<UnitType> units = content.getTypes(UnitType.KIND);
+        TypeRegistry<VisualType> images = content.getTypes(VisualType.KIND);
+        int unitCount = units.getCount();
+        int[] result = new int[unitCount > ScrUnits.COUNT ? unitCount + ScrAddedUnitTypes.CONTENT_INDEX_SHIFT : unitCount];
+
+        Arrays.fill(result, -1);
+
+        for (int unit = 0; unit < unitCount; unit++) {
+            MotionProfile flingy = content.getDefinition(units.get(unit)).get(UnitProperties.MOTION_PROFILE);
+            ScrSpriteType sprite = flingy == null ? null : content.getDefinition(flingy).get(ScrContentProperties.FLINGY_SPRITE);
+            VisualType image = sprite == null ? null : content.getDefinition(sprite).get(ScrContentProperties.SPRITE_IMAGE);
+
+            if (image != null) {
+                result[unit < ScrUnits.COUNT ? unit : unit + ScrAddedUnitTypes.CONTENT_INDEX_SHIFT] = images.indexOf(image);
+            }
+        }
+
+        return result;
+    }
+
+
     private final @NotNull ScrResourceProvider resources;
-    private final @NotNull CascStorage storage;
     private final @NotNull String tilesetPrefix;
 
     private final byte @NotNull [] groups;
@@ -290,10 +382,12 @@ public final class RenderAssets {
 
     private final @NotNull SpriteSheet creepEdges;
 
-    private final @NotNull ScrImageTypeView images;
+    private final @NotNull ContentDefinition content;
+    private final int @NotNull [] drawFunctions;
+    private final int @NotNull [] colorShifts;
     private final int @NotNull [] unitImages;
-    private final @Nullable SpriteSheet @NotNull [] imageSheets;
 
+    private final @Nullable SpriteSheet @NotNull [] imageSheets;
     /**
      * Decoded {@code mainSD} diffuse atlases by entry.
      */
@@ -308,7 +402,7 @@ public final class RenderAssets {
      */
     private @Nullable ImageRelations imageRelations;
 
-    private RenderAssets(@NotNull ScrResourceProvider resources, @NotNull String tilesetPrefix,
+    private RenderAssets(@NotNull ScrResourceProvider resources, @NotNull ContentDefinition content, @NotNull String tilesetPrefix,
                          byte @NotNull [] groups, @NotNull TileGraphics tiles,
                          @NotNull Palette palette, @NotNull SpriteSheet playerColors,
                          @NotNull SpriteSheet creepEdges) throws IOException {
@@ -318,10 +412,8 @@ public final class RenderAssets {
 
         byte[] remappedPalette = createPalette(palette, playerColors);
         byte[] colors = copyIndices(playerColors, REMAP_COLORS, REMAP_IMAGE_HEIGHT);
-        CascStorage storage = resources.getStorage();
 
         this.resources     = resources;
-        this.storage       = storage;
         this.tilesetPrefix = tilesetPrefix;
 
         this.groups = groups;
@@ -333,11 +425,13 @@ public final class RenderAssets {
 
         this.creepEdges = creepEdges;
 
-        this.images      = ImagesDat.createTypeTable(storage.readParsed("arr/images.dat", DatTable.class, ImagesDat.createSchema()::parse));
-        this.unitImages  = new int[UnitsDat.UNIT_COUNT];
-        this.imageSheets = new SpriteSheet[ScrAddedGraphics.LAST_ID + 1];
+        this.content       = content;
+        this.drawFunctions = readImageValues(content, ImagesDat.DRAW_FUNCTION);
+        this.colorShifts   = readImageValues(content, ImagesDat.COLOR_SHIFT);
+        this.unitImages    = findUnitImages(content);
 
-        this.sdAtlases = new HashMap<>();
+        this.imageSheets = new SpriteSheet[content.getTypes(VisualType.KIND).getCount()];
+        this.sdAtlases   = new HashMap<>();
 
         this.sdAnimations   = null;
         this.imageRelations = null;
@@ -347,35 +441,25 @@ public final class RenderAssets {
                 this.paletteIndices[row * PALETTE_ENTRIES + index] = (byte) findPaletteSourceIndex(colors, row, index);
             }
         }
-
-        ScrUnitTypeView units = UnitsDat.createTypeTable(UnitsDat.createSchema().parse(storage.readFile("arr/units.dat")));
-        ScrFlingyTypeView movement = FlingyDat.createTypeTable(storage.readParsed("arr/flingy.dat", DatTable.class, FlingyDat.createSchema()::parse));
-        ScrSpriteTypeView sprites = SpritesDat.createTypeTable(storage.readParsed("arr/sprites.dat", DatTable.class, SpritesDat.createSchema()::parse));
-
-        for (int unitIndex = 0; unitIndex < this.unitImages.length; unitIndex++) {
-            int movementIndex = units.getFlingyType(unitIndex);
-            int spriteIndex = movement.getSprite(movementIndex);
-
-            this.unitImages[unitIndex] = sprites.getImage(spriteIndex);
-        }
     }
 
     /**
-     * Returns the base image associated with a unit through the installed DAT tables.
+     * Returns the base image of a unit type: the image of the sprite of its flingy in the content definition.
      *
-     * @param unitType the unit type index
-     * @return the image index
+     * @param unitType the SC:R unit type ID, as {@code units.dat} and the unit records hold it
+     * @return the image index, {@code -1} if the type has no image
+     * @throws ArrayIndexOutOfBoundsException if the ID is negative or after the last unit type
      */
     public int getUnitImage(int unitType) {
         return this.unitImages[unitType];
     }
 
     /**
-     * Reads the installed GRP frame count without decoding its pixel data.
+     * Returns the frame count of an image's sprite sheet, loaded on first use.
      *
      * @param imageIndex the image type index
-     * @return the number of explicit frames in the image
-     * @throws IOException if the image does not resolve to an available GRP
+     * @return the number of frames of the image's sprite sheet
+     * @throws IOException if the image index is outside the image types or its sprite sheet cannot be loaded
      */
     public int getImageFrameCount(int imageIndex) throws IOException {
         return this.loadImage(imageIndex).getFrameCount();
@@ -383,23 +467,18 @@ public final class RenderAssets {
 
     /**
      * @param imageIndex the image type index
-     * @return the {@code images.dat} color shift byte selecting the lighting table of modifier {@code 9}
+     * @return the {@code images.dat} color shift byte selecting the lighting table of modifier {@code 9}, {@code 0} outside the image types
      */
     int getColorShift(int imageIndex) {
-        ScrAddedGraphics added = this.resources.getAddedGraphics();
-
-        return added.containsImage(imageIndex) ? added.getImage(imageIndex).getValue(ImagesDat.COLOR_SHIFT) : this.images.getColorShift(imageIndex);
+        return imageIndex >= 0 && imageIndex < this.colorShifts.length ? this.colorShifts[imageIndex] : 0;
     }
 
     /**
      * @param imageIndex the image type index
-     * @return the installed {@code images.dat} draw function
+     * @return the {@code images.dat} draw function of the content definition, {@code 0} outside the image types
      */
     int getDrawFunction(int imageIndex) {
-        ScrAddedGraphics added = this.resources.getAddedGraphics();
-
-        return added.containsImage(imageIndex) ? added.getImage(imageIndex).getValue(ImagesDat.DRAW_FUNCTION)
-                                               : this.images.getDrawFunction(imageIndex);
+        return imageIndex >= 0 && imageIndex < this.drawFunctions.length ? this.drawFunctions[imageIndex] : 0;
     }
 
     /**
@@ -420,7 +499,7 @@ public final class RenderAssets {
         ImageRelations relations = this.imageRelations;
 
         if (relations == null) {
-            relations           = ImageRelations.parse(this.storage.readFile("images.rel"));
+            relations           = ImageRelations.parse(this.resources.readFile(IMAGE_RELATIONS_FILE));
             this.imageRelations = relations;
         }
 
@@ -444,7 +523,7 @@ public final class RenderAssets {
         AnimFile animations = this.sdAnimations;
 
         if (animations == null) {
-            animations        = AnimFile.parse(this.storage.readFile("SD/mainSD.anim"));
+            animations        = AnimFile.parse(this.resources.readFile(SD_ANIMATIONS_FILE));
             this.sdAnimations = animations;
         }
 
@@ -453,7 +532,7 @@ public final class RenderAssets {
 
 
     /**
-     * Returns an independent snapshot of the packed RGBA palette rows.
+     * Copies the packed RGBA palette rows.
      *
      * @return the palette rows; row {@code 0} is unchanged and rows {@code 1..16} apply player remapping
      */
@@ -490,7 +569,8 @@ public final class RenderAssets {
             return table;
         }
 
-        SpriteSheet picture = this.resources.loadSpriteSheet(ScrResourceKeys.ofPcx(this.tilesetPrefix + "/" + LIGHTING_TABLE_NAMES[tableIndex] + ".pcx"));
+        ResourceKey key = ScrResourceKeys.ofPcx(this.tilesetPrefix + "/" + LIGHTING_TABLE_NAMES[tableIndex] + ".pcx");
+        SpriteSheet picture = this.resources.load(ResourceTypes.SPRITE_SHEET, key);
         int width = picture.getWidth();
         int height = picture.getHeight();
 
@@ -505,13 +585,14 @@ public final class RenderAssets {
     }
 
     /**
-     * Tells whether the installed image entry uses draw function {@code 9} with a nonzero color shift.
+     * Checks whether a native image type has draw function {@code 9} and a nonzero color shift; such an image draws the baked remap of its
+     * {@code SD/mainSD.anim} entry.
      *
      * @param imageIndex the image type index
-     * @return {@code true} if the entry selects a baked remap, {@code false} otherwise
+     * @return {@code true} if the image draws a baked remap, {@code false} otherwise
      */
     boolean hasBakedRemap(int imageIndex) {
-        return !this.resources.getAddedGraphics().containsImage(imageIndex) &&
+        return imageIndex < ImagesDat.IMAGE_COUNT &&
                this.getDrawFunction(imageIndex) == SceneRenderer.DRAW_FUNCTION_REMAPPING && this.getColorShift(imageIndex) > 0;
     }
 
@@ -650,39 +731,39 @@ public final class RenderAssets {
     /**
      * Decodes a CHK terrain tile into {@code 32x32} palette indices, excluding bit {@code 15} from the group reference.
      *
-     * @param tileIdentifier the value from the {@code MTXM} section
+     * @param tileId the value from the {@code MTXM} section
      * @return the row-major pixels
      * @throws IOException if any tile reference is outside the installed assets
      */
-    public byte @NotNull [] decodeTile(int tileIdentifier) throws IOException {
-        return decodeTile(this.groups, this.tiles, tileIdentifier);
+    public byte @NotNull [] decodeTile(int tileId) throws IOException {
+        return decodeTile(this.groups, this.tiles, tileId);
     }
 
     /**
      * Returns the megatile a CHK terrain tile shows, excluding bit {@code 15} from the group reference.
      *
-     * @param tileIdentifier the value from the {@code MTXM} section
+     * @param tileId the value from the {@code MTXM} section
      * @return the megatile index
      * @throws IOException if the tile group is outside the installed assets
      */
-    public int getMegatileIndex(int tileIdentifier) throws IOException {
-        return findMegatileIndex(this.groups, tileIdentifier);
+    public int getMegatileIndex(int tileId) throws IOException {
+        return findMegatileIndex(this.groups, tileId);
     }
 
     /**
-     * Resolves and decodes a frame using the one-based image string reference.
+     * Decodes a frame of an image's sprite sheet ({@link VisualProperties#SPRITE_SHEET}), loaded on first use.
      *
      * @param imageIndex the image type index
-     * @param frameIndex the explicit GRP frame index
+     * @param frameIndex the GRP frame index
      * @return the decoded frame on its full canvas
-     * @throws IOException if the image does not resolve to an available GRP or its frame is malformed
+     * @throws IOException if the image index is outside the image types, its sprite sheet cannot be loaded or the frame index is out of bounds
      */
     public @NotNull ClassicFrame decodeImage(int imageIndex, int frameIndex) throws IOException {
         return ClassicFrame.of(this.loadImageForFrame(imageIndex, frameIndex), frameIndex);
     }
 
     /**
-     * Returns the offset from an image's canvas center to the top-left corner of its classic frame rectangle, the image's map position:
+     * Returns the offset from an image's canvas center to the top-left corner of its SD frame rectangle, the image's map position:
      * {@code frame.x - width / 2}, or {@code width / 2 - (frame.x + frame.width)} when flipped, and {@code frame.y - height / 2}.
      *
      * @param imageIndex the image type index
@@ -704,7 +785,7 @@ public final class RenderAssets {
     }
 
     /**
-     * Returns whether a GRP frame repeats the frame before it: both use the same line data, so the sheet stores them once
+     * Returns whether a GRP frame repeats the frame before it: both use the same line data, which the sheet stores once
      * ({@link GrpSheetUtils#isPreviousFrameRepeated}).
      *
      * @param imageIndex the image type index
@@ -719,8 +800,7 @@ public final class RenderAssets {
     /**
      * Returns the canvas-center coordinate whose drawn frame rectangle starts at a frozen top coordinate.
      * <p>
-     * Full-canvas drawing places the canvas top at {@code center - height / 2}, so the frame's vertical offset is removed and the integer half height
-     * is added back.
+     * Full-canvas drawing places the canvas top at {@code center - height / 2}.
      *
      * @param imageIndex the image type index
      * @param frameIndex the GRP frame index
@@ -752,7 +832,11 @@ public final class RenderAssets {
         SpriteSheet sprite = this.imageSheets[imageIndex];
 
         if (sprite == null) {
-            sprite                       = this.resources.loadSpriteSheet(ScrResourceKeys.ofImage(imageIndex));
+            VisualType type = this.content.getTypes(VisualType.KIND).get(imageIndex);
+            String sheet = this.content.getDefinition(type).get(VisualProperties.SPRITE_SHEET);
+            ResourceKey key = VisualProperties.getSpriteSheetKey(type, sheet == null ? VisualProperties.SPRITE_SHEET.getDefaultValue() : sheet);
+
+            sprite                       = this.resources.load(ResourceTypes.SPRITE_SHEET, key);
             this.imageSheets[imageIndex] = sprite;
         }
 

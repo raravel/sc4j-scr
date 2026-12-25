@@ -1,10 +1,10 @@
 package org.fogofwarlabs.sc4j.scr.client.glue.lobby;
 
+import org.fogofwarlabs.sc4j.beaconlink.api.community.PlayerPresence;
+import org.fogofwarlabs.sc4j.beaconlink.api.community.PlayerStatus;
+import org.fogofwarlabs.sc4j.beaconlink.api.community.RecordingCommunitySession;
+import org.fogofwarlabs.sc4j.beaconlink.chat.ChannelChat;
 import org.fogofwarlabs.sc4j.engine.client.input.Key;
-import org.fogofwarlabs.sc4j.engine.net.beaconlink.community.PlayerPresence;
-import org.fogofwarlabs.sc4j.engine.net.beaconlink.community.PlayerStatus;
-import org.fogofwarlabs.sc4j.engine.net.beaconlink.community.RecordingCommunitySession;
-import org.fogofwarlabs.sc4j.engine.net.beaconlink.community.chat.ChannelChat;
 import org.fogofwarlabs.sc4j.scr.client.glue.GlueCanvas;
 import org.fogofwarlabs.sc4j.scr.client.glue.GlueNavigator;
 import org.fogofwarlabs.sc4j.scr.client.glue.GlueScreen;
@@ -23,16 +23,17 @@ import java.io.IOException;
 import java.nio.file.Path;
 
 /**
- * Checks that the Beacon.Link channel list, opened by the channel tab's Join Channel button, has the screens' framed text field and buttons as
- * its name input and its Ok and Cancel, and that Enter joins the channel pressed in the list: SD at 640x480 in English and HD at 1920x1080 in
- * Korean.
+ * Verifies that the Beacon.Link channel list popup uses the screens' framed text field and buttons and that Enter joins the channel pressed in
+ * the list, in SD English and HD Korean.
  */
 @RequiresInstallation
 final class ChannelListPopupTest {
     private static final @NotNull String RENDER_SMOKE_PROPERTY = "sc4j.render.smoke";
     private static final @NotNull String RENDER_SMOKE_MESSAGE = "Pass -Psc4j.render.smoke=true to run the GPU check.";
+
     private static final int SELF_KEY = 1;
     private static final int KERRIGAN_KEY = 2;
+
     /**
      * The known channels and their member counts.
      */
@@ -42,6 +43,7 @@ final class ChannelListPopupTest {
     private static final int FIRST_MEMBERS = 23;
     private static final int SECOND_MEMBERS = 4;
     private static final int KOREAN_MEMBERS = 12;
+
     /**
      * The channel tab's Join Channel button and the list's fourth row ({@link #SECOND_CHANNEL}), in dialog pixels.
      */
@@ -49,6 +51,7 @@ final class ChannelListPopupTest {
     private static final float CHANNEL_BUTTON_Y = 414;
     private static final float ROW_X = 250;
     private static final float FOURTH_ROW_Y = 163;
+
     /**
      * The popup's Ok and Cancel, and with its name input the controls that are the screens' framed ones.
      */

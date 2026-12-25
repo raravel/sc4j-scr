@@ -3,6 +3,7 @@ package org.fogofwarlabs.sc4j.scr.game.trigger.eud;
 import org.fogofwarlabs.sc4j.scr.core.test.ExternalInput;
 import org.fogofwarlabs.sc4j.scr.core.test.RequiresInstallation;
 import org.fogofwarlabs.sc4j.scr.game.state.GameData;
+import org.fogofwarlabs.sc4j.scr.game.test.GameTestResources;
 import org.jetbrains.annotations.NotNull;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
@@ -57,8 +58,7 @@ final class EudStormArchivesTest {
     @Test
     void storm_archive_regions_match_the_native_recording() throws IOException {
         Path executable = ExternalInput.INSTALLATION.resolveFile(GameData.EXECUTABLE_DIRECTORY, GameData.EXECUTABLE_FILE_NAME);
-        Path map = ExternalInput.INSTALLATION.resolveFile(ExternalInput.MAPS_FOLDER, ExternalInput.TEST_MAPS_FOLDER, "eud_com.scx").toAbsolutePath();
-
+        Path map = GameTestResources.getPath(GameTestResources.MAP_EUD_COMPUTER).toAbsolutePath();
         NativeCodeConstants constants = new NativeCodeConstants();
 
         Assertions.assertTrue(constants.loadExecutable(executable));
@@ -80,12 +80,10 @@ final class EudStormArchivesTest {
         space.addAll(regions);
 
         Assertions.assertEquals(0x15021A00, space.readDword(0x4FE544));
-
         Assertions.assertEquals(0x1A267080, space.readDword(ClassicStormArchives.HEAD_BASE + 4));
         Assertions.assertEquals(0x1A1B4780, space.readDword(ClassicStormArchives.HEAD_BASE + 8));
         Assertions.assertEquals(0x1A1C8320, space.readDword(0x1A1B4780 + 4));
         Assertions.assertEquals(~(STORM_ARCHIVE_HEAD + 4), space.readDword(0x1A267080 + 4));
-
         Assertions.assertEquals(0x1A1F0C60, space.readDword(0x1A267080 + 8 + 0x128));
         Assertions.assertEquals(0x1A1F0C80, space.readDword(0x1A267080 + 8 + 0x12C));
         Assertions.assertEquals(0x1A263080, space.readDword(0x1A267080 + 8 + 0x130));

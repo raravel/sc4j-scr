@@ -1,6 +1,5 @@
 package org.fogofwarlabs.sc4j.scr.game.state;
 
-import org.fogofwarlabs.sc4j.scr.core.LcgRandom;
 import org.fogofwarlabs.sc4j.scr.game.frame.GameExecutionScope;
 import org.fogofwarlabs.sc4j.scr.game.order.UnitSelection;
 import org.fogofwarlabs.sc4j.scr.game.sprite.SpriteEffectPool;
@@ -20,7 +19,7 @@ final class GameStateLifecycleTest {
 
     @Test
     void advance_generation_should_change_generation_before_allocation_commits() {
-        Game game = Game.create(null, new GameMap(1, 1, 0, new int[1]), new LcgRandom(0));
+        Game game = Game.create(null, new GameMap(1, 1, 0, new int[1]), 0);
 
         game.getUnitSystem().initializeUnitPool(1);
 
@@ -39,7 +38,7 @@ final class GameStateLifecycleTest {
 
     @Test
     void finish_initialization_should_not_publish_world_readiness() {
-        Game game = Game.create(null, new GameMap(1, 1, 0, new int[1]), new LcgRandom(0));
+        Game game = Game.create(null, new GameMap(1, 1, 0, new int[1]), 0);
 
         Assertions.assertNull(game.getUnitSystem().getUnitPool());
 
@@ -59,7 +58,7 @@ final class GameStateLifecycleTest {
 
     @Test
     void mark_world_initialized_should_close_initialization_and_keep_owned_pools() {
-        Game game = Game.create(null, new GameMap(1, 1, 0, new int[1]), new LcgRandom(0));
+        Game game = Game.create(null, new GameMap(1, 1, 0, new int[1]), 0);
 
         game.initializeExecutionScope();
         game.getUnitSystem().initializeUnitPool(POOL_CAPACITY);

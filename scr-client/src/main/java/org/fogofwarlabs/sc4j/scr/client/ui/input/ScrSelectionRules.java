@@ -52,7 +52,7 @@ public final class ScrSelectionRules implements SelectionRules<Unit> {
     }
 
     /**
-     * Finds the unit that a unit stands for in a selection: a subunit (units.dat flag {@link UnitTypeFlags#SUBUNIT}) stands for its base unit.
+     * Finds the unit that a unit stands for in a selection, for example the base of a turret.
      *
      * @param unit the unit
      * @return the unit selected for it, the unit itself if it stands for itself
@@ -74,8 +74,7 @@ public final class ScrSelectionRules implements SelectionRules<Unit> {
     }
 
     /**
-     * Tells whether the local player may select a unit at all: the vision mask sees its sprite, it is detected when it needs detection, and
-     * its type is not excluded ({@link UnitPicker#canBeSelected(Unit)}).
+     * Tells whether the local player may select a unit at all: the player sees it and its kind can be selected.
      *
      * @param unit the unit
      * @return {@code true} if the unit may be selected, {@code false} otherwise
@@ -96,8 +95,7 @@ public final class ScrSelectionRules implements SelectionRules<Unit> {
     }
 
     /**
-     * Tells whether a unit may be one of several selected units: its type may join a multiple selection
-     * ({@link UnitSelection#canSelectMultiple}) and it is the local player's, or of any owner in a replay.
+     * Tells whether a unit may be one of several selected units, for example the local player's own mobile units.
      *
      * @param unit the unit
      * @return {@code true} if the unit joins a multiple selection, {@code false} otherwise
@@ -110,10 +108,11 @@ public final class ScrSelectionRules implements SelectionRules<Unit> {
     }
 
     /**
-     * Reads the replacement key of a unit: its sprite's {@link SpriteDrawOrder#computeKey} draw-order key.
+     * Reads the replacement key of a unit: once a selection is full, a candidate replaces the first unit whose key is lower, both compared
+     * unsigned.
      *
      * @param unit the unit
-     * @return the unsigned key, or {@code 0}, the lowest key, for a unit without a sprite
+     * @return the unsigned key
      */
     @Override
     public int getReplacementKey(@NotNull Unit unit) {
@@ -123,8 +122,7 @@ public final class ScrSelectionRules implements SelectionRules<Unit> {
     }
 
     /**
-     * Tells whether a unit is of the same kind as a clicked unit: the same owner and type, the same burrow state, the same detection state
-     * unless the unit is passively cloaked and not burrowed, and the same hallucination state.
+     * Tells whether a unit is of the same kind as a clicked unit.
      *
      * @param unit    the unit
      * @param clicked the clicked unit

@@ -13,14 +13,14 @@ import org.fogofwarlabs.sc4j.scr.game.visibility.MapVisibility;
 import org.jetbrains.annotations.NotNull;
 
 /**
- * Applies recorded cheat commands with the original game-option and game-mode gates, and owns the bits of the cheat
- * flags.
+ * Applies recorded Cheat commands with the game-option and session gates, and owns the bits of the cheat flags.
  * <p>
- * Only the Cheat command reaches this class; chat text is never interpreted as a cheat here. The full flags are stored
- * first. A change of {@link #WAR_AINT_WHAT_IT_USED_TO_BE} refreshes the display and a change of {@link #BLACK_SHEEP_WALL}
- * applies the reveal update, both only while the game runs (the only mode in which recorded commands execute). Then the
- * resource bits are consumed, then {@link #SOMETHING_FOR_NOTHING} raises every upgrade below its {@code upgrades.dat} maximum by
- * one level for each human player and refreshes the unit speed effects.
+ * Only the Cheat command reaches this class; chat text is never interpreted as a cheat here. Commands apply only while the game option permits
+ * cheats ({@link Game#areCheatsEnabled()}) and the session does not refuse cheats ({@link #areCheatsRefused()}); while it refuses them, the
+ * visibility updates clear the reveal cheats ({@link MapVisibility#resetVisibility}, {@link MapVisibility#applyRevealCheat}).
+ * A change of {@link #WAR_AINT_WHAT_IT_USED_TO_BE} refreshes the display and a change of {@link #BLACK_SHEEP_WALL} applies the reveal
+ * update. The resource bits grant their resources once and are cleared, and {@link #SOMETHING_FOR_NOTHING} raises every upgrade below its
+ * {@code upgrades.dat} maximum by one level for each human player and refreshes the unit speed effects.
  * <p>
  * The other bits are only stored, and other systems read them: {@link #OPERATION_CWAL} production and construction
  * ({@link Game#isOperationCwal()}, {@link UnitBuildTime}), {@link #POWER_OVERWHELMING} damage
@@ -28,7 +28,7 @@ import org.jetbrains.annotations.NotNull;
  * ({@link UnitEnergy}), {@link #MEDIEVAL_MAN} and {@link #MODIFY_THE_PHASE_VARIANCE} the requirements
  * ({@link ScrRequirementSystem}), and the result bits {@link #GAME_OVER_MAN}, {@link #THERE_IS_NO_COW_LEVEL} and
  * {@link #STAYING_ALIVE} the trigger results ({@link ScrTriggerSystem}). The bits {@link #OPHELIA}, {@link #UNIDENTIFIED_CHEAT}
- * and {@link #NOGLUES} are read only by interface, sound and game-start code.
+ * and {@link #NOGLUES} are read only by interface, sound and game-start code; a game starts with the {@link #KEPT_FLAGS} of the previous game.
  */
 public final class GameCheats {
     /**
@@ -64,7 +64,7 @@ public final class GameCheats {
      */
     public static final int STAYING_ALIVE = 0x100;
     /**
-     * The Ophelia bit of the cheat flags; the simulation does not read it.
+     * The Ophelia bit of the cheat flags: a single-player line that is no cheat may choose a campaign mission; the simulation does not read it.
      */
     public static final int OPHELIA = 0x200;
     /**
@@ -100,9 +100,14 @@ public final class GameCheats {
      */
     public static final int UNIDENTIFIED_CHEAT = 0x100000;
     /**
-     * The Noglues bit of the cheat flags; the simulation does not read it.
+     * The Noglues bit of the cheat flags: the menus skip the campaign establishing shots and start a chosen campaign mission at once; the
+     * simulation does not read it.
      */
     public static final int NOGLUES = 0x20000000;
+    /**
+     * The cheat flags a new game keeps from the previous game of the process: {@link #OPHELIA}, {@link #NOGLUES} and bit {@code 27}.
+     */
+    public static final int KEPT_FLAGS = 0x28000200;
 
     /**
      * The one-shot resource bits, consumed in this order.
@@ -123,14 +128,33 @@ public final class GameCheats {
 
     private final @NotNull Game game;
 
+    private boolean cheatsRefused;
+
     /**
-     * Creates a {@link GameCheats} instance for one game.
+     * Creates a {@link GameCheats} instance for one game, which does not refuse cheats.
      *
      * @param game the game this system belongs to
      */
     public GameCheats(@NotNull Game game) {
         this.game = game;
+
+        this.cheatsRefused = false;
     }
+
+    /**
+     * @return {@code true} if the session refuses cheat commands and clears the reveal cheats, {@code false} otherwise
+     */
+    public boolean areCheatsRefused() {
+        return this.cheatsRefused;
+    }
+
+    /**
+     * Makes the session refuse cheats ({@link #areCheatsRefused()}) for the rest of the game.
+     */
+    public void refuseCheats() {
+        this.cheatsRefused = true;
+    }
+
 
     /**
      * Applies the Power Overwhelming gate of the weapon damage and of the unit damage: while {@link #POWER_OVERWHELMING}
@@ -166,8 +190,7 @@ public final class GameCheats {
 
 
     /**
-     * Applies production acceleration, one-shot resource grants and upgrades to occupied players, with no animation budget
-     * limit for the unit speed refreshes.
+     * Applies the recorded cheat flags as {@link #apply(int, int)} does, with no animation budget limit for the unit speed refreshes.
      *
      * @param flags the recorded full cheat bit field
      */
@@ -176,7 +199,8 @@ public final class GameCheats {
     }
 
     /**
-     * Applies production acceleration, one-shot resource grants and upgrades to occupied players.
+     * Applies the recorded cheat flags: stores them, applies the fog and reveal changes, grants the one-shot resources and raises the upgrades
+     * of the human players. Nothing applies while the game option does not permit cheats or the session refuses them.
      *
      * @param flags            the recorded full cheat bit field
      * @param instructionLimit the animation budget for unit speed refreshes
@@ -196,7 +220,7 @@ public final class GameCheats {
      * @throws NullPointerException  if the upgrade cheat runs in a world built without game data
      */
     public void apply(int flags, int sender, int instructionLimit) {
-        // Recorded commands only execute while the game runs.
+        // Cheat commands apply only while the game option permits cheats.
         if (!this.game.areCheatsEnabled()) {
             return;
         }
@@ -207,25 +231,11 @@ public final class GameCheats {
             throw Exceptions.newIllegalStateException("Cheat commands require the initialized frame controls.");
         }
 
-        MapVisibility visibility = frame.getVisibility();
-
-        // A network game with one human applies cheats as a single-player game does.
-        if (visibility.getVisibilityOverride() != 0) {
-            int humanCount = 0;
-
-            for (int playerIndex = 0; playerIndex < PlayerTable.PLAYABLE_PLAYER_SLOTS; playerIndex++) {
-                Player player = this.game.getPlayerTable().getPlayer(playerIndex);
-
-                if (player != null && player.getType() == PlayerTypes.HUMAN) {
-                    humanCount++;
-                }
-            }
-
-            if (humanCount > 1) {
-                return;
-            }
+        if (this.cheatsRefused) {
+            return;
         }
 
+        MapVisibility visibility = frame.getVisibility();
         int previousFlags = visibility.getCheatFlags();
 
         visibility.setCheatFlags(flags);
@@ -241,7 +251,7 @@ public final class GameCheats {
         }
 
         if (((visibility.getCheatFlags() ^ previousFlags) & BLACK_SHEEP_WALL) != 0) {
-            visibility.applyRevealCheat(this.game.getMap());
+            visibility.applyRevealCheat(this.game.getMap(), this);
             visibility.refreshDisplay();
         }
 
@@ -289,13 +299,13 @@ public final class GameCheats {
                     continue;
                 }
 
-                for (int upgradeIdentifier = 0; upgradeIdentifier < ScrUpgradeIds.NONE; upgradeIdentifier++) {
-                    if (upgradeIdentifier == ScrUpgradeIds.UNUSED_60 ||
-                        upgrades.getLevel(playerIndex, upgradeIdentifier) >= upgradeTypes.getMaximumLevel(upgradeIdentifier)) {
+                for (int upgradeId = 0; upgradeId < ScrUpgradeIds.NONE; upgradeId++) {
+                    if (upgradeId == ScrUpgradeIds.UNUSED_60 ||
+                        upgrades.getLevel(playerIndex, upgradeId) >= upgradeTypes.getMaximumLevel(upgradeId)) {
                         continue;
                     }
 
-                    upgrades.setLevel(playerIndex, upgradeIdentifier, upgrades.getLevel(playerIndex, upgradeIdentifier) + 1);
+                    upgrades.setLevel(playerIndex, upgradeId, upgrades.getLevel(playerIndex, upgradeId) + 1);
                     this.game.getUnitResearch().applyToPlayerUnits(playerIndex, instructionLimit);
                 }
             }

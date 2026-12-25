@@ -1,7 +1,6 @@
 package org.fogofwarlabs.sc4j.scr.game.terrain;
 
 import org.fogofwarlabs.sc4j.base.exception.Exceptions;
-import org.fogofwarlabs.sc4j.engine.path.RegionGraph;
 import org.fogofwarlabs.sc4j.scr.data.format.terrain.TerrainTileset;
 import org.jetbrains.annotations.NotNull;
 
@@ -10,10 +9,11 @@ import java.util.Arrays;
 import java.util.Objects;
 
 /**
- * Retains tile classifications, connected components, region bounds and ordered neighbor metadata.
+ * Holds the terrain regions of a map: the region of each tile, the split records of the partially walkable tiles and, per region, its terrain
+ * type, connected component, tile count, bounds, center and neighbor list.
  * <p>
- * Tile classifications, connected components, bounds and partial tiles have single primitive-array owners. Ordered neighbors use inline or shared
- * short arrays without depending on a binary record layout.
+ * A neighbor list lies in the region's ten inline slots or, for more neighbors, in the shared neighbor entries; the walkable neighbors come
+ * first.
  */
 public final class TerrainRegions implements RegionGraph {
     /**
@@ -21,7 +21,7 @@ public final class TerrainRegions implements RegionGraph {
      */
     public static final int REGION_COUNT = 5000;
     /**
-     * The region count limit: the merge passes repeat while at least this many regions are live, so the identifiers of the built regions stay below
+     * The region count limit: the merge passes repeat while at least this many regions are live, so the IDs of the built regions stay below
      * it.
      */
     public static final int REGION_LIMIT = 2500;
@@ -43,15 +43,15 @@ public final class TerrainRegions implements RegionGraph {
      */
     static final int TILE_COUNT = GRID_WIDTH * GRID_WIDTH;
     /**
-     * The mini-tiles of one tile row and column, the miniature grid cells of a tile.
+     * The minitiles of one tile row and column, the minitile grid cells of a tile.
      */
     static final int MINI_TILES_PER_ROW = 4;
     /**
-     * The columns of the miniature grid: four per tile column.
+     * The columns of the minitile grid: four per tile column.
      */
     static final int MINI_GRID_WIDTH = MINI_TILES_PER_ROW * GRID_WIDTH;
     /**
-     * Region identifiers from this base name split (partially walkable) tiles; the rest is the split record index.
+     * Region IDs from this base name split (partially walkable) tiles; the rest is the split record index.
      */
     static final int PARTIAL_REGION_BASE = 0x2000;
     /**
@@ -165,7 +165,7 @@ public final class TerrainRegions implements RegionGraph {
      */
     private static final int RIGHT_CORNER_BIT = 1;
     /**
-     * Half the mini-tiles of a tile row and column, the offset of a corner square.
+     * Half the minitiles of a tile row and column, the offset of a corner square.
      */
     private static final int HALF_TILE_MINI_TILES = MINI_TILES_PER_ROW / 2;
 
@@ -237,13 +237,13 @@ public final class TerrainRegions implements RegionGraph {
     private static final int @NotNull [] VERTICAL_NEIGHBORS = {-1, 0, 0, 1, -1, -1, 1, 1};
 
     /**
-     * Creates a {@link TerrainRegions} instance through the fresh-map region passes.
+     * Creates a {@link TerrainRegions} instance by building the regions of a new map.
      *
      * @param map           the map with expanded tile flags
-     * @param terrain       the original terrain tables
-     * @param miniatureGrid the original stride-{@code 1024} miniature grid before contour consumption
+     * @param terrain       the terrain tables
+     * @param miniatureGrid the {@code 1024}-column minitile grid, before the contours are traced
      * @return the created {@link TerrainRegions} instance
-     * @throws UnsupportedOperationException if the map or the regions exceed the represented storage
+     * @throws UnsupportedOperationException if the map or the regions exceed the region storage
      */
     public static @NotNull TerrainRegions create(@NotNull GameMap map, @NotNull TerrainTileset terrain, byte @NotNull [] miniatureGrid) {
         TerrainRegions result = new TerrainRegions();
@@ -335,6 +335,7 @@ public final class TerrainRegions implements RegionGraph {
     private final byte @NotNull [] neighborCounts;
     private final byte @NotNull [] neighboringComponentCounts;
     private final byte @NotNull [] zeroNeighborCounts;
+
     private final short @NotNull [] inlineNeighborRegions;
     private final short @NotNull [] sharedNeighborRegions;
     /**
@@ -342,7 +343,7 @@ public final class TerrainRegions implements RegionGraph {
      */
     private final int @NotNull [] neighborStarts;
     /**
-     * The end of the shared neighbor entries in use (the global buffer's next entry).
+     * The end of the shared neighbor entries in use, the index of the next free entry.
      */
     private int sharedNeighborEnd;
 
@@ -350,6 +351,13 @@ public final class TerrainRegions implements RegionGraph {
     private final short @NotNull [] partialFirstRegions;
     private final short @NotNull [] partialSecondRegions;
     private int partialTileCount;
+
+    /**
+     * The kept result of {@link #computeStateHash}: whether it is current, the preceding hash it was computed from and the result.
+     */
+    private boolean stateHashKept;
+    private long stateHashSeed;
+    private long stateHash;
 
     private TerrainRegions() {
         this.regionCount = 0;
@@ -370,9 +378,10 @@ public final class TerrainRegions implements RegionGraph {
         this.neighborCounts             = new byte[REGION_COUNT];
         this.neighboringComponentCounts = new byte[REGION_COUNT];
         this.zeroNeighborCounts         = new byte[REGION_COUNT];
-        this.inlineNeighborRegions      = new short[REGION_COUNT * INLINE_NEIGHBOR_COUNT];
-        this.sharedNeighborRegions      = new short[SHARED_NEIGHBOR_CAPACITY];
-        this.neighborStarts             = new int[REGION_COUNT];
+
+        this.inlineNeighborRegions = new short[REGION_COUNT * INLINE_NEIGHBOR_COUNT];
+        this.sharedNeighborRegions = new short[SHARED_NEIGHBOR_CAPACITY];
+        this.neighborStarts        = new int[REGION_COUNT];
         Arrays.fill(this.neighborStarts, -1);
         this.sharedNeighborEnd = 0;
 
@@ -380,10 +389,14 @@ public final class TerrainRegions implements RegionGraph {
         this.partialFirstRegions  = new short[PARTIAL_REGION_CAPACITY];
         this.partialSecondRegions = new short[PARTIAL_REGION_CAPACITY];
         this.partialTileCount     = -1;
+
+        this.stateHashKept = false;
+        this.stateHashSeed = 0L;
+        this.stateHash     = 0L;
     }
 
     /**
-     * @return the retained unsigned region count
+     * @return the number of regions
      */
     public int getRegionCount() {
         return Short.toUnsignedInt(this.regionCount);
@@ -391,7 +404,7 @@ public final class TerrainRegions implements RegionGraph {
 
     /**
      * @param regionIndex the region index
-     * @return the region's unsigned terrain classification WORD
+     * @return the unsigned terrain type WORD of the region
      */
     public int getTerrainType(int regionIndex) {
         return Short.toUnsignedInt(this.terrainTypes[regionIndex]);
@@ -408,7 +421,7 @@ public final class TerrainRegions implements RegionGraph {
 
     /**
      * @param regionIndex the region index
-     * @return the signed horizontal pixel center after fixed-point truncation
+     * @return the horizontal center in map pixels, the fixed-point center truncated
      */
     public int getCenterX(int regionIndex) {
         return (short) (this.centerHorizontalFixed[regionIndex] >> FIXED_POINT_SHIFT);
@@ -416,7 +429,7 @@ public final class TerrainRegions implements RegionGraph {
 
     /**
      * @param regionIndex the region index
-     * @return the signed vertical pixel center after fixed-point truncation
+     * @return the vertical center in map pixels, the fixed-point center truncated
      */
     public int getCenterY(int regionIndex) {
         return (short) (this.centerVerticalFixed[regionIndex] >> FIXED_POINT_SHIFT);
@@ -455,7 +468,7 @@ public final class TerrainRegions implements RegionGraph {
 
     /**
      * @param regionIndex the region index
-     * @return the unsigned tile-count WORD read by the computer defense planner
+     * @return the number of tiles of the region, an unsigned WORD
      */
     public int getTileCount(int regionIndex) {
         return Short.toUnsignedInt(this.tileCounts[regionIndex]);
@@ -532,6 +545,7 @@ public final class TerrainRegions implements RegionGraph {
         }
 
         this.partialTileCount = count;
+        this.stateHashKept    = false;
     }
 
     /**
@@ -545,7 +559,7 @@ public final class TerrainRegions implements RegionGraph {
     /**
      * Finds the region of a map position.
      * <p>
-     * The SC:R lookup is {@link TerrainRegionLookupUtils#lookup}.
+     * Uses {@link TerrainRegionLookupUtils#lookup}.
      *
      * @param x the x coordinate in pixels
      * @param y the y coordinate in pixels
@@ -582,24 +596,26 @@ public final class TerrainRegions implements RegionGraph {
 
     void setTileRegion(int tileIndex, int region) {
         this.tileRegions[tileIndex] = (short) region;
+        this.stateHashKept          = false;
     }
 
-    int getPartialTileMask(int regionIdentifier) {
-        return Short.toUnsignedInt(this.partialTileMasks[regionIdentifier - PARTIAL_REGION_BASE]);
+    int getPartialTileMask(int regionId) {
+        return Short.toUnsignedInt(this.partialTileMasks[regionId - PARTIAL_REGION_BASE]);
     }
 
-    int getPartialFirstRegion(int regionIdentifier) {
-        return Short.toUnsignedInt(this.partialFirstRegions[regionIdentifier - PARTIAL_REGION_BASE]);
+    int getPartialFirstRegion(int regionId) {
+        return Short.toUnsignedInt(this.partialFirstRegions[regionId - PARTIAL_REGION_BASE]);
     }
 
-    int getPartialSecondRegion(int regionIdentifier) {
-        return Short.toUnsignedInt(this.partialSecondRegions[regionIdentifier - PARTIAL_REGION_BASE]);
+    int getPartialSecondRegion(int regionId) {
+        return Short.toUnsignedInt(this.partialSecondRegions[regionId - PARTIAL_REGION_BASE]);
     }
 
     void setPartialTile(int index, int mask, int firstRegion, int secondRegion) {
         this.partialTileMasks[index]     = (short) mask;
         this.partialSecondRegions[index] = (short) secondRegion;
         this.partialFirstRegions[index]  = (short) firstRegion;
+        this.stateHashKept               = false;
     }
 
 
@@ -673,6 +689,7 @@ public final class TerrainRegions implements RegionGraph {
         this.regionCount       = data.getShort(SAVED_REGION_COUNT);
         this.sharedNeighborEnd = data.getInt(SAVED_SHARED_END);
         this.partialTileCount  = data.getInt(SAVED_PARTIAL_COUNT);
+        this.stateHashKept     = false;
 
         for (int tile = 0; tile < this.tileRegions.length; tile++) {
             this.tileRegions[tile] = data.getShort(SAVED_TILE_REGIONS + tile * Short.BYTES);
@@ -718,12 +735,30 @@ public final class TerrainRegions implements RegionGraph {
     }
 
     /**
-     * Mixes retained game values in a fixed field order, independently of the saved binary layout.
+     * Mixes the tile regions, the regions, the split tiles and the neighbor lists into a state hash in a fixed field order, independent of the
+     * saved layout. The result for the last preceding hash is kept until the regions change, which happens only while they are built or read
+     * ({@link #readSaveData}).
      *
-     * @param hash the preceding semantic state hash
-     * @return the hash including tile, region, partial-tile and reusable neighbor state
+     * @param hash the preceding state hash
+     * @return the hash including the tile, region, split tile and neighbor state
      */
     public long computeStateHash(long hash) {
+        if (!this.stateHashKept || this.stateHashSeed != hash) {
+            this.stateHash     = this.mixStateHash(hash);
+            this.stateHashSeed = hash;
+            this.stateHashKept = true;
+        }
+
+        return this.stateHash;
+    }
+
+    /**
+     * Mixes the values of {@link #computeStateHash} in its order.
+     *
+     * @param hash the preceding state hash
+     * @return the hash including the tile, region, split tile and neighbor state
+     */
+    private long mixStateHash(long hash) {
         hash = mix(hash, this.regionCount);
         hash = mix(hash, this.partialTileCount);
 
@@ -814,10 +849,10 @@ public final class TerrainRegions implements RegionGraph {
      * Compares the connected components containing two pixel positions. A position whose tile index lies outside the tile grid
      * ({@link TerrainRegionLookupUtils#isInTileGrid}) shares no component.
      *
-     * @param sourceHorizontal      the source horizontal pixel coordinate
-     * @param sourceVertical        the source vertical pixel coordinate
-     * @param destinationHorizontal the destination horizontal DWORD
-     * @param destinationVertical   the destination vertical DWORD
+     * @param sourceHorizontal      the source x coordinate in map pixels, a DWORD
+     * @param sourceVertical        the source y coordinate in map pixels, a DWORD
+     * @param destinationHorizontal the destination x coordinate in map pixels, a DWORD
+     * @param destinationVertical   the destination y coordinate in map pixels, a DWORD
      * @return {@code true} if both positions lie in the tile grid and their region records have the same component WORD, {@code false} otherwise
      */
     public boolean sharesComponent(int sourceHorizontal, int sourceVertical, int destinationHorizontal, int destinationVertical) {

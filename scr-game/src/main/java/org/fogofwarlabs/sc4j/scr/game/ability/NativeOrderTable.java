@@ -1,6 +1,8 @@
 package org.fogofwarlabs.sc4j.scr.game.ability;
 
 import org.fogofwarlabs.sc4j.base.exception.Exceptions;
+import org.fogofwarlabs.sc4j.engine.content.type.OrderType;
+import org.fogofwarlabs.sc4j.engine.content.type.TypeRegistry;
 import org.fogofwarlabs.sc4j.engine.order.OrderRegistry;
 import org.fogofwarlabs.sc4j.scr.content.ScrOrderIds;
 import org.fogofwarlabs.sc4j.scr.content.ScrOrders;
@@ -14,11 +16,11 @@ import org.fogofwarlabs.sc4j.scr.game.unit.UnitStatusFlags;
 import org.jetbrains.annotations.NotNull;
 
 /**
- * Creates the {@link ScrOrderBehavior} of every unit order id: an {@link Order} step per order identifier and {@link OrderStage}, the behaviors of
+ * Creates the {@link ScrOrderBehavior} of every unit order ID: an {@link Order} step per order ID and {@link OrderStage}, the behaviors of
  * the order types registered in an engine {@link OrderRegistry}.
  * <p>
  * Every order calls the game's systems at the time it runs, so the owners that world initialization installs later are found. Orders that share a
- * handler share an instance; identifiers without a hidden handler of their own get the hidden order timer.
+ * handler share an instance; IDs without a hidden handler of their own get the hidden order timer.
  */
 public final class NativeOrderTable {
     /**
@@ -60,7 +62,7 @@ public final class NativeOrderTable {
     }
 
     /**
-     * Creates the behaviors of every order id: the steps of each id per stage, registered in an engine order registry over the order types of
+     * Creates the behaviors of every order ID: the steps of each ID per stage, registered in an engine order registry over the order types of
      * {@link ScrOrders}, and the behavior of {@link ScrOrderIds#NONE}.
      *
      * @return the created {@link ScrOrderBehaviors} instance, with a frozen registry
@@ -100,7 +102,15 @@ public final class NativeOrderTable {
                             trainFighter,
                             cloak);
 
-        OrderRegistry<ScrOrderBehavior> registry = new OrderRegistry<>(ScrOrders.getTypes());
+        TypeRegistry<OrderType> orderTypes = new TypeRegistry<>(OrderType.KIND.getName());
+
+        for (OrderType orderType : ScrOrders.getTypes()) {
+            orderTypes.register(orderType);
+        }
+
+        orderTypes.freeze();
+
+        OrderRegistry<ScrOrderBehavior> registry = new OrderRegistry<>(orderTypes);
 
         for (int orderId = 0; orderId < ScrOrders.COUNT; orderId++) {
             registry.register(ScrOrders.get(orderId), behaviors[orderId].build());
@@ -242,8 +252,7 @@ public final class NativeOrderTable {
                 ScrOrderIds.REPAIR);
         setStep(behaviors,
                 stage,
-                (context, unit) ->
-                        this.game.getUnitTerranConstruction().updateIncompleteBuilding(unit, context.getInstructionLimit()),
+                (context, unit) -> this.game.getUnitTerranConstruction().updateIncompleteBuilding(unit, context.getInstructionLimit()),
                 ScrOrderIds.INCOMPLETE_BUILDING);
         setStep(behaviors,
                 stage,
@@ -498,8 +507,7 @@ public final class NativeOrderTable {
                 ScrOrderIds.PICKUP_IDLE);
         setStep(behaviors,
                 stage,
-                (context, unit) ->
-                        this.game.getUnitShieldBattery().updateRechargeShieldsBattery(unit, context.getInstructionLimit()),
+                (context, unit) -> this.game.getUnitShieldBattery().updateRechargeShieldsBattery(unit, context.getInstructionLimit()),
                 ScrOrderIds.RECHARGE_SHIELDS_BATTERY);
         // Queen Hold Position runs the Suicide Hold Position order.
         setStep(behaviors,
@@ -548,8 +556,8 @@ public final class NativeOrderTable {
                 (context, unit) -> this.game.getUnitSpells().updateSpell(unit, context.getInstructionLimit()),
                 ScrOrderIds.FIRE_YAMATO_GUN, ScrOrderIds.CAST_LOCKDOWN, ScrOrderIds.CAST_DARK_SWARM, ScrOrderIds.CAST_PARASITE,
                 ScrOrderIds.CAST_SPAWN_BROODLINGS, ScrOrderIds.CAST_EMP_SHOCKWAVE, ScrOrderIds.CAST_PSIONIC_STORM, ScrOrderIds.CAST_IRRADIATE,
-                ScrOrderIds.CAST_PLAGUE, ScrOrderIds.CAST_CONSUME, ScrOrderIds.CAST_ENSNARE, ScrOrderIds.CAST_STASIS_FIELD, ScrOrderIds.CAST_RESTORATION,
-                ScrOrderIds.CAST_DISRUPTION_WEB, ScrOrderIds.CAST_OPTICAL_FLARE, ScrOrderIds.CAST_MAELSTROM);
+                ScrOrderIds.CAST_PLAGUE, ScrOrderIds.CAST_CONSUME, ScrOrderIds.CAST_ENSNARE, ScrOrderIds.CAST_STASIS_FIELD,
+                ScrOrderIds.CAST_RESTORATION, ScrOrderIds.CAST_DISRUPTION_WEB, ScrOrderIds.CAST_OPTICAL_FLARE, ScrOrderIds.CAST_MAELSTROM);
         setStep(behaviors,
                 stage,
                 (context, unit) -> this.game.getUnitSpells().updateRecall(unit, context.getInstructionLimit()),
@@ -642,13 +650,11 @@ public final class NativeOrderTable {
         setStep(behaviors, OrderStage.SECONDARY_UNCONDITIONAL, this::updateHallucination, ScrOrderIds.HALLUCINATION2);
         setStep(behaviors,
                 stage,
-                (context, unit) ->
-                        this.game.getLarvaSpawner().updateIdleHatchery(unit, context.getOwnerPlayerType(), context.getInstructionLimit()),
+                (context, unit) -> this.game.getLarvaSpawner().updateIdleHatchery(unit, context.getOwnerPlayerType(), context.getInstructionLimit()),
                 ScrOrderIds.SPAWNING_LARVA);
         setStep(behaviors,
                 stage,
-                (context, unit) ->
-                        this.game.getLarvaSpawner().updateHatchery(unit, context.getOwnerPlayerType(), context.getInstructionLimit()),
+                (context, unit) -> this.game.getLarvaSpawner().updateHatchery(unit, context.getOwnerPlayerType(), context.getInstructionLimit()),
                 ScrOrderIds.SPREAD_CREEP);
         setStep(behaviors, stage, (context, unit) -> this.game.getUnitTraining().update(unit, context.getInstructionLimit()), ScrOrderIds.TRAIN);
         setStep(behaviors, stage, trainFighter, ScrOrderIds.TRAIN_FIGHTER);
@@ -712,9 +718,11 @@ public final class NativeOrderTable {
     }
 
     /**
-     * Turns {@link ScrOrderIds#GUARD} into the guard order of the owner: {@link ScrOrderIds#PLAYER_GUARD} for players, and for computers
-     * {@link ScrOrderIds#GUARD_POST} when the unit has a guard record, {@link ScrOrderIds#PLAYER_GUARD} for a hero without a record, else
-     * {@link ScrOrderIds#COMPUTER_AI}.
+     * Turns {@link ScrOrderIds#GUARD} into the guard order of the owner: {@link ScrOrderIds#PLAYER_GUARD} for an owner that is no computer player,
+     * and for a computer player {@link ScrOrderIds#GUARD_POST} when the unit has a guard record, {@link ScrOrderIds#PLAYER_GUARD} for a hero without
+     * a record, else {@link ScrOrderIds#COMPUTER_AI}.
+     * <p>
+     * The unit first draws a random order timer from {@code 0} through {@link #GUARD_MAXIMUM_TIMER}.
      *
      * @param context the dispatch context, whose player type of the unit's owner for this frame the order reads
      * @param unit    the guarding unit
@@ -794,7 +802,7 @@ public final class NativeOrderTable {
     }
 
     /**
-     * Ends a guard or transport order of a hidden unit: {@link ScrOrderIds#BUNKER_GUARD} inside a bunker, else {@link ScrOrderIds#NOTHING}.
+     * Ends a guard or transport order of a hidden unit: {@link ScrOrderIds#BUNKER_GUARD} inside a Bunker, else {@link ScrOrderIds#NOTHING}.
      */
     private void updateHiddenGuard(@NotNull ScrOrderContext context, @NotNull Unit unit) {
         int idle = (unit.getStatus() & UnitStatusFlags.IN_BUNKER) != 0 ? ScrOrderIds.BUNKER_GUARD : ScrOrderIds.NOTHING;
@@ -803,7 +811,7 @@ public final class NativeOrderTable {
     }
 
     /**
-     * Counts the order timer of any other hidden order down; when it expires, a unit with {@link ScrOrderIds#BUNKER_GUARD}, or inside a bunker with
+     * Counts the order timer of any other hidden order down; when it expires, a unit with {@link ScrOrderIds#BUNKER_GUARD}, or inside a Bunker with
      * {@link ScrOrderIds#COMPUTER_AI}, runs the bunker guard.
      */
     private void updateHiddenTimer(@NotNull ScrOrderContext context, @NotNull Unit unit) {

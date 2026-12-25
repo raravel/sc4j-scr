@@ -27,11 +27,11 @@ final class AiSampleTest {
     private static final int ROUTE_SOURCE_OFFSET = 0xEC1CB0;
     private static final int ROUTE_MARKS_OFFSET = 0xEBCE70;
     private static final int AI_PLAYER_RECORD_OFFSET = 0xE7FED0;
+    private static final int AI_PLAYER_RECORD_STRIDE = 0x6E8;
     private static final int UNIT_POOL_POINTER_OFFSET = 0xE78060;
     private static final int UNIT_POOL_SLOTS_OFFSET = 0xE78068;
-    private static final int UNIT_STRIDE = 0x1E8;
-    private static final int UNIT_AI_RECORD_OFFSET = 0x1C8;
 
+    private static final int UNIT_STRIDE = 0x1E8;
     private static final int UNIT_ACTIVE_OFFSET = 0x18;
     private static final int UNIT_TYPE_OFFSET = 0x8C;
     private static final int UNIT_OWNER_OFFSET = 0x68;
@@ -46,8 +46,9 @@ final class AiSampleTest {
     private static final int UNIT_POSITION_X_OFFSET = 0x40;
     private static final int UNIT_POSITION_Y_OFFSET = 0x42;
     private static final int UNIT_SECONDARY_ORDER_OFFSET = 0xEA;
-    private static final int AI_PLAYER_RECORD_STRIDE = 0x6E8;
     private static final int UNIT_STATUS_OFFSET = 0x140;
+    private static final int UNIT_AI_RECORD_OFFSET = 0x1C8;
+
     private static final int AI_RECORD_KIND_OFFSET = 0x10;
     private static final int KIND_WORD_POINTER_OFFSET = 0x20;
 
@@ -87,9 +88,11 @@ final class AiSampleTest {
         byte[] regions = memory.allocateRange(regionAddress, AI_REGION_COUNT * AI_REGION_BYTES);
 
         regions[(AI_REGION_COUNT - 1) * AI_REGION_BYTES] = 77;
+
         module.putInt(ROUTE_CLOCK_OFFSET + AI_PLAYER * Integer.BYTES, -1).putInt(ROUTE_SOURCE_OFFSET + AI_PLAYER * Integer.BYTES, -10);
         moduleStorage[ROUTE_MARKS_OFFSET + AI_PLAYER * ROUTE_MARKS_BYTES]            = 9;
         moduleStorage[AI_PLAYER_RECORD_OFFSET + AI_PLAYER * AI_PLAYER_RECORD_STRIDE] = 11;
+
         module.putLong(UNIT_POOL_POINTER_OFFSET, poolAddress).putLong(UNIT_POOL_SLOTS_OFFSET, UNIT_POOL_SLOT_COUNT);
 
         ByteBuffer pool = ByteBuffer.wrap(memory.allocateRange(poolAddress, UNIT_POOL_SLOT_COUNT * UNIT_STRIDE)).order(ByteOrder.LITTLE_ENDIAN);
@@ -127,9 +130,9 @@ final class AiSampleTest {
 
         AiUnitState unit = decoded.getUnits().getFirst();
 
-        Assertions.assertEquals(1, unit.getIdentifier());
-        Assertions.assertEquals(2, unit.getAutoTargetIdentifier());
-        Assertions.assertEquals(2, unit.getOrderTargetIdentifier());
+        Assertions.assertEquals(1, unit.getId());
+        Assertions.assertEquals(2, unit.getAutoTargetId());
+        Assertions.assertEquals(2, unit.getOrderTargetId());
         Assertions.assertEquals(recordAddress - MODULE_BASE, unit.getRecordAddress());
         Assertions.assertEquals(AI_RECORD_KIND, unit.getKind());
         Assertions.assertEquals(65535, unit.getKindWord());

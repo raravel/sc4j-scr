@@ -1,13 +1,22 @@
 package org.fogofwarlabs.sc4j.scr.game.unit;
 
 import org.fogofwarlabs.sc4j.base.exception.Exceptions;
-import org.fogofwarlabs.sc4j.engine.movement.MovementFlags;
+import org.fogofwarlabs.sc4j.engine.column.IntColumn;
+import org.fogofwarlabs.sc4j.engine.content.type.ContentType;
+import org.fogofwarlabs.sc4j.engine.content.type.OrderType;
+import org.fogofwarlabs.sc4j.engine.entity.Entity;
+import org.fogofwarlabs.sc4j.engine.entity.UnitLifecycleState;
 import org.fogofwarlabs.sc4j.engine.state.StateHash;
+import org.fogofwarlabs.sc4j.engine.state.StateHashContributor;
+import org.fogofwarlabs.sc4j.engine.state.StateScope;
+import org.fogofwarlabs.sc4j.engine.state.snapshot.SnapshotContributor;
+import org.fogofwarlabs.sc4j.engine.state.snapshot.StateSnapshotBuffer;
 import org.fogofwarlabs.sc4j.scr.content.ScrNativeIds;
 import org.fogofwarlabs.sc4j.scr.content.ScrOrderIds;
 import org.fogofwarlabs.sc4j.scr.data.type.ScrUnitTypeView;
 import org.fogofwarlabs.sc4j.scr.game.ai.ComputerUnitRecord;
-import org.fogofwarlabs.sc4j.scr.game.movement.FlingyMotionUtils;
+import org.fogofwarlabs.sc4j.scr.game.combat.ScrShieldLayer;
+import org.fogofwarlabs.sc4j.scr.game.movement.*;
 import org.fogofwarlabs.sc4j.scr.game.order.OrderPool;
 import org.fogofwarlabs.sc4j.scr.game.sprite.Sprite;
 import org.fogofwarlabs.sc4j.scr.game.sprite.SpriteEffect;
@@ -17,24 +26,35 @@ import org.fogofwarlabs.sc4j.scr.game.terrain.TerrainRegions;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
-import java.util.Arrays;
+import java.util.Objects;
 
 /**
  * Holds one game unit: its identity, position and vitals, status, movement, orders, production, resources, transport
  * and hangar state, status effects and its links to other game objects.
  * <p>
  * The SC:R unit is the engine {@link org.fogofwarlabs.sc4j.engine.entity.Unit} of its slot, so the engine systems and hooks take it as
- * an engine unit. The position is the engine position. The native owner BYTE and unit type WORD stay the stores that EUD and the native
+ * an engine unit. The position is the engine position. The native owner BYTE and unit type WORD are the stores that EUD and the native
  * tables address ({@link #getOwnerIndex()}, {@link #getUnitId()}); each of their setters also sets the engine owner and type, the
  * game's player of the owner BYTE ({@link UnitPool#getPlayer(int)}) and the SC:R identity of the unit type WORD, so the engine fields
  * always name the native values.
  * <p>
  * A {@link Unit} is one persistent slot of its {@link UnitPool}: the slot outlives the individual units, and a partial initialization keeps the
  * fields it does not touch. Width-specific setters retain the low BYTE or WORD; coordinates are signed and speeds use fixed-point integer arithmetic.
- * Allocation, generation and recycling belong to the owning {@link UnitPool}, an engine entity pool whose slots are the
- * units: the slot index is the entity index ({@link #getIndex()}) and the generation is kept by the pool.
+ * Allocation, generation and recycling belong to the owning {@link UnitPool}, over the engine unit pool of the game ({@link UnitPoolLayout})
+ * whose slots are the units: the slot index is the entity index ({@link #getIndex()}) and the generation is kept by the pool. The unit type, the
+ * owner, the status and path collision flags, the vitals, the order, combat, status, build, movement and cargo state, the flingy motion, the spare
+ * fields and the skin, the links to other units and to the sprites, sprite effects and orders of the game, the computer player's record, the
+ * scalar fields of the native union and the status timers are columns of that pool ({@link UnitPool#getColumns()}): the holders
+ * {@link UnitBaseState}, {@link UnitVitals}, {@link UnitOrderState}, {@link UnitCombatState}, {@link UnitStatusState}, {@link UnitBuildState},
+ * {@link UnitMovementState}, {@link UnitCargoState}, {@link FlingyMotion}, {@link UnitSpareState}, {@link UnitLinks}, {@link UnitObjectLinks},
+ * {@link ComputerUnitRecord} and {@link UnitStatusTimers} and the SC:R systems of the native union define them, and the local interface bytes (the
+ * alert mark and the local event bytes) are columns of the pool that follow the local player ({@link UnitInterfaceState}). The accessors
+ * read and write the columns; a link to a unit holds the slot index of the linked unit, so a unit links only units of its own pool, a link to a
+ * sprite, sprite effect or order holds its entity index in the pool of its kind the unit pool is bound to, and the computer record holds its kind
+ * and index in the record pools the unit pool is bound to ({@link ComputerUnitRecord#encodeReference}). The order type follows the primary order
+ * column ({@link #getOrderType()}).
  */
-public final class Unit extends org.fogofwarlabs.sc4j.engine.entity.Unit {
+public final class Unit extends org.fogofwarlabs.sc4j.engine.entity.Unit implements FlingyEntity {
     /**
      * The number of build queue slots; the queue index wraps around at this count.
      */
@@ -52,7 +72,7 @@ public final class Unit extends org.fogofwarlabs.sc4j.engine.entity.Unit {
      */
     public static final int HANGAR_LIST_COUNT = 2;
     /**
-     * The user action flag a finished order sets when it activates the next queued order; the end of a no-break script
+     * The user action flag a finished order sets when it activates the next queued order; the end of a no-break iscript
      * section activates the queue again while it is set.
      */
     public static final int USER_ACTION_ORDER_DONE = 0x1;
@@ -98,20 +118,20 @@ public final class Unit extends org.fogofwarlabs.sc4j.engine.entity.Unit {
      */
     public static final int SPELL_COOLDOWN_MASK = 0xFF << SPELL_COOLDOWN_SHIFT;
     /**
-     * The order signal bit ({@link #getOrderSignal()}) a sprite script sets when the scripted action of the order ends: a
+     * The order signal bit ({@link #getOrderSignal()}) the iscript sets when the scripted action of the order ends: a
      * Scarab or Spider Mine explosion, a door, trap or warp animation, a turret attack.
      */
     public static final int ORDER_SIGNAL_ACTION_DONE = 0x1;
     /**
-     * The order signal bit a sprite script sets when a spell cast or a missile launch ends.
+     * The order signal bit the iscript sets when a spell cast or a missile launch ends.
      */
     public static final int ORDER_SIGNAL_CAST_DONE = 0x2;
     /**
-     * The order signal bit a sprite script sets when a cloak, burrow, morph or merge animation ends.
+     * The order signal bit the iscript sets when a cloak, burrow, morph or merge animation ends.
      */
     public static final int ORDER_SIGNAL_ANIMATION_DONE = 0x4;
     /**
-     * The order signal bit a sprite script sets when the lift-off or landing animation of a building ends.
+     * The order signal bit the iscript sets when the lift-off or landing animation of a building ends.
      */
     public static final int ORDER_SIGNAL_LIFT_DONE = 0x10;
     /**
@@ -169,8 +189,9 @@ public final class Unit extends org.fogofwarlabs.sc4j.engine.entity.Unit {
      * The lower larva placement side.
      */
     public static final int LARVA_SIDE_LOWER = 3;
+
     /**
-     * The bit position of the rank increase byte in {@link #classicEventBytes}.
+     * The bit position of the rank increase byte in the classic event bytes ({@link #getClassicEventBytes()}).
      */
     private static final int RANK_INCREASE_SHIFT = 16;
     /**
@@ -208,306 +229,22 @@ public final class Unit extends org.fogofwarlabs.sc4j.engine.entity.Unit {
 
 
     private final @NotNull UnitPool pool;
-    private int unitId;
-    private int owner;
-    private int previousUnitType;
-    private @Nullable Sprite sprite;
-    private @Nullable Unit subunit;
-    private @Nullable Unit parentUnit;
-
-    private int shieldPoints;
-    private int energy;
-    private int previousVisibleHitPoints;
-    private int damageOverlayCount;
-    private int remainingLifetime;
-    private int killCount;
-    private int lastAttackingPlayer;
-    private int wireframeRandomizer;
-
-    private int status;
-    private int userActionFlags;
-    private int highlightedOrderCount;
-    private int currentButtonSet;
-    private int statusCycleElapsed;
-    private int visibilityUpdateCountdown;
-    private int detectionFlags;
-    private int cloakCounter;
-    private int parasiteFlags;
-    private int blindnessState;
-
-    private int flingyType;
-    private int movementState;
-    private int speedIncreaseByte;
-    private int speedDecreaseByte;
-
-    private @Nullable Unit movementTargetUnit;
-    private int movementDestinationCountdown;
-    private int pathIndex;
-    private int pathRecalculationCountdown;
-    private int pathCollisionFlags;
-    private int terrainCollisionLeft;
-    private int terrainCollisionTop;
-    private int terrainCollisionRight;
-    private int terrainCollisionBottom;
-
-    private int repulsionFlags;
-    private int repulsionDirection;
-    private int repulsionCellX;
-    private int repulsionCellY;
-
-    private int primaryOrder;
-    private int primaryOrderState;
-    private int primaryOrderCountdown;
-    private int secondaryOrder;
-    private int secondaryOrderState;
-    /**
-     * The secondary-order position DWORD, cleared by the semantic order setter and retained by raw access.
-     */
-    private int secondaryOrderPosition;
-    /**
-     * The four classic event bytes; the third one is the rank increase ({@link #getRankIncrease()}).
-     */
-    private int classicEventBytes;
-    /**
-     * A byte that no routine reads ({@link #getClassicUnusedByte()}).
-     */
-    private int classicUnusedByte;
-    /**
-     * The under-attack area mark ({@link #getAlertMark()}).
-     */
-    private int alertMark;
-    private int orderSignal;
-    private int orderTargetUnitType;
-    private int rallyPositionX;
-    private int rallyPositionY;
-    private @Nullable Unit rallyTargetUnit;
-    private @Nullable ComputerUnitRecord computerRecord;
-    /**
-     * The skin WORD saved in the {@code SKIN} trailer section. The game has no skin selections, so a created unit has
-     * {@code 0}; a loaded unit keeps its saved skin.
-     */
-    private int skin;
-    /**
-     * The local event bytes of the classic unit, which the interface of the saving machine sets and the simulation never
-     * reads: a loaded unit keeps the saved bytes, which the next save writes again.
-     */
-    private int localEventBytes;
-
-    private int cooldownTimers;
-    private @Nullable Unit automaticTargetUnit;
-    private int airStrength;
-    private int groundStrength;
-    private int nextHitNearTargetIndex;
-    /**
-     * The computer spell bits set on a target by a computer caster and cleared by the target's own order update.
-     */
-    private int spellTargetFlags;
-
-    private int buildQueueIndex;
-    private int firstBuildQueueType;
-    private int secondBuildQueueType;
-    private int thirdBuildQueueType;
-    private int fourthBuildQueueType;
-    private int fifthBuildQueueType;
-    private @Nullable Unit currentBuildUnit;
-    private int remainingBuildTime;
-    private int constructionHitPointIncrement;
-    private int constructionShieldIncrement;
-    private @Nullable Unit addon;
-    private int healingState;
-
-
-    private @Nullable Unit firstGatheringWorker;
-    private @Nullable Unit lastGatheringWorker;
-    private @Nullable Unit previousGatheringWorker;
-    private @Nullable Unit nextGatheringWorker;
-    private @Nullable Unit targetResourceUnit;
-    private @Nullable Unit gatherTarget;
-    private int carryingFlags;
-    private @Nullable Unit carriedPowerup;
-    private @Nullable Unit powerupCarrier;
-
-    private final short @NotNull [] loadedUnitHandles;
-    private short loadedUnitHandleExtensionBits;
-    private @Nullable Unit hangarParent;
-    private @Nullable Unit firstInsideHangarUnit;
-    private @Nullable Unit firstOutsideHangarUnit;
-    private @Nullable Unit previousHangarUnit;
-    private @Nullable Unit nextHangarUnit;
-    /**
-     * The WORD after the unit type that only the save conversions and EUD touch; only the pool initialization clears it,
-     * so it survives the slot's later units.
-     */
-    private int spareWord;
-
-    private short defensiveMatrixHealth;
-    private int defensiveMatrixTimer;
-    private int lockdownTimer;
-    private int irradiateTimer;
-    private @Nullable Unit irradiatedBy;
-    private int irradiateOwner;
-    private int stasisTimer;
-    private int plagueTimer;
-    private int stormTimer;
-    private int maelstromTimer;
-    private int acidSporeCount;
-    private final byte @NotNull [] acidSporeTimers;
-
-    private @Nullable Unit previousCloakedUnit;
-    private @Nullable Unit nextCloakedUnit;
-    private boolean cloakedLinked;
-
-    private @Nullable Unit previousPsiProvider;
-    private @Nullable Unit nextPsiProvider;
-    private @Nullable Sprite psiFieldSprite;
-    private @Nullable Unit siloNuke;
-    private @Nullable SpriteEffect nukeDot;
-    private @Nullable Unit nydusExit;
 
     /**
-     * Creates a {@link Unit} instance for one persistent slot of its pool.
+     * Creates a {@link Unit} instance for one persistent slot of its pool, or for the pool's stand-in unit ({@link UnitPool#acquireScratch()}).
      *
      * @param pool  the owning pool, which creates every slot
-     * @param index the positive slot index assigned by the owning pool
-     * @throws IllegalArgumentException if the slot index is less than {@code 1}
+     * @param index the positive slot index assigned by the owning pool, or {@code 0} for the stand-in unit
+     * @throws IllegalArgumentException if the slot index is negative
      */
     Unit(@NotNull UnitPool pool, int index) {
-        if (index < 1) {
-            throw Exceptions.newIllegalArgumentException("Unit pool index must be positive: {0}", index);
+        if (index < 0) {
+            throw Exceptions.newIllegalArgumentException("Unit pool index must not be negative: {0}", index);
         }
 
         super(index);
 
         this.pool = pool;
-        this.setUnitId(0);
-        this.setOwnerIndex(0);
-        this.previousUnitType = 0;
-        this.sprite           = null;
-        this.subunit          = null;
-        this.parentUnit       = null;
-
-        this.shieldPoints             = 0;
-        this.energy                   = 0;
-        this.previousVisibleHitPoints = 0;
-        this.damageOverlayCount       = 0;
-        this.remainingLifetime        = 0;
-        this.killCount                = 0;
-        this.lastAttackingPlayer      = 0;
-        this.wireframeRandomizer      = 0;
-
-        this.status                    = 0;
-        this.userActionFlags           = 0;
-        this.highlightedOrderCount     = 0;
-        this.currentButtonSet          = 0;
-        this.statusCycleElapsed        = 0;
-        this.visibilityUpdateCountdown = 0;
-        this.detectionFlags            = 0;
-        this.cloakCounter              = 0;
-        this.parasiteFlags             = 0;
-        this.blindnessState            = 0;
-
-        this.flingyType        = 0;
-        this.movementState     = 0;
-        this.speedIncreaseByte = 0;
-        this.speedDecreaseByte = 0;
-
-        this.movementTargetUnit           = null;
-        this.movementDestinationCountdown = 0;
-        this.pathIndex                    = -1;
-        this.pathRecalculationCountdown   = 0;
-        this.pathCollisionFlags           = 0;
-        this.terrainCollisionLeft         = 0;
-        this.terrainCollisionTop          = 0;
-        this.terrainCollisionRight        = 0;
-        this.terrainCollisionBottom       = 0;
-
-        this.repulsionFlags     = 0;
-        this.repulsionDirection = 0;
-        this.repulsionCellX     = 0;
-        this.repulsionCellY     = 0;
-
-        this.primaryOrder           = 0;
-        this.primaryOrderState      = 0;
-        this.primaryOrderCountdown  = 0;
-        this.secondaryOrder         = 0;
-        this.secondaryOrderState    = 0;
-        this.secondaryOrderPosition = 0;
-        this.classicEventBytes      = 0;
-        this.classicUnusedByte      = 0;
-        this.alertMark              = 0;
-        this.orderSignal            = 0;
-        this.orderTargetUnitType    = 0;
-        this.rallyPositionX         = 0;
-        this.rallyPositionY         = 0;
-        this.rallyTargetUnit        = null;
-        this.computerRecord         = null;
-        this.skin                   = 0;
-        this.localEventBytes        = 0;
-
-        this.setOrderType(ScrNativeIds.orderOf(this.primaryOrder));
-
-        this.cooldownTimers         = 0;
-        this.automaticTargetUnit    = null;
-        this.airStrength            = 0;
-        this.groundStrength         = 0;
-        this.nextHitNearTargetIndex = 0;
-        this.spellTargetFlags       = 0;
-
-        this.buildQueueIndex               = 0;
-        this.firstBuildQueueType           = 0;
-        this.secondBuildQueueType          = 0;
-        this.thirdBuildQueueType           = 0;
-        this.fourthBuildQueueType          = 0;
-        this.fifthBuildQueueType           = 0;
-        this.currentBuildUnit              = null;
-        this.remainingBuildTime            = 0;
-        this.constructionHitPointIncrement = 0;
-        this.constructionShieldIncrement   = 0;
-        this.addon                         = null;
-        this.healingState                  = 0;
-
-        this.firstGatheringWorker    = null;
-        this.lastGatheringWorker     = null;
-        this.previousGatheringWorker = null;
-        this.nextGatheringWorker     = null;
-        this.targetResourceUnit      = null;
-        this.gatherTarget            = null;
-        this.carryingFlags           = 0;
-        this.carriedPowerup          = null;
-        this.powerupCarrier          = null;
-
-        this.loadedUnitHandles             = new short[LOADED_UNIT_SLOTS];
-        this.loadedUnitHandleExtensionBits = 0;
-        this.hangarParent                  = null;
-        this.firstInsideHangarUnit         = null;
-        this.firstOutsideHangarUnit        = null;
-        this.previousHangarUnit            = null;
-        this.nextHangarUnit                = null;
-        this.spareWord                     = 0;
-
-        this.defensiveMatrixHealth = 0;
-        this.defensiveMatrixTimer  = 0;
-        this.lockdownTimer         = 0;
-        this.irradiateTimer        = 0;
-        this.irradiatedBy          = null;
-        this.irradiateOwner        = 0;
-        this.stasisTimer           = 0;
-        this.plagueTimer           = 0;
-        this.stormTimer            = 0;
-        this.maelstromTimer        = 0;
-        this.acidSporeCount        = 0;
-        this.acidSporeTimers       = new byte[ACID_SPORE_SLOTS];
-
-        this.previousCloakedUnit = null;
-        this.nextCloakedUnit     = null;
-        this.cloakedLinked       = false;
-
-        this.previousPsiProvider = null;
-        this.nextPsiProvider     = null;
-        this.psiFieldSprite      = null;
-        this.siloNuke            = null;
-        this.nukeDot             = null;
-        this.nydusExit           = null;
     }
 
     /**
@@ -527,48 +264,59 @@ public final class Unit extends org.fogofwarlabs.sc4j.engine.entity.Unit {
     }
 
     /**
-     * @return the native unit type WORD, the units.dat entry of the unit type or any value EUD wrote
+     * @return the native unit type WORD, the {@code units.dat} entry of the unit type or any value EUD wrote
      */
     public int getUnitId() {
-        return this.unitId;
+        return this.pool.getUnitTypes().get(this.getIndex());
     }
 
     /**
-     * Sets the native unit type WORD and the engine unit type: the SC:R identity of the entry, or {@code null} for a value outside
-     * units.dat.
+     * Sets the native unit type WORD. A unit in the engine unit lifecycle changes its engine type there ({@link UnitPool#changeType}): to the
+     * content type of the value, a {@code units.dat} entry or a unit type added after them, or to no type for a value without one, which the
+     * unit keeps as its native type WORD. A unit outside the lifecycle gets the engine type of its value when the pool announces it
+     * ({@link UnitPool#commitInitializedUnit}).
      *
      * @param value the unit type, truncated to a WORD
      */
     public void setUnitId(int value) {
-        this.unitId = value & WORD_MASK;
+        int unitId = value & WORD_MASK;
 
-        this.setType(ScrNativeIds.unitOf(this.unitId));
+        this.pool.getUnitTypes().set(this.getIndex(), unitId);
+
+        if (this.isInGame()) {
+            this.pool.changeType(this, unitId);
+        }
     }
 
     /**
      * @return the native owner BYTE: the player slot of the owner, or any value EUD wrote
      */
     public int getOwnerIndex() {
-        return this.owner;
+        return this.pool.getOwners().get(this.getIndex());
     }
 
     /**
-     * Sets the native owner BYTE and the engine owner: the game's player of the slot, or {@code null} for a BYTE the game has no player
-     * for ({@link UnitPool#getPlayer(int)}).
+     * Sets the native owner BYTE. A unit in the engine unit lifecycle changes its engine owner there ({@link UnitPool#transferOwner}) to the
+     * game's player of the slot, or to no player for a BYTE the game has no player for ({@link UnitPool#getPlayer(int)}); a unit outside the
+     * lifecycle gets its engine owner when the pool announces it ({@link UnitPool#commitInitializedUnit}).
      *
      * @param value the owner player slot, truncated to a BYTE
      */
     public void setOwnerIndex(int value) {
-        this.owner = value & BYTE_MASK;
+        int owner = value & BYTE_MASK;
 
-        this.setOwner(this.pool.getPlayer(this.owner));
+        this.pool.getOwners().set(this.getIndex(), owner);
+
+        if (this.isInGame()) {
+            this.pool.transferOwner(this, this.pool.getPlayer(owner));
+        }
     }
 
     /**
      * @return the unit type before the last morph or transformation
      */
     public int getPreviousUnitType() {
-        return this.previousUnitType;
+        return this.pool.getPreviousUnitTypes().get(this.getIndex());
     }
 
     /**
@@ -577,14 +325,14 @@ public final class Unit extends org.fogofwarlabs.sc4j.engine.entity.Unit {
      * @param value the previous unit type ID
      */
     public void setPreviousUnitType(int value) {
-        this.previousUnitType = value;
+        this.pool.getPreviousUnitTypes().set(this.getIndex(), value);
     }
 
     /**
      * @return the unit's sprite, or {@code null} if it has none
      */
     public @Nullable Sprite getSpriteOrNull() {
-        return this.sprite;
+        return this.readObjectLink(this.pool.getSprites(), this.pool.getSpriteLinkTargets());
     }
 
     /**
@@ -594,7 +342,7 @@ public final class Unit extends org.fogofwarlabs.sc4j.engine.entity.Unit {
      * @throws IllegalStateException if the unit has no sprite
      */
     public @NotNull Sprite requireSprite() {
-        Sprite sprite = this.sprite;
+        Sprite sprite = this.getSpriteOrNull();
 
         if (sprite == null) {
             throw Exceptions.newIllegalStateException("Unit {0} has no sprite.", this.getIndex());
@@ -607,32 +355,88 @@ public final class Unit extends org.fogofwarlabs.sc4j.engine.entity.Unit {
      * Sets the unit's sprite.
      *
      * @param sprite the sprite, or {@code null}
+     * @throws IllegalStateException    if the sprite is not {@code null} and the unit pool is not bound to a sprite pool
+     * @throws IllegalArgumentException if the sprite is not in the sprite pool the unit pool is bound to
      */
     public void setSprite(@Nullable Sprite sprite) {
-        this.sprite = sprite;
+        this.writeObjectLink(this.pool.getSprites(), this.pool.getSpriteLinkTargets(), sprite);
+    }
+
+    /**
+     * Reads a link of this unit to another unit of its pool: the unit of the slot that the link column holds for this unit ({@link UnitLinks}).
+     *
+     * @param links the link column
+     * @return the unit of the linked slot, or {@code null} for none
+     */
+    private @Nullable Unit readLink(@NotNull IntColumn links) {
+        return this.pool.findSlot(links.get(this.getIndex()));
+    }
+
+    /**
+     * Writes a link of this unit to another unit as the slot index of that unit, {@code 0} for none ({@link UnitLinks}).
+     *
+     * @param links the link column
+     * @param unit  the linked unit, or {@code null} for none
+     * @throws IllegalArgumentException if the linked unit belongs to another pool
+     */
+    private void writeLink(@NotNull IntColumn links, @Nullable Unit unit) {
+        if (unit != null && unit.pool != this.pool) {
+            throw Exceptions.newIllegalArgumentException("Unit {0} of another pool cannot be linked to unit {1}.", unit.getIndex(), this.getIndex());
+        }
+
+        links.set(this.getIndex(), unit == null ? 0 : unit.getIndex());
+    }
+
+    /**
+     * Reads a link of this unit to an object of another kind: the object of the slot that the link column holds for this unit
+     * ({@link UnitObjectLinks}).
+     *
+     * @param <E>     the entity type of the linked objects
+     * @param links   the link column
+     * @param targets the pool the links resolve through
+     * @return the object of the linked slot, or {@code null} for none
+     * @throws IllegalStateException if the link names an object and the unit pool is not bound to a pool of its kind
+     */
+    private <E extends Entity> @Nullable E readObjectLink(@NotNull IntColumn links, @NotNull LinkTargetPool<E> targets) {
+        return targets.find(links.get(this.getIndex()));
+    }
+
+    /**
+     * Writes a link of this unit to an object of another kind as the entity index of that object, {@link UnitObjectLinks#NONE} for none.
+     *
+     * @param <E>     the entity type of the linked objects
+     * @param links   the link column
+     * @param targets the pool the links resolve through
+     * @param object  the linked object, or {@code null} for none
+     * @throws IllegalStateException    if the object is not {@code null} and the unit pool is not bound to a pool of its kind
+     * @throws IllegalArgumentException if the object is not in the pool the unit pool is bound to
+     */
+    private <E extends Entity> void writeObjectLink(@NotNull IntColumn links, @NotNull LinkTargetPool<E> targets, @Nullable E object) {
+        links.set(this.getIndex(), targets.indexOf(object));
     }
 
     /**
      * @return the subunit (for example a turret), or {@code null}
      */
     public @Nullable Unit getSubunit() {
-        return this.subunit;
+        return this.readLink(this.pool.getSubunits());
     }
 
     /**
      * Sets the subunit.
      *
      * @param subunit the subunit, or {@code null}
+     * @throws IllegalArgumentException if the subunit belongs to another pool
      */
     public void setSubunit(@Nullable Unit subunit) {
-        this.subunit = subunit;
+        this.writeLink(this.pool.getSubunits(), subunit);
     }
 
     /**
      * @return the parent unit of a subunit, or {@code null}
      */
     public @Nullable Unit getParentUnit() {
-        return this.parentUnit;
+        return this.readLink(this.pool.getParentUnits());
     }
 
     /**
@@ -642,7 +446,7 @@ public final class Unit extends org.fogofwarlabs.sc4j.engine.entity.Unit {
      * @throws IllegalStateException if the unit has no parent unit
      */
     public @NotNull Unit requireParentUnit() {
-        Unit parentUnit = this.parentUnit;
+        Unit parentUnit = this.getParentUnit();
 
         if (parentUnit == null) {
             throw Exceptions.newIllegalStateException("Unit {0} has no parent unit.", this.getIndex());
@@ -655,9 +459,10 @@ public final class Unit extends org.fogofwarlabs.sc4j.engine.entity.Unit {
      * Sets the parent unit of a subunit.
      *
      * @param parentUnit the parent unit, or {@code null}
+     * @throws IllegalArgumentException if the parent unit belongs to another pool
      */
     public void setParentUnit(@Nullable Unit parentUnit) {
-        this.parentUnit = parentUnit;
+        this.writeLink(this.pool.getParentUnits(), parentUnit);
     }
 
 
@@ -680,13 +485,21 @@ public final class Unit extends org.fogofwarlabs.sc4j.engine.entity.Unit {
     }
 
     /**
+     * @return the flingy motion columns of the entity's pool
+     */
+    @Override
+    public @NotNull FlingyMotion getFlingyMotion() {
+        return this.pool.getFlingyMotion();
+    }
+
+    /**
      * Sets the movement control, narrowed to its native BYTE.
      *
      * @param movementControl the movement control, truncated to eight bits
      */
     @Override
     public void setMovementControl(int movementControl) {
-        super.setMovementControl(movementControl & BYTE_MASK);
+        FlingyEntity.super.setMovementControl(movementControl & BYTE_MASK);
     }
 
     /**
@@ -696,7 +509,7 @@ public final class Unit extends org.fogofwarlabs.sc4j.engine.entity.Unit {
      */
     @Override
     public void setMovementFlags(int movementFlags) {
-        super.setMovementFlags(movementFlags & BYTE_MASK);
+        FlingyEntity.super.setMovementFlags(movementFlags & BYTE_MASK);
     }
 
     /**
@@ -706,7 +519,7 @@ public final class Unit extends org.fogofwarlabs.sc4j.engine.entity.Unit {
      */
     @Override
     public void setHeading(int heading) {
-        super.setHeading(heading & BYTE_MASK);
+        FlingyEntity.super.setHeading(heading & BYTE_MASK);
     }
 
     /**
@@ -716,7 +529,7 @@ public final class Unit extends org.fogofwarlabs.sc4j.engine.entity.Unit {
      */
     @Override
     public void setTargetHeading(int targetHeading) {
-        super.setTargetHeading(targetHeading & BYTE_MASK);
+        FlingyEntity.super.setTargetHeading(targetHeading & BYTE_MASK);
     }
 
     /**
@@ -726,7 +539,7 @@ public final class Unit extends org.fogofwarlabs.sc4j.engine.entity.Unit {
      */
     @Override
     public void setTurnRate(int turnRate) {
-        super.setTurnRate(turnRate & BYTE_MASK);
+        FlingyEntity.super.setTurnRate(turnRate & BYTE_MASK);
     }
 
     /**
@@ -736,7 +549,7 @@ public final class Unit extends org.fogofwarlabs.sc4j.engine.entity.Unit {
      */
     @Override
     public void setMovementDirection(int movementDirection) {
-        super.setMovementDirection(movementDirection & BYTE_MASK);
+        FlingyEntity.super.setMovementDirection(movementDirection & BYTE_MASK);
     }
 
     /**
@@ -746,17 +559,17 @@ public final class Unit extends org.fogofwarlabs.sc4j.engine.entity.Unit {
      */
     @Override
     public void setDesiredMovementDirection(int desiredMovementDirection) {
-        super.setDesiredMovementDirection(desiredMovementDirection & BYTE_MASK);
+        FlingyEntity.super.setDesiredMovementDirection(desiredMovementDirection & BYTE_MASK);
     }
 
     /**
      * Sets the acceleration per frame, narrowed to its native WORD.
      *
-     * @param acceleration the acceleration per frame, truncated to sixteen bits
+     * @param acceleration the acceleration, fixed-point with eight fraction bits, truncated to sixteen bits
      */
     @Override
     public void setAcceleration(int acceleration) {
-        super.setAcceleration(acceleration & WORD_MASK);
+        FlingyEntity.super.setAcceleration(acceleration & WORD_MASK);
     }
 
     /**
@@ -766,7 +579,7 @@ public final class Unit extends org.fogofwarlabs.sc4j.engine.entity.Unit {
      */
     @Override
     public void setMovementDestinationX(int movementDestinationX) {
-        super.setMovementDestinationX(movementDestinationX & WORD_MASK);
+        FlingyEntity.super.setMovementDestinationX(movementDestinationX & WORD_MASK);
     }
 
     /**
@@ -776,7 +589,7 @@ public final class Unit extends org.fogofwarlabs.sc4j.engine.entity.Unit {
      */
     @Override
     public void setMovementDestinationY(int movementDestinationY) {
-        super.setMovementDestinationY(movementDestinationY & WORD_MASK);
+        FlingyEntity.super.setMovementDestinationY(movementDestinationY & WORD_MASK);
     }
 
     /**
@@ -786,7 +599,7 @@ public final class Unit extends org.fogofwarlabs.sc4j.engine.entity.Unit {
      */
     @Override
     public void setMovementWaypointX(int movementWaypointX) {
-        super.setMovementWaypointX(movementWaypointX & WORD_MASK);
+        FlingyEntity.super.setMovementWaypointX(movementWaypointX & WORD_MASK);
     }
 
     /**
@@ -796,7 +609,7 @@ public final class Unit extends org.fogofwarlabs.sc4j.engine.entity.Unit {
      */
     @Override
     public void setMovementWaypointY(int movementWaypointY) {
-        super.setMovementWaypointY(movementWaypointY & WORD_MASK);
+        FlingyEntity.super.setMovementWaypointY(movementWaypointY & WORD_MASK);
     }
 
     /**
@@ -806,7 +619,7 @@ public final class Unit extends org.fogofwarlabs.sc4j.engine.entity.Unit {
      */
     @Override
     public void setDirectionTargetX(int directionTargetX) {
-        super.setDirectionTargetX(directionTargetX & WORD_MASK);
+        FlingyEntity.super.setDirectionTargetX(directionTargetX & WORD_MASK);
     }
 
     /**
@@ -816,7 +629,28 @@ public final class Unit extends org.fogofwarlabs.sc4j.engine.entity.Unit {
      */
     @Override
     public void setDirectionTargetY(int directionTargetY) {
-        super.setDirectionTargetY(directionTargetY & WORD_MASK);
+        FlingyEntity.super.setDirectionTargetY(directionTargetY & WORD_MASK);
+    }
+
+    /**
+     * @return the order type of the primary order, or {@code null} for an order byte outside {@code orders.dat}
+     */
+    public @Nullable OrderType getOrderType() {
+        return ScrNativeIds.orderOf(this.getPrimaryOrder());
+    }
+
+    /**
+     * @return the horizontal map position of the order target
+     */
+    public int getOrderTargetX() {
+        return this.pool.getOrderTargetXs().get(this.getIndex());
+    }
+
+    /**
+     * @return the vertical map position of the order target
+     */
+    public int getOrderTargetY() {
+        return this.pool.getOrderTargetYs().get(this.getIndex());
     }
 
     /**
@@ -824,9 +658,8 @@ public final class Unit extends org.fogofwarlabs.sc4j.engine.entity.Unit {
      *
      * @param orderTargetX the horizontal map position of the order target, truncated to sixteen bits
      */
-    @Override
     public void setOrderTargetX(int orderTargetX) {
-        super.setOrderTargetX(orderTargetX & WORD_MASK);
+        this.pool.getOrderTargetXs().set(this.getIndex(), orderTargetX & WORD_MASK);
     }
 
     /**
@@ -834,17 +667,31 @@ public final class Unit extends org.fogofwarlabs.sc4j.engine.entity.Unit {
      *
      * @param orderTargetY the vertical map position of the order target, truncated to sixteen bits
      */
-    @Override
     public void setOrderTargetY(int orderTargetY) {
-        super.setOrderTargetY(orderTargetY & WORD_MASK);
+        this.pool.getOrderTargetYs().set(this.getIndex(), orderTargetY & WORD_MASK);
     }
 
     /**
-     * @return the shield points DWORD in units of {@code 1/256}, the points of the shield damage layer
-     * ({@link org.fogofwarlabs.sc4j.scr.game.combat.ScrShieldLayer})
+     * @return the hit points DWORD in units of {@code 1/256}
+     */
+    public int getHitPoints() {
+        return this.pool.getHitPoints().get(this.getIndex());
+    }
+
+    /**
+     * Sets the hit points.
+     *
+     * @param hitPoints the hit points in units of {@code 1/256}
+     */
+    public void setHitPoints(int hitPoints) {
+        this.pool.getHitPoints().set(this.getIndex(), hitPoints);
+    }
+
+    /**
+     * @return the shield points DWORD in units of {@code 1/256}, the points of the shield damage layer ({@link ScrShieldLayer})
      */
     public int getShieldPoints() {
-        return this.shieldPoints;
+        return this.pool.getShieldPoints().get(this.getIndex());
     }
 
     /**
@@ -853,14 +700,14 @@ public final class Unit extends org.fogofwarlabs.sc4j.engine.entity.Unit {
      * @param shieldPoints the shield points in units of {@code 1/256}
      */
     public void setShieldPoints(int shieldPoints) {
-        this.shieldPoints = shieldPoints;
+        this.pool.getShieldPoints().set(this.getIndex(), shieldPoints);
     }
 
     /**
      * @return the unsigned 16-bit energy value in units of {@code 1/256}, from {@code 0} through {@code 65535}
      */
     public int getEnergy() {
-        return this.energy;
+        return this.pool.getEnergies().get(this.getIndex());
     }
 
     /**
@@ -871,15 +718,17 @@ public final class Unit extends org.fogofwarlabs.sc4j.engine.entity.Unit {
      * @param value the energy value narrowed to an unsigned 16-bit word
      */
     public void setEnergy(int value) {
-        this.energy = value & WORD_MASK;
+        this.pool.getEnergies().set(this.getIndex(), value & WORD_MASK);
     }
 
     /**
-     * @return the previous hit points WORD: {@code 1} from the storage initializer, the previous hit points (at least {@code 1}) once the unit
-     * morphs, which a canceled Zerg building restores to its Drone
+     * Returns the previous hit points WORD: {@code 1} from the storage initializer, the previous hit points (at least {@code 1}) once the unit
+     * morphs, which a canceled Zerg building restores to its Drone.
+     *
+     * @return the previous hit points
      */
     public int getPreviousVisibleHitPoints() {
-        return this.previousVisibleHitPoints;
+        return this.pool.getPreviousVisibleHitPoints().get(this.getIndex());
     }
 
     /**
@@ -888,14 +737,14 @@ public final class Unit extends org.fogofwarlabs.sc4j.engine.entity.Unit {
      * @param value the previous hit points, truncated to a WORD
      */
     public void setPreviousVisibleHitPoints(int value) {
-        this.previousVisibleHitPoints = value & WORD_MASK;
+        this.pool.getPreviousVisibleHitPoints().set(this.getIndex(), value & WORD_MASK);
     }
 
     /**
      * @return the number of damage overlays shown on the unit
      */
     public int getDamageOverlayCount() {
-        return this.damageOverlayCount;
+        return this.pool.getDamageOverlayCounts().get(this.getIndex());
     }
 
     /**
@@ -904,14 +753,14 @@ public final class Unit extends org.fogofwarlabs.sc4j.engine.entity.Unit {
      * @param value the overlay count, truncated to a BYTE
      */
     public void setDamageOverlayCount(int value) {
-        this.damageOverlayCount = value & BYTE_MASK;
+        this.pool.getDamageOverlayCounts().set(this.getIndex(), value & BYTE_MASK);
     }
 
     /**
      * @return the unsigned 16-bit removal timer, {@code 0} when the unit is not timed
      */
     public int getRemainingLifetime() {
-        return this.remainingLifetime;
+        return this.pool.getRemainingLifetimes().get(this.getIndex());
     }
 
     /**
@@ -920,30 +769,30 @@ public final class Unit extends org.fogofwarlabs.sc4j.engine.entity.Unit {
      * @param value the remaining frames, truncated to a WORD
      */
     public void setRemainingLifetime(int value) {
-        this.remainingLifetime = value & WORD_MASK;
+        this.pool.getRemainingLifetimes().set(this.getIndex(), value & WORD_MASK);
     }
 
     /**
-     * @return the retained kill count integer; excluded from the state hash
+     * @return the kill count integer; left out of the SC:R unit hash ({@link #computeStateHash(long)})
      */
     public int getKillCount() {
-        return this.killCount;
+        return this.pool.getKillCounts().get(this.getIndex());
     }
 
     /**
      * Sets the kill count.
      *
-     * @param value the kill count integer, retained without narrowing
+     * @param value the kill count integer, kept without narrowing
      */
     public void setKillCount(int value) {
-        this.killCount = value;
+        this.pool.getKillCounts().set(this.getIndex(), value);
     }
 
     /**
      * @return the player that last attacked the unit
      */
     public int getLastAttackingPlayer() {
-        return this.lastAttackingPlayer;
+        return this.pool.getLastAttackingPlayers().get(this.getIndex());
     }
 
     /**
@@ -952,14 +801,14 @@ public final class Unit extends org.fogofwarlabs.sc4j.engine.entity.Unit {
      * @param value the player ID, truncated to a BYTE
      */
     public void setLastAttackingPlayer(int value) {
-        this.lastAttackingPlayer = value & BYTE_MASK;
+        this.pool.getLastAttackingPlayers().set(this.getIndex(), value & BYTE_MASK);
     }
 
     /**
      * @return the wireframe randomizer that permutes the damage colors of the wireframe parts
      */
     public int getWireframeRandomizer() {
-        return this.wireframeRandomizer;
+        return this.pool.getWireframeRandomizers().get(this.getIndex());
     }
 
     /**
@@ -968,7 +817,7 @@ public final class Unit extends org.fogofwarlabs.sc4j.engine.entity.Unit {
      * @param value the randomizer, truncated to a BYTE
      */
     public void setWireframeRandomizer(int value) {
-        this.wireframeRandomizer = value & BYTE_MASK;
+        this.pool.getWireframeRandomizers().set(this.getIndex(), value & BYTE_MASK);
     }
 
 
@@ -976,25 +825,36 @@ public final class Unit extends org.fogofwarlabs.sc4j.engine.entity.Unit {
      * @return the unit status flags ({@link UnitStatusFlags}), distinct from the CHK flags
      */
     public int getStatus() {
-        return this.status;
+        return this.pool.getStatuses().get(this.getIndex());
     }
 
     /**
      * Sets all {@code 32} status flag bits without validating their combination.
      * <p>
-     * This assignment does not update movement, visibility or accounting, and does not retire the unit.
+     * This assignment does not update movement, visibility or accounting, and does not retire the unit. A unit under construction in the engine
+     * unit lifecycle whose status gains {@link UnitStatusFlags#COMPLETED} is completed there ({@link UnitPool#completeConstruction}); a complete
+     * unit whose status loses it, a morph or a rebuilt structure, is under construction there again ({@link UnitPool#restartConstruction}).
      *
      * @param value the complete status flag word
      */
     public void setStatus(int value) {
-        this.status = value;
+        this.pool.getStatuses().set(this.getIndex(), value);
+
+        boolean completed = (value & UnitStatusFlags.COMPLETED) != 0;
+        UnitLifecycleState state = this.getLifecycleState();
+
+        if (completed && state == UnitLifecycleState.UNDER_CONSTRUCTION) {
+            this.pool.completeConstruction(this);
+        } else if (!completed && state == UnitLifecycleState.COMPLETE) {
+            this.pool.restartConstruction(this);
+        }
     }
 
     /**
      * @return the user action flags (for example {@link #USER_ACTION_HIDE_ON_DEATH})
      */
     public int getUserActionFlags() {
-        return this.userActionFlags;
+        return this.pool.getUserActionFlags().get(this.getIndex());
     }
 
     /**
@@ -1003,14 +863,14 @@ public final class Unit extends org.fogofwarlabs.sc4j.engine.entity.Unit {
      * @param value the flags, truncated to a BYTE
      */
     public void setUserActionFlags(int value) {
-        this.userActionFlags = value & BYTE_MASK;
+        this.pool.getUserActionFlags().set(this.getIndex(), value & BYTE_MASK);
     }
 
     /**
      * @return the number of queued orders shown with a highlighted target
      */
     public int getHighlightedOrderCount() {
-        return this.highlightedOrderCount;
+        return this.pool.getHighlightedOrderCounts().get(this.getIndex());
     }
 
     /**
@@ -1019,30 +879,30 @@ public final class Unit extends org.fogofwarlabs.sc4j.engine.entity.Unit {
      * @param value the count, truncated to a BYTE
      */
     public void setHighlightedOrderCount(int value) {
-        this.highlightedOrderCount = value & BYTE_MASK;
+        this.pool.getHighlightedOrderCounts().set(this.getIndex(), value & BYTE_MASK);
     }
 
     /**
-     * @return the unsigned button-set identifier, including the synthetic construction sets {@code 231} and {@code 232}
+     * @return the unsigned button-set ID, including the synthetic construction sets {@code 231} and {@code 232}
      */
     public int getCurrentButtonSet() {
-        return this.currentButtonSet;
+        return this.pool.getCurrentButtonSets().get(this.getIndex());
     }
 
     /**
      * Sets the current command-panel button set without changing the unit type.
      *
-     * @param value the identifier truncated to its original unsigned WORD
+     * @param value the button-set ID, truncated to a WORD
      */
     public void setCurrentButtonSet(int value) {
-        this.currentButtonSet = value & WORD_MASK;
+        this.pool.getCurrentButtonSets().set(this.getIndex(), value & WORD_MASK);
     }
 
     /**
      * @return the frames elapsed in the current status timer cycle
      */
     public int getStatusCycleElapsed() {
-        return this.statusCycleElapsed;
+        return this.pool.getStatusCycleElapsedFrames().get(this.getIndex());
     }
 
     /**
@@ -1051,14 +911,14 @@ public final class Unit extends org.fogofwarlabs.sc4j.engine.entity.Unit {
      * @param value the elapsed frames, truncated to a BYTE
      */
     public void setStatusCycleElapsed(int value) {
-        this.statusCycleElapsed = value & BYTE_MASK;
+        this.pool.getStatusCycleElapsedFrames().set(this.getIndex(), value & BYTE_MASK);
     }
 
     /**
      * @return the frames until the next visibility update of the unit
      */
     public int getVisibilityUpdateCountdown() {
-        return this.visibilityUpdateCountdown;
+        return this.pool.getVisibilityUpdateCountdowns().get(this.getIndex());
     }
 
     /**
@@ -1067,14 +927,14 @@ public final class Unit extends org.fogofwarlabs.sc4j.engine.entity.Unit {
      * @param value the countdown, truncated to a BYTE
      */
     public void setVisibilityUpdateCountdown(int value) {
-        this.visibilityUpdateCountdown = value & BYTE_MASK;
+        this.pool.getVisibilityUpdateCountdowns().set(this.getIndex(), value & BYTE_MASK);
     }
 
     /**
      * @return the players that detect this cloaked unit; the minimap draws a cloaked unit only for them
      */
     public int getDetectionFlags() {
-        return this.detectionFlags;
+        return this.pool.getDetectionFlags().get(this.getIndex());
     }
 
     /**
@@ -1083,14 +943,14 @@ public final class Unit extends org.fogofwarlabs.sc4j.engine.entity.Unit {
      * @param value the player bit set
      */
     public void setDetectionFlags(int value) {
-        this.detectionFlags = value;
+        this.pool.getDetectionFlags().set(this.getIndex(), value);
     }
 
     /**
      * @return the cloaking counter
      */
     public int getCloakCounter() {
-        return this.cloakCounter;
+        return this.pool.getCloakCounters().get(this.getIndex());
     }
 
     /**
@@ -1099,14 +959,14 @@ public final class Unit extends org.fogofwarlabs.sc4j.engine.entity.Unit {
      * @param value the counter, truncated to a BYTE
      */
     public void setCloakCounter(int value) {
-        this.cloakCounter = value & BYTE_MASK;
+        this.pool.getCloakCounters().set(this.getIndex(), value & BYTE_MASK);
     }
 
     /**
      * @return the players whose Parasite is on the unit
      */
     public int getParasiteFlags() {
-        return this.parasiteFlags;
+        return this.pool.getParasiteFlags().get(this.getIndex());
     }
 
     /**
@@ -1115,14 +975,14 @@ public final class Unit extends org.fogofwarlabs.sc4j.engine.entity.Unit {
      * @param value the player bit set, truncated to a BYTE
      */
     public void setParasiteFlags(int value) {
-        this.parasiteFlags = value & BYTE_MASK;
+        this.pool.getParasiteFlags().set(this.getIndex(), value & BYTE_MASK);
     }
 
     /**
      * @return the blindness state, shown as "Blind"
      */
     public int getBlindnessState() {
-        return this.blindnessState;
+        return this.pool.getBlindnessStates().get(this.getIndex());
     }
 
     /**
@@ -1131,7 +991,7 @@ public final class Unit extends org.fogofwarlabs.sc4j.engine.entity.Unit {
      * @param value the state, truncated to a BYTE
      */
     public void setBlindnessState(int value) {
-        this.blindnessState = value & BYTE_MASK;
+        this.pool.getBlindnessStates().set(this.getIndex(), value & BYTE_MASK);
     }
 
 
@@ -1139,7 +999,7 @@ public final class Unit extends org.fogofwarlabs.sc4j.engine.entity.Unit {
      * @return the flingy type that drives the unit's movement
      */
     public int getFlingyType() {
-        return this.flingyType;
+        return this.pool.getFlingyTypes().get(this.getIndex());
     }
 
     /**
@@ -1148,16 +1008,16 @@ public final class Unit extends org.fogofwarlabs.sc4j.engine.entity.Unit {
      * @param value the flingy type ID, truncated to a WORD
      */
     public void setFlingyType(int value) {
-        this.flingyType = value & WORD_MASK;
+        this.pool.getFlingyTypes().set(this.getIndex(), value & WORD_MASK);
 
-        this.setMotionProfile(ScrNativeIds.flingyOf(this.flingyType));
+        this.setMotionProfileEntry(this.getFlingyType());
     }
 
     /**
      * @return the movement state byte
      */
     public int getMovementState() {
-        return this.movementState;
+        return this.pool.getMovementStates().get(this.getIndex());
     }
 
     /**
@@ -1166,14 +1026,14 @@ public final class Unit extends org.fogofwarlabs.sc4j.engine.entity.Unit {
      * @param value the movement state, truncated to a BYTE
      */
     public void setMovementState(int value) {
-        this.movementState = value & BYTE_MASK;
+        this.pool.getMovementStates().set(this.getIndex(), value & BYTE_MASK);
     }
 
     /**
      * @return the unsigned speed increase byte (nonzero under a speed bonus)
      */
     public int getSpeedIncreaseByte() {
-        return this.speedIncreaseByte;
+        return this.pool.getSpeedIncreaseBytes().get(this.getIndex());
     }
 
     /**
@@ -1182,14 +1042,14 @@ public final class Unit extends org.fogofwarlabs.sc4j.engine.entity.Unit {
      * @param value the byte, truncated to a BYTE
      */
     public void setSpeedIncreaseByte(int value) {
-        this.speedIncreaseByte = value & BYTE_MASK;
+        this.pool.getSpeedIncreaseBytes().set(this.getIndex(), value & BYTE_MASK);
     }
 
     /**
      * @return the unsigned speed decrease byte (nonzero under a slowing effect)
      */
     public int getSpeedDecreaseByte() {
-        return this.speedDecreaseByte;
+        return this.pool.getSpeedDecreaseBytes().get(this.getIndex());
     }
 
     /**
@@ -1198,7 +1058,7 @@ public final class Unit extends org.fogofwarlabs.sc4j.engine.entity.Unit {
      * @param value the byte, truncated to a BYTE
      */
     public void setSpeedDecreaseByte(int value) {
-        this.speedDecreaseByte = value & BYTE_MASK;
+        this.pool.getSpeedDecreaseBytes().set(this.getIndex(), value & BYTE_MASK);
     }
 
 
@@ -1206,23 +1066,24 @@ public final class Unit extends org.fogofwarlabs.sc4j.engine.entity.Unit {
      * @return the unit the movement follows, or {@code null}
      */
     public @Nullable Unit getMovementTargetUnit() {
-        return this.movementTargetUnit;
+        return this.readLink(this.pool.getMovementTargetUnits());
     }
 
     /**
      * Sets the unit the movement follows.
      *
      * @param movementTargetUnit the unit, or {@code null}
+     * @throws IllegalArgumentException if the followed unit belongs to another pool
      */
     public void setMovementTargetUnit(@Nullable Unit movementTargetUnit) {
-        this.movementTargetUnit = movementTargetUnit;
+        this.writeLink(this.pool.getMovementTargetUnits(), movementTargetUnit);
     }
 
     /**
      * @return the frames until the movement destination is refreshed
      */
     public int getMovementDestinationCountdown() {
-        return this.movementDestinationCountdown;
+        return this.pool.getMovementDestinationCountdowns().get(this.getIndex());
     }
 
     /**
@@ -1231,14 +1092,14 @@ public final class Unit extends org.fogofwarlabs.sc4j.engine.entity.Unit {
      * @param value the countdown, truncated to a BYTE
      */
     public void setMovementDestinationCountdown(int value) {
-        this.movementDestinationCountdown = value & BYTE_MASK;
+        this.pool.getMovementDestinationCountdowns().set(this.getIndex(), value & BYTE_MASK);
     }
 
     /**
      * @return the zero-based persistent path index, or {@code -1} for no path
      */
     public int getPathIndex() {
-        return this.pathIndex;
+        return this.pool.getPathIndices().get(this.getIndex());
     }
 
     /**
@@ -1247,14 +1108,14 @@ public final class Unit extends org.fogofwarlabs.sc4j.engine.entity.Unit {
      * @param pathIndex the zero-based path index, or {@code -1}
      */
     public void setPathIndex(int pathIndex) {
-        this.pathIndex = pathIndex;
+        this.pool.getPathIndices().set(this.getIndex(), pathIndex);
     }
 
     /**
      * @return the frames until the path is recalculated
      */
     public int getPathRecalculationCountdown() {
-        return this.pathRecalculationCountdown;
+        return this.pool.getPathRecalculationCountdowns().get(this.getIndex());
     }
 
     /**
@@ -1263,14 +1124,14 @@ public final class Unit extends org.fogofwarlabs.sc4j.engine.entity.Unit {
      * @param value the countdown, truncated to a BYTE
      */
     public void setPathRecalculationCountdown(int value) {
-        this.pathRecalculationCountdown = value & BYTE_MASK;
+        this.pool.getPathRecalculationCountdowns().set(this.getIndex(), value & BYTE_MASK);
     }
 
     /**
      * @return the path collision flags byte
      */
     public int getPathCollisionFlags() {
-        return this.pathCollisionFlags;
+        return this.pool.getPathCollisionFlags().get(this.getIndex());
     }
 
     /**
@@ -1279,14 +1140,14 @@ public final class Unit extends org.fogofwarlabs.sc4j.engine.entity.Unit {
      * @param value the flags, truncated to a BYTE
      */
     public void setPathCollisionFlags(int value) {
-        this.pathCollisionFlags = value & BYTE_MASK;
+        this.pool.getPathCollisionFlags().set(this.getIndex(), value & BYTE_MASK);
     }
 
     /**
      * @return the left edge of the terrain collision box
      */
     public int getTerrainCollisionLeft() {
-        return this.terrainCollisionLeft;
+        return this.pool.getTerrainCollisionLefts().get(this.getIndex());
     }
 
     /**
@@ -1295,14 +1156,14 @@ public final class Unit extends org.fogofwarlabs.sc4j.engine.entity.Unit {
      * @param value the edge, truncated to a WORD
      */
     public void setTerrainCollisionLeft(int value) {
-        this.terrainCollisionLeft = value & WORD_MASK;
+        this.pool.getTerrainCollisionLefts().set(this.getIndex(), value & WORD_MASK);
     }
 
     /**
      * @return the top edge of the terrain collision box
      */
     public int getTerrainCollisionTop() {
-        return this.terrainCollisionTop;
+        return this.pool.getTerrainCollisionTops().get(this.getIndex());
     }
 
     /**
@@ -1311,14 +1172,14 @@ public final class Unit extends org.fogofwarlabs.sc4j.engine.entity.Unit {
      * @param value the edge, truncated to a WORD
      */
     public void setTerrainCollisionTop(int value) {
-        this.terrainCollisionTop = value & WORD_MASK;
+        this.pool.getTerrainCollisionTops().set(this.getIndex(), value & WORD_MASK);
     }
 
     /**
      * @return the right edge of the terrain collision box
      */
     public int getTerrainCollisionRight() {
-        return this.terrainCollisionRight;
+        return this.pool.getTerrainCollisionRights().get(this.getIndex());
     }
 
     /**
@@ -1327,14 +1188,14 @@ public final class Unit extends org.fogofwarlabs.sc4j.engine.entity.Unit {
      * @param value the edge, truncated to a WORD
      */
     public void setTerrainCollisionRight(int value) {
-        this.terrainCollisionRight = value & WORD_MASK;
+        this.pool.getTerrainCollisionRights().set(this.getIndex(), value & WORD_MASK);
     }
 
     /**
      * @return the bottom edge of the terrain collision box
      */
     public int getTerrainCollisionBottom() {
-        return this.terrainCollisionBottom;
+        return this.pool.getTerrainCollisionBottoms().get(this.getIndex());
     }
 
     /**
@@ -1343,16 +1204,15 @@ public final class Unit extends org.fogofwarlabs.sc4j.engine.entity.Unit {
      * @param value the edge, truncated to a WORD
      */
     public void setTerrainCollisionBottom(int value) {
-        this.terrainCollisionBottom = value & WORD_MASK;
+        this.pool.getTerrainCollisionBottoms().set(this.getIndex(), value & WORD_MASK);
     }
 
 
     /**
-     * @return the flyer repulsion flags: the countdown to the next turn (bits {@code 0-2}), bit {@code 3} and the adjustment index
-     * (bits {@code 4-7})
+     * @return the flyer repulsion flags: the countdown to the next turn (bits {@code 0-2}), bit {@code 3} and the adjustment index (bits {@code 4-7})
      */
     public int getRepulsionFlags() {
-        return this.repulsionFlags;
+        return this.pool.getRepulsionFlags().get(this.getIndex());
     }
 
     /**
@@ -1361,14 +1221,14 @@ public final class Unit extends org.fogofwarlabs.sc4j.engine.entity.Unit {
      * @param value the flags, truncated to a BYTE
      */
     public void setRepulsionFlags(int value) {
-        this.repulsionFlags = value & BYTE_MASK;
+        this.pool.getRepulsionFlags().set(this.getIndex(), value & BYTE_MASK);
     }
 
     /**
      * @return the flyer repulsion direction, an eight-bit direction
      */
     public int getRepulsionDirection() {
-        return this.repulsionDirection;
+        return this.pool.getRepulsionDirections().get(this.getIndex());
     }
 
     /**
@@ -1377,14 +1237,14 @@ public final class Unit extends org.fogofwarlabs.sc4j.engine.entity.Unit {
      * @param value the direction, truncated to a BYTE
      */
     public void setRepulsionDirection(int value) {
-        this.repulsionDirection = value & BYTE_MASK;
+        this.pool.getRepulsionDirections().set(this.getIndex(), value & BYTE_MASK);
     }
 
     /**
      * @return the horizontal cell of the flyer repulsion grid the unit is counted in
      */
     public int getRepulsionCellX() {
-        return this.repulsionCellX;
+        return this.pool.getRepulsionCellXs().get(this.getIndex());
     }
 
     /**
@@ -1393,14 +1253,14 @@ public final class Unit extends org.fogofwarlabs.sc4j.engine.entity.Unit {
      * @param value the cell, truncated to a BYTE
      */
     public void setRepulsionCellX(int value) {
-        this.repulsionCellX = value & BYTE_MASK;
+        this.pool.getRepulsionCellXs().set(this.getIndex(), value & BYTE_MASK);
     }
 
     /**
      * @return the vertical cell of the flyer repulsion grid the unit is counted in
      */
     public int getRepulsionCellY() {
-        return this.repulsionCellY;
+        return this.pool.getRepulsionCellYs().get(this.getIndex());
     }
 
     /**
@@ -1409,33 +1269,115 @@ public final class Unit extends org.fogofwarlabs.sc4j.engine.entity.Unit {
      * @param value the cell, truncated to a BYTE
      */
     public void setRepulsionCellY(int value) {
-        this.repulsionCellY = value & BYTE_MASK;
+        this.pool.getRepulsionCellYs().set(this.getIndex(), value & BYTE_MASK);
+    }
+
+    /**
+     * @return the index of the left edge of the unit in the horizontal sorted edge list of the unit finder
+     */
+    public int getMinimumHorizontalEdgeIndex() {
+        return this.pool.getMinimumHorizontalEdgeIndices().get(this.getIndex());
+    }
+
+    /**
+     * Sets the index of the left edge of the unit in the horizontal sorted edge list.
+     *
+     * @param minimumHorizontalEdgeIndex the edge index
+     */
+    public void setMinimumHorizontalEdgeIndex(int minimumHorizontalEdgeIndex) {
+        this.pool.getMinimumHorizontalEdgeIndices().set(this.getIndex(), minimumHorizontalEdgeIndex);
+    }
+
+    /**
+     * @return the index of the right edge of the unit in the horizontal sorted edge list of the unit finder
+     */
+    public int getMaximumHorizontalEdgeIndex() {
+        return this.pool.getMaximumHorizontalEdgeIndices().get(this.getIndex());
+    }
+
+    /**
+     * Sets the index of the right edge of the unit in the horizontal sorted edge list.
+     *
+     * @param maximumHorizontalEdgeIndex the edge index
+     */
+    public void setMaximumHorizontalEdgeIndex(int maximumHorizontalEdgeIndex) {
+        this.pool.getMaximumHorizontalEdgeIndices().set(this.getIndex(), maximumHorizontalEdgeIndex);
+    }
+
+    /**
+     * @return the index of the top edge of the unit in the vertical sorted edge list of the unit finder
+     */
+    public int getMinimumVerticalEdgeIndex() {
+        return this.pool.getMinimumVerticalEdgeIndices().get(this.getIndex());
+    }
+
+    /**
+     * Sets the index of the top edge of the unit in the vertical sorted edge list.
+     *
+     * @param minimumVerticalEdgeIndex the edge index
+     */
+    public void setMinimumVerticalEdgeIndex(int minimumVerticalEdgeIndex) {
+        this.pool.getMinimumVerticalEdgeIndices().set(this.getIndex(), minimumVerticalEdgeIndex);
+    }
+
+    /**
+     * @return the index of the bottom edge of the unit in the vertical sorted edge list of the unit finder
+     */
+    public int getMaximumVerticalEdgeIndex() {
+        return this.pool.getMaximumVerticalEdgeIndices().get(this.getIndex());
+    }
+
+    /**
+     * Sets the index of the bottom edge of the unit in the vertical sorted edge list.
+     *
+     * @param maximumVerticalEdgeIndex the edge index
+     */
+    public void setMaximumVerticalEdgeIndex(int maximumVerticalEdgeIndex) {
+        this.pool.getMaximumVerticalEdgeIndices().set(this.getIndex(), maximumVerticalEdgeIndex);
+    }
+
+    /**
+     * Returns the index of the leading edge of the unit in one sorted edge list.
+     *
+     * @param horizontal {@code true} for the horizontal list, {@code false} for the vertical list
+     * @return the index of the left or top edge
+     */
+    public int getMinimumEdgeIndex(boolean horizontal) {
+        return horizontal ? this.getMinimumHorizontalEdgeIndex() : this.getMinimumVerticalEdgeIndex();
+    }
+
+    /**
+     * Returns the index of the trailing edge of the unit in one sorted edge list.
+     *
+     * @param horizontal {@code true} for the horizontal list, {@code false} for the vertical list
+     * @return the index of the right or bottom edge
+     */
+    public int getMaximumEdgeIndex(boolean horizontal) {
+        return horizontal ? this.getMaximumHorizontalEdgeIndex() : this.getMaximumVerticalEdgeIndex();
     }
 
 
     /**
-     * @return the {@code orders.dat} identifier of the primary order
+     * @return the {@code orders.dat} ID of the primary order
      */
     public int getPrimaryOrder() {
-        return this.primaryOrder;
+        return this.pool.getPrimaryOrders().get(this.getIndex());
     }
 
     /**
-     * Sets the primary order, and the engine order type of the entry ({@link #getOrderType()}, {@code null} outside {@code orders.dat}).
+     * Sets the primary order; the order type follows it ({@link #getOrderType()}, {@code null} outside {@code orders.dat}).
      *
-     * @param value the {@code orders.dat} identifier, truncated to a BYTE
+     * @param value the {@code orders.dat} ID, truncated to a BYTE
      */
     public void setPrimaryOrder(int value) {
-        this.primaryOrder = value & BYTE_MASK;
-
-        this.setOrderType(ScrNativeIds.orderOf(this.primaryOrder));
+        this.pool.getPrimaryOrders().set(this.getIndex(), value & BYTE_MASK);
     }
 
     /**
      * @return the state byte of the primary order
      */
     public int getPrimaryOrderState() {
-        return this.primaryOrderState;
+        return this.pool.getPrimaryOrderStates().get(this.getIndex());
     }
 
     /**
@@ -1444,14 +1386,14 @@ public final class Unit extends org.fogofwarlabs.sc4j.engine.entity.Unit {
      * @param value the state, truncated to a BYTE
      */
     public void setPrimaryOrderState(int value) {
-        this.primaryOrderState = value & BYTE_MASK;
+        this.pool.getPrimaryOrderStates().set(this.getIndex(), value & BYTE_MASK);
     }
 
     /**
      * @return the frames until the primary order runs again
      */
     public int getPrimaryOrderCountdown() {
-        return this.primaryOrderCountdown;
+        return this.pool.getPrimaryOrderCountdowns().get(this.getIndex());
     }
 
     /**
@@ -1460,40 +1402,40 @@ public final class Unit extends org.fogofwarlabs.sc4j.engine.entity.Unit {
      * @param value the countdown, truncated to a BYTE
      */
     public void setPrimaryOrderCountdown(int value) {
-        this.primaryOrderCountdown = value & BYTE_MASK;
+        this.pool.getPrimaryOrderCountdowns().set(this.getIndex(), value & BYTE_MASK);
     }
 
     /**
-     * @return the {@code orders.dat} identifier of the secondary order
+     * @return the {@code orders.dat} ID of the secondary order
      */
     public int getSecondaryOrder() {
-        return this.secondaryOrder;
+        return this.pool.getSecondaryOrders().get(this.getIndex());
     }
 
     /**
      * Sets the secondary order and clears the secondary-order position DWORD.
      *
-     * @param value the order id in the low eight bits
+     * @param value the order ID in the low eight bits
      */
     public void setSecondaryOrder(int value) {
-        this.secondaryOrder         = value & BYTE_MASK;
-        this.secondaryOrderPosition = 0;
+        this.pool.getSecondaryOrders().set(this.getIndex(), value & BYTE_MASK);
+        this.pool.getSecondaryOrderPositions().set(this.getIndex(), 0);
     }
 
     /**
-     * Sets only the secondary-order BYTE, as a raw memory write does.
+     * Sets only the secondary-order BYTE, as an EUD write and a saved game load do; the secondary-order position stays.
      *
-     * @param value the order id in the low eight bits
+     * @param value the order ID in the low eight bits
      */
     public void setSecondaryOrderByte(int value) {
-        this.secondaryOrder = value & BYTE_MASK;
+        this.pool.getSecondaryOrders().set(this.getIndex(), value & BYTE_MASK);
     }
 
     /**
      * @return the state byte of the secondary order
      */
     public int getSecondaryOrderState() {
-        return this.secondaryOrderState;
+        return this.pool.getSecondaryOrderStates().get(this.getIndex());
     }
 
     /**
@@ -1502,14 +1444,14 @@ public final class Unit extends org.fogofwarlabs.sc4j.engine.entity.Unit {
      * @param value the state, truncated to a BYTE
      */
     public void setSecondaryOrderState(int value) {
-        this.secondaryOrderState = value & BYTE_MASK;
+        this.pool.getSecondaryOrderStates().set(this.getIndex(), value & BYTE_MASK);
     }
 
     /**
      * @return the secondary-order position DWORD, cleared by {@link #setSecondaryOrder(int)}
      */
     public int getSecondaryOrderPosition() {
-        return this.secondaryOrderPosition;
+        return this.pool.getSecondaryOrderPositions().get(this.getIndex());
     }
 
     /**
@@ -1518,15 +1460,17 @@ public final class Unit extends org.fogofwarlabs.sc4j.engine.entity.Unit {
      * @param value the DWORD
      */
     public void setSecondaryOrderPosition(int value) {
-        this.secondaryOrderPosition = value;
+        this.pool.getSecondaryOrderPositions().set(this.getIndex(), value);
     }
 
     /**
-     * @return the four classic event bytes; the unit initializer clears them, so they hold {@code 0} unless an EUD write stored a value; the third
-     * byte is the rank increase ({@link #getRankIncrease()})
+     * Returns the four classic event bytes. The unit initializer clears them, so they hold {@code 0} unless an EUD write stored a value; the
+     * third byte is the rank increase ({@link #getRankIncrease()}).
+     *
+     * @return the classic event bytes
      */
     public int getClassicEventBytes() {
-        return this.classicEventBytes;
+        return this.pool.getClassicEventBytes().get(this.getIndex());
     }
 
     /**
@@ -1535,7 +1479,7 @@ public final class Unit extends org.fogofwarlabs.sc4j.engine.entity.Unit {
      * @param value the bytes as a little-endian DWORD
      */
     public void setClassicEventBytes(int value) {
-        this.classicEventBytes = value;
+        this.pool.getClassicEventBytes().set(this.getIndex(), value);
     }
 
     /**
@@ -1547,14 +1491,14 @@ public final class Unit extends org.fogofwarlabs.sc4j.engine.entity.Unit {
      * @return the unsigned rank increase byte
      */
     public int getRankIncrease() {
-        return this.classicEventBytes >>> RANK_INCREASE_SHIFT & BYTE_MASK;
+        return this.getClassicEventBytes() >>> RANK_INCREASE_SHIFT & BYTE_MASK;
     }
 
     /**
-     * @return the retained classic-layout unused byte
+     * @return the classic-layout unused byte
      */
     public int getClassicUnusedByte() {
-        return this.classicUnusedByte;
+        return this.pool.getClassicUnusedBytes().get(this.getIndex());
     }
 
     /**
@@ -1563,18 +1507,18 @@ public final class Unit extends org.fogofwarlabs.sc4j.engine.entity.Unit {
      * @param value the byte, truncated to a BYTE
      */
     public void setClassicUnusedByte(int value) {
-        this.classicUnusedByte = value & BYTE_MASK;
+        this.pool.getClassicUnusedBytes().set(this.getIndex(), value & BYTE_MASK);
     }
 
     /**
-     * Returns the under-attack area mark: the local attack alert sets it to {@code 100} on every unit near an alerted
-     * one and suppresses a new alert of a marked unit; the interface tick decrements it on every unit each {@code 100} ms tick.
-     * The unit initializer clears it. It is local interface state kept in the unit.
+     * Returns the under-attack area mark: the local attack alert sets it to {@code 100} on every unit near an alerted one and suppresses a new alert
+     * of a marked unit; each interface tick ({@code 100} ms) decrements it on every unit. The unit initializer clears it. It is local
+     * interface state, a column of the machine's scope ({@link UnitInterfaceState#ALERT_MARK_COLUMN}).
      *
      * @return the mark, {@code 0} when unmarked
      */
     public int getAlertMark() {
-        return this.alertMark;
+        return this.pool.getAlertMarks().get(this.getIndex());
     }
 
     /**
@@ -1583,30 +1527,30 @@ public final class Unit extends org.fogofwarlabs.sc4j.engine.entity.Unit {
      * @param value the mark in the low eight bits
      */
     public void setAlertMark(int value) {
-        this.alertMark = value & BYTE_MASK;
+        this.pool.getAlertMarks().set(this.getIndex(), value & BYTE_MASK);
     }
 
     /**
      * @return the order signal flags
      */
     public int getOrderSignal() {
-        return this.orderSignal;
+        return this.pool.getOrderSignals().get(this.getIndex());
     }
 
     /**
      * Sets the order signal flags.
      *
-     * @param orderSignal the new order signal flags
+     * @param orderSignal the order signal flags, truncated to a BYTE
      */
     public void setOrderSignal(int orderSignal) {
-        this.orderSignal = orderSignal & BYTE_MASK;
+        this.pool.getOrderSignals().set(this.getIndex(), orderSignal & BYTE_MASK);
     }
 
     /**
      * @return the unit type of the order target (for example the building to construct), or {@code 228} for none
      */
     public int getOrderTargetUnitType() {
-        return this.orderTargetUnitType;
+        return this.pool.getOrderTargetUnitTypes().get(this.getIndex());
     }
 
     /**
@@ -1615,15 +1559,31 @@ public final class Unit extends org.fogofwarlabs.sc4j.engine.entity.Unit {
      * @param value the unit type ID, truncated to a WORD
      */
     public void setOrderTargetUnitType(int value) {
-        this.orderTargetUnitType = value & WORD_MASK;
+        this.pool.getOrderTargetUnitTypes().set(this.getIndex(), value & WORD_MASK);
     }
 
     /**
      * @return the target unit of the current order, or {@code null} for a point target
      */
-    @Override
     public @Nullable Unit getOrderTargetUnit() {
-        return (Unit) super.getOrderTargetUnit();
+        return this.readLink(this.pool.getOrderTargetUnits());
+    }
+
+    /**
+     * Sets the target unit of the current order.
+     *
+     * @param orderTargetUnit the target unit, or {@code null} for a point target
+     * @throws IllegalArgumentException if the target unit belongs to another pool
+     */
+    public void setOrderTargetUnit(@Nullable Unit orderTargetUnit) {
+        this.writeLink(this.pool.getOrderTargetUnits(), orderTargetUnit);
+    }
+
+    /**
+     * @return {@code true} if the current order has a target unit, {@code false} otherwise
+     */
+    public boolean hasOrderTarget() {
+        return this.pool.getOrderTargetUnits().get(this.getIndex()) != 0;
     }
 
     /**
@@ -1645,24 +1605,57 @@ public final class Unit extends org.fogofwarlabs.sc4j.engine.entity.Unit {
     /**
      * @return the first order of the queue, the one that follows the current order, or {@code null} if the queue is empty
      */
-    @Override
     public OrderPool.@Nullable Order getFirstOrder() {
-        return (OrderPool.Order) super.getFirstOrder();
+        return this.readObjectLink(this.pool.getFirstOrders(), this.pool.getOrderLinkTargets());
+    }
+
+    /**
+     * Sets the first order of the queue.
+     *
+     * @param firstOrder the first order, or {@code null} for an empty queue
+     * @throws IllegalStateException    if the order is not {@code null} and the unit pool is not bound to an order pool
+     * @throws IllegalArgumentException if the order is not in the order pool the unit pool is bound to
+     */
+    public void setFirstOrder(OrderPool.@Nullable Order firstOrder) {
+        this.writeObjectLink(this.pool.getFirstOrders(), this.pool.getOrderLinkTargets(), firstOrder);
     }
 
     /**
      * @return the last order of the queue, or {@code null} if the queue is empty
      */
-    @Override
     public OrderPool.@Nullable Order getLastOrder() {
-        return (OrderPool.Order) super.getLastOrder();
+        return this.readObjectLink(this.pool.getLastOrders(), this.pool.getOrderLinkTargets());
+    }
+
+    /**
+     * Sets the last order of the queue.
+     *
+     * @param lastOrder the last order, or {@code null} for an empty queue
+     * @throws IllegalStateException    if the order is not {@code null} and the unit pool is not bound to an order pool
+     * @throws IllegalArgumentException if the order is not in the order pool the unit pool is bound to
+     */
+    public void setLastOrder(OrderPool.@Nullable Order lastOrder) {
+        this.writeObjectLink(this.pool.getLastOrders(), this.pool.getOrderLinkTargets(), lastOrder);
+    }
+
+    /**
+     * Resets the order target and the queue: target position {@code (0, 0)}, no target unit and an empty queue. The order type follows the
+     * primary order ({@link #getOrderType()}).
+     */
+    public void resetOrders() {
+        this.setOrderTargetX(0);
+        this.setOrderTargetY(0);
+
+        this.setOrderTargetUnit(null);
+        this.setFirstOrder(null);
+        this.setLastOrder(null);
     }
 
     /**
      * @return the horizontal rally position, {@code 0} when unset
      */
     public int getRallyPositionX() {
-        return this.rallyPositionX;
+        return this.pool.getRallyPositionXs().get(this.getIndex());
     }
 
     /**
@@ -1671,14 +1664,14 @@ public final class Unit extends org.fogofwarlabs.sc4j.engine.entity.Unit {
      * @param value the position, truncated to a WORD
      */
     public void setRallyPositionX(int value) {
-        this.rallyPositionX = value & WORD_MASK;
+        this.pool.getRallyPositionXs().set(this.getIndex(), value & WORD_MASK);
     }
 
     /**
      * @return the vertical rally position, {@code 0} when unset
      */
     public int getRallyPositionY() {
-        return this.rallyPositionY;
+        return this.pool.getRallyPositionYs().get(this.getIndex());
     }
 
     /**
@@ -1687,40 +1680,47 @@ public final class Unit extends org.fogofwarlabs.sc4j.engine.entity.Unit {
      * @param value the position, truncated to a WORD
      */
     public void setRallyPositionY(int value) {
-        this.rallyPositionY = value & WORD_MASK;
+        this.pool.getRallyPositionYs().set(this.getIndex(), value & WORD_MASK);
     }
 
     /**
      * @return the rally target unit, or {@code null}
      */
     public @Nullable Unit getRallyTargetUnit() {
-        return this.rallyTargetUnit;
+        return this.readLink(this.pool.getRallyTargetUnits());
     }
 
     /**
      * Sets the rally target unit.
      *
      * @param value the rally target unit, or {@code null}
+     * @throws IllegalArgumentException if the rally target unit belongs to another pool
      */
     public void setRallyTargetUnit(@Nullable Unit value) {
-        this.rallyTargetUnit = value;
+        this.writeLink(this.pool.getRallyTargetUnits(), value);
     }
 
     /**
+     * Returns the computer player's record of this unit, which the unit references by its kind and index ({@link ComputerUnitRecord#UNIT_COLUMN})
+     * in the record pools its pool is bound to.
+     *
      * @return the computer player's record of this unit, or {@code null} if no computer player tracks it
+     * @throws IllegalStateException     if the unit references a record and its pool is not bound to record pools
+     * @throws IndexOutOfBoundsException if the reference names no record of the pools
      */
     public @Nullable ComputerUnitRecord getComputerRecord() {
-        return this.computerRecord;
+        return this.pool.getComputerRecordLinkTargets().find(this.pool.getComputerRecords().get(this.getIndex()));
     }
 
     /**
      * Returns the computer player's record of a unit that must have one, such as a guard away from its post.
      *
      * @return the computer player's record of this unit
-     * @throws IllegalStateException if no computer player tracks the unit
+     * @throws IllegalStateException     if no computer player tracks the unit or its pool is not bound to record pools
+     * @throws IndexOutOfBoundsException if the reference names no record of the pools
      */
     public @NotNull ComputerUnitRecord requireComputerRecord() {
-        ComputerUnitRecord record = this.computerRecord;
+        ComputerUnitRecord record = this.getComputerRecord();
 
         if (record == null) {
             throw Exceptions.newIllegalStateException("Unit {0} has no computer record.", this.getIndex());
@@ -1730,19 +1730,21 @@ public final class Unit extends org.fogofwarlabs.sc4j.engine.entity.Unit {
     }
 
     /**
-     * Sets the computer player's record of this unit.
+     * Sets the computer player's record of this unit, a record of the record pools its pool is bound to.
      *
      * @param record the record, or {@code null}
+     * @throws IllegalStateException    if the record is not {@code null} and the pool of the unit is not bound to record pools
+     * @throws IllegalArgumentException if the record is not in the record pools the pool of the unit is bound to
      */
     public void setComputerRecord(@Nullable ComputerUnitRecord record) {
-        this.computerRecord = record;
+        this.pool.getComputerRecords().set(this.getIndex(), this.pool.getComputerRecordLinkTargets().referenceOf(record));
     }
 
     /**
      * @return the saved skin WORD
      */
     public int getSkin() {
-        return this.skin;
+        return this.pool.getSkins().get(this.getIndex());
     }
 
     /**
@@ -1751,14 +1753,18 @@ public final class Unit extends org.fogofwarlabs.sc4j.engine.entity.Unit {
      * @param skin the skin, truncated to a WORD
      */
     public void setSkin(int skin) {
-        this.skin = skin & WORD_MASK;
+        this.pool.getSkins().set(this.getIndex(), skin & WORD_MASK);
     }
 
     /**
+     * Returns the local event bytes of the classic unit, which the interface of the saving machine sets and the simulation never reads: a loaded
+     * unit keeps the saved bytes, which the next save writes again. They are a local column of the pool
+     * ({@link UnitInterfaceState#LOCAL_EVENT_BYTES_COLUMN}).
+     *
      * @return the local event bytes of the classic unit as a little-endian WORD
      */
     public int getLocalEventBytes() {
-        return this.localEventBytes;
+        return this.pool.getLocalEventBytes().get(this.getIndex());
     }
 
     /**
@@ -1767,7 +1773,7 @@ public final class Unit extends org.fogofwarlabs.sc4j.engine.entity.Unit {
      * @param localEventBytes the bytes as a little-endian WORD
      */
     public void setLocalEventBytes(int localEventBytes) {
-        this.localEventBytes = localEventBytes & WORD_MASK;
+        this.pool.getLocalEventBytes().set(this.getIndex(), localEventBytes & WORD_MASK);
     }
 
 
@@ -1775,7 +1781,7 @@ public final class Unit extends org.fogofwarlabs.sc4j.engine.entity.Unit {
      * @return the four timer bytes: the main order timer ({@link #ORDER_TIMER_MASK}), the ground and air weapon cooldowns and the spell cooldown
      */
     public int getCooldownTimers() {
-        return this.cooldownTimers;
+        return this.pool.getCooldownTimers().get(this.getIndex());
     }
 
     /**
@@ -1784,7 +1790,7 @@ public final class Unit extends org.fogofwarlabs.sc4j.engine.entity.Unit {
      * @param value the timer bytes as a little-endian DWORD
      */
     public void setCooldownTimers(int value) {
-        this.cooldownTimers = value;
+        this.pool.getCooldownTimers().set(this.getIndex(), value);
     }
 
     /**
@@ -1807,30 +1813,31 @@ public final class Unit extends org.fogofwarlabs.sc4j.engine.entity.Unit {
      * @return {@code true} if an automatic target is assigned, {@code false} otherwise
      */
     public boolean hasAutomaticTarget() {
-        return this.automaticTargetUnit != null;
+        return this.pool.getAutomaticTargetUnits().get(this.getIndex()) != 0;
     }
 
     /**
      * @return the automatic attack target, or {@code null}
      */
     public @Nullable Unit getAutomaticTargetUnit() {
-        return this.automaticTargetUnit;
+        return this.readLink(this.pool.getAutomaticTargetUnits());
     }
 
     /**
      * Sets the automatic attack target.
      *
      * @param target the automatic target, or {@code null} to clear it
+     * @throws IllegalArgumentException if the automatic target belongs to another pool
      */
     public void setAutomaticTargetUnit(@Nullable Unit target) {
-        this.automaticTargetUnit = target;
+        this.writeLink(this.pool.getAutomaticTargetUnits(), target);
     }
 
     /**
      * @return the air strength of the unit for the computer players
      */
     public int getAirStrength() {
-        return this.airStrength;
+        return this.pool.getAirStrengths().get(this.getIndex());
     }
 
     /**
@@ -1839,14 +1846,14 @@ public final class Unit extends org.fogofwarlabs.sc4j.engine.entity.Unit {
      * @param value the strength, truncated to a WORD
      */
     public void setAirStrength(int value) {
-        this.airStrength = value & WORD_MASK;
+        this.pool.getAirStrengths().set(this.getIndex(), value & WORD_MASK);
     }
 
     /**
      * @return the ground strength of the unit for the computer players
      */
     public int getGroundStrength() {
-        return this.groundStrength;
+        return this.pool.getGroundStrengths().get(this.getIndex());
     }
 
     /**
@@ -1855,14 +1862,14 @@ public final class Unit extends org.fogofwarlabs.sc4j.engine.entity.Unit {
      * @param value the strength, truncated to a WORD
      */
     public void setGroundStrength(int value) {
-        this.groundStrength = value & WORD_MASK;
+        this.pool.getGroundStrengths().set(this.getIndex(), value & WORD_MASK);
     }
 
     /**
      * @return the next offset index used by this unit's attack-position bullets
      */
     public int getNextHitNearTargetIndex() {
-        return this.nextHitNearTargetIndex;
+        return this.pool.getNextHitNearTargetIndices().get(this.getIndex());
     }
 
     /**
@@ -1871,14 +1878,14 @@ public final class Unit extends org.fogofwarlabs.sc4j.engine.entity.Unit {
      * @param index the index
      */
     public void setNextHitNearTargetIndex(int index) {
-        this.nextHitNearTargetIndex = index;
+        this.pool.getNextHitNearTargetIndices().set(this.getIndex(), index);
     }
 
     /**
      * @return the computer spell target bits
      */
     public int getSpellTargetFlags() {
-        return this.spellTargetFlags;
+        return this.pool.getSpellTargetFlags().get(this.getIndex());
     }
 
     /**
@@ -1887,7 +1894,7 @@ public final class Unit extends org.fogofwarlabs.sc4j.engine.entity.Unit {
      * @param value the bits, truncated to a BYTE
      */
     public void setSpellTargetFlags(int value) {
-        this.spellTargetFlags = value & BYTE_MASK;
+        this.pool.getSpellTargetFlags().set(this.getIndex(), value & BYTE_MASK);
     }
 
 
@@ -1895,7 +1902,7 @@ public final class Unit extends org.fogofwarlabs.sc4j.engine.entity.Unit {
      * @return the queue slot of the current production entry
      */
     public int getBuildQueueIndex() {
-        return this.buildQueueIndex;
+        return this.pool.getBuildQueueIndices().get(this.getIndex());
     }
 
     /**
@@ -1904,23 +1911,22 @@ public final class Unit extends org.fogofwarlabs.sc4j.engine.entity.Unit {
      * @param value the slot, truncated to a BYTE
      */
     public void setBuildQueueIndex(int value) {
-        this.buildQueueIndex = value & BYTE_MASK;
+        this.pool.getBuildQueueIndices().set(this.getIndex(), value & BYTE_MASK);
     }
 
     /**
+     * Returns the unit type of one build queue slot.
+     *
      * @param index the queue slot from {@code 0} through {@code 4}
      * @return the queued {@code units.dat} type, or {@code 228} for an empty slot
      * @throws IllegalArgumentException if the index is outside {@code 0..4}
      */
     public int getBuildQueueUnitType(int index) {
-        return switch (index) {
-            case FIRST_QUEUE_SLOT -> this.firstBuildQueueType;
-            case SECOND_QUEUE_SLOT -> this.secondBuildQueueType;
-            case THIRD_QUEUE_SLOT -> this.thirdBuildQueueType;
-            case FOURTH_QUEUE_SLOT -> this.fourthBuildQueueType;
-            case FIFTH_QUEUE_SLOT -> this.fifthBuildQueueType;
-            default -> throw Exceptions.newIllegalArgumentException("Build queue index must be between zero and four: {0}", index);
-        };
+        if (index < 0 || index >= BUILD_QUEUE_SLOTS) {
+            throw Exceptions.newIllegalArgumentException("Build queue index must be between zero and four: {0}", index);
+        }
+
+        return this.pool.getBuildQueueTypes().get(this.getIndex(), index);
     }
 
     /**
@@ -1931,21 +1937,18 @@ public final class Unit extends org.fogofwarlabs.sc4j.engine.entity.Unit {
      * @throws IllegalArgumentException if the index is outside {@code 0..4}
      */
     public void setBuildQueueUnitType(int index, int unitType) {
-        switch (index) {
-            case FIRST_QUEUE_SLOT -> this.setFirstBuildQueueType(unitType);
-            case SECOND_QUEUE_SLOT -> this.setSecondBuildQueueType(unitType);
-            case THIRD_QUEUE_SLOT -> this.setThirdBuildQueueType(unitType);
-            case FOURTH_QUEUE_SLOT -> this.setFourthBuildQueueType(unitType);
-            case FIFTH_QUEUE_SLOT -> this.setFifthBuildQueueType(unitType);
-            default -> throw Exceptions.newIllegalArgumentException("Build queue index must be between zero and four: {0}", index);
+        if (index < 0 || index >= BUILD_QUEUE_SLOTS) {
+            throw Exceptions.newIllegalArgumentException("Build queue index must be between zero and four: {0}", index);
         }
+
+        this.pool.getBuildQueueTypes().set(this.getIndex(), index, unitType & WORD_MASK);
     }
 
     /**
      * @return the unit type of the first build queue slot
      */
     public int getFirstBuildQueueType() {
-        return this.firstBuildQueueType;
+        return this.pool.getBuildQueueTypes().get(this.getIndex(), FIRST_QUEUE_SLOT);
     }
 
     /**
@@ -1954,14 +1957,14 @@ public final class Unit extends org.fogofwarlabs.sc4j.engine.entity.Unit {
      * @param value the unit type ID, truncated to a WORD
      */
     public void setFirstBuildQueueType(int value) {
-        this.firstBuildQueueType = value & WORD_MASK;
+        this.pool.getBuildQueueTypes().set(this.getIndex(), FIRST_QUEUE_SLOT, value & WORD_MASK);
     }
 
     /**
      * @return the unit type of the second build queue slot
      */
     public int getSecondBuildQueueType() {
-        return this.secondBuildQueueType;
+        return this.pool.getBuildQueueTypes().get(this.getIndex(), SECOND_QUEUE_SLOT);
     }
 
     /**
@@ -1970,14 +1973,14 @@ public final class Unit extends org.fogofwarlabs.sc4j.engine.entity.Unit {
      * @param value the unit type ID, truncated to a WORD
      */
     public void setSecondBuildQueueType(int value) {
-        this.secondBuildQueueType = value & WORD_MASK;
+        this.pool.getBuildQueueTypes().set(this.getIndex(), SECOND_QUEUE_SLOT, value & WORD_MASK);
     }
 
     /**
      * @return the unit type of the third build queue slot
      */
     public int getThirdBuildQueueType() {
-        return this.thirdBuildQueueType;
+        return this.pool.getBuildQueueTypes().get(this.getIndex(), THIRD_QUEUE_SLOT);
     }
 
     /**
@@ -1986,14 +1989,14 @@ public final class Unit extends org.fogofwarlabs.sc4j.engine.entity.Unit {
      * @param value the unit type ID, truncated to a WORD
      */
     public void setThirdBuildQueueType(int value) {
-        this.thirdBuildQueueType = value & WORD_MASK;
+        this.pool.getBuildQueueTypes().set(this.getIndex(), THIRD_QUEUE_SLOT, value & WORD_MASK);
     }
 
     /**
      * @return the unit type of the fourth build queue slot
      */
     public int getFourthBuildQueueType() {
-        return this.fourthBuildQueueType;
+        return this.pool.getBuildQueueTypes().get(this.getIndex(), FOURTH_QUEUE_SLOT);
     }
 
     /**
@@ -2002,14 +2005,14 @@ public final class Unit extends org.fogofwarlabs.sc4j.engine.entity.Unit {
      * @param value the unit type ID, truncated to a WORD
      */
     public void setFourthBuildQueueType(int value) {
-        this.fourthBuildQueueType = value & WORD_MASK;
+        this.pool.getBuildQueueTypes().set(this.getIndex(), FOURTH_QUEUE_SLOT, value & WORD_MASK);
     }
 
     /**
      * @return the unit type of the fifth build queue slot
      */
     public int getFifthBuildQueueType() {
-        return this.fifthBuildQueueType;
+        return this.pool.getBuildQueueTypes().get(this.getIndex(), FIFTH_QUEUE_SLOT);
     }
 
     /**
@@ -2018,37 +2021,38 @@ public final class Unit extends org.fogofwarlabs.sc4j.engine.entity.Unit {
      * @param value the unit type ID, truncated to a WORD
      */
     public void setFifthBuildQueueType(int value) {
-        this.fifthBuildQueueType = value & WORD_MASK;
+        this.pool.getBuildQueueTypes().set(this.getIndex(), FIFTH_QUEUE_SLOT, value & WORD_MASK);
     }
 
     /**
      * @return {@code true} if a current build target is assigned, {@code false} otherwise
      */
     public boolean hasCurrentBuildUnit() {
-        return this.currentBuildUnit != null;
+        return this.pool.getCurrentBuildUnits().get(this.getIndex()) != 0;
     }
 
     /**
      * @return the unit this unit is constructing or training, or {@code null}
      */
     public @Nullable Unit getCurrentBuildUnit() {
-        return this.currentBuildUnit;
+        return this.readLink(this.pool.getCurrentBuildUnits());
     }
 
     /**
      * Sets the unit currently being built.
      *
      * @param target the current build target, or {@code null}
+     * @throws IllegalArgumentException if the current build target belongs to another pool
      */
     public void setCurrentBuildUnit(@Nullable Unit target) {
-        this.currentBuildUnit = target;
+        this.writeLink(this.pool.getCurrentBuildUnits(), target);
     }
 
     /**
      * @return the remaining construction or training time in frames
      */
     public int getRemainingBuildTime() {
-        return this.remainingBuildTime;
+        return this.pool.getRemainingBuildTimes().get(this.getIndex());
     }
 
     /**
@@ -2057,14 +2061,14 @@ public final class Unit extends org.fogofwarlabs.sc4j.engine.entity.Unit {
      * @param value the frames, truncated to a WORD
      */
     public void setRemainingBuildTime(int value) {
-        this.remainingBuildTime = value & WORD_MASK;
+        this.pool.getRemainingBuildTimes().set(this.getIndex(), value & WORD_MASK);
     }
 
     /**
      * @return the hit points added per construction frame
      */
     public int getConstructionHitPointIncrement() {
-        return this.constructionHitPointIncrement;
+        return this.pool.getConstructionHitPointIncrements().get(this.getIndex());
     }
 
     /**
@@ -2073,14 +2077,14 @@ public final class Unit extends org.fogofwarlabs.sc4j.engine.entity.Unit {
      * @param value the increment, truncated to a WORD
      */
     public void setConstructionHitPointIncrement(int value) {
-        this.constructionHitPointIncrement = value & WORD_MASK;
+        this.pool.getConstructionHitPointIncrements().set(this.getIndex(), value & WORD_MASK);
     }
 
     /**
      * @return the shield points added per construction frame
      */
     public int getConstructionShieldIncrement() {
-        return this.constructionShieldIncrement;
+        return this.pool.getConstructionShieldIncrements().get(this.getIndex());
     }
 
     /**
@@ -2089,7 +2093,7 @@ public final class Unit extends org.fogofwarlabs.sc4j.engine.entity.Unit {
      * @param value the increment, truncated to a WORD
      */
     public void setConstructionShieldIncrement(int value) {
-        this.constructionShieldIncrement = value & WORD_MASK;
+        this.pool.getConstructionShieldIncrements().set(this.getIndex(), value & WORD_MASK);
     }
 
     /**
@@ -2160,16 +2164,17 @@ public final class Unit extends org.fogofwarlabs.sc4j.engine.entity.Unit {
      * @return the attached Terran add-on of this building, or {@code null}
      */
     public @Nullable Unit getAddon() {
-        return this.addon;
+        return this.readLink(this.pool.getAddons());
     }
 
     /**
      * Sets the attached Terran add-on of this building.
      *
      * @param addon the attached add-on, or {@code null}
+     * @throws IllegalArgumentException if the add-on belongs to another pool
      */
     public void setAddon(@Nullable Unit addon) {
-        this.addon = addon;
+        this.writeLink(this.pool.getAddons(), addon);
     }
 
     /**
@@ -2240,7 +2245,7 @@ public final class Unit extends org.fogofwarlabs.sc4j.engine.entity.Unit {
      * @return the Medic healing state of the unit, nonzero while it is being healed
      */
     public int getHealingState() {
-        return this.healingState;
+        return this.pool.getHealingStates().get(this.getIndex());
     }
 
     /**
@@ -2249,7 +2254,7 @@ public final class Unit extends org.fogofwarlabs.sc4j.engine.entity.Unit {
      * @param value the state, truncated to a BYTE
      */
     public void setHealingState(int value) {
-        this.healingState = value & BYTE_MASK;
+        this.pool.getHealingStates().set(this.getIndex(), value & BYTE_MASK);
     }
 
 
@@ -2270,12 +2275,12 @@ public final class Unit extends org.fogofwarlabs.sc4j.engine.entity.Unit {
     }
 
     /**
-     * Reads the signed side count used by Larva placement without duplicating its shared storage.
+     * Returns the signed count of one Larva placement side.
      * <p>
      * Side {@code 0} uses the same WORD as {@link #getResources()}.
      *
      * @param side the side index: left {@code 0}, upper {@code 1}, right {@code 2}, lower {@code 3}
-     * @return the retained signed 16-bit count, including negative values
+     * @return the signed 16-bit count, including negative values
      * @throws IllegalArgumentException if the side is outside {@code 0..3}
      */
     public int getLarvaSideCount(int side) {
@@ -2381,7 +2386,7 @@ public final class Unit extends org.fogofwarlabs.sc4j.engine.entity.Unit {
     /**
      * Sets the resource amount.
      *
-     * @param resources the new resource amount
+     * @param resources the resource amount, truncated to a WORD
      */
     public void setResources(int resources) {
         this.pool.getResourceAmounts().set(this.getIndex(), resources & WORD_MASK);
@@ -2471,64 +2476,68 @@ public final class Unit extends org.fogofwarlabs.sc4j.engine.entity.Unit {
      * @return the first worker of the resource's gathering queue, or {@code null}
      */
     public @Nullable Unit getFirstGatheringWorker() {
-        return this.firstGatheringWorker;
+        return this.readLink(this.pool.getFirstGatheringWorkers());
     }
 
     /**
      * Sets the first worker of the resource's gathering queue.
      *
      * @param worker the worker, or {@code null}
+     * @throws IllegalArgumentException if the worker belongs to another pool
      */
     public void setFirstGatheringWorker(@Nullable Unit worker) {
-        this.firstGatheringWorker = worker;
+        this.writeLink(this.pool.getFirstGatheringWorkers(), worker);
     }
 
     /**
      * @return the last worker of the resource's gathering queue, or {@code null}
      */
     public @Nullable Unit getLastGatheringWorker() {
-        return this.lastGatheringWorker;
+        return this.readLink(this.pool.getLastGatheringWorkers());
     }
 
     /**
      * Sets the last worker of the resource's gathering queue.
      *
      * @param worker the worker, or {@code null}
+     * @throws IllegalArgumentException if the worker belongs to another pool
      */
     public void setLastGatheringWorker(@Nullable Unit worker) {
-        this.lastGatheringWorker = worker;
+        this.writeLink(this.pool.getLastGatheringWorkers(), worker);
     }
 
     /**
      * @return the previous worker in the gathering queue, or {@code null}
      */
     public @Nullable Unit getPreviousGatheringWorker() {
-        return this.previousGatheringWorker;
+        return this.readLink(this.pool.getPreviousGatheringWorkers());
     }
 
     /**
      * Sets the previous worker in the gathering queue.
      *
      * @param worker the worker, or {@code null}
+     * @throws IllegalArgumentException if the worker belongs to another pool
      */
     public void setPreviousGatheringWorker(@Nullable Unit worker) {
-        this.previousGatheringWorker = worker;
+        this.writeLink(this.pool.getPreviousGatheringWorkers(), worker);
     }
 
     /**
      * @return the next worker in the gathering queue, or {@code null}
      */
     public @Nullable Unit getNextGatheringWorker() {
-        return this.nextGatheringWorker;
+        return this.readLink(this.pool.getNextGatheringWorkers());
     }
 
     /**
      * Sets the next worker in the gathering queue.
      *
      * @param worker the worker, or {@code null}
+     * @throws IllegalArgumentException if the worker belongs to another pool
      */
     public void setNextGatheringWorker(@Nullable Unit worker) {
-        this.nextGatheringWorker = worker;
+        this.writeLink(this.pool.getNextGatheringWorkers(), worker);
     }
 
     /**
@@ -2549,7 +2558,7 @@ public final class Unit extends org.fogofwarlabs.sc4j.engine.entity.Unit {
      * @return the worker's target resource, or {@code null}
      */
     public @Nullable Unit getTargetResourceUnit() {
-        return this.targetResourceUnit;
+        return this.readLink(this.pool.getTargetResourceUnits());
     }
 
     /**
@@ -2558,9 +2567,10 @@ public final class Unit extends org.fogofwarlabs.sc4j.engine.entity.Unit {
      * @param target    the target resource, or {@code null}
      * @param positionX the horizontal position
      * @param positionY the vertical position
+     * @throws IllegalArgumentException if the target resource belongs to another pool
      */
     public void setTargetResource(@Nullable Unit target, int positionX, int positionY) {
-        this.targetResourceUnit = target;
+        this.writeLink(this.pool.getTargetResourceUnits(), target);
         this.pool.getTargetResourceXs().set(this.getIndex(), positionX);
         this.pool.getTargetResourceYs().set(this.getIndex(), positionY);
     }
@@ -2569,16 +2579,17 @@ public final class Unit extends org.fogofwarlabs.sc4j.engine.entity.Unit {
      * @return the resource the worker gathers from, or {@code null}
      */
     public @Nullable Unit getGatherTarget() {
-        return this.gatherTarget;
+        return this.readLink(this.pool.getGatherTargets());
     }
 
     /**
      * Sets the resource the worker gathers from.
      *
      * @param target the resource, or {@code null}
+     * @throws IllegalArgumentException if the resource belongs to another pool
      */
     public void setGatherTarget(@Nullable Unit target) {
-        this.gatherTarget = target;
+        this.writeLink(this.pool.getGatherTargets(), target);
     }
 
     /**
@@ -2633,7 +2644,7 @@ public final class Unit extends org.fogofwarlabs.sc4j.engine.entity.Unit {
      * @return the carried resource flags: {@code 1} gas, {@code 2} minerals
      */
     public int getCarryingFlags() {
-        return this.carryingFlags;
+        return this.pool.getCarryingFlags().get(this.getIndex());
     }
 
     /**
@@ -2642,56 +2653,60 @@ public final class Unit extends org.fogofwarlabs.sc4j.engine.entity.Unit {
      * @param value the flags, truncated to a BYTE
      */
     public void setCarryingFlags(int value) {
-        this.carryingFlags = value & BYTE_MASK;
+        this.pool.getCarryingFlags().set(this.getIndex(), value & BYTE_MASK);
     }
 
     /**
      * @return {@code true} if the worker carries a powerup, {@code false} otherwise
      */
     public boolean hasCarriedPowerup() {
-        return this.carriedPowerup != null;
+        return this.pool.getCarriedPowerups().get(this.getIndex()) != 0;
     }
 
     /**
      * @return the powerup the worker carries, or {@code null}
      */
     public @Nullable Unit getCarriedPowerup() {
-        return this.carriedPowerup;
+        return this.readLink(this.pool.getCarriedPowerups());
     }
 
     /**
      * Sets the powerup the worker carries.
      *
      * @param powerup the powerup, or {@code null}
+     * @throws IllegalArgumentException if the powerup belongs to another pool
      */
     public void setCarriedPowerup(@Nullable Unit powerup) {
-        this.carriedPowerup = powerup;
+        this.writeLink(this.pool.getCarriedPowerups(), powerup);
     }
 
     /**
      * @return the worker carrying this powerup, or {@code null}
      */
     public @Nullable Unit getPowerupCarrier() {
-        return this.powerupCarrier;
+        return this.readLink(this.pool.getPowerupCarriers());
     }
 
     /**
      * Sets the worker carrying this powerup.
      *
      * @param carrier the worker, or {@code null}
+     * @throws IllegalArgumentException if the worker belongs to another pool
      */
     public void setPowerupCarrier(@Nullable Unit carrier) {
-        this.powerupCarrier = carrier;
+        this.writeLink(this.pool.getPowerupCarriers(), carrier);
     }
 
 
     /**
+     * Returns the base handle of one loaded unit slot.
+     *
      * @param position the transport slot from {@code 0} through {@code 7}
      * @return the unsigned base handle WORD, before capacity-dependent extension bits
-     * @throws ArrayIndexOutOfBoundsException if the position is outside {@code 0..7}
+     * @throws IndexOutOfBoundsException if the position is outside {@code 0..7}
      */
     public int getLoadedUnitHandle(int position) {
-        return this.loadedUnitHandles[position] & WORD_MASK;
+        return this.pool.getLoadedUnitHandles().get(this.getIndex(), Objects.checkIndex(position, LOADED_UNIT_SLOTS));
     }
 
     /**
@@ -2699,17 +2714,17 @@ public final class Unit extends org.fogofwarlabs.sc4j.engine.entity.Unit {
      *
      * @param position the transport slot from {@code 0} through {@code 7}
      * @param handle   the base handle narrowed to one WORD
-     * @throws ArrayIndexOutOfBoundsException if the position is outside {@code 0..7}
+     * @throws IndexOutOfBoundsException if the position is outside {@code 0..7}
      */
     public void setLoadedUnitHandle(int position, int handle) {
-        this.loadedUnitHandles[position] = (short) handle;
+        this.pool.getLoadedUnitHandles().set(this.getIndex(), Objects.checkIndex(position, LOADED_UNIT_SLOTS), handle & WORD_MASK);
     }
 
     /**
      * @return the capacity-dependent extension bits of the loaded unit handles, two bits per slot
      */
     public int getLoadedUnitHandleExtensionBits() {
-        return this.loadedUnitHandleExtensionBits & WORD_MASK;
+        return this.pool.getLoadedUnitHandleExtensionBits().get(this.getIndex());
     }
 
     /**
@@ -2718,7 +2733,7 @@ public final class Unit extends org.fogofwarlabs.sc4j.engine.entity.Unit {
      * @param value the bits, truncated to a WORD
      */
     public void setLoadedUnitHandleExtensionBits(int value) {
-        this.loadedUnitHandleExtensionBits = (short) value;
+        this.pool.getLoadedUnitHandleExtensionBits().set(this.getIndex(), value & WORD_MASK);
     }
 
     /**
@@ -2741,24 +2756,27 @@ public final class Unit extends org.fogofwarlabs.sc4j.engine.entity.Unit {
      * @return the Carrier or Reaver of this Interceptor or Scarab, or {@code null}
      */
     public @Nullable Unit getHangarParent() {
-        return this.hangarParent;
+        return this.readLink(this.pool.getHangarParents());
     }
 
     /**
      * Sets the Carrier or Reaver of this Interceptor or Scarab.
      *
      * @param parent the parent, or {@code null}
+     * @throws IllegalArgumentException if the parent belongs to another pool
      */
     public void setHangarParent(@Nullable Unit parent) {
-        this.hangarParent = parent;
+        this.writeLink(this.pool.getHangarParents(), parent);
     }
 
     /**
+     * Returns the first unit of one hangar list.
+     *
      * @param outside whether to read the list of units outside the hangar
      * @return the first Interceptor or Scarab inside or outside the hangar, or {@code null}
      */
     public @Nullable Unit getFirstHangarUnit(boolean outside) {
-        return outside ? this.firstOutsideHangarUnit : this.firstInsideHangarUnit;
+        return this.readLink(outside ? this.pool.getFirstOutsideHangarUnits() : this.pool.getFirstInsideHangarUnits());
     }
 
     /**
@@ -2766,16 +2784,15 @@ public final class Unit extends org.fogofwarlabs.sc4j.engine.entity.Unit {
      *
      * @param outside whether to set the list of units outside the hangar
      * @param unit    the first unit, or {@code null}
+     * @throws IllegalArgumentException if the first unit belongs to another pool
      */
     public void setFirstHangarUnit(boolean outside, @Nullable Unit unit) {
-        if (outside) {
-            this.firstOutsideHangarUnit = unit;
-        } else {
-            this.firstInsideHangarUnit = unit;
-        }
+        this.writeLink(outside ? this.pool.getFirstOutsideHangarUnits() : this.pool.getFirstInsideHangarUnits(), unit);
     }
 
     /**
+     * Returns the number of units of one hangar list.
+     *
      * @param outside whether to count units outside the hangar
      * @return the number of Interceptors or Scarabs inside or outside
      */
@@ -2801,32 +2818,34 @@ public final class Unit extends org.fogofwarlabs.sc4j.engine.entity.Unit {
      * @return the previous unit in the hangar list, or {@code null}
      */
     public @Nullable Unit getPreviousHangarUnit() {
-        return this.previousHangarUnit;
+        return this.readLink(this.pool.getPreviousHangarUnits());
     }
 
     /**
      * Sets the previous unit in the hangar list.
      *
      * @param unit the unit, or {@code null}
+     * @throws IllegalArgumentException if the unit belongs to another pool
      */
     public void setPreviousHangarUnit(@Nullable Unit unit) {
-        this.previousHangarUnit = unit;
+        this.writeLink(this.pool.getPreviousHangarUnits(), unit);
     }
 
     /**
      * @return the next unit in the hangar list, or {@code null}
      */
     public @Nullable Unit getNextHangarUnit() {
-        return this.nextHangarUnit;
+        return this.readLink(this.pool.getNextHangarUnits());
     }
 
     /**
      * Sets the next unit in the hangar list.
      *
      * @param unit the unit, or {@code null}
+     * @throws IllegalArgumentException if the unit belongs to another pool
      */
     public void setNextHangarUnit(@Nullable Unit unit) {
-        this.nextHangarUnit = unit;
+        this.writeLink(this.pool.getNextHangarUnits(), unit);
     }
 
     /**
@@ -2881,7 +2900,7 @@ public final class Unit extends org.fogofwarlabs.sc4j.engine.entity.Unit {
      * @return the stored spare WORD after the unit type
      */
     public int getSpareWord() {
-        return this.spareWord;
+        return this.pool.getSpareWords().get(this.getIndex());
     }
 
     /**
@@ -2890,7 +2909,7 @@ public final class Unit extends org.fogofwarlabs.sc4j.engine.entity.Unit {
      * @param value the WORD in the low sixteen bits
      */
     public void setSpareWord(int value) {
-        this.spareWord = value & WORD_MASK;
+        this.pool.getSpareWords().set(this.getIndex(), value & WORD_MASK);
     }
 
 
@@ -2898,7 +2917,7 @@ public final class Unit extends org.fogofwarlabs.sc4j.engine.entity.Unit {
      * @return the unsigned Defensive Matrix hit points WORD
      */
     public int getDefensiveMatrixHealth() {
-        return this.defensiveMatrixHealth & WORD_MASK;
+        return this.pool.getDefensiveMatrixHealths().get(this.getIndex());
     }
 
     /**
@@ -2907,14 +2926,14 @@ public final class Unit extends org.fogofwarlabs.sc4j.engine.entity.Unit {
      * @param value the hit points, truncated to a WORD
      */
     public void setDefensiveMatrixHealth(int value) {
-        this.defensiveMatrixHealth = (short) value;
+        this.pool.getDefensiveMatrixHealths().set(this.getIndex(), value & WORD_MASK);
     }
 
     /**
      * @return the remaining Defensive Matrix time
      */
     public int getDefensiveMatrixTimer() {
-        return this.defensiveMatrixTimer;
+        return this.pool.getDefensiveMatrixTimers().get(this.getIndex());
     }
 
     /**
@@ -2923,14 +2942,14 @@ public final class Unit extends org.fogofwarlabs.sc4j.engine.entity.Unit {
      * @param value the timer, truncated to a BYTE
      */
     public void setDefensiveMatrixTimer(int value) {
-        this.defensiveMatrixTimer = value & BYTE_MASK;
+        this.pool.getDefensiveMatrixTimers().set(this.getIndex(), value & BYTE_MASK);
     }
 
     /**
      * @return the remaining Lockdown time
      */
     public int getLockdownTimer() {
-        return this.lockdownTimer;
+        return this.pool.getLockdownTimers().get(this.getIndex());
     }
 
     /**
@@ -2939,14 +2958,14 @@ public final class Unit extends org.fogofwarlabs.sc4j.engine.entity.Unit {
      * @param value the timer, truncated to a BYTE
      */
     public void setLockdownTimer(int value) {
-        this.lockdownTimer = value & BYTE_MASK;
+        this.pool.getLockdownTimers().set(this.getIndex(), value & BYTE_MASK);
     }
 
     /**
      * @return the remaining Irradiate time
      */
     public int getIrradiateTimer() {
-        return this.irradiateTimer;
+        return this.pool.getIrradiateTimers().get(this.getIndex());
     }
 
     /**
@@ -2955,30 +2974,31 @@ public final class Unit extends org.fogofwarlabs.sc4j.engine.entity.Unit {
      * @param value the timer, truncated to a BYTE
      */
     public void setIrradiateTimer(int value) {
-        this.irradiateTimer = value & BYTE_MASK;
+        this.pool.getIrradiateTimers().set(this.getIndex(), value & BYTE_MASK);
     }
 
     /**
      * @return the unit that irradiated this unit, or {@code null}
      */
     public @Nullable Unit getIrradiatedBy() {
-        return this.irradiatedBy;
+        return this.readLink(this.pool.getIrradiatingUnits());
     }
 
     /**
      * Sets the unit that irradiated this unit.
      *
      * @param unit the caster, or {@code null}
+     * @throws IllegalArgumentException if the caster belongs to another pool
      */
     public void setIrradiatedBy(@Nullable Unit unit) {
-        this.irradiatedBy = unit;
+        this.writeLink(this.pool.getIrradiatingUnits(), unit);
     }
 
     /**
      * @return the player credited with irradiation damage
      */
     public int getIrradiateOwner() {
-        return this.irradiateOwner;
+        return this.pool.getIrradiateOwners().get(this.getIndex());
     }
 
     /**
@@ -2987,14 +3007,14 @@ public final class Unit extends org.fogofwarlabs.sc4j.engine.entity.Unit {
      * @param owner the player ID
      */
     public void setIrradiateOwner(int owner) {
-        this.irradiateOwner = owner;
+        this.pool.getIrradiateOwners().set(this.getIndex(), owner);
     }
 
     /**
      * @return the remaining Stasis Field time
      */
     public int getStasisTimer() {
-        return this.stasisTimer;
+        return this.pool.getStasisTimers().get(this.getIndex());
     }
 
     /**
@@ -3003,14 +3023,14 @@ public final class Unit extends org.fogofwarlabs.sc4j.engine.entity.Unit {
      * @param value the timer, truncated to a BYTE
      */
     public void setStasisTimer(int value) {
-        this.stasisTimer = value & BYTE_MASK;
+        this.pool.getStasisTimers().set(this.getIndex(), value & BYTE_MASK);
     }
 
     /**
      * @return the remaining Plague time
      */
     public int getPlagueTimer() {
-        return this.plagueTimer;
+        return this.pool.getPlagueTimers().get(this.getIndex());
     }
 
     /**
@@ -3019,14 +3039,14 @@ public final class Unit extends org.fogofwarlabs.sc4j.engine.entity.Unit {
      * @param value the timer, truncated to a BYTE
      */
     public void setPlagueTimer(int value) {
-        this.plagueTimer = value & BYTE_MASK;
+        this.pool.getPlagueTimers().set(this.getIndex(), value & BYTE_MASK);
     }
 
     /**
      * @return the remaining Psionic Storm time
      */
     public int getStormTimer() {
-        return this.stormTimer;
+        return this.pool.getStormTimers().get(this.getIndex());
     }
 
     /**
@@ -3035,14 +3055,14 @@ public final class Unit extends org.fogofwarlabs.sc4j.engine.entity.Unit {
      * @param value the timer, truncated to a BYTE
      */
     public void setStormTimer(int value) {
-        this.stormTimer = value & BYTE_MASK;
+        this.pool.getStormTimers().set(this.getIndex(), value & BYTE_MASK);
     }
 
     /**
      * @return the remaining Maelstrom time
      */
     public int getMaelstromTimer() {
-        return this.maelstromTimer;
+        return this.pool.getMaelstromTimers().get(this.getIndex());
     }
 
     /**
@@ -3051,14 +3071,14 @@ public final class Unit extends org.fogofwarlabs.sc4j.engine.entity.Unit {
      * @param value the timer, truncated to a BYTE
      */
     public void setMaelstromTimer(int value) {
-        this.maelstromTimer = value & BYTE_MASK;
+        this.pool.getMaelstromTimers().set(this.getIndex(), value & BYTE_MASK);
     }
 
     /**
      * @return the Acid Spore count, shown as "Acid Spores (n)"
      */
     public int getAcidSporeCount() {
-        return this.acidSporeCount;
+        return this.pool.getAcidSporeCounts().get(this.getIndex());
     }
 
     /**
@@ -3067,16 +3087,18 @@ public final class Unit extends org.fogofwarlabs.sc4j.engine.entity.Unit {
      * @param value the count, truncated to a BYTE
      */
     public void setAcidSporeCount(int value) {
-        this.acidSporeCount = value & BYTE_MASK;
+        this.pool.getAcidSporeCounts().set(this.getIndex(), value & BYTE_MASK);
     }
 
     /**
+     * Returns the timer of one Acid Spore slot.
+     *
      * @param index the Acid Spore slot from {@code 0} through {@code 8}
      * @return the unsigned timer byte
-     * @throws ArrayIndexOutOfBoundsException if the index is outside {@code 0..8}
+     * @throws IndexOutOfBoundsException if the index is outside {@code 0..8}
      */
     public int getAcidSporeTimer(int index) {
-        return this.acidSporeTimers[index] & BYTE_MASK;
+        return this.pool.getAcidSporeTimers().get(this.getIndex(), Objects.checkIndex(index, ACID_SPORE_SLOTS));
     }
 
     /**
@@ -3084,10 +3106,10 @@ public final class Unit extends org.fogofwarlabs.sc4j.engine.entity.Unit {
      *
      * @param index the Acid Spore slot from {@code 0} through {@code 8}
      * @param value the timer narrowed to one byte
-     * @throws ArrayIndexOutOfBoundsException if the index is outside {@code 0..8}
+     * @throws IndexOutOfBoundsException if the index is outside {@code 0..8}
      */
     public void setAcidSporeTimer(int index, int value) {
-        this.acidSporeTimers[index] = (byte) value;
+        this.pool.getAcidSporeTimers().set(this.getIndex(), Objects.checkIndex(index, ACID_SPORE_SLOTS), value & BYTE_MASK);
     }
 
 
@@ -3095,39 +3117,41 @@ public final class Unit extends org.fogofwarlabs.sc4j.engine.entity.Unit {
      * @return the previous unit in the cloaked unit list, or {@code null}
      */
     public @Nullable Unit getPreviousCloakedUnit() {
-        return this.previousCloakedUnit;
+        return this.readLink(this.pool.getPreviousCloakedUnits());
     }
 
     /**
      * Sets the previous unit in the cloaked unit list.
      *
      * @param unit the unit, or {@code null}
+     * @throws IllegalArgumentException if the unit belongs to another pool
      */
     public void setPreviousCloakedUnit(@Nullable Unit unit) {
-        this.previousCloakedUnit = unit;
+        this.writeLink(this.pool.getPreviousCloakedUnits(), unit);
     }
 
     /**
      * @return the next unit in the cloaked unit list, or {@code null}
      */
     public @Nullable Unit getNextCloakedUnit() {
-        return this.nextCloakedUnit;
+        return this.readLink(this.pool.getNextCloakedUnits());
     }
 
     /**
      * Sets the next unit in the cloaked unit list.
      *
      * @param unit the unit, or {@code null}
+     * @throws IllegalArgumentException if the unit belongs to another pool
      */
     public void setNextCloakedUnit(@Nullable Unit unit) {
-        this.nextCloakedUnit = unit;
+        this.writeLink(this.pool.getNextCloakedUnits(), unit);
     }
 
     /**
      * @return {@code true} if the unit is in the cloaked unit list, {@code false} otherwise
      */
     public boolean isCloakedLinked() {
-        return this.cloakedLinked;
+        return this.pool.getCloakedLinkedFlags().get(this.getIndex());
     }
 
     /**
@@ -3136,71 +3160,76 @@ public final class Unit extends org.fogofwarlabs.sc4j.engine.entity.Unit {
      * @param linked whether the unit is linked
      */
     public void setCloakedLinked(boolean linked) {
-        this.cloakedLinked = linked;
+        this.pool.getCloakedLinkedFlags().set(this.getIndex(), linked);
     }
 
     /**
      * @return the previous unit in the psi provider list, or {@code null}
      */
     public @Nullable Unit getPreviousPsiProvider() {
-        return this.previousPsiProvider;
+        return this.readLink(this.pool.getPreviousPsiProviders());
     }
 
     /**
      * Sets the previous unit in the psi provider list.
      *
      * @param value the unit, or {@code null}
+     * @throws IllegalArgumentException if the unit belongs to another pool
      */
     public void setPreviousPsiProvider(@Nullable Unit value) {
-        this.previousPsiProvider = value;
+        this.writeLink(this.pool.getPreviousPsiProviders(), value);
     }
 
     /**
      * @return the next unit in the psi provider list, or {@code null}
      */
     public @Nullable Unit getNextPsiProvider() {
-        return this.nextPsiProvider;
+        return this.readLink(this.pool.getNextPsiProviders());
     }
 
     /**
      * Sets the next unit in the psi provider list.
      *
      * @param value the unit, or {@code null}
+     * @throws IllegalArgumentException if the unit belongs to another pool
      */
     public void setNextPsiProvider(@Nullable Unit value) {
-        this.nextPsiProvider = value;
+        this.writeLink(this.pool.getNextPsiProviders(), value);
     }
 
     /**
      * @return the pylon's psi field sprite (kept hidden by the simulation), or {@code null} if the unit provides none
      */
     public @Nullable Sprite getPsiFieldSprite() {
-        return this.psiFieldSprite;
+        return this.readObjectLink(this.pool.getPsiFieldSprites(), this.pool.getSpriteLinkTargets());
     }
 
     /**
      * Sets the pylon's psi field sprite.
      *
      * @param value the sprite, or {@code null}
+     * @throws IllegalStateException    if the sprite is not {@code null} and the unit pool is not bound to a sprite pool
+     * @throws IllegalArgumentException if the sprite is not in the sprite pool the unit pool is bound to
      */
     public void setPsiFieldSprite(@Nullable Sprite value) {
-        this.psiFieldSprite = value;
+        this.writeObjectLink(this.pool.getPsiFieldSprites(), this.pool.getSpriteLinkTargets(), value);
     }
 
     /**
      * @return the Nuclear Missile stored in this Nuclear Silo, or {@code null}
      */
     public @Nullable Unit getSiloNuke() {
-        return this.siloNuke;
+        return this.readLink(this.pool.getSiloNukes());
     }
 
     /**
      * Sets the Nuclear Missile stored in this Nuclear Silo.
      *
      * @param nuke the missile, or {@code null}
+     * @throws IllegalArgumentException if the missile belongs to another pool
      */
     public void setSiloNuke(@Nullable Unit nuke) {
-        this.siloNuke = nuke;
+        this.writeLink(this.pool.getSiloNukes(), nuke);
     }
 
     /**
@@ -3239,40 +3268,43 @@ public final class Unit extends org.fogofwarlabs.sc4j.engine.entity.Unit {
      * @return the nuclear target dot of this Ghost, or {@code null}
      */
     public @Nullable SpriteEffect getNukeDot() {
-        return this.nukeDot;
+        return this.readObjectLink(this.pool.getNukeDots(), this.pool.getSpriteEffectLinkTargets());
     }
 
     /**
      * Sets the nuclear target dot of this Ghost.
      *
      * @param dot the target dot, or {@code null}
+     * @throws IllegalStateException    if the target dot is not {@code null} and the unit pool is not bound to a sprite effect pool
+     * @throws IllegalArgumentException if the target dot is not in the sprite effect pool the unit pool is bound to
      */
     public void setNukeDot(@Nullable SpriteEffect dot) {
-        this.nukeDot = dot;
+        this.writeObjectLink(this.pool.getNukeDots(), this.pool.getSpriteEffectLinkTargets(), dot);
     }
 
     /**
      * @return the other end of this Nydus Canal, or {@code null}
      */
     public @Nullable Unit getNydusExit() {
-        return this.nydusExit;
+        return this.readLink(this.pool.getNydusExits());
     }
 
     /**
      * Sets the other end of this Nydus Canal.
      *
      * @param exit the exit, or {@code null}
+     * @throws IllegalArgumentException if the exit belongs to another pool
      */
     public void setNydusExit(@Nullable Unit exit) {
-        this.nydusExit = exit;
+        this.writeLink(this.pool.getNydusExits(), exit);
     }
 
 
     /**
-     * Clears the starting-attack movement flag ({@link MovementFlags#STARTING_ATTACK}), as the normal-mode {@code gotorepeatattk} branch does.
+     * Clears the starting-attack movement flag ({@link FlingyMovementFlags#STARTING_ATTACK}), as the normal-mode {@code gotorepeatattk} branch does.
      */
     public void clearRepeatAttackMovementFlag() {
-        this.setMovementFlags(this.getMovementFlags() & ~MovementFlags.STARTING_ATTACK);
+        this.setMovementFlags(this.getMovementFlags() & ~FlingyMovementFlags.STARTING_ATTACK);
     }
 
     /**
@@ -3338,15 +3370,13 @@ public final class Unit extends org.fogofwarlabs.sc4j.engine.entity.Unit {
     }
 
     /**
-     * Applies the movement speed modifiers and stores the next speed; a changed speed also updates the current speed and
-     * the velocity along the movement direction.
+     * Stores the next speed of an iscript movement; a changed speed also updates the current speed and the velocity along the movement
+     * direction.
      *
-     * @param units the unit type table
-     * @param speed the input DWORD speed in units with eight fraction bits
+     * @param speed the DWORD speed after the speed modifiers ({@link UnitSpeed#calculateModifiedSpeed}), in
+     *              units with eight fraction bits
      */
-    public void applyIscriptMovementSpeed(@NotNull ScrUnitTypeView units, int speed) {
-        speed = this.calculateModifiedMovementSpeed(units, speed);
-
+    public void applyIscriptMovementSpeed(int speed) {
         this.setNextSpeed(speed);
 
         if (this.getCurrentSpeed() != speed) {
@@ -3378,25 +3408,27 @@ public final class Unit extends org.fogofwarlabs.sc4j.engine.entity.Unit {
         this.setVelocityX((int) velocity);
         this.setVelocityY((int) (velocity >>> FlingyMotionUtils.DIRECTION_VECTOR_VERTICAL_SHIFT));
 
-        if (this.sprite == null) {
+        Sprite sprite = this.getSpriteOrNull();
+
+        if (sprite == null) {
             throw Exceptions.newUnsupportedOperationException("{0}", "Native direction reset requires the unit's sprite.");
         }
 
-        int vertical = (short) this.sprite.getY();
-        int horizontal = (short) this.sprite.getX();
+        int vertical = (short) sprite.getY();
+        int horizontal = (short) sprite.getX();
 
         if ((short) this.getDirectionTargetX() != horizontal || (short) this.getDirectionTargetY() != vertical) {
             this.setDirectionTargetX(horizontal);
             this.setDirectionTargetY(vertical);
         }
 
-        IscriptExecutor.applySpriteDirection(game, this.sprite, direction);
+        IscriptExecutor.applySpriteDirection(game, sprite, direction);
     }
 
     /**
      * Tests whether the sprite position and destination share a terrain component.
      *
-     * @param regions   the established terrain regions
+     * @param regions   the terrain regions
      * @param positionX the destination horizontal coordinate
      * @param positionY the destination vertical coordinate
      * @return {@code true} if the positions share a component, {@code false} otherwise
@@ -3418,15 +3450,15 @@ public final class Unit extends org.fogofwarlabs.sc4j.engine.entity.Unit {
      * powerup carrier, the Nuclear Silo missile, the nuke dot and the Nydus exit.
      */
     public void resetResourceAndLinkState() {
-        this.firstGatheringWorker    = null;
-        this.lastGatheringWorker     = null;
-        this.previousGatheringWorker = null;
-        this.nextGatheringWorker     = null;
-        this.gatherTarget            = null;
-        this.powerupCarrier          = null;
-        this.siloNuke                = null;
-        this.nukeDot                 = null;
-        this.nydusExit               = null;
+        this.setFirstGatheringWorker(null);
+        this.setLastGatheringWorker(null);
+        this.setPreviousGatheringWorker(null);
+        this.setNextGatheringWorker(null);
+        this.setGatherTarget(null);
+        this.setPowerupCarrier(null);
+        this.setSiloNuke(null);
+        this.setNukeDot(null);
+        this.setNydusExit(null);
 
         this.setSiloReadyDword(0);
         this.setResources(0);
@@ -3439,28 +3471,52 @@ public final class Unit extends org.fogofwarlabs.sc4j.engine.entity.Unit {
     }
 
     /**
-     * Mixes this part of the simulation state into the hash: the SC:R unit hash of {@link #computeStateHash(long)},
-     * started from {@code 0}.
+     * Tests whether this part can write its state concurrently with the other parts of its game that answer {@code true}
+     * ({@link StateSnapshotBuffer#capture}). Such a part's {@link #writeSnapshot} only reads, or changes only state that no other part's
+     * {@link #writeSnapshot}, {@link StateHashContributor#contributeStateHash} or getter reads, and writes the same values on any thread. It
+     * never runs while the game runs a tick or while the same part writes its state for another capture. A part made of other contributors
+     * answers for them too ({@link SnapshotContributor#isConcurrentCaptureReady}). A part that answers {@code false} is written alone, after
+     * every part before it and before every part after it, as a single writer writes it.
+     * <p>
+     * Writing reads only the fields of this entity.
      *
-     * @param hash the hash being computed
+     * @return {@code true}
      */
     @Override
-    public void contributeStateHash(@NotNull StateHash hash) {
+    public boolean canCaptureConcurrently() {
+        return true;
+    }
+
+    /**
+     * Mixes this part of the simulation state into the hash: the position, the owner, the type
+     * ({@link ContentType#hashOf}), the lifecycle state and the release time.
+     * <p>
+     * After them, mixes the SC:R unit hash of {@link #computeStateHash(long)}, started from {@code 0}.
+     *
+     * @param hash  the hash being computed
+     * @param scope the scope of the pass, {@link StateScope#SHARED} for the shared state hash or {@link StateScope#MACHINE} for the full one
+     */
+    @Override
+    public void contributeStateHash(@NotNull StateHash hash, @NotNull StateScope scope) {
+        super.contributeStateHash(hash, scope);
+
         hash.mixLong(this.computeStateHash(0L));
     }
 
     /**
-     * Mixes the selected simulation fields and relationships into a domain-state hash without allocating.
+     * Mixes the simulation fields and links of the unit into a state hash. A sprite link mixes only whether it names a sprite, as the sprite pool is
+     * of the machine's scope. The unit pool columns of the machine's scope stay out ({@link StateScope#MACHINE}): the button set, the wireframe
+     * randomizer, the secondary-order position and the classic event bytes; the full state hash holds them through the unit pool.
      *
      * @param hash the preceding state hash
-     * @return the hash including this unit's semantic state
+     * @return the hash including the unit state
      */
     public long computeStateHash(long hash) {
-        hash = STATE_HASH_MULTIPLIER * hash + (this.previousPsiProvider == null ? 0 : this.previousPsiProvider.getIndex());
-        hash = STATE_HASH_MULTIPLIER * hash + (this.nextPsiProvider == null ? 0 : this.nextPsiProvider.getIndex());
-        hash = STATE_HASH_MULTIPLIER * hash + (this.psiFieldSprite == null ? 0 : this.psiFieldSprite.getPoolIndex() + 1);
-        hash = STATE_HASH_MULTIPLIER * hash + this.unitId;
-        hash = STATE_HASH_MULTIPLIER * hash + this.owner;
+        hash = STATE_HASH_MULTIPLIER * hash + this.pool.getPreviousPsiProviders().get(this.getIndex());
+        hash = STATE_HASH_MULTIPLIER * hash + this.pool.getNextPsiProviders().get(this.getIndex());
+        hash = STATE_HASH_MULTIPLIER * hash + (this.pool.getPsiFieldSprites().get(this.getIndex()) == UnitObjectLinks.NONE ? 0 : 1);
+        hash = STATE_HASH_MULTIPLIER * hash + this.getUnitId();
+        hash = STATE_HASH_MULTIPLIER * hash + this.getOwnerIndex();
         hash = STATE_HASH_MULTIPLIER * hash + this.getPositionX();
         hash = STATE_HASH_MULTIPLIER * hash + this.getPositionY();
         hash = STATE_HASH_MULTIPLIER * hash + this.getHitPoints();
@@ -3468,21 +3524,21 @@ public final class Unit extends org.fogofwarlabs.sc4j.engine.entity.Unit {
         hash = STATE_HASH_MULTIPLIER * hash + this.getResources();
         hash = STATE_HASH_MULTIPLIER * hash + this.getTargetResourceX();
         hash = STATE_HASH_MULTIPLIER * hash + this.getTargetResourceY();
-        hash = STATE_HASH_MULTIPLIER * hash + (this.targetResourceUnit == null ? 0 : this.targetResourceUnit.getIndex());
+        hash = STATE_HASH_MULTIPLIER * hash + this.pool.getTargetResourceUnits().get(this.getIndex());
         hash = STATE_HASH_MULTIPLIER * hash + this.getResourceBeingGatheredByte();
-        hash = STATE_HASH_MULTIPLIER * hash + (this.gatherTarget == null ? 0 : this.gatherTarget.getIndex());
+        hash = STATE_HASH_MULTIPLIER * hash + this.pool.getGatherTargets().get(this.getIndex());
         hash = STATE_HASH_MULTIPLIER * hash + this.getGatheringResourceByte();
         hash = STATE_HASH_MULTIPLIER * hash + this.getCarriedResourceAmount();
-        hash = STATE_HASH_MULTIPLIER * hash + (this.firstGatheringWorker == null ? 0 : this.firstGatheringWorker.getIndex());
-        hash = STATE_HASH_MULTIPLIER * hash + (this.lastGatheringWorker == null ? 0 : this.lastGatheringWorker.getIndex());
-        hash = STATE_HASH_MULTIPLIER * hash + (this.previousGatheringWorker == null ? 0 : this.previousGatheringWorker.getIndex());
-        hash = STATE_HASH_MULTIPLIER * hash + (this.nextGatheringWorker == null ? 0 : this.nextGatheringWorker.getIndex());
+        hash = STATE_HASH_MULTIPLIER * hash + this.pool.getFirstGatheringWorkers().get(this.getIndex());
+        hash = STATE_HASH_MULTIPLIER * hash + this.pool.getLastGatheringWorkers().get(this.getIndex());
+        hash = STATE_HASH_MULTIPLIER * hash + this.pool.getPreviousGatheringWorkers().get(this.getIndex());
+        hash = STATE_HASH_MULTIPLIER * hash + this.pool.getNextGatheringWorkers().get(this.getIndex());
         hash = STATE_HASH_MULTIPLIER * hash + this.getHeading();
         hash = STATE_HASH_MULTIPLIER * hash + this.getNextSpeed();
-        hash = STATE_HASH_MULTIPLIER * hash + this.orderSignal;
-        hash = STATE_HASH_MULTIPLIER * hash + this.status;
-        hash = STATE_HASH_MULTIPLIER * hash + this.speedIncreaseByte;
-        hash = STATE_HASH_MULTIPLIER * hash + this.speedDecreaseByte;
+        hash = STATE_HASH_MULTIPLIER * hash + this.getOrderSignal();
+        hash = STATE_HASH_MULTIPLIER * hash + this.getStatus();
+        hash = STATE_HASH_MULTIPLIER * hash + this.getSpeedIncreaseByte();
+        hash = STATE_HASH_MULTIPLIER * hash + this.getSpeedDecreaseByte();
         hash = STATE_HASH_MULTIPLIER * hash + this.getMovementDirection();
         hash = STATE_HASH_MULTIPLIER * hash + this.getDesiredMovementDirection();
         hash = STATE_HASH_MULTIPLIER * hash + this.getMovementFlags();
@@ -3499,299 +3555,156 @@ public final class Unit extends org.fogofwarlabs.sc4j.engine.entity.Unit {
         hash = STATE_HASH_MULTIPLIER * hash + this.getDirectionTargetY();
         hash = STATE_HASH_MULTIPLIER * hash + this.getTurnRate();
         hash = STATE_HASH_MULTIPLIER * hash + this.getTargetHeading();
-        hash = STATE_HASH_MULTIPLIER * hash + this.flingyType;
+        hash = STATE_HASH_MULTIPLIER * hash + this.getFlingyType();
         hash = STATE_HASH_MULTIPLIER * hash + this.getMovementControl();
         hash = STATE_HASH_MULTIPLIER * hash + this.getFixedPositionX();
         hash = STATE_HASH_MULTIPLIER * hash + this.getFixedPositionY();
         hash = STATE_HASH_MULTIPLIER * hash + this.getAcceleration();
-        hash = STATE_HASH_MULTIPLIER * hash + this.primaryOrder;
-        hash = STATE_HASH_MULTIPLIER * hash + this.primaryOrderState;
-        hash = STATE_HASH_MULTIPLIER * hash + this.orderTargetUnitType;
-        hash = STATE_HASH_MULTIPLIER * hash + this.cooldownTimers;
+        hash = STATE_HASH_MULTIPLIER * hash + this.getPrimaryOrder();
+        hash = STATE_HASH_MULTIPLIER * hash + this.getPrimaryOrderState();
+        hash = STATE_HASH_MULTIPLIER * hash + this.getOrderTargetUnitType();
+        hash = STATE_HASH_MULTIPLIER * hash + this.getCooldownTimers();
         hash = STATE_HASH_MULTIPLIER * hash + this.getOrderTargetX();
         hash = STATE_HASH_MULTIPLIER * hash + this.getOrderTargetY();
-        hash = STATE_HASH_MULTIPLIER * hash + this.primaryOrderCountdown;
-        hash = STATE_HASH_MULTIPLIER * hash + this.visibilityUpdateCountdown;
-        hash = STATE_HASH_MULTIPLIER * hash + this.movementState;
-        hash = STATE_HASH_MULTIPLIER * hash + this.firstBuildQueueType;
-        hash = STATE_HASH_MULTIPLIER * hash + this.secondBuildQueueType;
-        hash = STATE_HASH_MULTIPLIER * hash + this.thirdBuildQueueType;
-        hash = STATE_HASH_MULTIPLIER * hash + this.fourthBuildQueueType;
-        hash = STATE_HASH_MULTIPLIER * hash + this.fifthBuildQueueType;
-        hash = STATE_HASH_MULTIPLIER * hash + this.energy;
-        hash = STATE_HASH_MULTIPLIER * hash + this.buildQueueIndex;
-        hash = STATE_HASH_MULTIPLIER * hash + this.secondaryOrder;
-        hash = STATE_HASH_MULTIPLIER * hash + this.damageOverlayCount;
-        hash = STATE_HASH_MULTIPLIER * hash + this.constructionHitPointIncrement;
-        hash = STATE_HASH_MULTIPLIER * hash + this.constructionShieldIncrement;
-        hash = STATE_HASH_MULTIPLIER * hash + this.remainingBuildTime;
+        hash = STATE_HASH_MULTIPLIER * hash + this.getPrimaryOrderCountdown();
+        hash = STATE_HASH_MULTIPLIER * hash + this.getVisibilityUpdateCountdown();
+        hash = STATE_HASH_MULTIPLIER * hash + this.getMovementState();
+        hash = STATE_HASH_MULTIPLIER * hash + this.getFirstBuildQueueType();
+        hash = STATE_HASH_MULTIPLIER * hash + this.getSecondBuildQueueType();
+        hash = STATE_HASH_MULTIPLIER * hash + this.getThirdBuildQueueType();
+        hash = STATE_HASH_MULTIPLIER * hash + this.getFourthBuildQueueType();
+        hash = STATE_HASH_MULTIPLIER * hash + this.getFifthBuildQueueType();
+        hash = STATE_HASH_MULTIPLIER * hash + this.getEnergy();
+        hash = STATE_HASH_MULTIPLIER * hash + this.getBuildQueueIndex();
+        hash = STATE_HASH_MULTIPLIER * hash + this.getSecondaryOrder();
+        hash = STATE_HASH_MULTIPLIER * hash + this.getDamageOverlayCount();
+        hash = STATE_HASH_MULTIPLIER * hash + this.getConstructionHitPointIncrement();
+        hash = STATE_HASH_MULTIPLIER * hash + this.getConstructionShieldIncrement();
+        hash = STATE_HASH_MULTIPLIER * hash + this.getRemainingBuildTime();
         hash = STATE_HASH_MULTIPLIER * hash + this.getResearchType();
         hash = STATE_HASH_MULTIPLIER * hash + this.getUpgradeType();
         hash = STATE_HASH_MULTIPLIER * hash + this.getLarvaSpawnCountdown();
         hash = STATE_HASH_MULTIPLIER * hash + this.getSecondLarvaSideCount();
         hash = STATE_HASH_MULTIPLIER * hash + this.getThirdLarvaSideCount();
         hash = STATE_HASH_MULTIPLIER * hash + this.getFourthLarvaSideCount();
-        hash = STATE_HASH_MULTIPLIER * hash + this.secondaryOrderState;
-
-        if (this.secondaryOrderPosition != 0) {
-            hash = STATE_HASH_MULTIPLIER * hash + this.secondaryOrderPosition;
-        }
-
-        if (this.classicEventBytes != 0) {
-            hash = STATE_HASH_MULTIPLIER * hash + this.classicEventBytes;
-        }
-
-        hash = STATE_HASH_MULTIPLIER * hash + this.movementDestinationCountdown;
-        hash = STATE_HASH_MULTIPLIER * hash + this.pathRecalculationCountdown;
-        hash = STATE_HASH_MULTIPLIER * hash + this.pathCollisionFlags;
-        hash = STATE_HASH_MULTIPLIER * hash + this.terrainCollisionLeft;
-        hash = STATE_HASH_MULTIPLIER * hash + this.terrainCollisionTop;
-        hash = STATE_HASH_MULTIPLIER * hash + this.terrainCollisionRight;
-        hash = STATE_HASH_MULTIPLIER * hash + this.terrainCollisionBottom;
-        hash = STATE_HASH_MULTIPLIER * hash + this.remainingLifetime;
-        hash = STATE_HASH_MULTIPLIER * hash + this.defensiveMatrixHealth;
+        hash = STATE_HASH_MULTIPLIER * hash + this.getSecondaryOrderState();
+        hash = STATE_HASH_MULTIPLIER * hash + this.getMovementDestinationCountdown();
+        hash = STATE_HASH_MULTIPLIER * hash + this.getPathRecalculationCountdown();
+        hash = STATE_HASH_MULTIPLIER * hash + this.getPathCollisionFlags();
+        hash = STATE_HASH_MULTIPLIER * hash + this.getTerrainCollisionLeft();
+        hash = STATE_HASH_MULTIPLIER * hash + this.getTerrainCollisionTop();
+        hash = STATE_HASH_MULTIPLIER * hash + this.getTerrainCollisionRight();
+        hash = STATE_HASH_MULTIPLIER * hash + this.getTerrainCollisionBottom();
+        hash = STATE_HASH_MULTIPLIER * hash + this.getRemainingLifetime();
+        hash = STATE_HASH_MULTIPLIER * hash + (short) this.getDefensiveMatrixHealth();
         hash = STATE_HASH_MULTIPLIER * hash + this.getResourceAreaIndex();
-        hash = STATE_HASH_MULTIPLIER * hash + this.loadedUnitHandleExtensionBits;
-        hash = STATE_HASH_MULTIPLIER * hash + this.statusCycleElapsed;
+        hash = STATE_HASH_MULTIPLIER * hash + (short) this.getLoadedUnitHandleExtensionBits();
+        hash = STATE_HASH_MULTIPLIER * hash + this.getStatusCycleElapsed();
         hash = STATE_HASH_MULTIPLIER * hash + this.getCreepTimer();
-        hash = STATE_HASH_MULTIPLIER * hash + this.carryingFlags;
-        hash = STATE_HASH_MULTIPLIER * hash + this.lastAttackingPlayer;
-        hash = STATE_HASH_MULTIPLIER * hash + this.wireframeRandomizer;
-        hash = STATE_HASH_MULTIPLIER * hash + this.cloakCounter;
-        hash = STATE_HASH_MULTIPLIER * hash + this.parasiteFlags;
-        hash = STATE_HASH_MULTIPLIER * hash + this.blindnessState;
-        hash = STATE_HASH_MULTIPLIER * hash + this.previousVisibleHitPoints;
-        hash = STATE_HASH_MULTIPLIER * hash + this.previousUnitType;
-        hash = STATE_HASH_MULTIPLIER * hash + (this.rallyTargetUnit == null ? 0 : this.rallyTargetUnit.getIndex());
-        hash = STATE_HASH_MULTIPLIER * hash + this.rallyPositionX;
-        hash = STATE_HASH_MULTIPLIER * hash + this.rallyPositionY;
-        hash = STATE_HASH_MULTIPLIER * hash + this.detectionFlags;
+        hash = STATE_HASH_MULTIPLIER * hash + this.getCarryingFlags();
+        hash = STATE_HASH_MULTIPLIER * hash + this.getLastAttackingPlayer();
+        hash = STATE_HASH_MULTIPLIER * hash + this.getCloakCounter();
+        hash = STATE_HASH_MULTIPLIER * hash + this.getParasiteFlags();
+        hash = STATE_HASH_MULTIPLIER * hash + this.getBlindnessState();
+        hash = STATE_HASH_MULTIPLIER * hash + this.getPreviousVisibleHitPoints();
+        hash = STATE_HASH_MULTIPLIER * hash + this.getPreviousUnitType();
+        hash = STATE_HASH_MULTIPLIER * hash + this.pool.getRallyTargetUnits().get(this.getIndex());
+        hash = STATE_HASH_MULTIPLIER * hash + this.getRallyPositionX();
+        hash = STATE_HASH_MULTIPLIER * hash + this.getRallyPositionY();
+        hash = STATE_HASH_MULTIPLIER * hash + this.getDetectionFlags();
         hash = STATE_HASH_MULTIPLIER * hash + this.getRepulsionFlags();
         hash = STATE_HASH_MULTIPLIER * hash + this.getRepulsionDirection();
         hash = STATE_HASH_MULTIPLIER * hash + this.getRepulsionCellX();
         hash = STATE_HASH_MULTIPLIER * hash + this.getRepulsionCellY();
-        hash = STATE_HASH_MULTIPLIER * hash + this.currentButtonSet;
-        hash = STATE_HASH_MULTIPLIER * hash + this.highlightedOrderCount;
-        hash = STATE_HASH_MULTIPLIER * hash + this.userActionFlags;
-        hash = STATE_HASH_MULTIPLIER * hash + this.spellTargetFlags;
-        hash = STATE_HASH_MULTIPLIER * hash + this.healingState;
-        hash = STATE_HASH_MULTIPLIER * hash + this.defensiveMatrixTimer;
-        hash = STATE_HASH_MULTIPLIER * hash + this.lockdownTimer;
-        hash = STATE_HASH_MULTIPLIER * hash + this.irradiateTimer;
-        hash = STATE_HASH_MULTIPLIER * hash + this.stasisTimer;
-        hash = STATE_HASH_MULTIPLIER * hash + this.plagueTimer;
-        hash = STATE_HASH_MULTIPLIER * hash + this.stormTimer;
-        hash = STATE_HASH_MULTIPLIER * hash + (this.irradiatedBy == null ? 0 : this.irradiatedBy.getIndex());
-        hash = STATE_HASH_MULTIPLIER * hash + this.irradiateOwner;
-        hash = STATE_HASH_MULTIPLIER * hash + this.nextHitNearTargetIndex;
-        hash = STATE_HASH_MULTIPLIER * hash + (this.siloNuke == null ? 0 : this.siloNuke.getIndex());
+        hash = STATE_HASH_MULTIPLIER * hash + this.getHighlightedOrderCount();
+        hash = STATE_HASH_MULTIPLIER * hash + this.getUserActionFlags();
+        hash = STATE_HASH_MULTIPLIER * hash + this.getSpellTargetFlags();
+        hash = STATE_HASH_MULTIPLIER * hash + this.getHealingState();
+        hash = STATE_HASH_MULTIPLIER * hash + this.getDefensiveMatrixTimer();
+        hash = STATE_HASH_MULTIPLIER * hash + this.getLockdownTimer();
+        hash = STATE_HASH_MULTIPLIER * hash + this.getIrradiateTimer();
+        hash = STATE_HASH_MULTIPLIER * hash + this.getStasisTimer();
+        hash = STATE_HASH_MULTIPLIER * hash + this.getPlagueTimer();
+        hash = STATE_HASH_MULTIPLIER * hash + this.getStormTimer();
+        hash = STATE_HASH_MULTIPLIER * hash + this.pool.getIrradiatingUnits().get(this.getIndex());
+        hash = STATE_HASH_MULTIPLIER * hash + this.getIrradiateOwner();
+        hash = STATE_HASH_MULTIPLIER * hash + this.getNextHitNearTargetIndex();
+        hash = STATE_HASH_MULTIPLIER * hash + this.pool.getSiloNukes().get(this.getIndex());
         hash = STATE_HASH_MULTIPLIER * hash + this.getSiloReadyDword();
-        hash = STATE_HASH_MULTIPLIER * hash + (this.nydusExit == null ? 0 : this.nydusExit.getIndex());
-        hash = STATE_HASH_MULTIPLIER * hash + (this.nukeDot == null ? 0 : this.nukeDot.getPoolIndex() + 1);
-        hash = STATE_HASH_MULTIPLIER * hash + this.maelstromTimer;
-        hash = STATE_HASH_MULTIPLIER * hash + this.acidSporeCount;
-        hash = STATE_HASH_MULTIPLIER * hash + this.airStrength;
-        hash = STATE_HASH_MULTIPLIER * hash + this.groundStrength;
+        hash = STATE_HASH_MULTIPLIER * hash + this.pool.getNydusExits().get(this.getIndex());
+        hash = STATE_HASH_MULTIPLIER * hash + (this.pool.getNukeDots().get(this.getIndex()) + 1);
+        hash = STATE_HASH_MULTIPLIER * hash + this.getMaelstromTimer();
+        hash = STATE_HASH_MULTIPLIER * hash + this.getAcidSporeCount();
+        hash = STATE_HASH_MULTIPLIER * hash + this.getAirStrength();
+        hash = STATE_HASH_MULTIPLIER * hash + this.getGroundStrength();
         hash = STATE_HASH_MULTIPLIER * hash + this.getMinimumHorizontalEdgeIndex();
         hash = STATE_HASH_MULTIPLIER * hash + this.getMaximumHorizontalEdgeIndex();
         hash = STATE_HASH_MULTIPLIER * hash + this.getMinimumVerticalEdgeIndex();
         hash = STATE_HASH_MULTIPLIER * hash + this.getMaximumVerticalEdgeIndex();
-        hash = STATE_HASH_MULTIPLIER * hash + this.pathIndex;
+        hash = STATE_HASH_MULTIPLIER * hash + this.getPathIndex();
         hash = STATE_HASH_MULTIPLIER * hash + this.getSpiderMineCount();
-        hash = STATE_HASH_MULTIPLIER * hash + (this.firstInsideHangarUnit == null ? 0 : this.firstInsideHangarUnit.getIndex());
-        hash = STATE_HASH_MULTIPLIER * hash + (this.firstOutsideHangarUnit == null ? 0 : this.firstOutsideHangarUnit.getIndex());
+        hash = STATE_HASH_MULTIPLIER * hash + this.pool.getFirstInsideHangarUnits().get(this.getIndex());
+        hash = STATE_HASH_MULTIPLIER * hash + this.pool.getFirstOutsideHangarUnits().get(this.getIndex());
         hash = STATE_HASH_MULTIPLIER * hash + this.pool.getInsideHangarCounts().get(this.getIndex());
         hash = STATE_HASH_MULTIPLIER * hash + this.pool.getOutsideHangarCounts().get(this.getIndex());
-        hash = STATE_HASH_MULTIPLIER * hash + (this.hangarParent == null ? 0 : this.hangarParent.getIndex());
-        hash = STATE_HASH_MULTIPLIER * hash + (this.nextHangarUnit == null ? 0 : this.nextHangarUnit.getIndex());
+        hash = STATE_HASH_MULTIPLIER * hash + this.pool.getHangarParents().get(this.getIndex());
+        hash = STATE_HASH_MULTIPLIER * hash + this.pool.getNextHangarUnits().get(this.getIndex());
         hash = STATE_HASH_MULTIPLIER * hash + this.getHangarOutsideByte();
-        hash = STATE_HASH_MULTIPLIER * hash + (this.nextCloakedUnit == null ? 0 : this.nextCloakedUnit.getIndex());
-        hash = STATE_HASH_MULTIPLIER * hash + (this.cloakedLinked ? 1 : 0);
+        hash = STATE_HASH_MULTIPLIER * hash + this.pool.getNextCloakedUnits().get(this.getIndex());
+        hash = STATE_HASH_MULTIPLIER * hash + (this.isCloakedLinked() ? 1 : 0);
 
-        for (int value : this.loadedUnitHandles) {
-            hash = STATE_HASH_MULTIPLIER * hash + value;
+        for (int position = 0; position < LOADED_UNIT_SLOTS; position++) {
+            hash = STATE_HASH_MULTIPLIER * hash + (short) this.getLoadedUnitHandle(position);
         }
 
-        for (int value : this.acidSporeTimers) {
-            hash = STATE_HASH_MULTIPLIER * hash + value;
+        for (int index = 0; index < ACID_SPORE_SLOTS; index++) {
+            hash = STATE_HASH_MULTIPLIER * hash + this.getAcidSporeTimer(index);
         }
 
-        hash = STATE_HASH_MULTIPLIER * hash + (this.sprite == null ? -1 : this.sprite.getPoolIndex());
-        hash = STATE_HASH_MULTIPLIER * hash + (this.subunit == null ? 0 : this.subunit.getIndex());
-        hash = STATE_HASH_MULTIPLIER * hash + (this.getOrderTargetUnit() == null ? 0 : this.getOrderTargetUnit().getIndex());
-        hash = STATE_HASH_MULTIPLIER * hash + (this.parentUnit == null ? 0 : this.parentUnit.getIndex());
-        hash = STATE_HASH_MULTIPLIER * hash + (this.movementTargetUnit == null ? 0 : this.movementTargetUnit.getIndex());
-        hash = STATE_HASH_MULTIPLIER * hash + (this.getFirstOrder() == null ? -1 : this.getFirstOrder().getPoolIndex());
-        hash = STATE_HASH_MULTIPLIER * hash + (this.getLastOrder() == null ? -1 : this.getLastOrder().getPoolIndex());
-        hash = STATE_HASH_MULTIPLIER * hash + (this.automaticTargetUnit == null ? 0 : this.automaticTargetUnit.getIndex());
-        hash = STATE_HASH_MULTIPLIER * hash + (this.currentBuildUnit == null ? 0 : this.currentBuildUnit.getIndex());
-        hash = STATE_HASH_MULTIPLIER * hash + (this.carriedPowerup == null ? 0 : this.carriedPowerup.getIndex());
-        hash = STATE_HASH_MULTIPLIER * hash + (this.powerupCarrier == null ? 0 : this.powerupCarrier.getIndex());
+        hash = STATE_HASH_MULTIPLIER * hash + (this.pool.getSprites().get(this.getIndex()) == UnitObjectLinks.NONE ? 0 : 1);
+        hash = STATE_HASH_MULTIPLIER * hash + this.pool.getSubunits().get(this.getIndex());
+        hash = STATE_HASH_MULTIPLIER * hash + this.pool.getOrderTargetUnits().get(this.getIndex());
+        hash = STATE_HASH_MULTIPLIER * hash + this.pool.getParentUnits().get(this.getIndex());
+        hash = STATE_HASH_MULTIPLIER * hash + this.pool.getMovementTargetUnits().get(this.getIndex());
+        hash = STATE_HASH_MULTIPLIER * hash + this.pool.getFirstOrders().get(this.getIndex());
+        hash = STATE_HASH_MULTIPLIER * hash + this.pool.getLastOrders().get(this.getIndex());
+        hash = STATE_HASH_MULTIPLIER * hash + this.pool.getAutomaticTargetUnits().get(this.getIndex());
+        hash = STATE_HASH_MULTIPLIER * hash + this.pool.getCurrentBuildUnits().get(this.getIndex());
+        hash = STATE_HASH_MULTIPLIER * hash + this.pool.getCarriedPowerups().get(this.getIndex());
+        hash = STATE_HASH_MULTIPLIER * hash + this.pool.getPowerupCarriers().get(this.getIndex());
 
-        if (this.computerRecord != null) {
-            hash = this.computerRecord.computeStateHash(hash);
+        ComputerUnitRecord computerRecord = this.getComputerRecord();
+
+        if (computerRecord != null) {
+            hash = computerRecord.computeStateHash(hash);
         }
 
         return hash;
     }
 
     /**
-     * Zeroes the fields of the slot, as a saved game's unit reader clears the whole unit array before it restores the saved
-     * units; a cleared slot has no path ({@code -1}). The union columns of the slot are zeroed by {@link UnitPool#clear()}.
+     * Zeroes the position, the native unit field that is not a unit pool column. {@link UnitPool#clear()} zeroes every slot before a saved game's
+     * units are restored and resets the unit pool columns of the slot to their defaults, so a cleared slot also has type, owner, status and path
+     * collision flags {@code 0}, no flingy motion, skin {@code 0}, no links to other units, sprites, sprite effects or orders, no computer record,
+     * no path ({@code -1}) and no local interface bytes. {@link UnitInitializer#prepareStandIn} zeroes the stand-in unit.
      */
     void clearStorage() {
-        this.nydusExit           = null;
-        this.nukeDot             = null;
-        this.siloNuke            = null;
-        this.psiFieldSprite      = null;
-        this.nextPsiProvider     = null;
-        this.previousPsiProvider = null;
-
-        this.cloakedLinked       = false;
-        this.nextCloakedUnit     = null;
-        this.previousCloakedUnit = null;
-
-        Arrays.fill(this.acidSporeTimers, (byte) 0);
-
-        this.acidSporeCount        = 0;
-        this.maelstromTimer        = 0;
-        this.stormTimer            = 0;
-        this.plagueTimer           = 0;
-        this.stasisTimer           = 0;
-        this.irradiateOwner        = 0;
-        this.irradiatedBy          = null;
-        this.irradiateTimer        = 0;
-        this.lockdownTimer         = 0;
-        this.defensiveMatrixTimer  = 0;
-        this.defensiveMatrixHealth = 0;
-
-        this.spareWord                     = 0;
-        this.nextHangarUnit                = null;
-        this.previousHangarUnit            = null;
-        this.firstOutsideHangarUnit        = null;
-        this.firstInsideHangarUnit         = null;
-        this.hangarParent                  = null;
-        this.loadedUnitHandleExtensionBits = 0;
-
-        Arrays.fill(this.loadedUnitHandles, (short) 0);
-
-        this.powerupCarrier          = null;
-        this.carriedPowerup          = null;
-        this.carryingFlags           = 0;
-        this.gatherTarget            = null;
-        this.targetResourceUnit      = null;
-        this.nextGatheringWorker     = null;
-        this.previousGatheringWorker = null;
-        this.lastGatheringWorker     = null;
-        this.firstGatheringWorker    = null;
-
-        this.healingState                  = 0;
-        this.addon                         = null;
-        this.constructionShieldIncrement   = 0;
-        this.constructionHitPointIncrement = 0;
-        this.remainingBuildTime            = 0;
-        this.currentBuildUnit              = null;
-        this.fifthBuildQueueType           = 0;
-        this.fourthBuildQueueType          = 0;
-        this.thirdBuildQueueType           = 0;
-        this.secondBuildQueueType          = 0;
-        this.firstBuildQueueType           = 0;
-        this.buildQueueIndex               = 0;
-
-        this.spellTargetFlags       = 0;
-        this.nextHitNearTargetIndex = 0;
-        this.groundStrength         = 0;
-        this.airStrength            = 0;
-        this.automaticTargetUnit    = null;
-        this.cooldownTimers         = 0;
-
-        this.localEventBytes = 0;
-        this.skin            = 0;
-        this.computerRecord  = null;
-        this.rallyTargetUnit = null;
-        this.rallyPositionY  = 0;
-        this.rallyPositionX  = 0;
-        this.resetOrders();
-        this.orderTargetUnitType    = 0;
-        this.orderSignal            = 0;
-        this.alertMark              = 0;
-        this.classicUnusedByte      = 0;
-        this.classicEventBytes      = 0;
-        this.secondaryOrderPosition = 0;
-        this.secondaryOrderState    = 0;
-        this.secondaryOrder         = 0;
-        this.primaryOrderCountdown  = 0;
-        this.primaryOrderState      = 0;
-        this.setPrimaryOrder(0);
-
-        this.setMaximumVerticalEdgeIndex(0);
-        this.setMinimumVerticalEdgeIndex(0);
-        this.setMaximumHorizontalEdgeIndex(0);
-        this.setMinimumHorizontalEdgeIndex(0);
-        this.setRepulsionCellY(0);
-        this.setRepulsionCellX(0);
-        this.setRepulsionDirection(0);
-        this.setRepulsionFlags(0);
-
-        this.terrainCollisionBottom       = 0;
-        this.terrainCollisionRight        = 0;
-        this.terrainCollisionTop          = 0;
-        this.terrainCollisionLeft         = 0;
-        this.pathCollisionFlags           = 0;
-        this.pathRecalculationCountdown   = 0;
-        this.pathIndex                    = -1;
-        this.movementDestinationCountdown = 0;
-        this.movementTargetUnit           = null;
-
-        this.speedDecreaseByte = 0;
-        this.speedIncreaseByte = 0;
-        this.movementState     = 0;
-        this.flingyType        = 0;
-        this.resetMotion();
-
-        this.blindnessState            = 0;
-        this.parasiteFlags             = 0;
-        this.cloakCounter              = 0;
-        this.detectionFlags            = 0;
-        this.visibilityUpdateCountdown = 0;
-        this.statusCycleElapsed        = 0;
-        this.currentButtonSet          = 0;
-        this.highlightedOrderCount     = 0;
-        this.userActionFlags           = 0;
-        this.status                    = 0;
-
-        this.wireframeRandomizer      = 0;
-        this.lastAttackingPlayer      = 0;
-        this.killCount                = 0;
-        this.remainingLifetime        = 0;
-        this.damageOverlayCount       = 0;
-        this.previousVisibleHitPoints = 0;
-        this.energy                   = 0;
-        this.setShieldPoints(0);
-        this.setHitPoints(0);
         this.setPosition(0, 0);
-
-        this.parentUnit       = null;
-        this.subunit          = null;
-        this.sprite           = null;
-        this.previousUnitType = 0;
-        this.setOwnerIndex(0);
-        this.setUnitId(0);
     }
 
     /**
-     * Resets the worker, Vulture, hangar and building role state before assigning the unit type, for a new unit and for a
-     * morph alike. The resource and link state stays ({@link #resetResourceAndLinkState()}).
+     * Resets the worker, Vulture, hangar and building role state before assigning the unit type, for a new unit and for a morph alike. The resource
+     * and link state stays ({@link #resetResourceAndLinkState()}).
      */
     void resetRoleState() {
-        this.targetResourceUnit     = null;
-        this.firstInsideHangarUnit  = null;
-        this.firstOutsideHangarUnit = null;
-        this.hangarParent           = null;
-        this.previousHangarUnit     = null;
-        this.nextHangarUnit         = null;
-        this.carriedPowerup         = null;
-        this.addon                  = null;
+        this.writeLink(this.pool.getTargetResourceUnits(), null);
+        this.setFirstHangarUnit(false, null);
+        this.setFirstHangarUnit(true, null);
+        this.setHangarParent(null);
+        this.setPreviousHangarUnit(null);
+        this.setNextHangarUnit(null);
+        this.setCarriedPowerup(null);
+        this.setAddon(null);
 
         this.pool.getTargetResourceXs().set(this.getIndex(), 0);
         this.pool.getTargetResourceYs().set(this.getIndex(), 0);
@@ -3814,37 +3727,45 @@ public final class Unit extends org.fogofwarlabs.sc4j.engine.entity.Unit {
     }
 
     /**
-     * Resets lifetime, Defensive Matrix health and the eight contiguous status durations before inner initialization.
+     * Resets the remaining lifetime, the Defensive Matrix hit points, the eight status durations (Defensive Matrix, speed increase and decrease,
+     * Lockdown, Irradiate, Stasis Field, Plague, Psionic Storm) and the irradiation source.
      * <p>
-     * The irradiation source is cleared here; Acid Spore and Maelstrom belong to the following initialization group.
+     * Acid Spore and Maelstrom are reset with the other status effects ({@link #resetStatusEffectsAndLoadedUnitExtensions()}).
      */
     void resetLifetimeAndStatusDurations() {
-        this.remainingLifetime     = 0;
-        this.defensiveMatrixHealth = 0;
-        this.defensiveMatrixTimer  = 0;
-        this.speedIncreaseByte     = 0;
-        this.speedDecreaseByte     = 0;
-        this.lockdownTimer         = 0;
-        this.irradiateTimer        = 0;
-        this.stasisTimer           = 0;
-        this.plagueTimer           = 0;
-        this.stormTimer            = 0;
-        this.irradiatedBy          = null;
-        this.irradiateOwner        = 0;
+        this.setRemainingLifetime(0);
+
+        this.setDefensiveMatrixHealth(0);
+        this.setDefensiveMatrixTimer(0);
+
+        this.setSpeedIncreaseByte(0);
+        this.setSpeedDecreaseByte(0);
+
+        this.setLockdownTimer(0);
+        this.setIrradiateTimer(0);
+        this.setStasisTimer(0);
+        this.setPlagueTimer(0);
+        this.setStormTimer(0);
+
+        this.setIrradiatedBy(null);
+        this.setIrradiateOwner(0);
     }
 
     /**
-     * Resets lingering status effects and transport-handle extension bits, retaining base handles.
+     * Resets the lingering status effects and the extension bits of the loaded unit handles, keeping the base handles.
      */
     void resetStatusEffectsAndLoadedUnitExtensions() {
-        this.parasiteFlags      = 0;
-        this.statusCycleElapsed = 0;
-        this.blindnessState     = 0;
-        this.maelstromTimer     = 0;
-        this.acidSporeCount     = 0;
+        this.setParasiteFlags(0);
+        this.setStatusCycleElapsed(0);
+        this.setBlindnessState(0);
 
-        Arrays.fill(this.acidSporeTimers, (byte) 0);
+        this.setMaelstromTimer(0);
+        this.setAcidSporeCount(0);
 
-        this.loadedUnitHandleExtensionBits = 0;
+        for (int index = 0; index < ACID_SPORE_SLOTS; index++) {
+            this.setAcidSporeTimer(index, 0);
+        }
+
+        this.setLoadedUnitHandleExtensionBits(0);
     }
 }

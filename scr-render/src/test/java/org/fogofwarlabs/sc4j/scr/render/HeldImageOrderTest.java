@@ -21,11 +21,11 @@ final class HeldImageOrderTest {
      */
     private static final int MAXIMUM_COUNT = 300;
     /**
-     * The value range of each random key: small, so that many quads share keys.
+     * The value range of each random key; the small range makes many quads share keys.
      */
     private static final int KEY_RANGE = 3;
     /**
-     * The index buffer capacity the random cases start with, so that the buffers grow.
+     * The index buffer capacity the random cases start with, below the larger held quad counts.
      */
     private static final int INITIAL_CAPACITY = 4;
 
@@ -87,6 +87,7 @@ final class HeldImageOrderTest {
 
         return keys;
     }
+
 
     @Test
     void sort_should_keep_hold_order_for_equal_keys() {

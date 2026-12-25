@@ -1,19 +1,20 @@
 package org.fogofwarlabs.sc4j.scr.client.glue.menu;
 
-import org.fogofwarlabs.sc4j.catalog.ReleaseVersion;
-import org.fogofwarlabs.sc4j.engine.net.beaconlink.BeaconLinkSession;
-import org.fogofwarlabs.sc4j.engine.net.beaconlink.LinkNode;
-import org.fogofwarlabs.sc4j.engine.net.beaconlink.LinkNodeState;
-import org.fogofwarlabs.sc4j.engine.resource.dialog.DialogControl;
-import org.fogofwarlabs.sc4j.engine.resource.dialog.DialogDefinition;
-import org.fogofwarlabs.sc4j.scr.client.ReleaseState;
-import org.fogofwarlabs.sc4j.scr.client.ReleaseStatus;
+import org.fogofwarlabs.sc4j.base.version.SemanticVersion;
+import org.fogofwarlabs.sc4j.beaconlink.api.BeaconLinkSession;
+import org.fogofwarlabs.sc4j.beaconlink.api.LinkNode;
+import org.fogofwarlabs.sc4j.beaconlink.api.LinkNodeState;
+import org.fogofwarlabs.sc4j.catalog.ReleaseState;
+import org.fogofwarlabs.sc4j.catalog.ReleaseStatus;
+import org.fogofwarlabs.sc4j.engine.client.ui.definition.ControlDefinition;
+import org.fogofwarlabs.sc4j.engine.client.ui.definition.DialogDefinition;
 import org.fogofwarlabs.sc4j.scr.client.glue.*;
 import org.fogofwarlabs.sc4j.scr.client.glue.popup.OptionsPopup;
 import org.fogofwarlabs.sc4j.scr.client.ui.dialog.ScrControl;
+import org.fogofwarlabs.sc4j.scr.data.resource.dialog.ScrControlKinds;
 import org.fogofwarlabs.sc4j.scr.data.resource.dialog.ScrControlType;
 import org.fogofwarlabs.sc4j.scr.data.resource.dialog.ScrDialogControlUtils;
-import org.fogofwarlabs.sc4j.scr.net.lan.LanClient;
+import org.fogofwarlabs.sc4j.scr.net.room.ScrRoomClient;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
@@ -40,35 +41,37 @@ import java.util.function.Consumer;
 public final class MainMenuScreen extends GlueScreen {
     private static final @NotNull String DIALOG = "gluMain";
     private static final @NotNull String PALETTE_FOLDER = "glue/palmm";
+
     private static final int EXIT = 2;
     private static final int SINGLE_PLAYER = 3;
     private static final int MULTIPLAYER = 4;
     private static final int VIEW_INTRO = 8;
     private static final int LOGIN = 10;
     private static final int PLAYER_NAME = 11;
-    private static final @NotNull String NO_PLAYER_NAME = "";
     private static final int OPTIONS = 12;
     private static final int LOCK = 13;
     private static final int HOTKEYS = 15;
     private static final int CREDITS = 16;
     private static final int SINGLE_PLAYER_UNAVAILABLE = 21;
     private static final int COLLECTIONS = 28;
+
     /**
      * The information controls whose runtime text is cleared when the menu opens.
      */
     private static final int @NotNull [] RUNTIME_TEXTS = {9, 24, 25, 26};
     /**
-     * Identifies the right-aligned build line at the bottom of the main menu.
-     * The text joins the build version, locale and platform with the configured separator.
+     * The right-aligned build line at the bottom of the main menu, which shows the build version, locale and platform.
      */
     private static final int BUILD_LINE = 27;
     private static final @NotNull String BUILD_LINE_SEPARATOR = " | ";
     private static final @NotNull String PLATFORM = "64-bit";
+    private static final @NotNull String NO_PLAYER_NAME = "";
 
     /**
      * The web panel of the top right frame, whose rectangle the status panel takes.
      */
     private static final int STATUS_SLOT = 20;
+
     /**
      * The ids of the status panel's controls, above the dialog's own ids.
      */
@@ -76,6 +79,7 @@ public final class MainMenuScreen extends GlueScreen {
     private static final int STATUS_RULE = 101;
     private static final int FIRST_STATUS_LABEL = 110;
     private static final int FIRST_STATUS_VALUE = 120;
+
     /**
      * The rows of the status panel, top to bottom.
      */
@@ -84,6 +88,7 @@ public final class MainMenuScreen extends GlueScreen {
     private static final int LATEST_RELEASE_ROW = 1;
     private static final int UPDATE_ROW = 2;
     private static final int BEACON_LINK_ROW = 3;
+
     /**
      * The status panel's grid inside the slot, in interface pixels.
      */
@@ -96,6 +101,7 @@ public final class MainMenuScreen extends GlueScreen {
     private static final int STATUS_ROW_HEIGHT = 18;
     private static final int STATUS_ROW_GAP = 6;
     private static final int STATUS_SIDES = 2;
+
     private static final @NotNull String STATUS_TITLE_TEXT = "SC4J";
     private static final @NotNull String VISIBLE_FLAG = "WS_VISIBLE";
     private static final @NotNull String BIG_TEXT_FLAG = "RC_BIGTEXT";
@@ -164,24 +170,26 @@ public final class MainMenuScreen extends GlueScreen {
      * @param slot the control whose rectangle the panel takes
      * @return the controls in drawing order
      */
-    private static @NotNull List<DialogControl> createStatusControls(@NotNull DialogControl slot) {
-        List<DialogControl> controls = new ArrayList<>();
+    private static @NotNull List<ControlDefinition> createStatusControls(@NotNull ControlDefinition slot) {
+        List<ControlDefinition> controls = new ArrayList<>();
         int left = slot.getX() + STATUS_MARGIN;
         int width = slot.getWidth() - STATUS_SIDES * STATUS_MARGIN;
 
-        controls.add(ScrDialogControlUtils.createControl(ScrControlType.CTEXT, STATUS_TITLE,
+        controls.add(ScrDialogControlUtils.createControl(ScrControlKinds.of(ScrControlType.CTEXT), STATUS_TITLE,
                                                          left, slot.getY() + STATUS_TITLE_TOP, width, STATUS_TITLE_HEIGHT,
                                                          Set.of(VISIBLE_FLAG, BIG_TEXT_FLAG), NO_CONTENT, List.of()));
-        controls.add(ScrDialogControlUtils.createControl(ScrControlType.RECT, STATUS_RULE,
+        controls.add(ScrDialogControlUtils.createControl(ScrControlKinds.of(ScrControlType.RECT), STATUS_RULE,
                                                          left, slot.getY() + STATUS_RULE_TOP, width, STATUS_RULE_THICKNESS,
                                                          Set.of(VISIBLE_FLAG), NO_CONTENT, List.of()));
 
         for (int row = 0; row < STATUS_ROWS.size(); row++) {
             int top = slot.getY() + STATUS_BODY_TOP + row * (STATUS_ROW_HEIGHT + STATUS_ROW_GAP);
 
-            controls.add(ScrDialogControlUtils.createControl(ScrControlType.LTEXT, FIRST_STATUS_LABEL + row, left, top, width, STATUS_ROW_HEIGHT,
+            controls.add(ScrDialogControlUtils.createControl(ScrControlKinds.of(ScrControlType.LTEXT), FIRST_STATUS_LABEL + row,
+                                                             left, top, width, STATUS_ROW_HEIGHT,
                                                              Set.of(VISIBLE_FLAG), NO_CONTENT, List.of()));
-            controls.add(ScrDialogControlUtils.createControl(ScrControlType.RTEXT, FIRST_STATUS_VALUE + row, left, top, width, STATUS_ROW_HEIGHT,
+            controls.add(ScrDialogControlUtils.createControl(ScrControlKinds.of(ScrControlType.RTEXT), FIRST_STATUS_VALUE + row,
+                                                             left, top, width, STATUS_ROW_HEIGHT,
                                                              Set.of(VISIBLE_FLAG), NO_CONTENT, List.of()));
         }
 
@@ -189,14 +197,14 @@ public final class MainMenuScreen extends GlueScreen {
     }
 
     /**
-     * Tells how Beacon.Link stands from what the glue holds: the state of the open session of the multiplayer screens, else whether the run
-     * offers Beacon.Link with an account.
+     * Returns the Beacon.Link state text: the state of the open session of the multiplayer screens, or else whether the run offers
+     * Beacon.Link with an account.
      *
      * @param glueContext the shared services
      * @return the text of the state
      */
     private static @NotNull OwnText getBeaconLinkText(@NotNull GlueContext glueContext) {
-        LanClient client = glueContext.getLanClient();
+        ScrRoomClient client = glueContext.getRoomClient();
         BeaconLinkSession session = client == null ? null : client.getNetwork().getBeaconLinkSession();
 
         if (session == null) {
@@ -253,9 +261,9 @@ public final class MainMenuScreen extends GlueScreen {
     @Override
     protected @NotNull DialogDefinition loadDialog(@NotNull GlueContext glueContext) throws IOException {
         DialogDefinition loaded = super.loadDialog(glueContext);
-        List<DialogControl> controls = new ArrayList<>();
+        List<ControlDefinition> controls = new ArrayList<>();
 
-        for (DialogControl control : loaded.getControls()) {
+        for (ControlDefinition control : loaded.getControls()) {
             controls.add(control);
 
             if (control.getId() == STATUS_SLOT) {
@@ -288,8 +296,7 @@ public final class MainMenuScreen extends GlueScreen {
         }
 
         GlueCanvas canvas = glueContext.getCanvas();
-
-        String buildLine = canvas.getStorage().getBuildVersion() + BUILD_LINE_SEPARATOR + canvas.getLocale() + BUILD_LINE_SEPARATOR + PLATFORM;
+        String buildLine = glueContext.getBuildVersion() + BUILD_LINE_SEPARATOR + canvas.getLocale() + BUILD_LINE_SEPARATOR + PLATFORM;
 
         this.bindControl(BUILD_LINE).setReplacedText(buildLine);
 
@@ -338,7 +345,7 @@ public final class MainMenuScreen extends GlueScreen {
         String locale = glueContext.getLocale();
         ReleaseStatus release = glueContext.getReleaseStatus();
         ReleaseState state = release.getState();
-        ReleaseVersion latest = release.getLatestVersion();
+        SemanticVersion latest = release.getLatestVersion();
         OwnText update = getUpdateText(state);
 
         values[VERSION_ROW].setReplacedText(release.getRunningVersion().toString());
@@ -351,7 +358,7 @@ public final class MainMenuScreen extends GlueScreen {
     /**
      * Draws one control.
      * <p>
-     * The status panel's rule is a one-pixel line in the panel rule color; other controls use the glue painter.
+     * The status panel's rule is a one-pixel line in the panel rule colour; other controls use the glue painter.
      *
      * @param canvas  the glue canvas
      * @param control the control
@@ -361,7 +368,7 @@ public final class MainMenuScreen extends GlueScreen {
      * @throws IllegalStateException if the screen is not open
      */
     @Override
-    protected void drawControl(@NotNull GlueCanvas canvas, @NotNull DialogControl control, float left, float top) throws IOException {
+    protected void drawControl(@NotNull GlueCanvas canvas, @NotNull ControlDefinition control, float left, float top) throws IOException {
         if (control.getId() == STATUS_RULE) {
             canvas.fillRectangle(left, top, control.getWidth(), control.getHeight(), PANEL_RULE_COLOR);
 

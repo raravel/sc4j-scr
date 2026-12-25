@@ -10,8 +10,8 @@ public final class GoldenDigestUtils {
      * The FNV-1a 64-bit offset basis.
      */
     public static final long OFFSET_BASIS = 0xcbf29ce484222325L;
-
     private static final long PRIME = 0x100000001b3L;
+
     private static final int BYTE_MASK = 0xFF;
 
     /**
@@ -41,6 +41,7 @@ public final class GoldenDigestUtils {
     public static @NotNull String format(long digest) {
         return String.format("%016x", digest);
     }
+
 
     /**
      * Creates a {@link GoldenDigestUtils} instance.

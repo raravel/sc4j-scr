@@ -3,7 +3,7 @@ package org.fogofwarlabs.sc4j.scr.game.save;
 import org.jetbrains.annotations.NotNull;
 
 /**
- * Names the four saved-game kinds by product, session type and file extension.
+ * Names the four saved-game kinds: StarCraft or Brood War, single-player or multiplayer, each with its file name extension.
  */
 public enum SaveGameKind {
     /**
@@ -24,10 +24,10 @@ public enum SaveGameKind {
     MULTIPLAYER(".mlx");
 
     /**
-     * Selects the kind from the product and session type.
+     * Selects the kind of a game.
      *
      * @param expansion   whether the game is played as Brood War
-     * @param multiplayer whether the game is a network game
+     * @param multiplayer whether the game is a multiplayer game
      * @return the kind
      */
     public static @NotNull SaveGameKind of(boolean expansion, boolean multiplayer) {
@@ -60,7 +60,7 @@ public enum SaveGameKind {
     }
 
     /**
-     * @return {@code true} if the kind's games are network games, {@code false} otherwise
+     * @return {@code true} if the kind's games are multiplayer games, {@code false} otherwise
      */
     public boolean isMultiplayer() {
         return this == MULTIPLAYER || this == MULTIPLAYER_ORIGINAL;

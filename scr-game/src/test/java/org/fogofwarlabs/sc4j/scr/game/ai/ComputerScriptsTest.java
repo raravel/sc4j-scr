@@ -3,6 +3,7 @@ package org.fogofwarlabs.sc4j.scr.game.ai;
 import org.fogofwarlabs.sc4j.scr.content.ScrUnitIds;
 import org.fogofwarlabs.sc4j.scr.core.test.ExternalInput;
 import org.fogofwarlabs.sc4j.scr.core.test.RequiresInstallation;
+import org.fogofwarlabs.sc4j.scr.core.test.TestWorkUtils;
 import org.fogofwarlabs.sc4j.scr.data.format.replay.ReplayFile;
 import org.fogofwarlabs.sc4j.scr.data.format.terrain.TerrainTileset;
 import org.fogofwarlabs.sc4j.scr.game.player.*;
@@ -32,7 +33,7 @@ import java.util.Map;
  */
 @RequiresInstallation
 final class ComputerScriptsTest {
-    private static final int IDENTIFIER = 0x54534554;
+    private static final int ID = 0x54534554;
     /**
      * The size of the directory pointer at the start of a script resource, which is also the address of the first script.
      */
@@ -50,11 +51,11 @@ final class ComputerScriptsTest {
      */
     private static final int DIRECTORY_ENTRY_COUNT = 2;
     /**
-     * The size of the zero identifier that ends a directory.
+     * The size of the zero ID that ends a directory.
      */
     private static final int DIRECTORY_TERMINATOR_SIZE = Integer.BYTES;
     /**
-     * The offset of the script address in a directory entry, after the identifier.
+     * The offset of the script address in a directory entry, after the ID.
      */
     private static final int ENTRY_ADDRESS_OFFSET = 4;
     /**
@@ -157,9 +158,9 @@ final class ComputerScriptsTest {
      * Assembles an aiscript.bin resource: the directory pointer, the code from address 4 and a 16-byte directory.
      */
     private static final class Program {
-        private static void putEntry(byte @NotNull [] main, int offset, int identifier, int address) {
+        private static void putEntry(byte @NotNull [] main, int offset, int id, int address) {
             for (int shift = 0; shift < Integer.BYTES; shift++) {
-                main[offset + shift]                        = (byte) (identifier >>> shift * Byte.SIZE);
+                main[offset + shift]                        = (byte) (id >>> shift * Byte.SIZE);
                 main[offset + ENTRY_ADDRESS_OFFSET + shift] = (byte) (address >>> shift * Byte.SIZE);
             }
         }
@@ -224,8 +225,8 @@ final class ComputerScriptsTest {
             main[0] = (byte) directory;
             main[1] = (byte) (directory >>> Byte.SIZE);
             System.arraycopy(body, 0, main, POINTER_SIZE, body.length);
-            putEntry(main, directory, IDENTIFIER, POINTER_SIZE);
-            putEntry(main, directory + DIRECTORY_ENTRY_SIZE, IDENTIFIER + 1, second == null ? POINTER_SIZE : this.getAddress(second));
+            putEntry(main, directory, ID, POINTER_SIZE);
+            putEntry(main, directory + DIRECTORY_ENTRY_SIZE, ID + 1, second == null ? POINTER_SIZE : this.getAddress(second));
 
             byte[] expansion = new byte[EXPANSION_SIZE];
 
@@ -243,7 +244,7 @@ final class ComputerScriptsTest {
 
             ComputerScripts scripts = new ComputerScripts(runtime.getGame(), this.build("start"));
 
-            Assertions.assertTrue(scripts.start(IDENTIFIER, owner, location));
+            Assertions.assertTrue(scripts.start(ID, owner, location));
 
             return scripts;
         }
@@ -252,18 +253,17 @@ final class ComputerScriptsTest {
     @BeforeAll
     static void startGame() throws Exception {
         Path path = GameTestResources.getPath(GameTestResources.REPLAY_TERRAN_VS_COMPUTER);
-
         ReplayFile replay = ReplayFile.parse(Files.readAllBytes(path));
 
-        gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath());
+        gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute());
 
         runtime = RunningGameScenario.createRuntime(replay, gameData);
-        runtime.start(0, 0);
+        runtime.start(0);
 
         Game game = runtime.getGame();
 
         while (game.getCurrentFrame() < START_FRAME) {
-            Assertions.assertTrue(runtime.step(0, game.getCurrentFrame() * runtime.getFrameDuration()));
+            Assertions.assertTrue(runtime.step(0));
         }
 
         computer = -1;
@@ -287,19 +287,20 @@ final class ComputerScriptsTest {
         Assertions.assertNotEquals(-1, human);
     }
 
+    @AfterAll
+    static void close() {
+        if (gameData != null) {
+            gameData.close();
+        }
+    }
+
+
     private static @NotNull ComputerPlayerPhase requirePhase(@NotNull Game game) {
         ComputerPlayerPhase phase = game.getComputerPlayerPhase();
 
         Assertions.assertNotNull(phase);
 
         return phase;
-    }
-
-    @AfterAll
-    static void close() {
-        if (gameData != null) {
-            gameData.close();
-        }
     }
 
 
@@ -355,8 +356,8 @@ final class ComputerScriptsTest {
 
             ComputerScripts scripts = new ComputerScripts(game, code.build("victim"));
 
-            Assertions.assertTrue(scripts.start(IDENTIFIER, computer, null));
-            Assertions.assertTrue(scripts.start(IDENTIFIER + 1, computer, null));
+            Assertions.assertTrue(scripts.start(ID, computer, null));
+            Assertions.assertTrue(scripts.start(ID + 1, computer, null));
 
             scripts.update(phase, RunningGameScenario.INSTRUCTION_LIMIT);
 

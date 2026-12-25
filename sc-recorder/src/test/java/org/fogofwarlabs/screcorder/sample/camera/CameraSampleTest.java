@@ -53,6 +53,7 @@ final class CameraSampleTest {
         module.putInt(PREVIOUS_X_OFFSET, 7).putInt(PREVIOUS_Y_OFFSET, 8).putInt(CENTER_VIEW_X_OFFSET, 200).putInt(CENTER_VIEW_Y_OFFSET, 220);
         module.put(CENTER_VIEW_ACTIVE_OFFSET, (byte) 1).putInt(CURSOR_X_OFFSET, 50).putInt(CURSOR_Y_OFFSET, 60)
               .putShort(BUTTONS_OFFSET, (short) 0xFFFF);
+
         ByteBuffer.wrap(contextStorage).order(ByteOrder.LITTLE_ENDIAN).putShort(TILE_X_OFFSET, (short) 0xFFFF).putShort(TILE_Y_OFFSET, (short) 42);
 
         long mouseAddress = AUXILIARY_ADDRESS;

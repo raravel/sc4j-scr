@@ -13,11 +13,11 @@ import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 
 /**
- * Tests native creation comparisons, including sign-flag and WORD-width behavior.
+ * Checks the creation bounds test of {@link UnitCreationBoundsUtils} with signed extents, overflowing edges and low-word map dimensions.
  */
 final class UnitCreationBoundsUtilsTest {
     /**
-     * The four extent WORDs of one unit type.
+     * The size in bytes of the four 16-bit extents of one unit type.
      */
     private static final int EXTENTS_SIZE = 4 * Short.BYTES;
 
@@ -61,10 +61,10 @@ final class UnitCreationBoundsUtilsTest {
         DatTable lowerOverflow = createExtents(1, 1, 0, 0);
         DatTable upperOverflow = createExtents(0, 0, 1, 1);
 
-        Assertions.assertTrue(UnitCreationBoundsUtils.isWithinCreationBounds(UnitsDat.createTypeTable(lowerOverflow), map, 0, Integer.MIN_VALUE,
-                                                                             Integer.MIN_VALUE));
-        Assertions.assertTrue(UnitCreationBoundsUtils.isWithinCreationBounds(UnitsDat.createTypeTable(upperOverflow), map, 0, Integer.MAX_VALUE,
-                                                                             Integer.MAX_VALUE));
+        Assertions.assertTrue(UnitCreationBoundsUtils.isWithinCreationBounds(UnitsDat.createTypeTable(lowerOverflow), map, 0,
+                                                                             Integer.MIN_VALUE, Integer.MIN_VALUE));
+        Assertions.assertTrue(UnitCreationBoundsUtils.isWithinCreationBounds(UnitsDat.createTypeTable(upperOverflow), map, 0,
+                                                                             Integer.MAX_VALUE, Integer.MAX_VALUE));
     }
 
     @Test

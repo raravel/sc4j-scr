@@ -1,6 +1,8 @@
 package org.fogofwarlabs.sc4j.scr.client.glue.menu;
 
 import org.fogofwarlabs.sc4j.base.exception.Exceptions;
+import org.fogofwarlabs.sc4j.manifest.settings.KeyBindings;
+import org.fogofwarlabs.sc4j.scr.client.configuration.ScrOptions;
 import org.fogofwarlabs.sc4j.scr.client.glue.*;
 import org.fogofwarlabs.sc4j.scr.client.ui.dialog.WebPanelStyleUtils;
 import org.fogofwarlabs.sc4j.scr.client.ui.input.HotkeyBindingsUtils;
@@ -26,8 +28,7 @@ public final class HotkeysScreen extends GlueScreen {
      * The screen keeps the palette of the main menu it is opened from.
      */
     private static final @NotNull String PALETTE_FOLDER = "glue/palmm";
-    private static final @NotNull String HOTKEYS_KEY = "input.hotkeys";
-    private static final @NotNull String HOTKEY_PROFILE_KEY = "input.hotkeyProfile";
+
     private static final @NotNull String PREFIX = "bnet119_hotkeysPanel_";
     private static final @NotNull String HEADER_KEY = PREFIX + "header";
     private static final @NotNull String UNITS_LABEL_KEY = PREFIX + "units_label";
@@ -48,6 +49,7 @@ public final class HotkeysScreen extends GlueScreen {
     private static final @NotNull String SAVE_CHANGES_EXPLANATION_KEY = PREFIX + "saveChangesExplanation";
     private static final @NotNull String RESTORE_DEFAULTS_QUESTION_KEY = PREFIX + "restoreDefaultsQuestion";
     private static final @NotNull String RESTORE_DEFAULTS_EXPLANATION_KEY = PREFIX + "restoreDefaultsExplanation";
+
     private static final @NotNull String UNBOUND_IMAGE = "unbound.png";
     private static final @NotNull String UNITS_SHARED_PLACEHOLDER = "%d";
     /**
@@ -60,7 +62,7 @@ public final class HotkeysScreen extends GlueScreen {
     private static final int CENTER_DIVISOR = 2;
     private static final int SIDE_COUNT = 2;
     /**
-     * The thickness of the page's {@code 1} px borders and rules.
+     * The thickness of borders and rules in interface pixels.
      */
     private static final int BORDER_THICKNESS = 1;
     private static final int FRAME_INSET = 2;
@@ -83,18 +85,19 @@ public final class HotkeysScreen extends GlueScreen {
     private static final int ACTION_TINT = 0xFFFF00FF;
     private static final int MODAL_DIM = 0x00000099;
     /**
-     * The fill color of an inner frame: none.
+     * The fill colour of an inner frame: none.
      */
     private static final int NO_FILL = 0;
 
     /**
-     * {@code .hotkeyWindowContainer}: {@code padding: 14px 12px 0}.
+     * The left and top padding and the width of the page container in interface pixels.
      */
     private static final float CONTAINER_LEFT = 12;
     private static final float CONTAINER_TOP = 14;
     private static final float CONTAINER_WIDTH = 616;
+
     /**
-     * {@code .hotkeyPanelHeader}: {@code 14}/{@code 16} px, {@code padding: 10px 35px 2px}, {@code margin-bottom: -4px}.
+     * The header tab's font size, line height, padding, height and overlap with the panel in interface pixels.
      */
     private static final float HEADER_FONT_SIZE = 14;
     private static final float HEADER_LINE = 16;
@@ -103,8 +106,9 @@ public final class HotkeysScreen extends GlueScreen {
     private static final float HEADER_PADDING_SIDE = 35;
     private static final float HEADER_HEIGHT = 29;
     private static final float HEADER_OVERLAP = 4;
+
     /**
-     * {@code .raceSelectionTabSection .tab}: {@code 9} px, {@code padding: 5px}, {@code min-width: 75px}, {@code 1} px before, {@code 5} px after.
+     * The race tabs' font size, gap, margins, padding, minimum width and corners, and the error marks, in interface pixels.
      */
     private static final float TAB_FONT_SIZE = 9;
     private static final int TAB_FONT = WebPanelStyleUtils.getFontSlot(TrueTypeText.WEB_EXTENDED_FAMILY, TAB_FONT_SIZE,
@@ -120,18 +124,18 @@ public final class HotkeysScreen extends GlueScreen {
     private static final float ERROR_ICON_SIZE = 8;
     private static final float TAB_ERROR_INSET = 4;
     private static final float UNIT_ERROR_INSET = 2;
+
     /**
-     * {@code .hotkeyOuterPanel}: {@code 376} high inside a {@code 1} px padding and border, {@code 4} px corners; the inner
-     * panel's {@code 2} px ones.
+     * The outer panel's top, height and corner radius, the inner panel's corner radius and the content inset in interface pixels.
      */
     private static final float PANEL_TOP = CONTAINER_TOP + HEADER_HEIGHT - HEADER_OVERLAP;
     private static final float PANEL_HEIGHT = 380;
     private static final float PANEL_RADIUS = 4;
     private static final float INNER_RADIUS = 2;
     private static final float CONTENT_INSET = 3;
+
     /**
-     * The two sections of the inner panel: {@code .unitsSection} {@code 39} % with {@code padding-left: 20px} and {@code .actionsSection}
-     * {@code 61} % with a {@code 1} px left border, shrunk together to the {@code 610} px row by their flex basis.
+     * The units section's left padding, width, headers and groups in interface pixels; the actions section takes the rest of the inner panel.
      */
     private static final float UNITS_PADDING_LEFT = 20;
     private static final float UNITS_WIDTH = 229.7f;
@@ -147,13 +151,15 @@ public final class HotkeysScreen extends GlueScreen {
     private static final int GROUP_TITLE_FONT = WebPanelStyleUtils.getFontSlot(TrueTypeText.WEB_REGULAR_FAMILY, GROUP_TITLE_FONT_SIZE,
                                                                                GROUP_TITLE_LINE);
     private static final float GROUP_TITLE_BOTTOM = 9;
+
     /**
-     * A unit or action cell: {@code 32x32} with {@code 3} px to the right and below.
+     * The size of a unit or action cell and the distance between neighboring cells in interface pixels.
      */
     private static final float CELL_SIZE = 32;
     private static final float CELL_PITCH = 35;
+
     /**
-     * {@code .actionCardsPanel}: {@code padding: 18px 0 0 16px}; a card is {@code 33} % wide with {@code 10} px above.
+     * The action cards' offsets, width fraction, spacing and titles in interface pixels.
      */
     private static final float CARDS_TOP = 18;
     private static final float CARDS_LEFT = 16;
@@ -172,17 +178,18 @@ public final class HotkeysScreen extends GlueScreen {
     private static final int INSTRUCTIONS_FONT = WebPanelStyleUtils.getFontSlot(TrueTypeText.WEB_REGULAR_FAMILY,
                                                                                 INSTRUCTIONS_FONT_SIZE, WebPanelStyleUtils.NORMAL_LINE_HEIGHT);
     private static final float INSTRUCTIONS_PADDING = 5;
+
     /**
-     * {@code .actionIconKeyLabel}: {@code 7} px, at least {@code 10x10}, {@code 1} px in from the cell's corner.
+     * The key label's font size, minimum size and inset from the cell's corner in interface pixels.
      */
     private static final float KEY_LABEL_FONT_SIZE = 7;
     private static final int KEY_LABEL_FONT = WebPanelStyleUtils.getFontSlot(TrueTypeText.WEB_REGULAR_FAMILY,
                                                                              KEY_LABEL_FONT_SIZE, WebPanelStyleUtils.NORMAL_LINE_HEIGHT);
     private static final float KEY_LABEL_SIZE = 10;
     private static final int KEY_LABEL_INSET = 1;
+
     /**
-     * The rebind strip: the instruction line ({@code 8} px, {@code 3} px below), then {@code padding: 13px 0 13px 15px} inside
-     * {@code 2} px of frames.
+     * The rebind strip's instruction line, padding and text layout in interface pixels.
      */
     private static final float REBIND_INSTRUCTION_FONT_SIZE = 8;
     private static final int REBIND_INSTRUCTION_FONT = WebPanelStyleUtils.getFontSlot(TrueTypeText.WEB_REGULAR_FAMILY, REBIND_INSTRUCTION_FONT_SIZE,
@@ -199,8 +206,9 @@ public final class HotkeysScreen extends GlueScreen {
                                                                                 ACTION_COUNT_FONT_SIZE, WebPanelStyleUtils.NORMAL_LINE_HEIGHT);
     private static final float DEFAULT_KEY_TOP = 2;
     private static final float DEFAULT_KEY_GAP = 3;
+
     /**
-     * The key field: {@code 50} wide, {@code 25} px from the strip's right, {@code 11} px text, {@code padding: 3px}, {@code 3} px corners.
+     * The key field's font size, width, offset from the strip's right, padding and corner radius in interface pixels.
      */
     private static final float KEY_FIELD_FONT_SIZE = 11;
     private static final int KEY_FIELD_FONT = WebPanelStyleUtils.getFontSlot(TrueTypeText.WEB_EXTENDED_FAMILY,
@@ -209,12 +217,14 @@ public final class HotkeysScreen extends GlueScreen {
     private static final float KEY_FIELD_RIGHT = 25;
     private static final float KEY_FIELD_PADDING = 3;
     private static final float KEY_FIELD_RADIUS = 3;
+
     /**
-     * {@code .bottomHolder}: {@code 15} px under the panel.
+     * The gap between the panel and the footer buttons in interface pixels.
      */
     private static final float FOOTER_GAP = 15;
+
     /**
-     * {@code .dialogBox}: {@code 48} % of the page wide, at least {@code 105} high, {@code padding: 25px 24px 24px 29px}.
+     * The page dialog's content width, minimum height, padding, fonts and button gap in interface pixels.
      */
     private static final float DIALOG_CONTENT_WIDTH = 307.2f;
     private static final float DIALOG_MINIMUM_HEIGHT = 105;
@@ -230,8 +240,9 @@ public final class HotkeysScreen extends GlueScreen {
                                                                                DIALOG_BODY_FONT_SIZE, WebPanelStyleUtils.NORMAL_LINE_HEIGHT);
     private static final float DIALOG_BODY_TOP = 5;
     private static final float DIALOG_BUTTON_GAP = 10;
+
     /**
-     * {@code .cancelButton}: an {@code 8} px white {@code X} {@code 10} px outside the box's top right corner.
+     * The page dialog's close mark, drawn outside the box's top right corner.
      */
     private static final float DIALOG_CLOSE_FONT_SIZE = 8;
     private static final int DIALOG_CLOSE_FONT = WebPanelStyleUtils.getFontSlot(TrueTypeText.WEB_EXTENDED_FAMILY,
@@ -305,19 +316,23 @@ public final class HotkeysScreen extends GlueScreen {
     private static final class Region {
         private final @NotNull Kind kind;
         private final @Nullable Object value;
+
         private final float left;
         private final float top;
         private final float width;
         private final float height;
+
         private final boolean enabled;
 
         private Region(@NotNull Kind kind, @Nullable Object value, float left, float top, float width, float height, boolean enabled) {
-            this.kind    = kind;
-            this.value   = value;
-            this.left    = left;
-            this.top     = top;
-            this.width   = width;
-            this.height  = height;
+            this.kind  = kind;
+            this.value = value;
+
+            this.left   = left;
+            this.top    = top;
+            this.width  = width;
+            this.height = height;
+
             this.enabled = enabled;
         }
 
@@ -342,14 +357,12 @@ public final class HotkeysScreen extends GlueScreen {
 
     /**
      * @param key the glue key
-     * @return {@code true} if a glue key is an editing or navigation key, which the page's key field does not receive as a
-     * character, {@code false} otherwise
+     * @return {@code true} if the key is an editing or navigation key, {@code false} otherwise
      */
     private static boolean isEditingKey(char key) {
         return key == KEY_ENTER || key == KEY_BACKSPACE || key == KEY_DELETE || key >= KEY_LEFT && key <= KEY_DOWN;
     }
 
-    private final @NotNull List<Region> regions;
     private final @NotNull Map<Integer, String> actionNames;
     private final @NotNull Map<Integer, Integer> deviceKeys;
 
@@ -359,9 +372,13 @@ public final class HotkeysScreen extends GlueScreen {
     private HotkeyPanelModel.@NotNull Race race;
     private HotkeyPanelModel.@Nullable Unit unit;
     private HotkeyPanelModel.@Nullable Action action;
+
     private @NotNull PageDialog pageDialog;
+
+    private final @NotNull List<Region> regions;
     private @Nullable Region hovered;
     private @Nullable Region pressed;
+
     private boolean ended;
 
     /**
@@ -370,22 +387,24 @@ public final class HotkeysScreen extends GlueScreen {
     public HotkeysScreen() {
         super(DIALOG, PALETTE_FOLDER, null);
 
-        this.regions     = new ArrayList<>();
         this.actionNames = new HashMap<>();
         this.deviceKeys  = new HashMap<>();
 
         this.editor   = null;
         this.statText = null;
 
-        this.race       = HotkeyPanelModel.Race.TERRAN;
-        this.unit       = null;
-        this.action     = null;
-        this.pageDialog = PageDialog.NONE;
-        this.hovered    = null;
-        this.pressed    = null;
-        this.ended      = false;
-    }
+        this.race   = HotkeyPanelModel.Race.TERRAN;
+        this.unit   = null;
+        this.action = null;
 
+        this.pageDialog = PageDialog.NONE;
+
+        this.regions = new ArrayList<>();
+        this.hovered = null;
+        this.pressed = null;
+
+        this.ended = false;
+    }
 
     private @NotNull HotkeyEditor requireEditor() {
         HotkeyEditor current = this.editor;
@@ -419,25 +438,25 @@ public final class HotkeysScreen extends GlueScreen {
     @Override
     protected void onOpen(@NotNull GlueContext glueContext) throws IOException {
         GlueCanvas canvas = glueContext.getCanvas();
-        StatText strings = StatText.load(canvas.getStorage(), canvas.getLocale());
-        Object stored = glueContext.getSettings().getOption(HOTKEYS_KEY);
-        Map<Integer, Integer> overrides = stored instanceof String bindingsText ? HotkeyBindingsUtils.parse(bindingsText) : Map.of();
+        StatText strings = StatText.load(canvas.getResources(), canvas.getLocale());
+        KeyBindings stored = glueContext.getSettings().findOption(ScrOptions.HOTKEYS);
+        Map<Integer, Integer> overrides = stored == null ? Map.of() : HotkeyBindingsUtils.fromBindings(stored);
         HotkeyProfile device = new HotkeyProfile(strings, HotkeyProfile.DEVICE, overrides);
         HotkeyProfile defaults = new HotkeyProfile(strings, HotkeyProfile.DEFAULT, Map.of());
         Map<Integer, Integer> pageDevice = new HashMap<>();
         Map<Integer, Integer> pageDefaults = new HashMap<>();
 
         for (int index = 0; index < HotkeyBindingsUtils.COUNT; index++) {
-            int identifier = HotkeyBindingsUtils.getIdentifier(index);
+            int id = HotkeyBindingsUtils.getId(index);
 
-            this.deviceKeys.put(identifier, device.getKey(identifier));
+            this.deviceKeys.put(id, device.getKey(id));
         }
 
-        for (int identifier : HotkeyPanelModel.getActions().keySet()) {
-            pageDevice.put(identifier, device.getKey(identifier));
-            pageDefaults.put(identifier, defaults.getKey(identifier));
-            // The page shows the name in a block, where its line breaks and tabs collapse to spaces.
-            this.actionNames.put(identifier, defaults.getNameText(identifier).replaceAll(WHITESPACE_RUN, SPACE));
+        for (int id : HotkeyPanelModel.getActions().keySet()) {
+            pageDevice.put(id, device.getKey(id));
+            pageDefaults.put(id, defaults.getKey(id));
+            // Collapse the line breaks and tabs of the name to single spaces.
+            this.actionNames.put(id, defaults.getNameText(id).replaceAll(WHITESPACE_RUN, SPACE));
         }
 
         this.statText = strings;
@@ -498,7 +517,7 @@ public final class HotkeysScreen extends GlueScreen {
     }
 
     /**
-     * Called for every pointer move of the screen (after an open combo box or popup takes it).
+     * Called for every pointer move of the screen that no open popup or open combo box takes, while the screen takes input.
      * <p>
      * Moving onto another enabled region plays the hover sound.
      *
@@ -665,8 +684,8 @@ public final class HotkeysScreen extends GlueScreen {
 
         GlueSettings settings = this.getContext().getSettings();
 
-        settings.setOption(HOTKEY_PROFILE_KEY, HotkeyProfile.DEVICE);
-        settings.setOption(HOTKEYS_KEY, HotkeyBindingsUtils.format(keys));
+        settings.setOption(ScrOptions.HOTKEY_PROFILE, HotkeyProfile.DEVICE);
+        settings.setOption(ScrOptions.HOTKEYS, HotkeyBindingsUtils.toBindings(keys));
         this.end();
     }
 
@@ -1111,7 +1130,7 @@ public final class HotkeysScreen extends GlueScreen {
                             boolean selected, boolean hovered,
                             boolean keyLabelShown) throws IOException {
         HotkeyEditor bindings = this.requireEditor();
-        boolean unbound = bindings.isUnbound(shown.getIdentifier());
+        boolean unbound = bindings.isUnbound(shown.getId());
 
         canvas.fillRectangle(x, y, CELL_SIZE, CELL_SIZE, GlueCanvas.OPAQUE_BLACK);
         this.drawIcon(canvas, canvas.getWebImage(shown.getIcon(owner), ACTION_TINT), x, y);
@@ -1140,7 +1159,7 @@ public final class HotkeysScreen extends GlueScreen {
             return;
         }
 
-        String label = formatKeyText(bindings.getKey(shown.getIdentifier()));
+        String label = formatKeyText(bindings.getKey(shown.getId()));
         float labelWidth = Math.max(KEY_LABEL_SIZE, canvas.measure(KEY_LABEL_FONT, label));
         float labelHeight = Math.max(KEY_LABEL_SIZE, canvas.getLineHeight(KEY_LABEL_FONT));
 
@@ -1218,7 +1237,7 @@ public final class HotkeysScreen extends GlueScreen {
 
         WebPanelStyleUtils.drawText(canvas,
                                     ACTION_TITLE_FONT,
-                                    this.actionNames.getOrDefault(chosen.getIdentifier(), ""),
+                                    this.actionNames.getOrDefault(chosen.getId(), ""),
                                     textLeft, lineTop,
                                     textWidth, titleLine,
                                     InterfaceText.LEFT | InterfaceText.TOP,
@@ -1254,13 +1273,13 @@ public final class HotkeysScreen extends GlueScreen {
 
         WebPanelStyleUtils.drawText(canvas,
                                     ACTION_TITLE_FONT,
-                                    formatKeyText(bindings.getDefaultKey(chosen.getIdentifier())),
+                                    formatKeyText(bindings.getDefaultKey(chosen.getId())),
                                     keyLeft, lineTop,
                                     textLeft + textWidth - keyLeft, titleLine,
                                     InterfaceText.LEFT | InterfaceText.TOP,
                                     DEFAULT_KEY_GRAY);
 
-        // The key field always keeps the focus, so it is always drawn with the focused fill.
+        // The key field always has the focus and uses the focused fill.
         WebPanelStyleUtils.drawBox(canvas,
                                    fieldLeft, contentTop, KEY_FIELD_WIDTH, fieldHeight,
                                    KEY_FIELD_RADIUS,
@@ -1269,7 +1288,7 @@ public final class HotkeysScreen extends GlueScreen {
                                    true, true);
         WebPanelStyleUtils.drawText(canvas,
                                     KEY_FIELD_FONT,
-                                    formatKeyText(bindings.getKey(chosen.getIdentifier())),
+                                    formatKeyText(bindings.getKey(chosen.getId())),
                                     fieldLeft, contentTop + BORDER_THICKNESS + KEY_FIELD_PADDING,
                                     KEY_FIELD_WIDTH, fieldLine,
                                     InterfaceText.CENTER | InterfaceText.TOP,
@@ -1341,8 +1360,7 @@ public final class HotkeysScreen extends GlueScreen {
     }
 
     /**
-     * Draws the open page dialog over a {@code 60} % black dim: Save Changes? (Save, Don't Save) or Restore defaults?
-     * (Continue, Cancel), with its close mark.
+     * Draws the open page dialog over a dimmed page: the save-changes or restore-defaults question, its two buttons and its close mark.
      *
      * @param canvas the glue canvas
      * @param left   the dialog's left edge in interface pixels

@@ -1,20 +1,22 @@
 package org.fogofwarlabs.sc4j.scr.game.trigger.eud.region;
 
 import org.fogofwarlabs.sc4j.base.exception.Exceptions;
+import org.fogofwarlabs.sc4j.engine.state.snapshot.StateSnapshotReader;
+import org.fogofwarlabs.sc4j.engine.state.snapshot.StateSnapshotWriter;
 import org.fogofwarlabs.sc4j.scr.game.state.Game;
 import org.fogofwarlabs.sc4j.scr.game.state.GameData;
 import org.fogofwarlabs.sc4j.scr.game.trigger.eud.ClassicRegion;
+import org.fogofwarlabs.sc4j.scr.game.trigger.eud.ClassicStorageChanges;
 import org.jetbrains.annotations.NotNull;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.util.Arrays;
 
 /**
- * The emulation's copy of the {@code stat_txt} string table, which the emulation builds when it starts: it loads
- * {@code rez\stat_txt.tbl}, allocates the file size plus a spare of {@code 0x6000} bytes rounded down to a DWORD, copies the file to
- * the start and leaves the rest zero, and registers the pointer regions to the buffer. Reads and writes reach every byte of
- * the buffer; a write also puts the region on the emulator's modified list. The end of a trigger pass commits the list:
- * this region's commit clears the flag and makes the buffer the game's {@code stat_txt} table.
+ * The emulation's copy of the {@code stat_txt} string table: the installed {@code rez/stat_txt.tbl} followed by zeros, the file size plus
+ * {@code 0x6000} bytes rounded down to a DWORD. Reads and writes reach every byte of the buffer; a write marks the region modified, and
+ * {@link #commit} makes the buffer the game's {@code stat_txt} table.
  */
 public final class ClassicStatTextRegion implements ClassicRegion {
     /**
@@ -29,6 +31,11 @@ public final class ClassicStatTextRegion implements ClassicRegion {
      * The zero bytes the buffer holds after the file.
      */
     private static final int SPARE = 0x6000;
+
+    /**
+     * The multiplier that combines state values into a hash.
+     */
+    private static final int HASH_MULTIPLIER = 31;
 
 
     /**
@@ -48,6 +55,7 @@ public final class ClassicStatTextRegion implements ClassicRegion {
 
 
     private final byte @NotNull [] bytes;
+    private final @NotNull ClassicStorageChanges changes;
 
     private boolean modified;
 
@@ -58,9 +66,8 @@ public final class ClassicStatTextRegion implements ClassicRegion {
      * @param file the installed table bytes
      */
     public ClassicStatTextRegion(byte @NotNull [] file) {
-        this.bytes = new byte[file.length + SPARE & -Integer.BYTES];
-
-        System.arraycopy(file, 0, this.bytes, 0, Math.min(file.length, this.bytes.length));
+        this.bytes   = Arrays.copyOf(file, file.length + SPARE & -Integer.BYTES);
+        this.changes = new ClassicStorageChanges(this.bytes);
 
         this.modified = false;
     }
@@ -109,6 +116,8 @@ public final class ClassicStatTextRegion implements ClassicRegion {
      */
     @Override
     public void writeByte(int offset, int value) {
+        this.changes.prepareWrite();
+
         this.bytes[offset] = (byte) value;
         this.modified      = true;
     }
@@ -116,7 +125,7 @@ public final class ClassicStatTextRegion implements ClassicRegion {
     /**
      * Commits a written buffer as the game's {@code stat_txt} table; does nothing without a write.
      *
-     * @param world the world whose table the buffer becomes
+     * @param world the game whose table the buffer becomes
      */
     public void commit(@NotNull Game world) {
         if (!this.modified) {
@@ -126,5 +135,45 @@ public final class ClassicStatTextRegion implements ClassicRegion {
         this.modified = false;
 
         world.getGameContext().setStatTextTable(this.bytes);
+    }
+
+    /**
+     * Adds the region's own state, which {@link #writeSnapshot} writes, to a diagnostic hash.
+     * <p>
+     * Adds the buffer ({@link ClassicStorageChanges#computeStateHash}) and whether a write is not yet committed.
+     *
+     * @param hash the hash so far
+     * @return the hash with the region's own state mixed in
+     */
+    @Override
+    public int computeStateHash(int hash) {
+        hash = this.changes.computeStateHash(hash);
+
+        return HASH_MULTIPLIER * hash + (this.modified ? 1 : 0);
+    }
+
+    /**
+     * Writes this part of the simulation state.
+     * <p>
+     * Writes the buffer ({@link ClassicStorageChanges#writeSnapshot}) and whether a write is not yet committed.
+     *
+     * @param writer the writer of the snapshot
+     */
+    @Override
+    public void writeSnapshot(@NotNull StateSnapshotWriter writer) {
+        this.changes.writeSnapshot(writer);
+        writer.writeBoolean(this.modified);
+    }
+
+    /**
+     * Reads this part of the simulation state back, replacing the current values.
+     *
+     * @param reader the reader of the snapshot
+     * @throws IOException if the snapshot ends early or its values do not fit this part
+     */
+    @Override
+    public void readSnapshot(@NotNull StateSnapshotReader reader) throws IOException {
+        this.changes.readSnapshot(reader);
+        this.modified = reader.readBoolean();
     }
 }

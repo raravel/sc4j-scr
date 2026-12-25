@@ -37,35 +37,30 @@ public final class ShieldBatteryFollowHook implements FollowTargetHook, GameSyst
 
     /**
      * Resolves what this system uses from the game. Called once, after every system exists.
-     * <p>
-     * Binds the SC:R game system of the game.
      *
      * @param game the game
      */
     @Override
     public void attach(org.fogofwarlabs.sc4j.engine.game.@NotNull Game game) {
-        this.game = game.getModSystem(Game.SYSTEM_KEY);
+        this.game = game.getSystem(Game.SYSTEM_KEY);
     }
 
     /**
-     * Checks whether a following unit uses its target; a hook that answers {@code true} has given the unit the order that uses the target.
+     * Checks whether a following unit uses its target. A hook that returns {@code true} has given the unit the order that uses the target.
      * <p>
-     * A completed Shield Battery of the unit's owner with energy that is not disabled, locked down, in stasis or in a Maelstrom gets a completed,
-     * movable Protoss unit other than a grounded building, an Interceptor or a Scarab whose shields are below their maximum the RechargeShieldsUnit
-     * order on it.
+     * A Protoss unit whose shields are below their maximum uses a working Shield Battery of its owner that has energy: it gets the
+     * RechargeShieldsUnit order on it.
      *
-     * @param unit             the following unit
-     * @param target           the followed unit
-     * @param instructionLimit the instruction limit of each animation program run the change of the unit's order starts
-     * @return {@code true} if the unit uses its target and no longer follows it, {@code false} if this hook gives no answer
-     * @throws IllegalArgumentException if a unit is not an SC:R unit
-     * @throws IllegalStateException    if the hook is not attached
-     * @throws NullPointerException     if the world was built without game data
+     * @param unit   the following unit
+     * @param target the followed unit
+     * @return {@code true} if the unit uses its target, {@code false} if this hook does not decide
+     * @throws IllegalArgumentException      if a unit is not an SC:R unit
+     * @throws IllegalStateException         if the hook is not attached
+     * @throws NullPointerException          if the world was built without game data
+     * @throws UnsupportedOperationException if the unit recharges and the frame contexts are not initialized
      */
     @Override
-    public boolean useTarget(org.fogofwarlabs.sc4j.engine.entity.@NotNull Unit unit,
-                             org.fogofwarlabs.sc4j.engine.entity.@NotNull Unit target,
-                             int instructionLimit) {
+    public boolean useTarget(org.fogofwarlabs.sc4j.engine.entity.@NotNull Unit unit, org.fogofwarlabs.sc4j.engine.entity.@NotNull Unit target) {
         Unit follower = Unit.of(unit);
         Unit battery = Unit.of(target);
         Game attached = this.requireGame();
@@ -74,7 +69,8 @@ public final class ShieldBatteryFollowHook implements FollowTargetHook, GameSyst
             return false;
         }
 
-        attached.getOrders().issue(follower, ScrOrderIds.RECHARGE_SHIELDS_UNIT, battery, 0, 0, battery.getUnitId(), false, instructionLimit);
+        attached.getOrders().issue(follower, ScrOrderIds.RECHARGE_SHIELDS_UNIT, battery, 0, 0, battery.getUnitId(), false,
+                                   attached.requireFrame().getInstructionLimit());
 
         return true;
     }

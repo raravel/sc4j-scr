@@ -11,9 +11,10 @@ import java.util.Map;
 import java.util.function.LongSupplier;
 
 /**
- * Applies the datagram hash gate, answers probes and maps inbound endpoints before provider delivery.
- * IPv4 integers store the first dotted octet in the low byte. Routes replace the endpoint only
- * when both destination components are nonzero. Callback and route state require one owning thread.
+ * Receives game proxy datagrams for the provider: applies the hash gate, answers probes and maps inbound endpoints by their routes.
+ * <p>
+ * IPv4 addresses are DWORDs with the first dotted octet in the low byte. A route replaces the endpoint only when its destination
+ * address and port are both nonzero. The receiver requires one owning thread.
  */
 public final class GameProxyProviderReceiver {
     /**
@@ -51,17 +52,17 @@ public final class GameProxyProviderReceiver {
     }
 
     /**
-     * Receives an ordinary provider packet after endpoint mapping and envelope checks.
+     * Receives a provider packet after the endpoint mapping and the envelope checks.
      */
     @FunctionalInterface
     public interface PacketReceiver {
         /**
-         * Delivers a packet to the caller's established participant resolution boundary.
+         * Delivers a provider packet to the caller, which resolves its participant.
          *
          * @param address the mapped native IPv4 DWORD
          * @param port    the mapped unsigned 16-bit port
-         * @param packet  the checked ordinary provider packet
-         * @throws IOException if participant resolution or delivery fails
+         * @param packet  the checked provider packet
+         * @throws IOException if the participant cannot be resolved or the delivery fails
          */
         void receive(int address, int port, @NotNull ProviderPacket packet) throws IOException;
     }
@@ -87,10 +88,11 @@ public final class GameProxyProviderReceiver {
     private final @NotNull Map<Long, Long> inboundRoutes;
 
     /**
-     * Creates a {@link GameProxyProviderReceiver} instance with an optional hash callback and an empty inbound route map.
-     * Applicable receives invoke the callback twice, with envelope hashing between them.
+     * Creates a {@link GameProxyProviderReceiver} instance with an optional hash callback and no inbound routes.
+     * <p>
+     * A receive that applies the hash gate calls the callback twice, before and after it hashes the envelope.
      *
-     * @param hashContext the caller-established hash callback, or {@code null} when absent
+     * @param hashContext the hash callback, or {@code null} for none
      */
     public GameProxyProviderReceiver(@Nullable LongSupplier hashContext) {
         this.hashContext = hashContext;
@@ -99,7 +101,7 @@ public final class GameProxyProviderReceiver {
     }
 
     /**
-     * Replaces an inbound route, retaining zero destination components.
+     * Sets the inbound route of a source endpoint. A route with a zero destination address or port is kept but not applied.
      *
      * @param sourceAddress      the received native IPv4 DWORD used as the lookup key
      * @param sourcePort         the received unsigned 16-bit port used as the lookup key
@@ -116,22 +118,22 @@ public final class GameProxyProviderReceiver {
     }
 
     /**
-     * Applies the hash gate, answers a probe, then delivers an ordinary provider packet.
+     * Applies the hash gate, answers a probe, then delivers a provider packet.
      * <p>
-     * For private sources with a callback and nonzero hash field, XOR equality with the second callback value drops the
-     * datagram. A remaining datagram with a nonzero probe timestamp that is not a probe answer is answered to its source
-     * through {@code sender}, whatever its type. Relayed probes and probe answers carry no provider packet and end there.
-     * A retained route is applied before provider decoding and callback delivery.
+     * With a hash callback, a datagram from a private source with a nonzero hash field is dropped when its envelope hash XOR the
+     * first callback value equals the second. A remaining datagram with a nonzero probe timestamp that is not a probe answer is
+     * answered to its source through {@code sender}, whatever its type. Relayed probes and probe answers carry no provider packet
+     * and end there. The source's route is applied before the provider packet is decoded and delivered.
      *
-     * @param datagram      the parsed outer envelope
+     * @param datagram      the parsed datagram
      * @param sourceAddress the received native IPv4 DWORD
      * @param sourcePort    the received unsigned 16-bit port
-     * @param sender        the caller's datagram send callback for the probe answer
-     * @param receiver      the caller's participant resolution and provider receive callback
+     * @param sender        the sender of the probe answer
+     * @param receiver      the receiver of the provider packet
      * @return {@code true} if the packet was delivered, {@code false} otherwise
      * @throws IllegalArgumentException      if the source port is outside the unsigned 16-bit range
-     * @throws IOException                   if address information or the provider envelope is invalid, or the answer cannot be sent
-     * @throws UnsupportedOperationException if a control type or relay branch is required
+     * @throws IOException                   if the address information or the provider message is invalid, or the answer cannot be sent
+     * @throws UnsupportedOperationException if the datagram is relayed or its type is not data, relayed probe or probe answer
      */
     public boolean receive(@NotNull GameProxyDatagram datagram,
                            int sourceAddress, int sourcePort,

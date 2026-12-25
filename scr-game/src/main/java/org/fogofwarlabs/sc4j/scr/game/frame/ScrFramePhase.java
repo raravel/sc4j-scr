@@ -2,15 +2,48 @@ package org.fogofwarlabs.sc4j.scr.game.frame;
 
 import org.fogofwarlabs.sc4j.scr.game.ai.ScrComputerPlayerSystem;
 import org.fogofwarlabs.sc4j.scr.game.combat.ProjectilePhase;
+import org.fogofwarlabs.sc4j.scr.game.creep.CreepRecession;
 import org.fogofwarlabs.sc4j.scr.game.state.Game;
 import org.fogofwarlabs.sc4j.scr.game.visibility.MapVisibility;
 import org.jetbrains.annotations.NotNull;
 
 /**
- * The world frame phases of the SC:R systems: the computer players, map visibility, units, bullets, flingies and sprite effects. The game
- * places them in its {@link FramePhaseList} together with the phases of its rules; the world step of the engine frame runs that list.
+ * The world frame phases of the SC:R systems, in native order: creep, the computer players, map visibility, units, bullets, independent flingy
+ * objects and sprite effects. Each is a step of the game's frame sequence ({@link FrameSequence}), an engine tick phase between the begin and end
+ * brackets of the world, inside the frame's execution scope and random scope.
+ * <p>
+ * A phase reads the frame's inputs (player types, caller controls, instruction budget) from the {@link GameFrame} and the game's systems from the
+ * {@link Game} at the time it runs. It runs once per frame and must not allocate.
  */
-public enum ScrFramePhase implements FramePhase {
+public enum ScrFramePhase {
+    /**
+     * Recedes the creep without a creep source: the game's creep recession ({@link CreepRecession#update}).
+     */
+    CREEP {
+        /**
+         * Checks whether the game has what this phase needs before a frame starts: the creep recession installed by world initialization. A frame
+         * whose phases are not all ready fails before any phase runs.
+         *
+         * @param game the game
+         * @return {@code true} if the phase can run, {@code false} otherwise
+         */
+        @Override
+        public boolean isReady(@NotNull Game game) {
+            return game.getCreepRecession() != null;
+        }
+
+
+        /**
+         * Runs this phase of the current frame.
+         *
+         * @param game  the game
+         * @param frame the frame, with this frame's inputs
+         */
+        @Override
+        public void update(@NotNull Game game, @NotNull GameFrame frame) {
+            game.requireCreepRecession().update(game);
+        }
+    },
     /**
      * Runs the computer step of the game's computer player system ({@link ScrComputerPlayerSystem#update}) with this frame.
      */
@@ -70,7 +103,7 @@ public enum ScrFramePhase implements FramePhase {
                                                viewport[GameFrame.VIEWPORT_HORIZONTAL], viewport[GameFrame.VIEWPORT_VERTICAL],
                                                viewport[GameFrame.VIEWPORT_WIDTH], viewport[GameFrame.VIEWPORT_HEIGHT]);
 
-                visibility.resetVisibility(game.getMap());
+                visibility.resetVisibility(game.getMap(), game.getGameCheats());
             }
         }
     },
@@ -89,7 +122,7 @@ public enum ScrFramePhase implements FramePhase {
             game.getUnitPhase().update(frame.getUnits(),
                                        frame.getMovement(),
                                        frame.getOwnerPlayerTypes(),
-                                       frame.isBuildingRefreshEnabled(), frame.isStatusRefreshEnabled(), frame.getBuildingPowerRefresh() != 0,
+                                       frame.getBuildingPowerRefresh() != 0,
                                        frame.getElapsedHostTicks(),
                                        frame.getInstructionLimit());
         }
@@ -110,7 +143,7 @@ public enum ScrFramePhase implements FramePhase {
         }
     },
     /**
-     * Updates the flingies of the projectile context.
+     * Runs the step of the independent flingy objects, of which the game has none ({@link ProjectilePhase#updateFlingies}).
      */
     FLINGIES {
         /**
@@ -136,7 +169,7 @@ public enum ScrFramePhase implements FramePhase {
          */
         @Override
         public void update(@NotNull Game game, @NotNull GameFrame frame) {
-            game.getIscriptExecutor().updateSpriteEffects(frame.getSecondarySpriteEffects(), frame.getInstructionLimit());
+            game.getIscriptExecutor().updateSpriteEffects(frame.getInstructionLimit());
         }
     };
 
@@ -152,4 +185,23 @@ public enum ScrFramePhase implements FramePhase {
      * The movement source byte of a frame without a tile visibility update.
      */
     private static final int NO_TILE_UPDATE_SOURCE = 0;
+
+    /**
+     * Checks whether the game has what this phase needs before a frame starts. A frame whose phases are not all ready fails before any phase runs.
+     *
+     * @param game the game
+     * @return {@code true} if the phase can run, {@code false} otherwise
+     */
+    public boolean isReady(@NotNull Game game) {
+        return true;
+    }
+
+
+    /**
+     * Runs this phase of the current frame.
+     *
+     * @param game  the game
+     * @param frame the frame, with this frame's inputs
+     */
+    public abstract void update(@NotNull Game game, @NotNull GameFrame frame);
 }

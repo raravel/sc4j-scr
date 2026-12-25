@@ -15,7 +15,7 @@ import java.util.Map;
 /**
  * Validates saved-file startup headers and splits the remaining independent body layout.
  * <p>
- * The sizes below are recorded independently of the production sections, because the layout itself is the save-file contract that the comparisons
+ * The sizes below are recorded independently of the production sections, because the layout itself is the saved game format that the comparisons
  * check.
  */
 public final class SaveGameLayoutCheck {
@@ -31,17 +31,21 @@ public final class SaveGameLayoutCheck {
     static final int BULLET_ENTRY_SIZE = 0x72;
     static final int ORDER_ENTRY_SIZE = 20;
     static final int ORDER_LIST_HEAD_COUNT = 2;
+
     static final int CREEP_RECORDS_SIZE = 0x5000;
     static final int CREEP_HEADS_SIZE = 0x1000;
     static final int CREEP_LISTS_SIZE = 0x28;
     static final int CREEP_TAIL_SIZE = 0x14;
+
     static final int MAP_TILES_SIZE = 0x20000;
     static final int MAP_ARRAY_SIZE = 0x20000;
     static final int MAP_FLAGS_SIZE = 0x40000;
+
     static final int TRIGGER_ENTRY_SIZE = 0x960;
     static final int TRIGGER_HEAD_SIZE = 0x18;
     static final int TRIGGER_TAIL_SIZE = 0x500;
     static final int SELECTIONS_SIZE = 0x180;
+
     private static final int COMPUTER_REGION_POOL_SIZE = 0x4E24;
     /**
      * The computer players whose region records follow the region pool, in descending owner order.
@@ -61,6 +65,7 @@ public final class SaveGameLayoutCheck {
     private static final int COMPUTER_SCRIPTS_SIZE = 0x1454;
     private static final int COMPUTER_SCRIPT_HEADS_SIZE = 8;
     private static final int COMPUTER_TAIL_SIZE = 0x2EE8;
+
     private static final int SCREEN_COORDINATE_COUNT = 2;
     static final int FOLIAGE_HEADER_FIELD_COUNT = 2;
 

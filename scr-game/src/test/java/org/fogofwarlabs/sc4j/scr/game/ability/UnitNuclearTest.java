@@ -6,6 +6,7 @@ import org.fogofwarlabs.sc4j.scr.content.ScrTechIds;
 import org.fogofwarlabs.sc4j.scr.content.ScrUnitIds;
 import org.fogofwarlabs.sc4j.scr.core.test.ExternalInput;
 import org.fogofwarlabs.sc4j.scr.core.test.RequiresInstallation;
+import org.fogofwarlabs.sc4j.scr.core.test.TestWorkUtils;
 import org.fogofwarlabs.sc4j.scr.data.format.replay.ReplayGameVersion;
 import org.fogofwarlabs.sc4j.scr.data.format.terrain.TerrainTileset;
 import org.fogofwarlabs.sc4j.scr.game.ai.ComputerPlayerPhase;
@@ -27,8 +28,8 @@ import org.junit.jupiter.api.*;
 import java.io.IOException;
 
 /**
- * Verifies Nuclear Silo storage, the {@link ScrOrderIds#NUKE_LAUNCH} arrival timing gate ({@link GameRulesVersion#detonatesOnArrival}) in a running
- * game and the automatic cloaking of computer units approaching a nuclear strike target.
+ * Verifies Nuclear Silo storage, the {@link ScrOrderIds#NUKE_LAUNCH} arrival timing and the automatic cloaking of computer units casting a nuclear
+ * strike.
  */
 @RequiresInstallation
 final class UnitNuclearTest {
@@ -57,7 +58,7 @@ final class UnitNuclearTest {
 
     @BeforeAll
     static void loadGameData() throws IOException {
-        gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath());
+        gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute());
     }
 
     @AfterAll

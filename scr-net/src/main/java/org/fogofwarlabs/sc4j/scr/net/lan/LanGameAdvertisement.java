@@ -1,16 +1,16 @@
 package org.fogofwarlabs.sc4j.scr.net.lan;
 
 import org.fogofwarlabs.sc4j.base.exception.Exceptions;
-import org.fogofwarlabs.sc4j.scr.net.discovery.LanGameInformation;
 import org.fogofwarlabs.sc4j.scr.net.discovery.LanRecord;
 import org.fogofwarlabs.sc4j.scr.net.provider.ProviderSession;
+import org.fogofwarlabs.sc4j.scr.net.room.GameInformation;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.Arrays;
 
 /**
- * The advertisement of a hosted LAN game: the game record built from the provider session's player counts and game
+ * Holds the advertisement of a hosted LAN game: the game record built from the provider session's player counts and game
  * statistics ({@link LanGameStatistics}) whenever the host refreshes it, and the record's revision, which advances each
  * time a rebuilt record differs from the advertised one.
  */
@@ -25,9 +25,10 @@ public final class LanGameAdvertisement {
     private final long mapFileSize;
     private final long mapCrc;
     private final @NotNull String mapMd5;
+
     private final int flags;
 
-    private @Nullable LanGameInformation gameInformation;
+    private @Nullable GameInformation gameInformation;
     private long revision;
     /**
      * The advertised record encoded at its revision, {@code null} before the first {@link #update}.
@@ -49,7 +50,8 @@ public final class LanGameAdvertisement {
         this.mapFileSize = mapFileSize;
         this.mapCrc      = mapCrc;
         this.mapMd5      = mapMd5;
-        this.flags       = flags;
+
+        this.flags = flags;
 
         this.gameInformation = null;
         this.revision        = 0;
@@ -59,7 +61,7 @@ public final class LanGameAdvertisement {
     /**
      * @return the advertised game, or {@code null} before the first {@link #update}
      */
-    public @Nullable LanGameInformation getGameInformation() {
+    public @Nullable GameInformation getGameInformation() {
         return this.gameInformation;
     }
 
@@ -75,7 +77,8 @@ public final class LanGameAdvertisement {
      * Rebuilds the advertised game from the provider session. The players are those the session counts
      * ({@link ProviderSession#getCurrentPlayers()}), and the player slots are its maximum players or the players when
      * there are more; the observers and the observer slots are the session's observers present and observer limit. The
-     * host name, the game type and subtype, the speed, the turn rate, the closed slots, the replay flag, the saved game id,
+     * host name, the game type and subtype, the speed, the turns per second, the closed slots, the replay flag, the saved game ID,
+     * <p>
      * the map name, the tileset and the map size come from the session's game statistics, which carry no computer count:
      * the advertised computer players are {@code 0}.
      *
@@ -92,21 +95,21 @@ public final class LanGameAdvertisement {
 
         int playersCurrent = session.getCurrentPlayers();
         int playersMaximum = Integer.compareUnsigned(session.getMaximumPlayers(), playersCurrent) > 0 ? session.getMaximumPlayers() : playersCurrent;
-        LanGameInformation created = new LanGameInformation(session.getGameName(), statistics.getHostName(),
-                                                            statistics.getGameType(), statistics.getSubtype(),
-                                                            statistics.getSpeed(), statistics.getTurnRate(),
-                                                            playersCurrent, playersMaximum, 0,
-                                                            session.getObservers(), session.getMaximumObservers(),
-                                                            statistics.getClosedSlots(),
-                                                            RANK,
-                                                            this.flags, 0,
-                                                            false, statistics.isReplay(),
-                                                            Integer.toUnsignedLong(statistics.getSaveGameId()),
-                                                            statistics.getMapName(), this.mapFileName,
-                                                            this.mapFileSize, this.mapCrc,
-                                                            this.mapMd5,
-                                                            statistics.getTileset(),
-                                                            statistics.getMapWidth(), statistics.getMapHeight());
+        GameInformation created = new GameInformation(session.getGameName(), statistics.getHostName(),
+                                                      statistics.getGameType(), statistics.getSubtype(),
+                                                      statistics.getSpeed(), statistics.getTurnRate(),
+                                                      playersCurrent, playersMaximum, 0,
+                                                      session.getObservers(), session.getMaximumObservers(),
+                                                      statistics.getClosedSlots(),
+                                                      RANK,
+                                                      this.flags, 0,
+                                                      false, statistics.isReplay(),
+                                                      Integer.toUnsignedLong(statistics.getSaveGameId()),
+                                                      statistics.getMapName(), this.mapFileName,
+                                                      this.mapFileSize, this.mapCrc,
+                                                      this.mapMd5,
+                                                      statistics.getTileset(),
+                                                      statistics.getMapWidth(), statistics.getMapHeight());
 
         byte[] encoded = created.toRecord(this.revision).encode();
 
@@ -132,7 +135,7 @@ public final class LanGameAdvertisement {
      * @throws IllegalStateException if nothing was advertised yet
      */
     public @NotNull LanRecord toRecord() {
-        LanGameInformation advertised = this.gameInformation;
+        GameInformation advertised = this.gameInformation;
 
         if (advertised == null) {
             throw Exceptions.newIllegalStateException("No game is advertised.");

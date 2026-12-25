@@ -1,10 +1,9 @@
 package org.fogofwarlabs.sc4j.scr.client.ui.menu;
 
-import org.fogofwarlabs.sc4j.engine.resource.dialog.DialogControl;
+import org.fogofwarlabs.sc4j.engine.client.ui.definition.ControlDefinition;
 import org.fogofwarlabs.sc4j.scr.client.ui.dialog.ScrDialog;
-import org.fogofwarlabs.sc4j.scr.data.format.casc.CascStorage;
+import org.fogofwarlabs.sc4j.scr.data.resource.ScrResourceProvider;
 import org.fogofwarlabs.sc4j.scr.data.resource.dialog.ScrDialogControlUtils;
-import org.fogofwarlabs.sc4j.scr.data.resource.dialog.ScrDialogImportUtils;
 import org.jetbrains.annotations.NotNull;
 
 import java.io.IOException;
@@ -77,7 +76,7 @@ public final class OutcomeBox {
     /**
      * Creates a {@link OutcomeBox} instance that opens the box of an outcome.
      *
-     * @param storage      the game data
+     * @param resources    the resource provider of the installation
      * @param victory      whether to open the victory box instead of the defeat box
      * @param draw         whether the local result is a draw (result {@code 5})
      * @param multiplayer  whether the game is a multiplayer game
@@ -86,11 +85,11 @@ public final class OutcomeBox {
      * @return the created {@link OutcomeBox} instance
      * @throws IOException if the dialog definition cannot be read
      */
-    public static @NotNull OutcomeBox open(@NotNull CascStorage storage,
+    public static @NotNull OutcomeBox open(@NotNull ScrResourceProvider resources,
                                            boolean victory, boolean draw,
                                            boolean multiplayer, boolean disconnected,
                                            @NotNull Function<String, String> controlTexts) throws IOException {
-        ScrDialog dialog = new ScrDialog(ScrDialogImportUtils.load(storage, victory ? VICTORY_DIALOG : DEFEAT_DIALOG));
+        ScrDialog dialog = new ScrDialog(resources.readDialog(victory ? VICTORY_DIALOG : DEFEAT_DIALOG), true);
 
         apply(dialog, victory, draw, multiplayer, disconnected, controlTexts);
 
@@ -100,14 +99,13 @@ public final class OutcomeBox {
     /**
      * Creates a {@link OutcomeBox} instance that opens the victory box of a finished replay.
      *
-     * @param storage  the game data
-     * @param glueText resolves the {@code gluAll} keys
+     * @param resources the resource provider of the installation
+     * @param glueText  resolves the {@code gluAll} keys
      * @return the created {@link OutcomeBox} instance
      * @throws IOException if the dialog definition cannot be read
      */
-    public static @NotNull OutcomeBox openReplayFinished(@NotNull CascStorage storage,
-                                                         @NotNull Function<String, String> glueText) throws IOException {
-        ScrDialog dialog = new ScrDialog(ScrDialogImportUtils.load(storage, VICTORY_DIALOG));
+    public static @NotNull OutcomeBox openReplayFinished(@NotNull ScrResourceProvider resources, @NotNull Function<String, String> glueText) throws IOException {
+        ScrDialog dialog = new ScrDialog(resources.readDialog(VICTORY_DIALOG), true);
 
         applyReplayFinished(dialog, glueText);
 
@@ -155,7 +153,7 @@ public final class OutcomeBox {
         dialog.requireControl(PENDING_TEXT).setVisible(false);
 
         if (multiplayer) {
-            DialogControl control = ScrDialogControlUtils.findControl(dialog.getDefinition(), resultText ? END_MISSION_TEXT : OK_TEXT);
+            ControlDefinition control = ScrDialogControlUtils.findControl(dialog.getDefinition(), resultText ? END_MISSION_TEXT : OK_TEXT);
 
             dialog.requireControl(DEFAULT_BUTTON).setReplacedText(control == null ? "" : dialog.getControlString(control, controlTexts));
         }
@@ -189,7 +187,7 @@ public final class OutcomeBox {
      * Maps a released control to its action.
      * The default button, Enter and Escape end the game. A visible victory secondary button continues play.
      *
-     * @param control the released control or dialog key-request identifier
+     * @param control the released control or dialog key-request ID
      * @return the action
      */
     public @NotNull Action press(int control) {
@@ -197,7 +195,7 @@ public final class OutcomeBox {
             return Action.END_GAME;
         }
 
-        DialogControl second = ScrDialogControlUtils.findControl(this.dialog.getDefinition(), SECOND_BUTTON);
+        ControlDefinition second = ScrDialogControlUtils.findControl(this.dialog.getDefinition(), SECOND_BUTTON);
 
         if (control == SECOND_BUTTON && this.victory && second != null && this.dialog.isVisible(second)) {
             return Action.CONTINUE_PLAYING;

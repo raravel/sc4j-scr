@@ -22,7 +22,7 @@ public enum ScrPreviewSupport {
      * Checks whether a bounded update runs an instruction of this support.
      *
      * @param hasUnit whether the update has a unit context
-     * @return {@code true} if a bounded update runs the instruction, {@code false} if it fails at it
+     * @return {@code true} if a bounded update runs the instruction, {@code false} otherwise
      */
     public boolean isSupported(boolean hasUnit) {
         return this == ALWAYS || this == WITH_UNIT && hasUnit;

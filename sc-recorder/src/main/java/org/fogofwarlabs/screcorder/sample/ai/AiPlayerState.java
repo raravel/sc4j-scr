@@ -6,7 +6,7 @@ import org.jetbrains.annotations.NotNull;
 import java.util.List;
 
 /**
- * Stores immutable AI route, player and region state for one owner slot.
+ * Stores immutable AI route, player and region state for one player slot.
  */
 public final class AiPlayerState {
     /**
@@ -20,9 +20,11 @@ public final class AiPlayerState {
     public static final int PLAYER_MEMORY_BYTES = 32;
 
     private final int owner;
+
     private final long routeClock;
     private final int routeSource;
     private final byte @NotNull [] routeMarks;
+
     private final long regionTablePresence;
     private final byte @NotNull [] playerMemory;
     private final @NotNull List<AiRegionState> regions;
@@ -30,7 +32,7 @@ public final class AiPlayerState {
     /**
      * Creates a {@link AiPlayerState} instance.
      *
-     * @param owner               the owner slot
+     * @param owner               the owner player slot
      * @param routeClock          the unsigned route cache clock
      * @param routeSource         the signed route cache source
      * @param routeMarks          the route marker bytes, copied on construction
@@ -46,10 +48,12 @@ public final class AiPlayerState {
             throw Exceptions.newIllegalArgumentException("Invalid AI player memory bounds");
         }
 
-        this.owner               = owner;
-        this.routeClock          = routeClock;
-        this.routeSource         = routeSource;
-        this.routeMarks          = routeMarks.clone();
+        this.owner = owner;
+
+        this.routeClock  = routeClock;
+        this.routeSource = routeSource;
+        this.routeMarks  = routeMarks.clone();
+
         this.regionTablePresence = regionTablePresence;
         this.playerMemory        = playerMemory.clone();
         this.regions             = List.copyOf(regions);
@@ -57,7 +61,7 @@ public final class AiPlayerState {
 
 
     /**
-     * @return the owner slot
+     * @return the owner player slot
      */
     public int getOwner() {
         return this.owner;
@@ -99,7 +103,7 @@ public final class AiPlayerState {
     }
 
     /**
-     * @return the immutable region states in region identifier order
+     * @return the immutable region states in region ID order
      */
     public @NotNull List<AiRegionState> getRegions() {
         return this.regions;

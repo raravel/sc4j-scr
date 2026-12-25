@@ -2,7 +2,7 @@ package org.fogofwarlabs.sc4j.scr.data.format.text;
 
 import org.fogofwarlabs.sc4j.base.binary.LittleEndianUtils;
 import org.fogofwarlabs.sc4j.base.exception.Exceptions;
-import org.fogofwarlabs.sc4j.base.text.TerminatedStringUtils;
+import org.fogofwarlabs.sc4j.scr.core.TerminatedStringUtils;
 import org.jetbrains.annotations.NotNull;
 
 import java.io.IOException;
@@ -10,7 +10,7 @@ import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
 
 /**
- * Represents a parsed StarCraft TBL string table.
+ * Represents a parsed TBL string table.
  */
 public final class TblFile {
     /**

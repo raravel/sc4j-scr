@@ -6,7 +6,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import java.lang.annotation.*;
 
 /**
- * Marks a test class or method of the integration tier: it needs the SC:R installation ({@link ExternalInput#INSTALLATION})
+ * Marks a test class or method of the integration tier: it needs the StarCraft: Remastered installation ({@link ExternalInput#INSTALLATION})
  * and runs in the Gradle task {@code integrationTest}, never in {@code test}.
  * <p>
  * The test fails, and is not skipped, when the installation is not configured. The test reads the paths through

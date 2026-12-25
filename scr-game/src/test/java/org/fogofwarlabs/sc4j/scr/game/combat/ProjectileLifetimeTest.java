@@ -2,9 +2,9 @@ package org.fogofwarlabs.sc4j.scr.game.combat;
 
 import org.fogofwarlabs.sc4j.scr.content.ScrUnitIds;
 import org.fogofwarlabs.sc4j.scr.content.ScrWeaponIds;
-import org.fogofwarlabs.sc4j.scr.core.LcgRandom;
 import org.fogofwarlabs.sc4j.scr.core.test.ExternalInput;
 import org.fogofwarlabs.sc4j.scr.core.test.RequiresInstallation;
+import org.fogofwarlabs.sc4j.scr.core.test.TestWorkUtils;
 import org.fogofwarlabs.sc4j.scr.data.format.iscript.IscriptFile;
 import org.fogofwarlabs.sc4j.scr.data.format.iscript.IscriptInstruction;
 import org.fogofwarlabs.sc4j.scr.data.format.replay.ReplayLimits;
@@ -16,8 +16,8 @@ import org.fogofwarlabs.sc4j.scr.game.sprite.*;
 import org.fogofwarlabs.sc4j.scr.game.state.Game;
 import org.fogofwarlabs.sc4j.scr.game.state.GameData;
 import org.fogofwarlabs.sc4j.scr.game.terrain.GameMap;
-import org.fogofwarlabs.sc4j.scr.game.test.UnitTestUtils;
 import org.fogofwarlabs.sc4j.scr.game.unit.Unit;
+import org.fogofwarlabs.sc4j.scr.game.unit.UnitPool;
 import org.fogofwarlabs.sc4j.scr.game.unit.UnitStatusFlags;
 import org.fogofwarlabs.sc4j.scr.game.visibility.MapVisibility;
 import org.fogofwarlabs.sc4j.scr.game.visibility.SightCoverage;
@@ -31,7 +31,7 @@ import org.junit.jupiter.api.Test;
 import java.io.IOException;
 
 /**
- * Checks mining projectile signals, recycling, a bullet whose image ends before its order signal, and the creation limits: a full bullet pool and
+ * Checks mining bullet signals, recycling, a bullet whose image ends before its order signal, and the creation limits: a full bullet pool and
  * the Halo Rockets limit.
  */
 @RequiresInstallation
@@ -56,6 +56,7 @@ final class ProjectileLifetimeTest {
      * An EUD-written active bullet count of {@code 2^32 - 1}, the largest unsigned DWORD.
      */
     private static final int LARGEST_ACTIVE_COUNT = -1;
+
     /**
      * The launch position of the created bullets.
      */
@@ -79,6 +80,15 @@ final class ProjectileLifetimeTest {
      */
     private static final int SOURCE_HEADING = 32;
     /**
+     * The pool index of the sprite a source unit owns, in the sprite pool bound to its unit pool.
+     */
+    private static final int SOURCE_SPRITE_INDEX = 1;
+    /**
+     * The pool index of the sprite of the second source unit, in the same bound sprite pool.
+     */
+    private static final int SECOND_SOURCE_SPRITE_INDEX = 2;
+
+    /**
      * The bullet capacity of the mining bullet test.
      */
     private static final int MINING_BULLET_CAPACITY = 2;
@@ -86,6 +96,11 @@ final class ProjectileLifetimeTest {
      * The bullet capacity of the full bullet pool test.
      */
     private static final int FULL_POOL_BULLET_CAPACITY = 1;
+    /**
+     * The pool index of the target of the full bullet pool test; the pool holds the worker at index {@code 1} and the target.
+     */
+    private static final int TARGET_POOL_INDEX = 2;
+
     /**
      * The image type of the created mining bullet.
      */
@@ -102,6 +117,7 @@ final class ProjectileLifetimeTest {
      * The order state of a bullet waiting for its order signal.
      */
     private static final int INIT_ORDER_STATE = 0;
+
     /**
      * The {@code iscript.bin} entry whose Init animation shows a frame, waits two frames and ends without an order signal.
      */
@@ -118,6 +134,7 @@ final class ProjectileLifetimeTest {
      * The frames a bullet whose image ended is updated.
      */
     private static final int SPRITELESS_UPDATE_FRAMES = 10;
+
     /**
      * The mask of a heading.
      */
@@ -131,7 +148,7 @@ final class ProjectileLifetimeTest {
 
     @BeforeAll
     static void loadGameData() throws IOException {
-        gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath());
+        gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute());
     }
 
     @AfterAll
@@ -144,11 +161,12 @@ final class ProjectileLifetimeTest {
     private static @NotNull Game createGame(int capacity) throws IOException {
         Assertions.assertNotNull(gameData);
 
-        Game game = Game.create(gameData, new GameMap(MAP_SIDE_TILES, MAP_SIDE_TILES, 0, new int[TILE_COUNT], new int[TILE_COUNT]), new LcgRandom(1));
+        Game game = Game.create(gameData, new GameMap(MAP_SIDE_TILES, MAP_SIDE_TILES, 0, new int[TILE_COUNT], new int[TILE_COUNT]), 1);
 
         game.getRandom().setEnabled(1);
         game.getSpriteSystem().initializeImagePool(IMAGE_CAPACITY);
         game.getSpriteSystem().initializeSpritePool(SPRITE_CAPACITY);
+        game.getSpriteSystem().initializeSecondarySpriteEffectPool(1);
 
         SightCoverage coverage = new SightCoverage(MAP_SIDE_TILES);
 
@@ -162,24 +180,28 @@ final class ProjectileLifetimeTest {
                                                           UnitPhase.INITIAL_SECONDARY_REDISTRIBUTION_TIMER),
                                     new UnitMovement.Context(0, 0),
                                     context,
-                                    new SpriteEffectPool(1),
+                                    game.getSpriteSystem(),
                                     new MapVisibility(gameData.getTerrainTileset(0), new int[VISIBILITY_CONTROL_COUNT])));
 
         return game;
     }
 
     private static @NotNull Unit createSourceUnit() {
-        Unit unit = UnitTestUtils.createUnit(1);
+        UnitPool units = new UnitPool(1);
 
+        return prepareSourceUnit(units.getUnit(1), SpriteScenario.createBoundPool(units, SPRITE_CAPACITY).getSprite(SOURCE_SPRITE_INDEX));
+    }
+
+    private static @NotNull Unit prepareSourceUnit(@NotNull Unit unit, @NotNull Sprite sprite) {
         unit.setUnitId(ScrUnitIds.PROTOSS_PROBE);
         unit.setHeading(SOURCE_HEADING);
-        unit.setSprite(new Sprite(1));
+        unit.setSprite(sprite);
 
         return unit;
     }
 
-    private static void assertEndsWithoutOrderSignal(@NotNull IscriptFile iscript, int scriptIdentifier) throws IOException {
-        int offset = iscript.getAnimationOffset(scriptIdentifier, INIT_ANIMATION);
+    private static void assertEndsWithoutOrderSignal(@NotNull IscriptFile iscript, int scriptId) throws IOException {
+        int offset = iscript.getAnimationOffset(scriptId, INIT_ANIMATION);
 
         for (int count = 0; count < MAXIMUM_INIT_INSTRUCTIONS; count++) {
             IscriptInstruction instruction = iscript.decodeInstruction(offset);
@@ -258,7 +280,7 @@ final class ProjectileLifetimeTest {
 
         Assertions.assertNotNull(recycledSpritePool);
         Assertions.assertFalse(recycledSpritePool.isAllocated(spriteIndex));
-        Assertions.assertTrue(game.getInterfaceLink().getSoundEvents().getCount() > 0);
+        Assertions.assertTrue(game.getUnitSounds().getCount() > 0);
 
         ProjectilePhase.Bullet following = projectilePhase.create(worker, miningWeapon, LAUNCH_POSITION, LAUNCH_POSITION, INSTRUCTION_LIMIT);
 
@@ -280,8 +302,8 @@ final class ProjectileLifetimeTest {
         assertEndsWithoutOrderSignal(game.requireGameData().getIscript(), SELF_ENDING_ISCRIPT);
         game.requireGameData().getImages().set("Iscript", MINING_BULLET_IMAGE, SELF_ENDING_ISCRIPT);
 
-        ProjectilePhase.Bullet bullet = projectilePhase.create(createSourceUnit(), ScrWeaponIds.UNKNOWN_63, LAUNCH_POSITION, LAUNCH_POSITION,
-                                                               INSTRUCTION_LIMIT);
+        Unit source = createSourceUnit();
+        ProjectilePhase.Bullet bullet = projectilePhase.create(source, ScrWeaponIds.UNKNOWN_63, LAUNCH_POSITION, LAUNCH_POSITION, INSTRUCTION_LIMIT);
 
         Assertions.assertNotNull(bullet);
         Assertions.assertNotNull(bullet.sprite);
@@ -305,8 +327,10 @@ final class ProjectileLifetimeTest {
         Game game = createGame(FULL_POOL_BULLET_CAPACITY);
         ProjectilePhase projectilePhase = game.getProjectilePhase();
         int miningWeapon = ScrWeaponIds.UNKNOWN_63;
-        Unit worker = createSourceUnit();
-        Unit target = createSourceUnit();
+        UnitPool units = new UnitPool(TARGET_POOL_INDEX);
+        SpritePool sprites = SpriteScenario.createBoundPool(units, SPRITE_CAPACITY);
+        Unit worker = prepareSourceUnit(units.getUnit(1), sprites.getSprite(SOURCE_SPRITE_INDEX));
+        Unit target = prepareSourceUnit(units.getUnit(TARGET_POOL_INDEX), sprites.getSprite(SECOND_SOURCE_SPRITE_INDEX));
 
         target.setUnitId(ScrUnitIds.RESOURCE_MINERAL_FIELD);
         target.setStatus(UnitStatusFlags.FLYING);

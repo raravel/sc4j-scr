@@ -4,6 +4,7 @@ import org.fogofwarlabs.sc4j.scr.content.ScrRaceIds;
 import org.fogofwarlabs.sc4j.scr.content.ScrUnitIds;
 import org.fogofwarlabs.sc4j.scr.core.test.ExternalInput;
 import org.fogofwarlabs.sc4j.scr.core.test.RequiresInstallation;
+import org.fogofwarlabs.sc4j.scr.core.test.TestWorkUtils;
 import org.fogofwarlabs.sc4j.scr.data.format.chk.ChkFile;
 import org.fogofwarlabs.sc4j.scr.data.format.mpq.MpqArchive;
 import org.fogofwarlabs.sc4j.scr.data.format.replay.ReplayFile;
@@ -17,9 +18,10 @@ import org.fogofwarlabs.sc4j.scr.game.session.setup.LobbyResolution;
 import org.fogofwarlabs.sc4j.scr.game.session.setup.MeleeGameSetup;
 import org.fogofwarlabs.sc4j.scr.game.state.Game;
 import org.fogofwarlabs.sc4j.scr.game.state.GameData;
-import org.fogofwarlabs.sc4j.scr.game.trigger.TriggerContext;
+import org.fogofwarlabs.sc4j.scr.game.trigger.ScrTriggerContext;
 import org.fogofwarlabs.sc4j.scr.game.unit.Unit;
 import org.fogofwarlabs.sc4j.scr.game.unit.UnitPool;
+import org.fogofwarlabs.sc4j.scr.net.room.RoomGameOptions;
 import org.jetbrains.annotations.NotNull;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
@@ -37,7 +39,7 @@ final class LanTeamCaptureTheFlagTest {
     /**
      * {@code Templates\Team Capture The Flag(1).got}: type {@code 13}, subtype {@code 1}, two teams.
      */
-    private static final @NotNull LanGameOptions TEAM_CAPTURE_THE_FLAG_2 = LanGameOptions.parse(
+    private static final @NotNull RoomGameOptions TEAM_CAPTURE_THE_FLAG_2 = RoomGameOptions.parse(
             HexFormat.of().parseHex("0d00010002000000040101020200000002010000000000320000000000000000")
     );
     private static final int SEED = 0x2468ACE0;
@@ -76,10 +78,10 @@ final class LanTeamCaptureTheFlagTest {
         byte[] mapData = MpqArchive.open(mapPath).readFile("staredit\\scenario.chk");
         ChkFile map = ChkFile.parseTolerant(mapData);
         LanLobby.Setup setup = LanLobby.Setup.create(map, TEAM_CAPTURE_THE_FLAG_2, "host", MAP_NAME, MAP_SIZE, MAP_CHECKSUM);
-        MeleeGameSetup.PlayerRecord[] lobby = new MeleeGameSetup.PlayerRecord[LanLobby.RECORDS];
-        byte[] lobbyData = new byte[LanLobby.LOBBY_DATA_SIZE];
+        MeleeGameSetup.PlayerRecord[] lobby = new MeleeGameSetup.PlayerRecord[LobbyTable.RECORDS];
+        byte[] lobbyData = new byte[LobbyTable.LOBBY_DATA_SIZE];
 
-        for (int index = 0; index < LanLobby.RECORDS; index++) {
+        for (int index = 0; index < LobbyTable.RECORDS; index++) {
             lobby[index] = setup.getRecord(index);
         }
 
@@ -87,17 +89,17 @@ final class LanTeamCaptureTheFlagTest {
         lobby[JOINER_SLOT] = new MeleeGameSetup.PlayerRecord(JOINER_PLAYER, PlayerTypes.HUMAN, ScrRaceIds.PROTOSS, SECOND_TEAM, "joiner");
 
         for (int slot = 0; slot < PlayerTable.PLAYABLE_PLAYER_SLOTS; slot++) {
-            lobbyData[LanLobby.LOBBY_DATA_COLORS + slot] = (byte) LobbyResolution.COLOR_NONE;
+            lobbyData[LobbyTable.LOBBY_DATA_COLORS + slot] = (byte) LobbyResolution.COLOR_NONE;
         }
 
-        LobbyResolution.Table table = LanLobby.createResolutionTable(LanLobby.createGameSettings(setup), lobby, lobbyData);
+        LobbyResolution.Table table = LobbyTable.createResolutionTable(TEAM_CAPTURE_THE_FLAG_2, setup.getGameSettings(), lobby, lobbyData);
         MeleeGameSetup gameSetup = MeleeGameSetup.createNetwork(mapData, "host",
-                                                                table, LanLobby.createResolutionOptions(TEAM_CAPTURE_THE_FLAG_2),
+                                                                table, LobbyTable.createResolutionOptions(TEAM_CAPTURE_THE_FLAG_2),
                                                                 TEAM_CAPTURE_THE_FLAG_2.createTemplate(),
                                                                 GameSpeed.FASTEST, true);
         LiveGame live = new LiveGame(gameSetup, SEED, HOST_PLAYER);
 
-        try (GameData gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath())) {
+        try (GameData gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute())) {
             ReplayRuntime runtime = ReplayRuntime.createLiveGame(live.getReplay(), map,
                                                                  gameData,
                                                                  live.getLocalPlayer(), live.getLocalSlot(), true,
@@ -105,7 +107,7 @@ final class LanTeamCaptureTheFlagTest {
                                                                  VIEWPORT_WIDTH, VIEWPORT_HEIGHT,
                                                                  INSTRUCTION_LIMIT);
 
-            runtime.start(0, 0);
+            runtime.start(0);
 
             Assertions.assertNull(runtime.getFailure());
 
@@ -133,15 +135,13 @@ final class LanTeamCaptureTheFlagTest {
 
             Assertions.assertEquals(TEAMS, beacons, "One beacon per team with a player.");
 
-            TriggerContext triggers = game.getTriggerContext();
+            ScrTriggerContext triggers = game.getTriggerContext();
 
             Assertions.assertNotNull(triggers);
             Assertions.assertEquals(CAPTURE_THE_FLAG_TRIGGER_RECORDS, triggers.getPlayerRecordCount(live.getLocalPlayer()));
 
-            int tick = 0;
-
             while (game.getCurrentFrame() < FRAMES) {
-                Assertions.assertTrue(runtime.step(FRAME_MILLISECONDS, tick += FRAME_MILLISECONDS));
+                Assertions.assertTrue(runtime.step(FRAME_MILLISECONDS));
                 Assertions.assertNull(runtime.getFailure());
             }
         }

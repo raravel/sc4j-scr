@@ -20,7 +20,7 @@ import java.util.List;
  * Defines units payload reading, writing and bulk memory sampling.
  */
 public final class UnitsSampleDefinition extends SampleDefinition<UnitsSample> {
-    private static final int SAMPLE_IDENTIFIER = 2;
+    private static final int SAMPLE_ID = 2;
     private static final int ROW_BYTES = 65;
     private static final int UNIT_POOL_METADATA_BYTES = 16;
 
@@ -65,13 +65,12 @@ public final class UnitsSampleDefinition extends SampleDefinition<UnitsSample> {
      * @param raw         the raw union QWORD
      * @param poolAddress the unit pool address
      * @param poolSlots   the unit pool slot count
-     * @return the logical slot of a union unit pointer ({@link UnitState#UNRESOLVED_UNIT} when it does not address a pool
-     * slot), the presence of a sprite pointer, or the raw words
+     * @return the logical slot of a union unit pointer ({@link UnitState#UNRESOLVED_UNIT} when it does not address a pool slot), the presence of a sprite pointer, or the raw words
      * @throws IOException if a pool slot cannot be resolved
      */
     static long decodeUnion(int type, long raw, long poolAddress, int poolSlots) throws IOException {
         return switch (getUnionKind(type)) {
-            case UnitState.UNION_UNIT -> isUnitSlot(raw, poolAddress, poolSlots) ? resolveUnitIdentifier(raw, poolAddress, poolSlots)
+            case UnitState.UNION_UNIT -> isUnitSlot(raw, poolAddress, poolSlots) ? resolveUnitId(raw, poolAddress, poolSlots)
                                                                                  : UnitState.UNRESOLVED_UNIT;
             case UnitState.UNION_SPRITE -> raw == 0 ? 0 : 1;
             default -> raw;
@@ -85,7 +84,7 @@ public final class UnitsSampleDefinition extends SampleDefinition<UnitsSample> {
                pointer >= poolAddress && offset % StarCraftLayout.UNIT_STRIDE == 0 && offset / StarCraftLayout.UNIT_STRIDE < poolSlots;
     }
 
-    private static int resolveUnitIdentifier(long pointer, long poolAddress, int poolSlots) throws IOException {
+    private static int resolveUnitId(long pointer, long poolAddress, int poolSlots) throws IOException {
         if (pointer == 0) {
             return 0;
         }
@@ -114,7 +113,7 @@ public final class UnitsSampleDefinition extends SampleDefinition<UnitsSample> {
         }
 
         List<UnitState> rows = new ArrayList<>(rowCount);
-        int previousIdentifier = 0;
+        int previousId = 0;
 
         for (int rowIndex = 0; rowIndex < rowCount; rowIndex++) {
             UnitState row = new UnitState(Short.toUnsignedInt(input.getShort()), Byte.toUnsignedInt(input.get()),
@@ -130,13 +129,13 @@ public final class UnitsSampleDefinition extends SampleDefinition<UnitsSample> {
                                           Byte.toUnsignedInt(input.get()), input.getLong(), Byte.toUnsignedInt(input.get()),
                                           Short.toUnsignedInt(input.getShort()));
 
-            if (row.getIdentifier() <= previousIdentifier || row.getIdentifier() > StarCraftLayout.MAXIMUM_UNITS ||
-                row.getOrderTargetIdentifier() > StarCraftLayout.MAXIMUM_UNITS) {
+            if (row.getId() <= previousId || row.getId() > StarCraftLayout.MAXIMUM_UNITS ||
+                row.getOrderTargetId() > StarCraftLayout.MAXIMUM_UNITS) {
                 throw Exceptions.newIOException("Invalid or noncanonical unit identifier");
             }
 
             rows.add(row);
-            previousIdentifier = row.getIdentifier();
+            previousId = row.getId();
         }
 
         return new UnitsSample(rows);
@@ -153,7 +152,7 @@ public final class UnitsSampleDefinition extends SampleDefinition<UnitsSample> {
         output.order(ByteOrder.LITTLE_ENDIAN).putInt(rows.size());
 
         for (UnitState row : rows) {
-            output.putShort((short) row.getIdentifier());
+            output.putShort((short) row.getId());
             output.put((byte) row.getGeneration());
             output.putShort((short) row.getType());
             output.put((byte) row.getOwner());
@@ -167,7 +166,7 @@ public final class UnitsSampleDefinition extends SampleDefinition<UnitsSample> {
             output.put((byte) row.getOrder());
             output.put((byte) row.getOrderState());
             output.put((byte) row.getOrderTimer());
-            output.putShort((short) row.getOrderTargetIdentifier());
+            output.putShort((short) row.getOrderTargetId());
             output.putInt(row.getOrderTargetX());
             output.putInt(row.getOrderTargetY());
             output.put((byte) row.getSecondaryOrder());
@@ -191,10 +190,10 @@ public final class UnitsSampleDefinition extends SampleDefinition<UnitsSample> {
         }
 
         boolean ordered = true;
-        int previousIdentifier = 0;
+        int previousId = 0;
 
         for (UnitState row : rows) {
-            if (row.getIdentifier() < 1 || row.getIdentifier() > StarCraftLayout.MAXIMUM_UNITS ||
+            if (row.getId() < 1 || row.getId() > StarCraftLayout.MAXIMUM_UNITS ||
                 row.getGeneration() < 0 || row.getGeneration() > MAXIMUM_UNSIGNED_BYTE ||
                 row.getType() < 0 || row.getType() > MAXIMUM_UNSIGNED_SHORT ||
                 row.getOwner() < 0 || row.getOwner() > MAXIMUM_UNSIGNED_BYTE ||
@@ -204,7 +203,7 @@ public final class UnitsSampleDefinition extends SampleDefinition<UnitsSample> {
                 row.getOrder() < 0 || row.getOrder() > MAXIMUM_UNSIGNED_BYTE ||
                 row.getOrderState() < 0 || row.getOrderState() > MAXIMUM_UNSIGNED_BYTE ||
                 row.getOrderTimer() < 0 || row.getOrderTimer() > MAXIMUM_UNSIGNED_BYTE ||
-                row.getOrderTargetIdentifier() < 0 || row.getOrderTargetIdentifier() > StarCraftLayout.MAXIMUM_UNITS ||
+                row.getOrderTargetId() < 0 || row.getOrderTargetId() > StarCraftLayout.MAXIMUM_UNITS ||
                 row.getSecondaryOrder() < 0 || row.getSecondaryOrder() > MAXIMUM_UNSIGNED_BYTE ||
                 row.getMovementState() < 0 || row.getMovementState() > MAXIMUM_UNSIGNED_BYTE ||
                 row.getMovementFlags() < 0 || row.getMovementFlags() > MAXIMUM_UNSIGNED_BYTE ||
@@ -219,11 +218,11 @@ public final class UnitsSampleDefinition extends SampleDefinition<UnitsSample> {
                 throw Exceptions.newIOException("Invalid unit value");
             }
 
-            if (row.getIdentifier() <= previousIdentifier) {
+            if (row.getId() <= previousId) {
                 ordered = false;
             }
 
-            previousIdentifier = row.getIdentifier();
+            previousId = row.getId();
         }
 
         if (ordered) {
@@ -232,10 +231,10 @@ public final class UnitsSampleDefinition extends SampleDefinition<UnitsSample> {
 
         List<UnitState> sortedRows = new ArrayList<>(rows);
 
-        sortedRows.sort((first, second) -> Integer.compare(first.getIdentifier(), second.getIdentifier()));
+        sortedRows.sort((first, second) -> Integer.compare(first.getId(), second.getId()));
 
         for (int rowIndex = 1; rowIndex < sortedRows.size(); rowIndex++) {
-            if (sortedRows.get(rowIndex - 1).getIdentifier() == sortedRows.get(rowIndex).getIdentifier()) {
+            if (sortedRows.get(rowIndex - 1).getId() == sortedRows.get(rowIndex).getId()) {
                 throw Exceptions.newIOException("Duplicate unit identifier");
             }
         }
@@ -248,7 +247,7 @@ public final class UnitsSampleDefinition extends SampleDefinition<UnitsSample> {
      * Creates a {@link UnitsSampleDefinition} instance.
      */
     public UnitsSampleDefinition() {
-        super(SAMPLE_IDENTIFIER, "units", UnitsSample.class, Integer.BYTES + StarCraftLayout.MAXIMUM_UNITS * ROW_BYTES);
+        super(SAMPLE_ID, "units", UnitsSample.class, Integer.BYTES + StarCraftLayout.MAXIMUM_UNITS * ROW_BYTES);
     }
 
 
@@ -291,6 +290,7 @@ public final class UnitsSampleDefinition extends SampleDefinition<UnitsSample> {
     public @NotNull Sampler<UnitsSample> createSampler(@NotNull CaptureContext context) {
         byte[] metadataStorage = new byte[UNIT_POOL_METADATA_BYTES];
         ByteBuffer metadata = ByteBuffer.wrap(metadataStorage).order(ByteOrder.LITTLE_ENDIAN);
+
         byte[] storage = new byte[StarCraftLayout.MAXIMUM_UNITS * StarCraftLayout.UNIT_STRIDE];
         ByteBuffer memory = ByteBuffer.wrap(storage).order(ByteOrder.LITTLE_ENDIAN);
 
@@ -298,6 +298,7 @@ public final class UnitsSampleDefinition extends SampleDefinition<UnitsSample> {
             MemoryReader reader = context.getMemory();
 
             reader.read(context.getModuleBase() + StarCraftLayout.UNIT_POOL_POINTER, metadataStorage, 0, metadataStorage.length);
+
             long poolAddress = metadata.getLong(0);
             long declaredSlots = metadata.getLong(Long.BYTES);
 
@@ -319,8 +320,8 @@ public final class UnitsSampleDefinition extends SampleDefinition<UnitsSample> {
                 int rowOffset = rowIndex * StarCraftLayout.UNIT_STRIDE;
 
                 if (memory.getLong(rowOffset + StarCraftLayout.UNIT_ACTIVE_OFFSET) != 0) {
-                    int targetIdentifier = resolveUnitIdentifier(memory.getLong(rowOffset + StarCraftLayout.UNIT_ORDER_TARGET_IDENTIFIER_OFFSET),
-                                                                 poolAddress, poolSlots);
+                    int targetId = resolveUnitId(memory.getLong(rowOffset + StarCraftLayout.UNIT_ORDER_TARGET_ID_OFFSET),
+                                                 poolAddress, poolSlots);
                     int type = Short.toUnsignedInt(memory.getShort(rowOffset + StarCraftLayout.UNIT_TYPE_OFFSET));
 
                     units.add(new UnitState(rowIndex + 1, Byte.toUnsignedInt(memory.get(rowOffset + StarCraftLayout.UNIT_GENERATION_OFFSET)),
@@ -335,7 +336,7 @@ public final class UnitsSampleDefinition extends SampleDefinition<UnitsSample> {
                                             Byte.toUnsignedInt(memory.get(rowOffset + StarCraftLayout.UNIT_ORDER_OFFSET)),
                                             Byte.toUnsignedInt(memory.get(rowOffset + StarCraftLayout.UNIT_ORDER_STATE_OFFSET)),
                                             Byte.toUnsignedInt(memory.get(rowOffset + StarCraftLayout.UNIT_ORDER_TIMER_OFFSET)),
-                                            targetIdentifier,
+                                            targetId,
                                             memory.getShort(rowOffset + StarCraftLayout.UNIT_ORDER_TARGET_X_OFFSET),
                                             memory.getShort(rowOffset + StarCraftLayout.UNIT_ORDER_TARGET_Y_OFFSET),
                                             Byte.toUnsignedInt(memory.get(rowOffset + StarCraftLayout.UNIT_SECONDARY_ORDER_OFFSET)),

@@ -1,9 +1,9 @@
 package org.fogofwarlabs.sc4j.scr.game.unit;
 
 import org.fogofwarlabs.sc4j.scr.content.ScrUnitIds;
-import org.fogofwarlabs.sc4j.scr.core.LcgRandom;
 import org.fogofwarlabs.sc4j.scr.core.test.ExternalInput;
 import org.fogofwarlabs.sc4j.scr.core.test.RequiresInstallation;
+import org.fogofwarlabs.sc4j.scr.core.test.TestWorkUtils;
 import org.fogofwarlabs.sc4j.scr.data.format.dat.UnitsDat;
 import org.fogofwarlabs.sc4j.scr.game.frame.GameExecutionScope;
 import org.fogofwarlabs.sc4j.scr.game.player.PlayerUpgrades;
@@ -30,38 +30,47 @@ import java.security.MessageDigest;
 import java.util.HexFormat;
 
 /**
- * Verifies unit initialization: the marine setup without a committed pool slot, the role state reset, the walking speed recalculation, the motion
- * fields, the native maximum energy and construction increment cases and the worker sprite at the requested position and owner.
+ * Verifies unit initialization: Marine setup, role state reset, walking speed, motion fields, maximum energy, construction increments and
+ * worker sprites.
  */
 @RequiresInstallation
 final class UnitInitializerTest {
-    /**
-     * The horizontal and vertical position of the unit that the role state test initializes.
-     */
-    private static final int POSITION = 100;
-    /**
-     * The interpreter instruction limit of the role state test.
-     */
-    private static final int INSTRUCTION_LIMIT = 512;
-    /**
-     * The Spider Mine count a previous unit type left.
-     */
-    private static final int PREVIOUS_SPIDER_MINE_COUNT = 3;
-    /**
-     * The nonzero gathering byte and silo ready DWORD a previous unit type left.
-     */
-    private static final int PREVIOUS_ROLE_VALUE = 1;
-
     private static final int MAP_DIMENSION = 64;
     private static final int MAP_TILE_COUNT = MAP_DIMENSION * MAP_DIMENSION;
+
     private static final int IMAGE_CAPACITY = 2;
     /**
      * The image capacity of the worker initialization test.
      */
     private static final int WORKER_IMAGE_CAPACITY = 8;
+
+    /**
+     * The iscript instruction limit of the initialization calls.
+     */
+    private static final int INSTRUCTION_LIMIT = 512;
+    private static final int SPRITE_INSTRUCTION_LIMIT = 32;
+
     private static final int CREATION_X = 321;
     private static final int CREATION_Y = 654;
     private static final int OWNER = 3;
+
+    /**
+     * The horizontal and vertical position of the unit that the role state test initializes.
+     */
+    private static final int POSITION = 100;
+    /**
+     * The pool slot of the unit a scenario links to the unit in pool slot {@code 1}.
+     */
+    private static final int LINKED_POOL_INDEX = 2;
+    /**
+     * The Spider Mine count a previous unit type left.
+     */
+    private static final int PREVIOUS_SPIDER_MINE_COUNT = 3;
+    /**
+     * The nonzero gathering byte and silo ready value a previous unit type left.
+     */
+    private static final int PREVIOUS_ROLE_VALUE = 1;
+
     private static final int FIXED_POINT_BITS = 8;
     private static final int MARINE_TOP_SPEED = 1024;
     private static final int MARINE_ENERGY = 12800;
@@ -86,7 +95,7 @@ final class UnitInitializerTest {
     private static final int SPEED_DECREASE_OFFSET = 0x1A2;
 
     /**
-     * The speed increase, speed decrease and status DWORD of each walking speed case.
+     * The speed increase, speed decrease and status value of each walking speed case.
      */
     private static final int @NotNull [] @NotNull [] SPEED_MODIFIERS = {
             {0, 0, 0}, {1, 0, 0}, {0, 1, 0}, {1, 1, 0}, {0, 0, 0x10000000}, {1, 1, 0x10000000}, {0, 1, 0x10000000}
@@ -98,7 +107,6 @@ final class UnitInitializerTest {
      */
     private static final int FIRST_SPECIAL_SPEED_TYPE = 70;
     private static final int WALKING_MOVEMENT_CONTROL = 2;
-    private static final int SPRITE_INSTRUCTION_LIMIT = 32;
 
     private static final int LAST_WORD = 65535;
     private static final int SIGN_WORD = 32768;
@@ -115,9 +123,11 @@ final class UnitInitializerTest {
     private static final @NotNull String DIGEST_ALGORITHM = "SHA-256";
     private static final @NotNull String CONSTRUCTION_DIGEST = "6bb4e9931b02f89bf52ffc03d0e346721263ee099364448d534f0d2ad8448fb2";
     private static final @NotNull String ENERGY_DIGEST = "a66cc98e2f19b9fe4fbde64a0a418558ea225468f178296169497e2b29b9921e";
+
     private static final int @NotNull [] UPGRADE_LEVELS = {0, 1, 255};
     private static final int PLAYER_COUNT = 12;
     private static final int UPGRADE_COUNT = 61;
+
     private static final int @NotNull [] CONSTRUCTION_STATUSES = {0, 2, -1};
     private static final int FILL_DWORD = 0xA5A5A5A5;
 
@@ -125,7 +135,7 @@ final class UnitInitializerTest {
 
     @BeforeAll
     static void loadGameData() throws IOException {
-        gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath());
+        gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute());
     }
 
     @AfterAll
@@ -135,9 +145,10 @@ final class UnitInitializerTest {
         }
     }
 
+
     @Test
     void initialize_should_set_up_a_marine_without_committing_its_pool_slot() {
-        Game game = Game.create(gameData, new GameMap(MAP_DIMENSION, MAP_DIMENSION, 0, new int[MAP_TILE_COUNT]), new LcgRandom(0));
+        Game game = Game.create(gameData, new GameMap(MAP_DIMENSION, MAP_DIMENSION, 0, new int[MAP_TILE_COUNT]), 0);
 
         game.getUnitSystem().initializeUnitPool(1);
         game.getSpriteSystem().initializeSpritePool(1);
@@ -184,9 +195,9 @@ final class UnitInitializerTest {
 
     @Test
     void initialize_should_reset_the_role_state_and_keep_the_resource_and_link_state() {
-        Game game = Game.create(gameData, new GameMap(MAP_DIMENSION, MAP_DIMENSION, 0, new int[MAP_TILE_COUNT]), new LcgRandom(0));
+        Game game = Game.create(gameData, new GameMap(MAP_DIMENSION, MAP_DIMENSION, 0, new int[MAP_TILE_COUNT]), 0);
 
-        game.getUnitSystem().initializeUnitPool(1);
+        game.getUnitSystem().initializeUnitPool(LINKED_POOL_INDEX);
         game.getSpriteSystem().initializeSpritePool(1);
         game.getSpriteSystem().initializeImagePool(IMAGE_CAPACITY);
 
@@ -195,7 +206,7 @@ final class UnitInitializerTest {
         Assertions.assertNotNull(unitPool);
 
         Unit unit = unitPool.getUnit(1);
-        Unit linked = UnitTestUtils.createUnit(2);
+        Unit linked = unitPool.getUnit(LINKED_POOL_INDEX);
         int marineType = ScrUnitIds.TERRAN_MARINE;
 
         UnitStorageConstructor.clearBeforeInnerInitialization(unit);
@@ -239,12 +250,12 @@ final class UnitInitializerTest {
                 ScrUnitIds.HERO_ARTANIS
         }) {
             for (int modifierIndex = 0; modifierIndex < SPEED_MODIFIERS.length; modifierIndex++) {
-                Game game = Game.create(gameData, new GameMap(MAP_DIMENSION, MAP_DIMENSION, 0, new int[MAP_TILE_COUNT]), new LcgRandom(0));
+                Game game = Game.create(gameData, new GameMap(MAP_DIMENSION, MAP_DIMENSION, 0, new int[MAP_TILE_COUNT]), 0);
 
                 game.getSpriteSystem().initializeSpritePool(1);
                 game.getSpriteSystem().initializeImagePool(IMAGE_CAPACITY);
 
-                Unit unit = UnitTestUtils.createUnit(1);
+                Unit unit = UnitPoolScenario.createUnit(game, 1);
 
                 Assertions.assertNotNull(gameData);
 
@@ -287,12 +298,13 @@ final class UnitInitializerTest {
 
     @Test
     void initialize_motion_fields_should_keep_the_fields_it_does_not_overwrite() {
-        Unit unit = UnitTestUtils.createUnit(1);
+        UnitPool units = new UnitPool(LINKED_POOL_INDEX);
+        Unit unit = units.getUnit(1);
 
         UnitMemoryScenario.of(unit).writeMemoryWord(MOVEMENT_DESTINATION_X_OFFSET, LAST_WORD);
         UnitMemoryScenario.of(unit).writeMemoryWord(MOVEMENT_DESTINATION_Y_OFFSET, SIGN_WORD);
 
-        Unit target = UnitTestUtils.createUnit(2);
+        Unit target = units.getUnit(LINKED_POOL_INDEX);
 
         unit.setMovementTargetUnit(target);
         UnitMemoryScenario.of(unit).writeMemoryInteger(MOVEMENT_WAYPOINT_OFFSET, WAYPOINT_SAMPLE);
@@ -336,7 +348,7 @@ final class UnitInitializerTest {
         ByteBuffer value = ByteBuffer.allocate(Integer.BYTES).order(ByteOrder.LITTLE_ENDIAN);
 
         for (int level : UPGRADE_LEVELS) {
-            Game game = Game.create(gameData, new GameMap(1, 1, 0, new int[1]), new LcgRandom(0));
+            Game game = Game.create(gameData, new GameMap(1, 1, 0, new int[1]), 0);
             PlayerUpgrades upgrades = PlayerProgressTestUtils.createPlayerUpgrades(true);
 
             game.getPlayerTable().setPlayerUpgrades(upgrades);
@@ -385,7 +397,7 @@ final class UnitInitializerTest {
     @Test
     void initialize_should_create_worker_sprite_at_requested_position_and_owner() {
         for (int unitType : new int[]{ScrUnitIds.TERRAN_SCV, ScrUnitIds.ZERG_DRONE, ScrUnitIds.PROTOSS_PROBE}) {
-            Game game = Game.create(gameData, new GameMap(MAP_DIMENSION, MAP_DIMENSION, 0, new int[MAP_TILE_COUNT]), new LcgRandom(0));
+            Game game = Game.create(gameData, new GameMap(MAP_DIMENSION, MAP_DIMENSION, 0, new int[MAP_TILE_COUNT]), 0);
 
             game.getUnitSystem().initializeUnitPool(1);
             game.getSpriteSystem().initializeSpritePool(1);
@@ -415,7 +427,6 @@ final class UnitInitializerTest {
             SpritePool spritePool = game.getSpriteSystem().getSpritePool();
 
             Assertions.assertNotNull(spritePool);
-
             Assertions.assertEquals(1, spritePool.getAllocatedCount());
             Assertions.assertEquals(0, unitPool.getAllocatedCount());
             Assertions.assertFalse(game.hasInitializedWorldState());

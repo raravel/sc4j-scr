@@ -11,11 +11,9 @@ import org.jetbrains.annotations.NotNull;
 import java.io.IOException;
 
 /**
- * Runs a whole recorded command as an engine command: the command type of the SC:R recorded command stream ({@link ReplaySession#getController}).
- * A recorded command names its issuer itself (the network id the native dispatcher resolves when the command runs, which may resolve to no
- * record) and may be a type byte without a native case or a malformed payload that the dispatcher keeps as a barrier; so the stream hands over
- * the whole record, and executing it runs the session's command handler on the record exactly as the native dispatcher runs a recorded
- * command ({@link ReplayCommandHandler#execute}). The submitting player is not read: the handler resolves the issuer from the record.
+ * Runs a whole recorded command as an engine command: the command type of the recorded commands a {@link ReplaySession} submits at the
+ * command point of its simulation's ticks. Executing a command runs the session's command handler on the whole record
+ * ({@link ReplayCommandHandler#execute}), which resolves the issuer the record names; the submitting player is not read.
  * <p>
  * The payload is little-endian: the frame (eight bytes), the issuer (four bytes), the type byte and the recorded payload bytes. The type is
  * not in the native command registry; its id is {@link #RECORDED_COMMAND_ID}, past the native type bytes.
@@ -58,7 +56,7 @@ public final class RecordedCommandType implements CommandType<ReplayCommand> {
      *
      * @param input the payload of one command, positioned at its first byte
      * @return the command
-     * @throws IOException if the payload is not a command of this type
+     * @throws IOException if the payload is not a well-formed command of this type
      */
     @Override
     public @NotNull ReplayCommand read(@NotNull CommandInput input) throws IOException {

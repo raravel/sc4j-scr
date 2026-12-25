@@ -7,15 +7,15 @@ import org.jetbrains.annotations.NotNull;
  */
 public enum ReplayContainerFormat {
     /**
-     * The PKWARE-compressed format of classic replays.
+     * The PKWARE-compressed format of replays before 1.18.
      */
     LEGACY,
     /**
-     * The zlib-compressed format of Remastered replays.
+     * The zlib-compressed format of replays from 1.18 to 1.20.
      */
     MODERN,
     /**
-     * The zlib-compressed format with the {@code seRS} identifier and extension offset (1.21 and later).
+     * The zlib-compressed format with the {@code seRS} ID and extension offset (1.21 and later).
      */
     MODERN_121;
 
@@ -23,6 +23,7 @@ public enum ReplayContainerFormat {
      * The shortest content whose format can be detected.
      */
     private static final int MINIMUM_DETECTION_SIZE = 30;
+
     /**
      * The offset of the replay ID section data.
      */
@@ -31,6 +32,7 @@ public enum ReplayContainerFormat {
      * The first byte of the {@code seRS} replay ID.
      */
     private static final byte EXTENDED_REPLAY_ID_FIRST_BYTE = 's';
+
     /**
      * The offset of the first compressed chunk of the header section.
      */
@@ -40,8 +42,8 @@ public enum ReplayContainerFormat {
     /**
      * Detects the replay format from the first bytes of the file.
      * <p>
-     * The replay ID section data is at offset 12: {@code "seRS"} marks 1.21+, and the first compressed chunk of the header section starts at
-     * offset 28 with a zlib magic byte for modern replays.
+     * The replay ID section data is at offset 12: {@code "seRS"} marks 1.21 and later. Otherwise a zlib magic byte at offset 28, where the
+     * first compressed chunk of the header section starts, marks {@link #MODERN}.
      *
      * @param data the replay file content; content shorter than 30 bytes selects the legacy format
      * @return the detected format

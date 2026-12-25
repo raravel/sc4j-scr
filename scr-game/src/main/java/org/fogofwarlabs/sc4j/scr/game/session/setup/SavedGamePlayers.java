@@ -7,12 +7,12 @@ import org.jetbrains.annotations.NotNull;
 import java.util.Arrays;
 
 /**
- * Holds who plays each slot of a network game restored from a saved game: per saved slot 0..7 the network id and name of
- * the player that the new lobby put there.
+ * Holds who plays each slot of a network game restored from a saved game: per saved slot {@code 0..7} the network player ID and name of
+ * the player that the room put there.
  */
 public final class SavedGamePlayers {
     /**
-     * The network id of a saved slot no player of the new game took.
+     * The network player ID of a saved slot no player of the new game took.
      */
     public static final int ABSENT = -1;
 
@@ -32,7 +32,7 @@ public final class SavedGamePlayers {
 
     /**
      * @param slot the saved slot 0..7
-     * @return the network id of the slot's player in the new game, or {@link #ABSENT}
+     * @return the network player ID of the slot's player in the new game, or {@link #ABSENT}
      */
     public int getPlayerId(int slot) {
         return this.playerIds[slot];
@@ -50,7 +50,7 @@ public final class SavedGamePlayers {
      * Sets the player of a saved slot.
      *
      * @param slot     the saved slot 0..7
-     * @param playerId the player's network id
+     * @param playerId the player's network player ID
      * @param name     the player's name
      * @throws IllegalArgumentException if the slot is out of range or already has another player
      */
@@ -74,14 +74,14 @@ public final class SavedGamePlayers {
      * result must be returned.
      *
      * @apiNote In general, the
-     * {@code toString} method returns a string that
-     * "textually represents" this object. The result should
-     * be a concise but informative representation that is easy for a
-     * person to read.
-     * It is recommended that all subclasses override this method.
-     * The string output is not necessarily stable over time or across
-     * JVM invocations.
-     * @implSpec Returns the occupied saved slots and their network player ids.
+     *         {@code toString} method returns a string that
+     *         "textually represents" this object. The result should
+     *         be a concise but informative representation that is easy for a
+     *         person to read.
+     *         It is recommended that all subclasses override this method.
+     *         The string output is not necessarily stable over time or across
+     *         JVM invocations.
+     * @implSpec Returns the occupied saved slots and their network player IDs.
      */
     @Override
     public @NotNull String toString() {

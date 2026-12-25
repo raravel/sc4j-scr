@@ -1,7 +1,13 @@
 package org.fogofwarlabs.sc4j.scr.client.audio;
 
+import org.fogofwarlabs.sc4j.engine.animation.effect.SoundEffectListener;
 import org.fogofwarlabs.sc4j.engine.client.audio.*;
+import org.fogofwarlabs.sc4j.engine.client.lwjgl.LwjglPlatform;
+import org.fogofwarlabs.sc4j.engine.client.video.VideoDecoder;
 import org.fogofwarlabs.sc4j.engine.resource.audio.SoundClip;
+import org.fogofwarlabs.sc4j.engine.simulation.Simulation;
+import org.fogofwarlabs.sc4j.engine.simulation.TickEffects;
+import org.fogofwarlabs.sc4j.engine.simulation.TickListener;
 import org.fogofwarlabs.sc4j.scr.client.world.ClientCamera;
 import org.fogofwarlabs.sc4j.scr.client.world.ScrGameView;
 import org.fogofwarlabs.sc4j.scr.client.world.ScrPresentation;
@@ -11,14 +17,18 @@ import org.fogofwarlabs.sc4j.scr.content.ScrUnitIds;
 import org.fogofwarlabs.sc4j.scr.core.test.ExternalInput;
 import org.fogofwarlabs.sc4j.scr.core.test.RequiresInstallation;
 import org.fogofwarlabs.sc4j.scr.core.test.TestResultUtils;
+import org.fogofwarlabs.sc4j.scr.core.test.TestWorkUtils;
+import org.fogofwarlabs.sc4j.scr.data.format.casc.CascStorage;
 import org.fogofwarlabs.sc4j.scr.data.format.chk.ChkFile;
 import org.fogofwarlabs.sc4j.scr.data.format.mpq.MpqArchive;
 import org.fogofwarlabs.sc4j.scr.data.format.replay.ReplayCommandIds;
 import org.fogofwarlabs.sc4j.scr.data.format.replay.ReplayFile;
+import org.fogofwarlabs.sc4j.scr.data.resource.ScrResourceProvider;
+import org.fogofwarlabs.sc4j.scr.data.resource.ScrSoundFiles;
 import org.fogofwarlabs.sc4j.scr.data.type.ScrSoundTypeView;
 import org.fogofwarlabs.sc4j.scr.game.frame.GameExecutionScope;
 import org.fogofwarlabs.sc4j.scr.game.player.PlayerTechnology;
-import org.fogofwarlabs.sc4j.scr.game.presentation.SoundEvents;
+import org.fogofwarlabs.sc4j.scr.game.presentation.UnitSounds;
 import org.fogofwarlabs.sc4j.scr.game.replay.ReplayRuntime;
 import org.fogofwarlabs.sc4j.scr.game.session.LiveGame;
 import org.fogofwarlabs.sc4j.scr.game.session.setup.MeleeGameSetup;
@@ -41,6 +51,7 @@ import java.nio.file.Path;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.function.BooleanSupplier;
@@ -48,8 +59,10 @@ import java.util.stream.Stream;
 
 /**
  * Verifies that the sounds of a Stim Pack command, a single-unit Unload command and an Unload All order in a headless
- * live single-player game survive the frame increment of their game loop and reach the client's playback layer
- * ({@link ClientSoundPlayback#drain}), and that the playback's decisions for replays on a silent device on a simulated
+ * live single-player game survive the frame increment of their game loop and reach the client's playback layer through
+ * the tick effect journal ({@link SoundEffectListener}, {@link ScrSoundPlayer}, {@link ClientSoundPlayback#playEvent}), that
+ * the sounds of the startup phases play at the first play step before the sounds of the first loop, that a muted sound
+ * player plays none of the sounds it gets, and that the playback's decisions for replays on a silent device on a simulated
  * clock (which sound plays on which channel at which gain and position, which channel stops) match their recorded traces.
  */
 @RequiresInstallation
@@ -90,16 +103,24 @@ final class ClientSoundPlaybackTest {
     private static final int DROPSHIP_VERTICAL_OFFSET = 48;
 
     /**
-     * The drained identifiers of the Stim Pack sounds, and the volume an on-screen sound exceeds.
+     * The played IDs of the Stim Pack sounds, and the volume an on-screen sound exceeds.
      */
     private static final int FIRST_STIM_SOUND = 278;
     private static final int LAST_STIM_SOUND = 279;
     private static final int AUDIBLE_VOLUME = 10;
     /**
-     * The drained identifier of the Terran transport unload sound ({@code Misc\TDrTra01.wav}): the transport unload sound {@code 43} plus the
+     * The played ID of the Terran transport unload sound ({@code Misc\TDrTra01.wav}): the transport unload sound {@code 43} plus the
      * Terran race offset {@code 1}.
      */
     private static final int TERRAN_TRANSPORT_UNLOAD_SOUND = 44;
+    /**
+     * The sounds raised after each setup tick, after the first game loop and after every game loop of a replay, which its start and first loops
+     * do not raise, and the slot index of their source unit.
+     */
+    private static final int SETUP_TICK_SOUND = FIRST_STIM_SOUND;
+    private static final int FIRST_LOOP_SOUND = TERRAN_TRANSPORT_UNLOAD_SOUND;
+    private static final int LOOP_SOUND = TERRAN_TRANSPORT_UNLOAD_SOUND;
+    private static final int SOUND_SOURCE_INDEX = 1;
 
     /**
      * The game loop budgets of a command sound, a boarding, the pause after the unload and the Unload All order.
@@ -115,9 +136,9 @@ final class ClientSoundPlaybackTest {
     private static final int LOADED_STATUS = 0x40;
 
     /**
-     * The fields of a drained event record: the sound identifier, the volume and whether its file resolves.
+     * The fields of a played event record: the sound ID, the volume and whether its file resolves.
      */
-    private static final int SOUND_IDENTIFIER_FIELD = 0;
+    private static final int SOUND_ID_FIELD = 0;
     private static final int VOLUME_FIELD = 1;
     private static final int AVAILABLE_FIELD = 2;
     private static final int AVAILABLE = 1;
@@ -143,19 +164,18 @@ final class ClientSoundPlaybackTest {
      */
     private static final int TRACE_CAMERA_LOOPS = 100;
     private static final long NANOSECONDS_PER_MILLISECOND = 1_000_000L;
-    private static final int TRACE_START_HOST_TICK = 0;
     private static final @NotNull String TRACE_FILE_PREFIX = "audio-trace-";
     private static final @NotNull String TRACE_FILE_SUFFIX = ".txt";
     private static final @NotNull String TRACE_DIGEST_ALGORITHM = "SHA-256";
 
     /**
-     * A silent device that writes every buffer upload, voice start and stop of a playing voice into a trace, with the game loop.
+     * A silent device that writes every buffer upload, voice start and stop of a playing voice into its trace lines, with the game loop.
      */
     private static final class TraceDevice implements AudioDevice {
         private final @NotNull SilentAudioDevice device;
         private final @NotNull StringBuilder trace;
-        private final @NotNull List<AudioBuffer> buffers;
 
+        private final @NotNull List<AudioBuffer> buffers;
         private int loop;
         private int voiceCount;
 
@@ -163,13 +183,13 @@ final class ClientSoundPlaybackTest {
          * Creates a {@link TraceDevice} instance.
          *
          * @param device the silent device that times the voices
-         * @param trace  receives the trace lines
+         * @param trace  receives the trace lines of the device
          */
         private TraceDevice(@NotNull SilentAudioDevice device, @NotNull StringBuilder trace) {
-            this.device  = device;
-            this.trace   = trace;
-            this.buffers = new ArrayList<>();
+            this.device = device;
+            this.trace  = trace;
 
+            this.buffers    = new ArrayList<>();
             this.loop       = 0;
             this.voiceCount = 0;
         }
@@ -202,6 +222,11 @@ final class ClientSoundPlaybackTest {
         @Override
         public @NotNull AudioVoice createVoice() {
             return new TraceVoice(this, this.device.createVoice(), this.voiceCount++);
+        }
+
+        @Override
+        public @NotNull StreamVoice createStreamVoice() {
+            return this.device.createStreamVoice();
         }
 
         @Override
@@ -288,26 +313,6 @@ final class ClientSoundPlaybackTest {
         }
 
         @Override
-        public void queueBuffer(@NotNull AudioBuffer buffer) {
-            this.voice.queueBuffer(buffer);
-        }
-
-        @Override
-        public int getQueuedBufferCount() {
-            return this.voice.getQueuedBufferCount();
-        }
-
-        @Override
-        public int getProcessedBufferCount() {
-            return this.voice.getProcessedBufferCount();
-        }
-
-        @Override
-        public @NotNull AudioBuffer unqueueBuffer() {
-            return this.voice.unqueueBuffer();
-        }
-
-        @Override
         public void release() {
             this.voice.release();
         }
@@ -369,16 +374,90 @@ final class ClientSoundPlaybackTest {
     }
 
     /**
-     * Finds the first drained sound identifier inside the inclusive range.
+     * Reads a replay of the test resources.
      *
-     * @param heard the drained event records
-     * @param first the first identifier in the range
-     * @param last  the last identifier in the range
+     * @param replay the replay, a {@link GameTestResources} name
+     * @return the replay
+     * @throws IOException if the replay cannot be read
+     */
+    private static @NotNull ReplayFile readReplay(@NotNull String replay) throws IOException {
+        return ReplayFile.parse(Files.readAllBytes(GameTestResources.getPath(replay)));
+    }
+
+    /**
+     * Reads the map a replay carries.
+     *
+     * @param replayFile the replay
+     * @return the map
+     * @throws IOException if the map cannot be parsed
+     */
+    private static @NotNull ChkFile readMap(@NotNull ReplayFile replayFile) throws IOException {
+        byte[] mapContents = replayFile.getMapData();
+
+        Assertions.assertNotNull(mapContents);
+
+        return ChkFile.parseTolerant(mapContents);
+    }
+
+    /**
+     * Creates the runtime of a replay with the viewport and the instruction limit of the running game scenario, not started.
+     *
+     * @param replayFile the replay
+     * @param map        the map of the replay
+     * @param gameData   the game data
+     * @return the created {@link ReplayRuntime} instance
+     * @throws IOException if a required installed resource cannot be loaded
+     */
+    private static @NotNull ReplayRuntime createReplayRuntime(@NotNull ReplayFile replayFile, @NotNull ChkFile map,
+                                                              @NotNull GameData gameData) throws IOException {
+        return new ReplayRuntime(replayFile,
+                                 map,
+                                 gameData,
+                                 RunningGameScenario.VIEWPORT_WIDTH, RunningGameScenario.VIEWPORT_HEIGHT,
+                                 RunningGameScenario.INSTRUCTION_LIMIT);
+    }
+
+    /**
+     * Creates a sound playback without audio output, whose observer still sees every played event.
+     *
+     * @param files the installed sound files
+     * @return the created {@link ClientSoundPlayback} instance
+     */
+    private static @NotNull ClientSoundPlayback createPlayback(@NotNull ScrSoundFiles files) {
+        return new ClientSoundPlayback(new LwjglPlatform(VideoDecoder.NONE).getSoundDecoder(), files, null);
+    }
+
+    /**
+     * Creates the engine sound listener with a sound player of a runtime's game and adds it to the simulation of the runtime; added before the
+     * start, it hears the startup phases.
+     *
+     * @param runtime  the runtime
+     * @param playback the playback that plays the sounds
+     * @param camera   the camera used to resolve sound positions
+     * @return the sound player of the listener
+     */
+    private static @NotNull ScrSoundPlayer listenToSounds(@NotNull ReplayRuntime runtime, @NotNull ClientSoundPlayback playback,
+                                                          @NotNull ClientCamera camera) {
+        Game game = runtime.getGame();
+        Simulation simulation = runtime.getSimulation();
+        ScrSoundPlayer soundPlayer = new ScrSoundPlayer(playback, new ScrGameView(game), new ScrPresentation(game), camera);
+
+        simulation.addTickListener(new SoundEffectListener(simulation.getEffects(), soundPlayer));
+
+        return soundPlayer;
+    }
+
+    /**
+     * Finds the first played sound ID inside the inclusive range.
+     *
+     * @param heard the played event records
+     * @param first the first ID in the range
+     * @param last  the last ID in the range
      * @return the event record, or {@code null} if no sound matches
      */
     private static int @Nullable [] findSoundEvent(@NotNull List<int[]> heard, int first, int last) {
         for (int[] sound : heard) {
-            if (sound[SOUND_IDENTIFIER_FIELD] >= first && sound[SOUND_IDENTIFIER_FIELD] <= last) {
+            if (sound[SOUND_ID_FIELD] >= first && sound[SOUND_ID_FIELD] <= last) {
                 return sound;
             }
         }
@@ -387,16 +466,16 @@ final class ClientSoundPlaybackTest {
     }
 
     /**
-     * Formats drained sound identifiers for a failed fixture assertion.
+     * Formats played sound IDs for a failed fixture assertion.
      *
-     * @param heard the drained event records
-     * @return the identifier list
+     * @param heard the played event records
+     * @return the ID list
      */
     private static @NotNull String formatSoundEvents(@NotNull List<int[]> heard) {
         StringBuilder text = new StringBuilder();
 
         for (int[] sound : heard) {
-            text.append(sound[SOUND_IDENTIFIER_FIELD]).append(' ');
+            text.append(sound[SOUND_ID_FIELD]).append(' ');
         }
 
         return text.toString();
@@ -404,88 +483,102 @@ final class ClientSoundPlaybackTest {
 
     /**
      * Plays a replay for {@link #TRACE_SKIPPED_LOOPS} game loops without sound, then for {@link #TRACE_LOOPS} game loops with a camera that
-     * follows the sounds, and records every drained sound event (sound, source unit type, position, volume, priority, property bits,
-     * availability) and every device decision of the playback.
+     * follows the sounds, and records every played sound event (sound, source unit type, position, volume, priority, property bits,
+     * availability) and every device decision of the playback; the device decisions of a loop follow its events.
      *
      * @param gameData the game data
+     * @param files    the installed sound files
      * @param replay   the replay, a {@link GameTestResources} name
      * @return the trace
      * @throws IOException if the replay cannot be read
      */
-    private static @NotNull String recordTrace(@NotNull GameData gameData, @NotNull String replay) throws IOException {
-        ReplayFile replayFile = ReplayFile.parse(Files.readAllBytes(GameTestResources.getPath(replay)));
-        byte[] mapContents = replayFile.getMapData();
+    private static @NotNull String recordTrace(@NotNull GameData gameData, @NotNull ScrSoundFiles files, @NotNull String replay) throws IOException {
+        ReplayFile replayFile = readReplay(replay);
+        ChkFile map = readMap(replayFile);
+        ReplayRuntime runtime = createReplayRuntime(replayFile, map, gameData);
 
-        Assertions.assertNotNull(mapContents);
-
-        ChkFile map = ChkFile.parseTolerant(mapContents);
-        ReplayRuntime runtime = new ReplayRuntime(replayFile,
-                                                  map,
-                                                  gameData,
-                                                  RunningGameScenario.VIEWPORT_WIDTH, RunningGameScenario.VIEWPORT_HEIGHT,
-                                                  RunningGameScenario.INSTRUCTION_LIMIT);
-
-        runtime.start(0, TRACE_START_HOST_TICK);
+        runtime.start(0);
 
         Assertions.assertNull(runtime.getFailure());
 
         Game game = runtime.getGame();
         ClientCamera camera = new ClientCamera(map.getWidth() * TILE_SIZE, map.getHeight() * TILE_SIZE);
         StringBuilder trace = new StringBuilder();
+        StringBuilder eventTrace = new StringBuilder();
+        StringBuilder deviceTrace = new StringBuilder();
         long[] time = {0L};
-        int[] eventIndex = {0};
         ScrSoundTypeView sounds = gameData.getSoundTypes();
-        SoundEvents events = game.getInterfaceLink().getSoundEvents();
+        UnitSounds held = game.getUnitSounds();
+        int[] firstSound = {0, 0};
 
         int cameraLoop = TRACE_SKIPPED_LOOPS - TRACE_CAMERA_LOOPS;
 
         camera.centerOn(map.getWidth() * TILE_SIZE / 2.0f, map.getHeight() * TILE_SIZE / 2.0f);
 
-        TraceDevice device = new TraceDevice(new SilentAudioDevice(() -> time[0]), trace);
-        SoundSettings sound = new SoundSettings();
+        TraceDevice device = new TraceDevice(new SilentAudioDevice(() -> time[0]), deviceTrace);
+        SoundDecoder decoder = new LwjglPlatform(VideoDecoder.NONE).getSoundDecoder();
 
-        // The traces record the gains of the playback itself, so the sound effects bus stays at full gain.
-        sound.setSoundEffectsVolume(SoundSettings.MAXIMUM_VOLUME);
+        // Keeps the sound effects bus at full gain; the traces record the gains of the playback itself.
+        try (AudioMixer mixer = new AudioMixer(device);
+             ClientSoundPlayback playback = new ClientSoundPlayback(decoder, files, FixedVolume.createFullAudio(mixer, decoder))) {
+            TickEffects effects = runtime.getSimulation().getEffects();
 
-        try (ClientAudio audio = new ClientAudio(new AudioMixer(device), sound);
-             ClientSoundPlayback playback = new ClientSoundPlayback(audio)) {
-            playback.setObserver((soundId, volume, available) -> {
-                int index = eventIndex[0]++;
-                boolean known = soundId >= 0 && soundId < sounds.getCount();
-
-                trace.append(game.getCurrentFrame()).append(" event ").append(soundId).append(' ').append(events.getSourceUnitType(index))
-                     .append(' ').append(events.getPositionX(index)).append(' ').append(events.getPositionY(index)).append(' ').append(volume)
-                     .append(' ').append(known ? sounds.getPriority(soundId) : -1).append(' ').append(known ? sounds.getFlags(soundId) : -1)
-                     .append(' ').append(available).append('\n');
+            // Takes the position of the first sound of each loop before the sound listener drops the loop's sounds.
+            runtime.getSimulation().addTickListener((engineGame, tick) -> {
+                firstSound[0] = held.getCount() > 0 ? held.getX(0) : 0;
+                firstSound[1] = held.getCount() > 0 ? held.getY(0) : 0;
             });
 
+            listenToSounds(runtime, playback, camera);
+
+            playback.setObserver((soundId, sourceUnitType, positionX, positionY, volume, available) -> {
+                boolean known = soundId >= 0 && soundId < sounds.getCount();
+
+                eventTrace.append(game.getCurrentFrame()).append(" event ").append(soundId).append(' ').append(sourceUnitType)
+                          .append(' ').append(positionX).append(' ').append(positionY).append(' ').append(volume)
+                          .append(' ').append(known ? sounds.getPriority(soundId) : -1).append(' ').append(known ? sounds.getFlags(soundId) : -1)
+                          .append(' ').append(available).append('\n');
+            });
+
+            effects.setPresenting(false);
+
             for (int loop = 0; loop < TRACE_SKIPPED_LOOPS && runtime.getFailure() == null; loop++) {
-                runtime.step(FRAME_DURATION, loop * FRAME_DURATION);
-                events.clear();
+                runtime.step(FRAME_DURATION);
             }
+
+            effects.setPresenting(true);
 
             for (int loop = TRACE_SKIPPED_LOOPS; loop < TRACE_SKIPPED_LOOPS + TRACE_LOOPS; loop++) {
                 time[0] = loop * FRAME_DURATION * NANOSECONDS_PER_MILLISECOND;
                 device.setLoop(loop);
-                eventIndex[0] = 0;
 
-                runtime.step(FRAME_DURATION, loop * FRAME_DURATION);
+                // Resets the first sound position; a step past the replay's end runs no loop.
+                firstSound[0] = 0;
+                firstSound[1] = 0;
 
-                boolean positioned = events.getCount() > 0 && (events.getPositionX(0) != 0 || events.getPositionY(0) != 0);
+                runtime.step(FRAME_DURATION);
+
+                boolean positioned = firstSound[0] != 0 || firstSound[1] != 0;
 
                 if (positioned && loop - cameraLoop >= TRACE_CAMERA_LOOPS) {
                     cameraLoop = loop;
-                    camera.centerOn(events.getPositionX(0), events.getPositionY(0));
-                    trace.append(loop).append(" camera ").append(events.getPositionX(0)).append(' ').append(events.getPositionY(0)).append('\n');
+                    camera.centerOn(firstSound[0], firstSound[1]);
+                    trace.append(loop).append(" camera ").append(firstSound[0]).append(' ').append(firstSound[1]).append('\n');
                 }
 
-                playback.drain(new ScrGameView(game), new ScrPresentation(game), camera);
+                effects.play();
+
+                trace.append(eventTrace).append(deviceTrace);
+                eventTrace.setLength(0);
+                deviceTrace.setLength(0);
 
                 if (runtime.getFailure() != null || runtime.getSession() == null || runtime.getSession().isEnded()) {
                     break;
                 }
             }
         }
+
+        trace.append(deviceTrace);
 
         return trace.toString();
     }
@@ -494,10 +587,13 @@ final class ClientSoundPlaybackTest {
     void replay_sound_decisions_match_recorded_traces() throws IOException, NoSuchAlgorithmException {
         List<String> digests = new ArrayList<>();
 
-        try (GameData gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath())) {
+        try (CascStorage storage = CascStorage.open(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute());
+             GameData gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute())) {
+            ScrSoundFiles files = new ScrSoundFiles(ScrResourceProvider.borrow(storage));
+
             for (int index = 0; index < TRACE_REPLAYS.size(); index++) {
                 String replay = TRACE_REPLAYS.get(index);
-                String trace = recordTrace(gameData, replay);
+                String trace = recordTrace(gameData, files, replay);
                 byte[] contents = trace.getBytes(StandardCharsets.UTF_8);
                 String name = Path.of(replay).getFileName().toString();
                 Path result = TestResultUtils.getResultPath(TRACE_FILE_PREFIX + name + TRACE_FILE_SUFFIX);
@@ -513,6 +609,116 @@ final class ClientSoundPlaybackTest {
     }
 
     @Test
+    void setup_tick_sounds_play_at_the_first_play_step_before_the_sounds_of_the_first_loop() throws IOException {
+        ReplayFile replayFile = readReplay(GameTestResources.REPLAY_TERRAN_VS_COMPUTER);
+        ChkFile map = readMap(replayFile);
+
+        try (CascStorage storage = CascStorage.open(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute());
+             GameData gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute());
+             ClientSoundPlayback playback = createPlayback(new ScrSoundFiles(ScrResourceProvider.borrow(storage)))) {
+            ReplayRuntime runtime = createReplayRuntime(replayFile, map, gameData);
+            UnitSounds sounds = runtime.getGame().getUnitSounds();
+            org.fogofwarlabs.sc4j.engine.entity.Unit source = new org.fogofwarlabs.sc4j.engine.entity.Unit(SOUND_SOURCE_INDEX);
+            int[] setupTicks = {0};
+            int[] loops = {0};
+            List<Integer> heard = new ArrayList<>();
+
+            // Raises one sound after each setup tick and one after the first loop, before the sound listener takes them.
+            runtime.getSimulation().addTickListener(new TickListener() {
+                @Override
+                public void onSetupTick(org.fogofwarlabs.sc4j.engine.game.@NotNull Game game) {
+                    setupTicks[0]++;
+                    sounds.playWithoutPosition(SETUP_TICK_SOUND, source);
+                }
+
+                @Override
+                public void onTick(org.fogofwarlabs.sc4j.engine.game.@NotNull Game game, int tick) {
+                    if (loops[0]++ == 0) {
+                        sounds.playWithoutPosition(FIRST_LOOP_SOUND, source);
+                    }
+                }
+            });
+
+            listenToSounds(runtime, playback, new ClientCamera(map.getWidth() * TILE_SIZE, map.getHeight() * TILE_SIZE));
+
+            // No audio in tests: the observer still sees every played event.
+            playback.setEnabled(false);
+            playback.setObserver((soundId, sourceUnitType, positionX, positionY, volume, available) -> {
+                if (soundId == SETUP_TICK_SOUND || soundId == FIRST_LOOP_SOUND) {
+                    heard.add(soundId);
+                }
+            });
+
+            runtime.start(0);
+
+            Assertions.assertNull(runtime.getFailure());
+            Assertions.assertNotEquals(0, setupTicks[0], "the start ran setup ticks");
+            Assertions.assertEquals(List.of(), heard, "no sound plays inside the start");
+
+            Assertions.assertTrue(runtime.step(FRAME_DURATION));
+            Assertions.assertEquals(1, loops[0], "one loop ran");
+
+            runtime.getSimulation().getEffects().play();
+
+            List<Integer> expected = new ArrayList<>(Collections.nCopies(setupTicks[0], SETUP_TICK_SOUND));
+
+            expected.add(FIRST_LOOP_SOUND);
+
+            Assertions.assertEquals(expected, heard, "each setup tick's sound plays once, before the sound of the first loop");
+        }
+    }
+
+    @Test
+    void a_muted_sound_player_plays_none_of_the_sounds_of_its_loops() throws IOException {
+        ReplayFile replayFile = readReplay(GameTestResources.REPLAY_TERRAN_VS_COMPUTER);
+        ChkFile map = readMap(replayFile);
+
+        try (CascStorage storage = CascStorage.open(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute());
+             GameData gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute());
+             ClientSoundPlayback playback = createPlayback(new ScrSoundFiles(ScrResourceProvider.borrow(storage)))) {
+            ReplayRuntime runtime = createReplayRuntime(replayFile, map, gameData);
+
+            runtime.start(0);
+
+            Assertions.assertNull(runtime.getFailure());
+
+            UnitSounds sounds = runtime.getGame().getUnitSounds();
+            org.fogofwarlabs.sc4j.engine.entity.Unit source = new org.fogofwarlabs.sc4j.engine.entity.Unit(SOUND_SOURCE_INDEX);
+            TickEffects effects = runtime.getSimulation().getEffects();
+            List<Integer> heard = new ArrayList<>();
+
+            // Raises one sound after each loop, before the sound listener takes it.
+            runtime.getSimulation().addTickListener((engineGame, tick) -> sounds.playWithoutPosition(LOOP_SOUND, source));
+
+            ScrSoundPlayer soundPlayer = listenToSounds(runtime, playback, new ClientCamera(map.getWidth() * TILE_SIZE, map.getHeight() * TILE_SIZE));
+
+            // No audio in tests: the observer still sees every played event.
+            playback.setEnabled(false);
+            playback.setObserver((soundId, sourceUnitType, positionX, positionY, volume, available) -> {
+                if (soundId == LOOP_SOUND) {
+                    heard.add(soundId);
+                }
+            });
+
+            soundPlayer.setAudible(false);
+
+            Assertions.assertTrue(runtime.step(FRAME_DURATION));
+
+            effects.play();
+
+            Assertions.assertEquals(List.of(), heard, "a muted loop plays no sound");
+
+            soundPlayer.setAudible(true);
+
+            Assertions.assertTrue(runtime.step(FRAME_DURATION));
+
+            effects.play();
+
+            Assertions.assertEquals(List.of(LOOP_SOUND), heard, "the next audible loop plays only its own sound");
+        }
+    }
+
+    @Test
     void command_and_order_sounds_reach_playback_layer() throws IOException {
         Path mapPath;
 
@@ -524,7 +730,8 @@ final class ClientSoundPlaybackTest {
 
         byte[] mapData = MpqArchive.open(mapPath).readFile(SCENARIO_FILE);
 
-        try (GameData gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath())) {
+        try (CascStorage storage = CascStorage.open(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute());
+             GameData gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute())) {
             MeleeGameSetup setup = new MeleeGameSetup(mapData, PLAYER_NAME, ScrRaceIds.TERRAN, 0, new int[]{ScrRaceIds.ZERG}, FASTEST_SPEED);
             LiveGame game = new LiveGame(setup, GAME_SEED);
             ChkFile map = ChkFile.parseTolerant(mapData);
@@ -535,7 +742,7 @@ final class ClientSoundPlaybackTest {
                                                               RunningGameScenario.VIEWPORT_WIDTH, RunningGameScenario.VIEWPORT_HEIGHT,
                                                               INSTRUCTION_LIMIT);
 
-            live.start(0, 0);
+            live.start(0);
 
             Assertions.assertNull(live.getFailure());
 
@@ -544,18 +751,25 @@ final class ClientSoundPlaybackTest {
             List<int[]> heard = new ArrayList<>();
             ClientCamera camera = new ClientCamera(map.getWidth() * TILE_SIZE, map.getHeight() * TILE_SIZE);
 
-            try (ClientSoundPlayback playback = new ClientSoundPlayback(null)) {
-                // No audio in tests: the observer still sees every drained event.
-                playback.setEnabled(false);
-                playback.setObserver((soundId, volume, available) -> heard.add(new int[]{soundId, volume, available ? AVAILABLE : 0}));
+            ScrSoundFiles files = new ScrSoundFiles(ScrResourceProvider.borrow(storage));
 
-                int[] frame = {0};
+            try (ClientSoundPlayback playback = createPlayback(files)) {
+                TickEffects effects = live.getSimulation().getEffects();
+
+                listenToSounds(live, playback, camera);
+
+                // No audio in tests: the observer still sees every played event.
+                playback.setEnabled(false);
+                playback.setObserver((soundId, sourceUnitType, positionX, positionY, volume, available) -> {
+                    heard.add(new int[]{soundId, volume, available ? AVAILABLE : 0});
+                });
+
                 Runnable step = () -> {
                     game.exchangeTurn(state.getCurrentFrame());
 
-                    Assertions.assertTrue(live.step(FRAME_DURATION, frame[0]++ * FRAME_DURATION));
+                    Assertions.assertTrue(live.step(FRAME_DURATION));
 
-                    playback.drain(new ScrGameView(state), new ScrPresentation(state), camera);
+                    effects.play();
                 };
 
                 for (int index = 0; index < STARTUP_FRAMES; index++) {
@@ -579,7 +793,7 @@ final class ClientSoundPlaybackTest {
 
                 camera.centerOn(x, y);
 
-                // Units are created as a trigger action would: inside a frame phase of the execution scope.
+                // Creates the units inside a frame phase of the execution scope, as a trigger action does.
                 GameExecutionScope creationScope = state.getExecutionScope();
                 int creationFrame = state.getCurrentFrame();
 
@@ -614,11 +828,11 @@ final class ClientSoundPlaybackTest {
                 Assertions.assertNotNull(dropship);
 
                 PlayerTechnology technology = state.getPlayerTable().getPlayerTechnology();
-                int technologyIdentifier = ScrTechIds.STIM_PACKS;
+                int technologyId = ScrTechIds.STIM_PACKS;
 
                 Assertions.assertNotNull(technology);
 
-                technology.setResearched(local, technologyIdentifier, true);
+                technology.setResearched(local, technologyId, true);
 
                 // Stim Pack: the sound is raised while the command executes, before the frame increment.
                 heard.clear();
@@ -631,7 +845,7 @@ final class ClientSoundPlaybackTest {
 
                 int[] stim = findSoundEvent(heard, FIRST_STIM_SOUND, LAST_STIM_SOUND);
 
-                Assertions.assertNotNull(stim, "Stim Pack sound drained: " + formatSoundEvents(heard));
+                Assertions.assertNotNull(stim, "Stim Pack sound played: " + formatSoundEvents(heard));
                 Assertions.assertEquals(AVAILABLE, stim[AVAILABLE_FIELD], "Stim Pack sound file resolves");
                 Assertions.assertTrue(stim[VOLUME_FIELD] > AUDIBLE_VOLUME, "Stim Pack sound is audible on screen");
 
@@ -673,7 +887,7 @@ final class ClientSoundPlaybackTest {
                 stepUntil(step, () -> findSoundEvent(heard, TERRAN_TRANSPORT_UNLOAD_SOUND, TERRAN_TRANSPORT_UNLOAD_SOUND) != null, SOUND_FRAMES);
 
                 Assertions.assertNotNull(findSoundEvent(heard, TERRAN_TRANSPORT_UNLOAD_SOUND, TERRAN_TRANSPORT_UNLOAD_SOUND),
-                                         "Unload command sound drained: " + formatSoundEvents(heard));
+                                         "Unload command sound played: " + formatSoundEvents(heard));
 
                 heard.clear();
                 stepUntil(step, () -> false, SETTLE_FRAMES);
@@ -682,7 +896,7 @@ final class ClientSoundPlaybackTest {
 
                 int[] unloadAll = findSoundEvent(heard, TERRAN_TRANSPORT_UNLOAD_SOUND, TERRAN_TRANSPORT_UNLOAD_SOUND);
 
-                Assertions.assertNotNull(unloadAll, "Unload All sound drained: " + formatSoundEvents(heard));
+                Assertions.assertNotNull(unloadAll, "Unload All sound played: " + formatSoundEvents(heard));
                 Assertions.assertEquals(AVAILABLE, unloadAll[AVAILABLE_FIELD], "unload sound file resolves");
             }
         }

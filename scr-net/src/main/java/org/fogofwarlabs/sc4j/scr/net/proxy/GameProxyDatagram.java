@@ -12,18 +12,17 @@ import java.nio.ByteBuffer;
 import java.util.Arrays;
 
 /**
- * Encodes and reads proxy datagrams containing provider payloads and routing fields.
- * This envelope is outside {@link ProviderTransportMessage}.
+ * Encodes and reads game proxy datagrams, the protobuf envelopes that carry a {@link ProviderTransportMessage} and its routing fields.
  * <p>
- * Parsing retains the original bytes, including duplicate fields, and merges every occurrence of the nested {@code AddressInfo}
- * message into its seven fields; malformed address information stays in the retained bytes but cannot be used for routing.
- * Groups and malformed outer fields are rejected by this bounded decoder. This codec builds probe answers, but it does not
- * authenticate a datagram, select its route or establish a network session.
+ * Parsing keeps the bytes as given, with duplicate fields, and merges every occurrence of the nested {@code AddressInfo}
+ * message into its seven fields; malformed address information stays in the kept bytes but cannot be used for routing.
+ * Group wire types and malformed fields are rejected. The class builds probe answers; it does not authenticate a datagram, select
+ * its route or open a network session.
  */
 public final class GameProxyDatagram {
     /**
      * The envelope fields: the type, the provider payload, two unnamed scalars, the payload hash, the probe timestamp,
-     * the address information and the alternate type. The schema names of the scalars are unverified.
+     * the address information and the alternate type.
      */
     static final int TYPE_FIELD = 1;
     static final int PAYLOAD_FIELD = 2;
@@ -51,14 +50,14 @@ public final class GameProxyDatagram {
      */
     static final int TYPE_PROBE_ANSWER = 9;
     /**
-     * The enum value the type enum does not define; values {@link #TYPE_DATA}..{@link #LAST_TYPE} otherwise are.
+     * The one value in {@link #TYPE_DATA}..{@link #LAST_TYPE} that the type enum does not define.
      */
     private static final int UNDEFINED_TYPE = 4;
     private static final int LAST_TYPE = 9;
 
     /**
      * The {@code AddressInfo} fields: the relay route's address and port, the sender's address and port, the relay flag, the
-     * destination's address and port. The schema names of the relay route fields are unverified.
+     * destination's address and port.
      */
     private static final int RELAY_ADDRESS_FIELD = 1;
     private static final int RELAY_PORT_FIELD = 2;
@@ -104,9 +103,9 @@ public final class GameProxyDatagram {
     /**
      * Creates a {@link GameProxyDatagram} instance containing only type {@code 1} and a provider payload.
      * <p>
-     * This two-field factory omits routing information, probe timestamps and payload hashes.
+     * The datagram has no address information, probe timestamp or payload hash.
      *
-     * @param message the ordinary provider transport message to carry in field {@code 2}
+     * @param message the provider message carried in field {@code 2}
      * @return the created {@link GameProxyDatagram} instance
      */
     public static @NotNull GameProxyDatagram createData(@NotNull ProviderTransportMessage message) {
@@ -122,6 +121,7 @@ public final class GameProxyDatagram {
         long[] values = new long[FIELD_SLOTS];
 
         output.writeBytes(payload);
+
         values[TYPE_FIELD]           = TYPE_DATA;
         values[ALTERNATE_TYPE_FIELD] = TYPE_DATA;
 
@@ -160,6 +160,7 @@ public final class GameProxyDatagram {
         int presentFields = 1 << TYPE_FIELD;
 
         output.writeBytes(payload);
+
         values[TYPE_FIELD]           = TYPE_DATA;
         values[ALTERNATE_TYPE_FIELD] = TYPE_DATA;
 
@@ -331,16 +332,16 @@ public final class GameProxyDatagram {
     }
 
     /**
-     * Creates a {@link GameProxyDatagram} instance from one complete outer protobuf envelope.
+     * Creates a {@link GameProxyDatagram} instance from one complete protobuf envelope.
      * <p>
      * Correctly typed scalar and payload duplicates use the last value. Enum values {@code 1..3} and {@code 5..9} are
      * recognized; others remain opaque and do not replace the previous value. Fields {@code 3}/{@code 4} retain their low
      * {@code 32} bits. Fields {@code 5}/{@code 9} retain all unsigned 64-bit bits in a Java {@code long}. Absent enums default
      * to {@code 1}.
      *
-     * @param encoded the complete envelope without any additional transport prefix
+     * @param encoded the complete envelope without a transport prefix
      * @return the created {@link GameProxyDatagram} instance
-     * @throws IOException if outer encoding is malformed or unsupported
+     * @throws IOException if the encoding is malformed or uses an unsupported wire type
      */
     public static @NotNull GameProxyDatagram parse(byte @NotNull [] encoded) throws IOException {
         byte[] retainedBytes = encoded.clone();
@@ -529,9 +530,8 @@ public final class GameProxyDatagram {
     /**
      * Reads the merged {@code AddressInfo} field {@code 5} as a boolean.
      * <p>
-     * Repeated nested messages merge, so absent flags preserve the preceding value and explicit flags replace it. Opaque
-     * malformed nested bytes remain available through {@link #getEncodedBytes()}, but cannot be used to select a receive route.
-     * Nested groups are outside this bounded decoder.
+     * Repeated nested messages merge: an absent flag keeps the preceding value and a present flag replaces it. Malformed address
+     * information, nested groups included, stays in {@link #getEncodedBytes()} but cannot be used to select a receive route.
      *
      * @return {@code true} if the merged relay flag is nonzero, {@code false} otherwise
      * @throws IOException if nested address information is malformed or unsupported
@@ -562,10 +562,10 @@ public final class GameProxyDatagram {
     }
 
     /**
-     * Reads a supported scalar without assigning unverified schema names to the fields.
+     * Reads a supported scalar by its field number.
      *
-     * @param fieldNumber the generated field number: {@code 1}, {@code 3}, {@code 4}, {@code 5}, {@code 9} or {@code 12}
-     * @return the scalar value, or its generated default when absent
+     * @param fieldNumber the field number: {@code 1}, {@code 3}, {@code 4}, {@code 5}, {@code 9} or {@code 12}
+     * @return the scalar value, or its default when absent: {@code 1} for the type fields, {@code 0} otherwise
      * @throws IllegalArgumentException if the field number is not a supported scalar
      */
     public long getScalarField(int fieldNumber) {
@@ -585,7 +585,7 @@ public final class GameProxyDatagram {
     }
 
     /**
-     * @return a copy of the exact envelope, including opaque fields and original field order
+     * @return a copy of the envelope as encoded, with unread fields and the field order kept
      */
     public byte @NotNull [] getEncodedBytes() {
         return this.encoded.clone();
@@ -594,7 +594,7 @@ public final class GameProxyDatagram {
     /**
      * Checks whether a correctly typed and recognized scalar occurred in this envelope.
      *
-     * @param fieldNumber the generated field number: {@code 1}, {@code 3}, {@code 4}, {@code 5}, {@code 9} or {@code 12}
+     * @param fieldNumber the field number: {@code 1}, {@code 3}, {@code 4}, {@code 5}, {@code 9} or {@code 12}
      * @return {@code true} if the scalar field is present, {@code false} otherwise
      * @throws IllegalArgumentException if the field number is not a supported scalar
      */
@@ -606,10 +606,10 @@ public final class GameProxyDatagram {
 
 
     /**
-     * Reads a type {@code 1} payload as an ordinary provider message without performing session acceptance.
+     * Reads the payload of a type {@code 1} datagram as a provider message. The message is not checked against a session.
      *
-     * @return the decoded ordinary provider transport message
-     * @throws IOException if the effective type is not {@code 1} or the inner provider message is invalid
+     * @return the provider message
+     * @throws IOException if the message type is not {@code 1} or the provider message is invalid
      */
     public @NotNull ProviderTransportMessage parseProviderMessage() throws IOException {
         if (this.getMessageType() != TYPE_DATA) {
@@ -620,7 +620,7 @@ public final class GameProxyDatagram {
     }
 
     /**
-     * Calculates the payload hash over the whole retained envelope for the receive gate.
+     * Calculates the payload hash over the whole envelope for the receive gate.
      *
      * @return the hash
      */

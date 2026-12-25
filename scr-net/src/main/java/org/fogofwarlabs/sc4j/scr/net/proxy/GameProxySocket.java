@@ -2,16 +2,17 @@ package org.fogofwarlabs.sc4j.scr.net.proxy;
 
 import org.fogofwarlabs.sc4j.base.binary.LittleEndianUtils;
 import org.fogofwarlabs.sc4j.base.log.Logger;
-import org.fogofwarlabs.sc4j.engine.net.DatagramLink;
+import org.fogofwarlabs.sc4j.net.DatagramLink;
+import org.fogofwarlabs.sc4j.net.udp.UdpDatagramEndpoint;
 import org.fogofwarlabs.sc4j.scr.net.provider.ProviderPacket;
 import org.fogofwarlabs.sc4j.scr.net.provider.ProviderSession;
 import org.fogofwarlabs.sc4j.scr.net.provider.ProviderTransportMessage;
 import org.jetbrains.annotations.NotNull;
 
+import java.io.Closeable;
 import java.io.IOException;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
-import java.net.SocketException;
 import java.net.UnknownHostException;
 import java.nio.ByteBuffer;
 import java.security.SecureRandom;
@@ -22,12 +23,14 @@ import java.util.Map;
 import java.util.function.BiConsumer;
 
 /**
- * Sends provider messages through game proxy datagrams and delivers received datagrams when the caller polls.
- * Per-destination state selects initial probe datagrams; received probes that pass the receive gate are answered.
+ * Sends provider packets in game proxy datagrams and delivers received datagrams when the caller polls.
  * <p>
- * The datagrams travel on a link addressed by IPv4 socket address: on the local network a UDP socket ({@link GameProxyUdpLink}), whose
- * receiver thread reads the socket while polling performs decoding and provider callbacks; over Beacon.Link the overlay port of the SC:R
- * Storm session, whose addresses stand for the participants. The datagrams are the same on every link.
+ * The first four datagrams to a destination carry probe fields, and four more after {@code 5} seconds without a probe. Received probes
+ * that pass the receive gate are answered.
+ * <p>
+ * The datagrams travel on a link addressed by IPv4 socket address: on the local network an engine UDP endpoint ({@link UdpDatagramEndpoint})
+ * whose system buffers keep the datagrams until polling reads them, decodes them and runs the provider callbacks; over Beacon.Link the overlay
+ * port of the SC:R Storm session, whose addresses stand for the participants. The datagrams are the same on every link.
  */
 public final class GameProxySocket implements ProviderSession.Transport, AutoCloseable {
     /**
@@ -38,12 +41,14 @@ public final class GameProxySocket implements ProviderSession.Transport, AutoClo
     private static final @NotNull Logger LOGGER = Logger.of(GameProxySocket.class);
 
     /**
-     * The probe count of a destination after which datagrams are no longer probes; the count starts at {@code 0}.
+     * The highest probe count of a destination at which a datagram is still sent as a probe; the count starts at {@code 0}.
      */
     private static final int PROBE_LIMIT = 3;
     private static final long PROBE_WINDOW_MILLISECONDS = 5000;
+
     private static final int MAXIMUM_DATAGRAM = 2048;
     private static final int IPV4_ADDRESS_SIZE = 4;
+
     private static final long MICROSECONDS_PER_SECOND = 1_000_000L;
     private static final int NANOSECONDS_PER_MICROSECOND = 1000;
 
@@ -61,16 +66,17 @@ public final class GameProxySocket implements ProviderSession.Transport, AutoClo
     }
 
     /**
-     * Creates a {@link GameProxySocket} instance bound to a UDP port on every interface.
+     * Creates a {@link GameProxySocket} instance bound to a UDP port on every IPv4 interface: an engine UDP endpoint
+     * ({@link UdpDatagramEndpoint}) whose system buffers keep the datagrams that arrive between two polls.
      *
-     * @param port the local port, {@link #GAME_PORT} for a game
+     * @param port the local port, {@link #GAME_PORT} for a game, {@code 0} for any free port
      * @return the created {@link GameProxySocket} instance
-     * @throws SocketException if the port cannot be bound
+     * @throws IOException if the port cannot be bound
      */
-    public static @NotNull GameProxySocket open(int port) throws SocketException {
-        GameProxyUdpLink link = GameProxyUdpLink.open(port);
+    public static @NotNull GameProxySocket open(int port) throws IOException {
+        UdpDatagramEndpoint endpoint = UdpDatagramEndpoint.open(new InetSocketAddress(port), MAXIMUM_DATAGRAM);
 
-        return open(link, link.getLocalPort());
+        return open(endpoint, endpoint.getLocalAddress().getPort());
     }
 
     /**
@@ -134,6 +140,7 @@ public final class GameProxySocket implements ProviderSession.Transport, AutoClo
     private final long key;
 
     private final @NotNull Map<InetSocketAddress, ProbeState> probes;
+
     private final @NotNull ByteBuffer receiveBuffer;
     private final @NotNull GameProxyProviderReceiver gate;
 
@@ -142,7 +149,8 @@ public final class GameProxySocket implements ProviderSession.Transport, AutoClo
         this.localPort = localPort;
         this.key       = key;
 
-        this.probes        = new HashMap<>();
+        this.probes = new HashMap<>();
+
         this.receiveBuffer = ByteBuffer.allocate(MAXIMUM_DATAGRAM);
         this.gate          = new GameProxyProviderReceiver(() -> key);
     }
@@ -161,7 +169,7 @@ public final class GameProxySocket implements ProviderSession.Transport, AutoClo
      * @param address the destination
      * @param packet  the packet
      * @implSpec Wraps the packet in a datagram, with probe fields while the destination's probe state permits them. The address information
-     * of a probe names only the destination: this socket keeps no relay connection, so the sender's address and port are left out.
+     *         of a probe names only the destination, without the sender's address and port.
      */
     @Override
     public void send(@NotNull InetSocketAddress address, @NotNull ProviderPacket packet) {
@@ -255,45 +263,45 @@ public final class GameProxySocket implements ProviderSession.Transport, AutoClo
      * {@code try}-with-resources statement.
      *
      * @apiNote While this interface method is declared to throw {@code
-     * Exception}, implementers are <em>strongly</em> encouraged to
-     * declare concrete implementations of the {@code close} method to
-     * throw more specific exceptions, or to throw no exception at all
-     * if the close operation cannot fail.
+     *         Exception}, implementers are <em>strongly</em> encouraged to
+     *         declare concrete implementations of the {@code close} method to
+     *         throw more specific exceptions, or to throw no exception at all
+     *         if the close operation cannot fail.
      *
-     * <p>
-     * Cases where the close operation may fail require careful
-     * attention by implementers. It is strongly advised to relinquish
-     * the underlying resources and to internally <em>mark</em> the
-     * resource as closed, prior to throwing the exception. The {@code
-     * close} method is unlikely to be invoked more than once and so
-     * this ensures that the resources are released in a timely manner.
-     * Furthermore it reduces problems that could arise when the resource
-     * wraps, or is wrapped, by another resource.
+     *         <p>
+     *         Cases where the close operation may fail require careful
+     *         attention by implementers. It is strongly advised to relinquish
+     *         the underlying resources and to internally <em>mark</em> the
+     *         resource as closed, prior to throwing the exception. The {@code
+     *         close} method is unlikely to be invoked more than once and so
+     *         this ensures that the resources are released in a timely manner.
+     *         Furthermore it reduces problems that could arise when the resource
+     *         wraps, or is wrapped, by another resource.
      *
-     * <p>
-     * <em>Implementers of this interface are also strongly advised
-     * to not have the {@code close} method throw {@link
-     * InterruptedException}.</em>
-     * <p>
-     * This exception interacts with a thread's interrupted status,
-     * and runtime misbehavior is likely to occur if an {@code
-     * InterruptedException} is {@linkplain Throwable#addSuppressed
-     * suppressed}.
-     * <p>
-     * More generally, if it would cause problems for an
-     * exception to be suppressed, the {@code AutoCloseable.close}
-     * method should not throw it.
+     *         <p>
+     *         <em>Implementers of this interface are also strongly advised
+     *         to not have the {@code close} method throw {@link
+     *         InterruptedException}.</em>
+     *         <p>
+     *         This exception interacts with a thread's interrupted status,
+     *         and runtime misbehavior is likely to occur if an {@code
+     *         InterruptedException} is {@linkplain Throwable#addSuppressed
+     *         suppressed}.
+     *         <p>
+     *         More generally, if it would cause problems for an
+     *         exception to be suppressed, the {@code AutoCloseable.close}
+     *         method should not throw it.
      *
-     * <p>
-     * Note that unlike the {@link java.io.Closeable#close close}
-     * method of {@link java.io.Closeable}, this {@code close} method
-     * is <em>not</em> required to be idempotent.  In other words,
-     * calling this {@code close} method more than once may have some
-     * visible side effect, unlike {@code Closeable.close} which is
-     * required to have no effect if called more than once.
-     * <p>
-     * However, implementers of this interface are strongly encouraged
-     * to make their {@code close} methods idempotent.
+     *         <p>
+     *         Note that unlike the {@link Closeable#close close}
+     *         method of {@link Closeable}, this {@code close} method
+     *         is <em>not</em> required to be idempotent.  In other words,
+     *         calling this {@code close} method more than once may have some
+     *         visible side effect, unlike {@code Closeable.close} which is
+     *         required to have no effect if called more than once.
+     *         <p>
+     *         However, implementers of this interface are strongly encouraged
+     *         to make their {@code close} methods idempotent.
      * @implSpec Closes the link.
      */
     @Override

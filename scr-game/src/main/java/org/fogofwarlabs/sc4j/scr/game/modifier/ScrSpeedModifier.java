@@ -1,6 +1,7 @@
 package org.fogofwarlabs.sc4j.scr.game.modifier;
 
-import org.fogofwarlabs.sc4j.engine.content.modifier.Stat;
+import org.fogofwarlabs.sc4j.engine.content.type.Stat;
+import org.fogofwarlabs.sc4j.engine.content.type.TypeRegistry;
 import org.fogofwarlabs.sc4j.scr.content.ScrUnitIds;
 import org.fogofwarlabs.sc4j.scr.content.ScrUpgradeIds;
 import org.fogofwarlabs.sc4j.scr.game.player.PlayerUpgrades;
@@ -18,7 +19,7 @@ public final class ScrSpeedModifier extends ScrStatModifier {
      * Returns the speed upgrade of a unit type.
      *
      * @param unitType the unit type, the base type of an added type ({@link Game#getBaseType(int)})
-     * @return the upgrade identifier, or {@code -1} if the unit type has none
+     * @return the upgrade ID, or {@code -1} if the unit type has none
      * @throws IllegalArgumentException if the unit type is not a units.dat entry
      */
     private static int getSpeedUpgrade(int unitType) {
@@ -76,9 +77,9 @@ public final class ScrSpeedModifier extends ScrStatModifier {
     /**
      * Applies this modifier to a value, on the native values. A fixed-speed unit type reads no upgrade storage.
      *
-     * @param player          the player slot index of the owner
-     * @param unitTypeIndex   the index of the unit type, its units.dat entry
-     * @param weaponTypeIndex unused, {@link org.fogofwarlabs.sc4j.engine.content.type.ContentType#NO_INDEX}
+     * @param player          the player DWORD of the owner, its slot index or any value EUD wrote
+     * @param unitTypeIndex   the units.dat entry of the unit type
+     * @param weaponTypeIndex unused, {@link TypeRegistry#NO_INDEX}
      * @param value           the speed upgrade steps before this modifier
      * @return the steps, one more if the speed upgrade applies
      * @throws UnsupportedOperationException if the speed upgrade depends on the upgrade storage and it is missing

@@ -1,6 +1,7 @@
 package org.fogofwarlabs.sc4j.scr.client;
 
 import org.fogofwarlabs.sc4j.scr.core.test.ExternalInput;
+import org.fogofwarlabs.sc4j.scr.core.test.TestWorkUtils;
 import org.fogofwarlabs.sc4j.scr.game.state.Game;
 import org.fogofwarlabs.sc4j.scr.game.test.GameTestResources;
 import org.fogofwarlabs.sc4j.scr.game.test.RunningGameScenario;
@@ -28,7 +29,7 @@ public final class ClientReplayScenario {
      * @throws IllegalStateException if the installation is not configured or names no directory
      */
     public static @NotNull ClientSession start(@NotNull String replay, long frame) throws IOException {
-        ClientSession session = ClientSession.load(ExternalInput.INSTALLATION.getPath(), GameTestResources.getPath(replay));
+        ClientSession session = ClientSession.load(TestWorkUtils.getScope(), ExternalInput.INSTALLATION.getPath(), GameTestResources.getPath(replay));
 
         session.getCamera().setViewportSize(RunningGameScenario.VIEWPORT_WIDTH, RunningGameScenario.VIEWPORT_HEIGHT);
         session.startReplay();
@@ -43,12 +44,12 @@ public final class ClientReplayScenario {
     /**
      * Lists the completed units of an owner and a type that have a sprite, in pool order.
      *
-     * @param game               the game
-     * @param owner              the owning player
-     * @param unitTypeIdentifier the unit type
+     * @param game       the game
+     * @param owner      the owning player
+     * @param unitTypeId the unit type
      * @return the units
      */
-    public static @NotNull List<Unit> findCompletedUnits(@NotNull Game game, int owner, int unitTypeIdentifier) {
+    public static @NotNull List<Unit> findCompletedUnits(@NotNull Game game, int owner, int unitTypeId) {
         UnitPool pool = game.getUnitSystem().getUnitPool();
 
         Assertions.assertNotNull(pool);
@@ -62,7 +63,7 @@ public final class ClientReplayScenario {
 
             Unit unit = pool.getUnit(index);
 
-            if (unit.getOwnerIndex() == owner && unit.getUnitId() == unitTypeIdentifier && (unit.getStatus() & UnitStatusFlags.COMPLETED) != 0 &&
+            if (unit.getOwnerIndex() == owner && unit.getUnitId() == unitTypeId && (unit.getStatus() & UnitStatusFlags.COMPLETED) != 0 &&
                 unit.getSpriteOrNull() != null) {
                 units.add(unit);
             }

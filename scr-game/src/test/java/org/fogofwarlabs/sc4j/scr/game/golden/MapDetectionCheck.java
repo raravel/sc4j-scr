@@ -24,8 +24,9 @@ import java.util.List;
  * Starts a game on a map as the client does and runs it without commands for {@value #FRAMES} frames, or until the game ends or fails, then
  * classifies the run like the replay detection ({@link Classification}).
  * <p>
- * The game is created with the code constants of the installed executable, the map archive as the game's source file (both only for a map archive,
- * not for a raw scenario) and a fixed seed, as a melee game against one Zerg computer or as a Use Map Settings game. The run is an {@code error} when
+ * The game is created with the code constants of the installed executable, the map file as the game's source file (both only for an MPQ archive,
+ * not for a raw scenario) and a fixed seed, as a melee game against one Zerg computer or as a Use Map Settings game, and starts its session as the
+ * client starts it ({@link LiveGame#startSession}), which supplies the local outgoing turn and the turn limits. The run is an {@code error} when
  * the game cannot be set up, fails (an exception or a stall), ends at an EUD access that the native game does not serve either, or completes fewer
  * than {@value #FRAMES} frames; it is {@code ok} otherwise.
  */
@@ -55,8 +56,8 @@ final class MapDetectionCheck {
      * Creates a {@link MapDetectionCheck} instance that starts a game on a map and runs it.
      *
      * @param resources      the installed game resources
-     * @param map            the map file, which the game reads as its source file when it is an archive
-     * @param rawScenario    {@code true} if the map is a raw scenario ({@code .chk}), {@code false} for an archive
+     * @param map            the map file, which the game reads as its source file if it is an MPQ archive
+     * @param rawScenario    {@code true} if the map is a raw scenario ({@code .chk}), {@code false} for an MPQ archive
      * @param scenario       the map's scenario
      * @param chk            the parsed scenario
      * @param useMapSettings {@code true} for a Use Map Settings game, {@code false} for a melee game
@@ -73,8 +74,7 @@ final class MapDetectionCheck {
         try {
             MeleeGameSetup setup = useMapSettings
                                    ? MeleeGameSetup.createUseMapSettings(scenario, HUMAN_NAME, ScrRaceIds.TERRAN, 0, GameSpeed.FASTEST)
-                                   : new MeleeGameSetup(scenario, HUMAN_NAME, ScrRaceIds.TERRAN, 0,
-                                                        new int[]{ScrRaceIds.ZERG}, GameSpeed.FASTEST);
+                                   : new MeleeGameSetup(scenario, HUMAN_NAME, ScrRaceIds.TERRAN, 0, new int[]{ScrRaceIds.ZERG}, GameSpeed.FASTEST);
 
             game    = new LiveGame(setup, INITIALIZATION_SEED);
             runtime = ReplayRuntime.createLiveGame(game.getReplay(), chk, resources.getGameData(),
@@ -96,7 +96,8 @@ final class MapDetectionCheck {
             runtime.setSourceFile(GameSourceFile.read(map));
         }
 
-        runtime.start(0, 0);
+        game.startSession(state, runtime.getFrameTiming());
+        runtime.start(0);
 
         ReplayRunScenario run = new ReplayRunScenario(runtime, GameSpeed.FASTEST_DURATION, frame -> game.exchangeTurn(state.getCurrentFrame()));
 
@@ -108,6 +109,7 @@ final class MapDetectionCheck {
 
 
     private final boolean useMapSettings;
+
     private final @NotNull GoldenValues endValues;
 
     private final int completedFrames;
@@ -117,7 +119,8 @@ final class MapDetectionCheck {
 
     private MapDetectionCheck(boolean useMapSettings, @NotNull GoldenValues endValues) {
         this.useMapSettings = useMapSettings;
-        this.endValues      = endValues;
+
+        this.endValues = endValues;
 
         this.completedFrames = Integer.parseInt(endValues.get(ReplayRunScenario.COMPLETED_FRAMES_KEY, Integer.toString(NO_FRAME)));
         this.failure         = endValues.get(ReplayRunScenario.FAILURE_KEY, NONE);

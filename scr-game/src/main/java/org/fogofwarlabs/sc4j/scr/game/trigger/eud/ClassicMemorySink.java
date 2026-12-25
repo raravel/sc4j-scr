@@ -20,12 +20,11 @@ public final class ClassicMemorySink {
     /**
      * Adds a region. The region may cover regions of the emulation's own storage ({@link ClassicRegion#isEmulatorStorage()}) whole, which it
      * replaces, and addresses that neither a region of the address space nor a native region serves; it must end at or below the map-dependent
-     * regions ({@link NativeRegionLayout#MAP_REGION_BASE}).
+     * regions ({@link NativeRegionLayout#MAP_REGION_BASE}). The machine state hash of the address space holds a region that follows the machine
+     * ({@link ClassicRegion#isMachineState()}), its state hash the others ({@link ClassicAddressSpace#computeProvidedStateHash}).
      *
      * @param region the region, whose base and size stay fixed
-     * @throws IllegalArgumentException if the region is empty, reaches the map-dependent regions, overlaps a region that is not emulation
-     *                                  storage or covers part of one, overlaps an earlier provided region, or covers an address with a
-     *                                  native region that no region of the address space serves
+     * @throws IllegalArgumentException if the region is empty, reaches the map-dependent regions or overlaps a region it may not replace
      */
     public void add(@NotNull ClassicRegion region) {
         this.space.provide(region);

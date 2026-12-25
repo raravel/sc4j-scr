@@ -1,6 +1,5 @@
 package org.fogofwarlabs.sc4j.scr.client.ui.status;
 
-import org.fogofwarlabs.sc4j.scr.client.ui.command.ButtonDefinition;
 import org.fogofwarlabs.sc4j.scr.client.ui.input.HotkeyProfile;
 import org.fogofwarlabs.sc4j.scr.client.ui.text.StatText;
 import org.fogofwarlabs.sc4j.scr.client.world.ScrGameView;
@@ -9,6 +8,7 @@ import org.fogofwarlabs.sc4j.scr.content.ScrRaceIds;
 import org.fogofwarlabs.sc4j.scr.data.type.ScrTechTypeView;
 import org.fogofwarlabs.sc4j.scr.data.type.ScrUnitTypeView;
 import org.fogofwarlabs.sc4j.scr.data.type.ScrUpgradeTypeView;
+import org.fogofwarlabs.sc4j.scr.data.type.button.ButtonDefinition;
 import org.fogofwarlabs.sc4j.scr.data.type.constant.UnitGroupFlags;
 import org.fogofwarlabs.sc4j.scr.data.type.constant.UnitTypeFlags;
 import org.fogofwarlabs.sc4j.scr.game.unit.Unit;
@@ -22,7 +22,7 @@ import java.util.Locale;
 /**
  * Builds command-button labels and costs from the button type and active game tables.
  * Enabled labels omit their key and type prefix; repeatable upgrades append the next level.
- * Disabled labels have no costs. Cost items retain mineral, gas, energy and supply drawing order. A button a mod adds shows its texts in the
+ * Disabled labels have no costs. Cost items keep the mineral, gas, energy and supply drawing order. A button a mod adds shows its texts in the
  * language of the {@code stat_txt} strings ({@link ScrAddedUnitType.TrainButton#getText(String)}), and a button of a changed table its own
  * texts ({@link ButtonDefinition#getEnabledText()}, {@link ButtonDefinition#getDisabledText()}).
  */
@@ -40,7 +40,6 @@ public final class ButtonTooltip {
     private static final int TERRAN_SUPPLY_ICON = 5;
     private static final int ZERG_SUPPLY_ICON = 4;
 
-    private static final int BUTTON_PREFIX_LENGTH = 2;
     private static final int UNIT_PRODUCTION = 1;
     private static final int UPGRADE = 2;
     private static final int TECHNOLOGY_USE = 3;
@@ -94,7 +93,7 @@ public final class ButtonTooltip {
      * @param active      the active unit, or {@code null}
      * @param owner       the player whose costs and levels apply
      * @param consoleRace the console race, which selects the gas icon
-     * @return the created {@link ButtonTooltip} instance, or {@code null} when the tooltip is empty
+     * @return the created {@link ButtonTooltip} instance, or {@code null} when a disabled button has no disabled text
      * @throws NullPointerException if the world was built without game data
      */
     public static @Nullable ButtonTooltip build(@NotNull ScrGameView view,
@@ -106,28 +105,25 @@ public final class ButtonTooltip {
                                                 @Nullable Unit active,
                                                 int owner,
                                                 int consoleRace) {
-        ScrAddedUnitType.TrainButton added = button.getAddedButton();
-        ScrAddedUnitType.TrainButton.Text addedText = added == null ? null : added.getText(text.getLocale());
-        String enabled = added != null
-                         ? String.valueOf(added.getHotkey()) + ButtonDefinition.UNIT_PRODUCTION_KIND + addedText.getEnabledText()
-                         : button.getEnabledText() != null ? button.getEnabledText() : profile.getString(view, button.getEnabledString());
-        int type = enabled.length() < BUTTON_PREFIX_LENGTH ? 0 : enabled.charAt(1);
+        String enabled = profile.getButtonString(view, button);
+        int type = enabled.length() < ButtonDefinition.TEXT_START ? 0 : enabled.charAt(1);
         int value = button.getActionValue();
 
         if (disabled) {
             // A button a mod adds shows its own disabled text in the client's language, a button of a changed table its own text.
             if (disabledId == 0) {
-                String disabledText = addedText == null ? button.getDisabledText() : addedText.getDisabledText();
+                ScrAddedUnitType.TrainButton added = button.getAddedButton();
+                String disabledText = added == null ? button.getDisabledText() : added.getText(text.getLocale()).getDisabledText();
 
                 return disabledText == null ? null : new ButtonTooltip(disabledText, List.of());
             }
 
-            int identifier = disabledId + (type == UPGRADE ? StatusPanel.getUpgradeLevel(view, owner, value) : 0);
+            int id = disabledId + (type == UPGRADE ? StatusPanel.getUpgradeLevel(view, owner, value) : 0);
 
-            return new ButtonTooltip(text.getString(view, identifier), List.of());
+            return new ButtonTooltip(text.getString(view, id), List.of());
         }
 
-        String body = enabled.length() < BUTTON_PREFIX_LENGTH ? "" : enabled.substring(BUTTON_PREFIX_LENGTH);
+        String body = enabled.length() < ButtonDefinition.TEXT_START ? "" : enabled.substring(ButtonDefinition.TEXT_START);
         ScrUnitTypeView units = view.requireGameData().getUnitTypes();
         ScrUpgradeTypeView upgrades = view.requireGameData().getUpgradeTypes();
         ScrTechTypeView technologies = view.requireGameData().getTechTypes();
@@ -227,7 +223,7 @@ public final class ButtonTooltip {
     }
 
     /**
-     * @return the text with color codes and line breaks
+     * @return the text with colour codes and line breaks
      */
     public @NotNull String getText() {
         return this.text;

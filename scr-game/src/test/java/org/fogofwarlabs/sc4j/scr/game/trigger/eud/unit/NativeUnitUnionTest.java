@@ -14,12 +14,13 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 
 /**
- * Checks resource and powerup union members of types beyond units.dat while keeping workers bounded.
+ * Checks resource and powerup union members of types beyond {@code units.dat} while keeping workers bounded.
  */
 final class NativeUnitUnionTest {
     private static final int RESOURCE_AMOUNT_OFFSET = 0xD0;
     private static final int LINK_OFFSET = 0xD4;
     private static final int RESOURCE_AREA_OFFSET = 0xD8;
+
     private static final int RESOURCE_AMOUNT = 1234;
     private static final int RESOURCE_ANIMATION = 5;
     private static final int RESOURCE_BUSY_BYTE = 7;

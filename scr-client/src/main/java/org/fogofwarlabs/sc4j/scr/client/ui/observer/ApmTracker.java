@@ -8,9 +8,9 @@ import java.util.Arrays;
 import java.util.List;
 
 /**
- * Counts represented replay commands by player slot and decays the action counters once per frame.
- * The counters use a 45-second time constant and a warm-up correction when converted to actions per minute.
- * Opcode classification counts a command even if its game handler later rejects or skips the action.
+ * Counts the action commands of a replay by player slot and decays the counters once per frame.
+ * The counters use a 45-second time constant; the conversion to actions per minute applies a warm-up factor.
+ * A command counts by its type, even if the game later rejects or skips it.
  */
 public final class ApmTracker {
     /**
@@ -26,15 +26,15 @@ public final class ApmTracker {
      */
     private static final float MINIMUM_WARM_UP = 0.01f;
     /**
-     * The players of the panel.
+     * The player slots the panel shows.
      */
     private static final int PLAYER_SLOTS = PlayerTable.PLAYABLE_PLAYER_SLOTS;
     /**
-     * The largest command opcode and player id (both BYTEs).
+     * The mask of a command type and of a command player id (both BYTEs).
      */
     private static final int BYTE_MASK = 0xFF;
     /**
-     * The opcodes whose dispatcher case opens the action scope (case table).
+     * The command types that count as actions.
      */
     private static final int @NotNull [] COUNTED_OPCODES = {
             0x09, 0x0A, 0x0B, 0x0C, 0x13, 0x14, 0x15, 0x18, 0x19, 0x1A, 0x1B, 0x1C, 0x1D, 0x1E, 0x1F, 0x20, 0x21, 0x22, 0x23,
@@ -50,7 +50,7 @@ public final class ApmTracker {
     }
 
     /**
-     * @param opcode a command opcode
+     * @param opcode a command type
      * @return {@code true} if the command counts as an action, {@code false} otherwise
      */
     public static boolean isCounted(int opcode) {
@@ -58,7 +58,7 @@ public final class ApmTracker {
     }
 
     /**
-     * Converts a decayed action counter to actions per minute with the minimum warm-up factor.
+     * Converts a decayed action counter to actions per minute with the warm-up factor, at least {@code 0.01}.
      *
      * @param counter      the decayed action counter
      * @param milliseconds the history clock plus one frame duration
@@ -78,6 +78,7 @@ public final class ApmTracker {
     private final int @NotNull [] slotOfPlayerId;
 
     private final float @NotNull [] counters;
+
     private int nextCommand;
     private int framesDone;
     private long clock;
@@ -92,14 +93,15 @@ public final class ApmTracker {
         this.commands       = commands;
         this.slotOfPlayerId = slotOfPlayerId.clone();
 
-        this.counters    = new float[PLAYER_SLOTS];
+        this.counters = new float[PLAYER_SLOTS];
+
         this.nextCommand = 0;
         this.framesDone  = 0;
         this.clock       = 0;
     }
 
     /**
-     * @return the clock {@code t} of the history head: the game time in milliseconds of the frames counted so far
+     * @return the clock of the history head: the game time in milliseconds of the frames counted so far
      */
     public long getClock() {
         return this.clock;
@@ -108,9 +110,10 @@ public final class ApmTracker {
 
     /**
      * Advances the counters to a frame counter and returns the APM of each slot.
+     * A frame counter below the frames counted so far restarts the count from frame {@code 0}.
      *
-     * @param frameCounter      the game frame counter (game): the frames whose commands ran and whose decay followed
-     * @param frameMilliseconds the frame duration {@code d}
+     * @param frameCounter      the game frame counter: the number of frames whose commands ran and whose decay followed
+     * @param frameMilliseconds the frame duration in milliseconds
      * @return the APM of slots {@code 0..7}
      */
     public int @NotNull [] update(int frameCounter, int frameMilliseconds) {

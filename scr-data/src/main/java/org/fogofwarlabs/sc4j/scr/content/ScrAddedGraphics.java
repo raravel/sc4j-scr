@@ -58,6 +58,7 @@ public final class ScrAddedGraphics {
      * The id of the first added portrait, the first id after the native {@code portdata.dat} entries.
      */
     public static final int FIRST_PORTRAIT_ID = PortdataDat.PORTRAIT_COUNT;
+
     /**
      * The frame of the first added command icon and of the first added wireframe in their sheets, above every frame of the installed sheets.
      */
@@ -78,6 +79,7 @@ public final class ScrAddedGraphics {
      * The sheet of the cargo wireframes, without the quality prefix.
      */
     public static final @NotNull String TRANSPORT_WIREFRAME_SHEET = "unit/wirefram/tranwire.dds.grp";
+
     /**
      * The highest id an added image, sprite, flingy entry or script may get: the largest WORD value below the iscript table terminator.
      */
@@ -89,13 +91,9 @@ public final class ScrAddedGraphics {
 
     private static final int SCRIPT_MAGIC = 0x45504353;
     private static final int TABLE_TERMINATOR = 0xFFFF;
+
     private static final int BYTE_MASK = 0xFF;
     private static final int WORD_MASK = 0xFFFF;
-
-    private static void writeWord(@NotNull ByteArrayOutputStream output, int value) {
-        output.write(value & BYTE_MASK);
-        output.write(value >>> Byte.SIZE & BYTE_MASK);
-    }
 
     /**
      * Creates a {@link ScrAddedGraphics} instance without added entries whose scripts follow the highest script id of an installed iscript.
@@ -119,6 +117,11 @@ public final class ScrAddedGraphics {
         }
 
         return id;
+    }
+
+    private static void writeWord(@NotNull ByteArrayOutputStream output, int value) {
+        output.write(value & BYTE_MASK);
+        output.write(value >>> Byte.SIZE & BYTE_MASK);
     }
 
 
@@ -456,9 +459,9 @@ public final class ScrAddedGraphics {
     }
 
     /**
-     * Creates the iscript of the games: the installed file with the added scripts after it. The own code blocks and the headers of the added
-     * scripts follow the installed bytes, then a new id table with the installed entries and the added ones; the installed code keeps its offsets.
-     * Without added scripts the installed file itself is returned.
+     * Creates the iscript of the games: the installed file with the added scripts after it. The code blocks and headers of the added scripts
+     * follow the installed bytes, then an id table with the installed entries and the added ones, ended by {@code 0xFFFF}; the first DWORD of the
+     * file holds the offset of that table. The installed code keeps its offsets. Without added scripts the installed file itself is returned.
      *
      * @param installed the installed iscript
      * @return the iscript with the added scripts

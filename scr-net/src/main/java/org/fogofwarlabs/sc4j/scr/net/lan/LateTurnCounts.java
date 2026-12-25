@@ -5,7 +5,7 @@ import org.jetbrains.annotations.NotNull;
 import java.util.Arrays;
 
 /**
- * Counts per participant the turns that arrived after the turn step that takes them was due: a turn counts once, at the first receive that
+ * Counts per peer the turns that arrived after the turn step that takes them was due: a turn counts once, at the first receive that
  * misses it, however many receives wait for it.
  */
 final class LateTurnCounts {
@@ -15,51 +15,51 @@ final class LateTurnCounts {
     private static final int NO_TURN = -1;
 
     /**
-     * Per participant identifier, the late turns since the last {@link #take(int)}.
+     * Per network player ID, the late turns since the last {@link #take(int)}.
      */
     private final int @NotNull [] counts;
     /**
-     * Per participant identifier, the last turn counted late, or {@link #NO_TURN}.
+     * Per network player ID, the last turn counted late, or {@link #NO_TURN}.
      */
     private final int @NotNull [] lastTurns;
 
     /**
      * Creates a {@link LateTurnCounts} instance without late turns.
      *
-     * @param identifierCount the number of participant identifiers
+     * @param idCount the number of network player IDs
      */
-    LateTurnCounts(int identifierCount) {
-        this.counts    = new int[identifierCount];
-        this.lastTurns = new int[identifierCount];
+    LateTurnCounts(int idCount) {
+        this.counts    = new int[idCount];
+        this.lastTurns = new int[idCount];
 
         Arrays.fill(this.lastTurns, NO_TURN);
     }
 
     /**
-     * Records a receive that missed a participant's turn, counting the turn late unless an earlier receive already missed it.
+     * Records a receive that missed a peer's turn, counting the turn late unless an earlier receive already missed it.
      *
-     * @param identifier the participant identifier
-     * @param turn       the missed turn
+     * @param id   the network player ID
+     * @param turn the missed turn
      */
-    void recordMissing(int identifier, int turn) {
-        if (this.lastTurns[identifier] == turn) {
+    void recordMissing(int id, int turn) {
+        if (this.lastTurns[id] == turn) {
             return;
         }
 
-        this.lastTurns[identifier] = turn;
-        this.counts[identifier]++;
+        this.lastTurns[id] = turn;
+        this.counts[id]++;
     }
 
     /**
-     * Takes a participant's late turns since the previous call.
+     * Takes a peer's late turns since the previous call.
      *
-     * @param identifier the participant identifier
+     * @param id the network player ID
      * @return the number of late turns
      */
-    int take(int identifier) {
-        int count = this.counts[identifier];
+    int take(int id) {
+        int count = this.counts[id];
 
-        this.counts[identifier] = 0;
+        this.counts[id] = 0;
 
         return count;
     }

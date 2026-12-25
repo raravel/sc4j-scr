@@ -1,34 +1,107 @@
 package org.fogofwarlabs.sc4j.scr.content.table;
 
-import org.fogofwarlabs.sc4j.engine.content.table.*;
-import org.fogofwarlabs.sc4j.engine.entity.column.ColumnTable;
-import org.fogofwarlabs.sc4j.engine.entity.column.IntColumn;
-import org.fogofwarlabs.sc4j.engine.game.ControllerKind;
-import org.fogofwarlabs.sc4j.scr.content.ScrNativeIds;
-import org.fogofwarlabs.sc4j.scr.content.ScrResources;
-import org.fogofwarlabs.sc4j.scr.content.ScrUnitTraits;
-import org.fogofwarlabs.sc4j.scr.content.ScrUnits;
+import org.fogofwarlabs.sc4j.engine.column.BooleanColumn;
+import org.fogofwarlabs.sc4j.engine.column.IntColumn;
+import org.fogofwarlabs.sc4j.engine.content.definition.*;
+import org.fogofwarlabs.sc4j.engine.content.property.CollisionShapeProperty;
+import org.fogofwarlabs.sc4j.engine.content.property.FootprintProperty;
+import org.fogofwarlabs.sc4j.engine.content.property.TypeProperty;
+import org.fogofwarlabs.sc4j.engine.content.property.TypeSetProperty;
+import org.fogofwarlabs.sc4j.engine.content.registry.ContentDefinition;
+import org.fogofwarlabs.sc4j.engine.content.table.GameContent;
+import org.fogofwarlabs.sc4j.engine.content.table.TypeTable;
+import org.fogofwarlabs.sc4j.engine.content.type.*;
+import org.fogofwarlabs.sc4j.engine.content.value.LevelCost;
+import org.fogofwarlabs.sc4j.engine.content.value.LevelCurve;
+import org.fogofwarlabs.sc4j.engine.rules.combat.SplashProfile;
+import org.fogofwarlabs.sc4j.scr.content.*;
 import org.fogofwarlabs.sc4j.scr.data.format.dat.*;
 import org.fogofwarlabs.sc4j.scr.data.type.DatColumn;
-import org.fogofwarlabs.sc4j.scr.data.type.ScrSpriteTypeView;
 import org.fogofwarlabs.sc4j.scr.data.type.ScrUnitTypeView;
 import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.Nullable;
 
 import java.util.function.Function;
 
 /**
- * Creates the DAT tables of a game over its engine content: tables with the fields and native memory layout of the
- * installed DAT tables whose columns read and write the engine and extension columns of the content
- * ({@link ScrDatKind}), so the content is the only store of the game's values.
+ * Creates the DAT tables of a game over its engine content: tables with the fields and native memory layout of the installed DAT tables
+ * whose columns read and write the engine and SC:R property columns of the content ({@link ScrDatKind}).
  * <p>
- * A column keeps the native value of its field: a type reference converts the engine's
- * {@link org.fogofwarlabs.sc4j.engine.content.type.ContentType#NO_INDEX} to and from the native "none" entry
- * ({@link ScrNativeIds}) and passes every other value through, a cost field reads and writes one resource kind of the
- * cost column, and a field whose engine column is derived ({@link ScrDerivedValueUtils}) keeps its native value in its
- * extension column and writes the derived engine value with it. The DAT table narrows every write to the field's
- * width and sign before the column stores it, as for the installed tables.
+ * A column keeps the native value of its field. The human idle order converts {@link TypeRegistry#NO_INDEX} to and from the native "none"
+ * entry ({@link ScrNativeIds}); every other reference passes its value through. A cost, capacity or collision field reads and writes one value
+ * of the rows of its engine property.
+ * <p>
+ * A field that an engine value derives from keeps its native value in its SC:R property and writes the derived value on every write
+ * ({@link ScrDerivedValueUtils}): the special ability flags write the unit tags and the movement layer, the group flags the unit faction, the
+ * placement size the footprint, the race byte the upgrade and tech faction, the order flags the interruptible and queueable values, the ground
+ * and air weapons the weapon mounts, the target flags the weapon targets, the splash radii the splash profile, and the upgrade base values and
+ * factors the level costs and times. The weapon mounts, targets, splash profiles and upgrade level costs and times are per-game values: a
+ * write of one game leaves the other games' values unchanged. The DAT table narrows every write to the field's width and sign.
  */
 public final class ScrDatBindingUtils {
+    /**
+     * Writes the engine value derived from a native value.
+     */
+    @FunctionalInterface
+    private interface DerivedWriter {
+        /**
+         * Writes the derived value of one type.
+         *
+         * @param type  the type index
+         * @param value the native value
+         */
+        void write(int type, int value);
+    }
+
+    /**
+     * Holds a native field in its SC:R property and updates the engine value derived from it on every write.
+     */
+    private static final class DerivedColumn extends DatColumn {
+        private final @NotNull IntColumn nativeValues;
+        private final int firstType;
+        private final @NotNull DerivedWriter writer;
+
+        /**
+         * Creates a {@link DerivedColumn} instance.
+         *
+         * @param nativeValues the column of the SC:R property, indexed by the type index
+         * @param firstType    the type of element {@code 0}
+         * @param length       the number of elements of the field
+         * @param writer       writes the derived value of a type
+         */
+        private DerivedColumn(@NotNull IntColumn nativeValues, int firstType, int length, @NotNull DerivedWriter writer) {
+            super(length);
+
+            this.nativeValues = nativeValues;
+            this.firstType    = firstType;
+            this.writer       = writer;
+        }
+
+        /**
+         * Reads the value of an element.
+         *
+         * @param element the element, from {@code 0} to {@code getLength() - 1}
+         * @return the value
+         */
+        @Override
+        public int get(int element) {
+            return this.nativeValues.get(element + this.firstType);
+        }
+
+        /**
+         * Writes the value of an element.
+         *
+         * @param element the element, from {@code 0} to {@code getLength() - 1}
+         * @param value   the value, already narrowed to the field's width and sign
+         */
+        @Override
+        public void set(int element, int value) {
+            this.nativeValues.set(element + this.firstType, value);
+
+            this.writer.write(element + this.firstType, value);
+        }
+    }
+
     /**
      * Creates the DAT table of one kind over a content.
      *
@@ -42,936 +115,476 @@ public final class ScrDatBindingUtils {
     }
 
     /**
-     * Creates the trait columns of a game's unit type view over a content: each reads and writes the content's extension column of the trait
-     * column ({@link ScrUnitTraits#getKey}).
+     * Creates the trait columns of a game's unit type view over the SC:R trait properties of the content's unit type table.
      *
-     * @param content the engine content of the game, registered by the SC:R importer
-     * @return the created column source for {@link ScrUnitTypeView}
+     * @param content the engine content of the game
+     * @return the column of each trait, {@link ScrUnitTraits#TYPE_COUNT} elements from type {@code 0}
      */
     public static @NotNull Function<ScrUnitTypeView.TraitColumn, @NotNull DatColumn> bindTraitColumns(@NotNull GameContent content) {
-        ColumnTable extension = content.getUnitTypes().getExtensionColumns();
+        TypeTable<UnitType> units = content.getTable(UnitType.KIND);
 
-        return column -> new ScrExtensionColumn(extension.get(ScrUnitTraits.getKey(column)), 0, ScrUnitTraits.TYPE_COUNT);
+        return column -> new ScrPropertyColumn(units.getColumn(ScrUnitTraits.getProperty(column)), 0, ScrUnitTraits.TYPE_COUNT);
     }
 
     /**
-     * Creates the added columns of one DAT kind over a content: for each field, the column of the entries added after the native ones (unit types
-     * {@link org.fogofwarlabs.sc4j.scr.content.ScrAddedUnitTypes}, images, sprites and flingy entries
-     * {@link org.fogofwarlabs.sc4j.scr.content.ScrAddedGraphics}), whose element {@code n} reads and writes the content's entry
-     * {@link ScrDatKind#getTypeCount()}{@code  + n} as the field's column does. A kind without added entries has empty columns.
+     * Creates the columns of the added entries of a kind over a content: element {@code e} of each field is the added entry {@code e},
+     * registered right after the native entries.
      *
      * @param kind    the DAT table kind
-     * @param content the engine content of the game, registered by the SC:R importer with its added entries after the native ones
-     * @return the created column source by field name, one element per added entry
+     * @param content the engine content of the game
+     * @return the column of each field over the added entries
      */
     public static @NotNull Function<String, @NotNull DatColumn> bindAddedColumns(@NotNull ScrDatKind kind, @NotNull GameContent content) {
-        int count = getTable(kind, content).getCount() - kind.getTypeCount();
+        int count = content.getTable(kind.getContentKind()).getTypeCount() - kind.getTypeCount();
 
         return field -> new ScrOffsetColumn(createColumn(kind, content, field, count), kind.getTypeCount() - kind.getFirstType(field), count);
     }
 
     /**
-     * Creates the added trait columns of a game's unit type view over a content: each reads and writes the content's extension column of the
-     * trait column from unit type {@link ScrUnits#COUNT} on.
+     * Creates the trait columns of the added unit types over a content: element {@code e} is the added unit type {@code e}.
      *
-     * @param content the engine content of the game, registered by the SC:R importer with its added unit types after the native ones
-     * @return the created column source for {@link ScrUnitTypeView}, one element per added type
+     * @param content the engine content of the game
+     * @return the column of each trait over the added unit types
      */
     public static @NotNull Function<ScrUnitTypeView.TraitColumn, @NotNull DatColumn> bindAddedTraitColumns(@NotNull GameContent content) {
-        ColumnTable extension = content.getUnitTypes().getExtensionColumns();
-        int count = content.getUnitTypes().getCount() - ScrUnits.COUNT;
+        TypeTable<UnitType> units = content.getTable(UnitType.KIND);
+        int count = units.getTypeCount() - ScrUnits.COUNT;
 
-        return column -> new ScrExtensionColumn(extension.get(ScrUnitTraits.getKey(column)), ScrUnits.COUNT, count);
-    }
-
-    private static @NotNull TypeTable getTable(@NotNull ScrDatKind kind, @NotNull GameContent content) {
-        return switch (kind) {
-            case UNITS -> content.getUnitTypes();
-            case WEAPONS -> content.getWeaponTypes();
-            case FLINGY -> content.getMotionProfiles();
-            case SPRITES -> content.getSpriteTypes();
-            case IMAGES -> content.getImageTypes();
-            case UPGRADES -> content.getUpgradeTypes();
-            case TECHDATA -> content.getTechTypes();
-            case ORDERS -> content.getOrderTypes();
-            case SOUNDS -> content.getSoundTypes();
-        };
+        return column -> new ScrPropertyColumn(units.getColumn(ScrUnitTraits.getProperty(column)), ScrUnits.COUNT, count);
     }
 
     private static @NotNull DatColumn createColumn(@NotNull ScrDatKind kind, @NotNull GameContent content, @NotNull String field, int length) {
         return switch (kind) {
-            case UNITS -> createUnitColumn(kind, content.getUnitTypes(), field, length);
-            case WEAPONS -> createWeaponColumn(kind, content.getWeaponTypes(), field, length);
-            case FLINGY -> createFlingyColumn(kind, content.getMotionProfiles(), field, length);
-            case SPRITES -> createSpriteColumn(kind, content.getSpriteTypes(), field, length);
-            case IMAGES -> createImageColumn(kind, content.getImageTypes(), field, length);
-            case UPGRADES -> createUpgradeColumn(kind, content.getUpgradeTypes(), field, length);
-            case TECHDATA -> createTechColumn(kind, content.getTechTypes(), field, length);
-            case ORDERS -> createOrderColumn(kind, content.getOrderTypes(), field, length);
-            case SOUNDS -> createSoundColumn(kind, content.getSoundTypes(), field, length);
+            case UNITS -> createUnitColumn(content, field, length);
+            case WEAPONS -> createWeaponColumn(content, field, length);
+            case FLINGY -> createFlingyColumn(content, field, length);
+            case IMAGES -> createImageColumn(content, field, length);
+            case UPGRADES -> createUpgradeColumn(content, field, length);
+            case TECHDATA -> createTechColumn(content, field, length);
+            case ORDERS -> createOrderColumn(content, field, length);
+            case SPRITES, SOUNDS -> createPropertyColumn(kind, content, field, length);
         };
     }
 
-    private static @NotNull DatColumn createExtensionColumn(@NotNull ScrDatKind kind, @NotNull TypeTable table, @NotNull String field, int length) {
-        return new ScrExtensionColumn(table.getExtensionColumns().get(kind.getExtensionKey(field)), kind.getFirstType(field), length);
+    /**
+     * Creates the column of a field held by its SC:R property.
+     *
+     * @param kind    the DAT table kind
+     * @param content the engine content of the game
+     * @param field   the field
+     * @param length  the number of elements of the field
+     * @return the created column
+     */
+    private static @NotNull DatColumn createPropertyColumn(@NotNull ScrDatKind kind, @NotNull GameContent content, @NotNull String field, int length) {
+        return new ScrPropertyColumn(getNativeColumn(kind, content, field), kind.getFirstType(field), length);
     }
 
-    private static @NotNull DatColumn createUnitColumn(@NotNull ScrDatKind kind, @NotNull UnitTypeTable units, @NotNull String field, int length) {
-        int minerals = ScrResources.MINERALS.getIndex();
-        int gas = ScrResources.GAS.getIndex();
-        ColumnTable extension = units.getExtensionColumns();
+    /**
+     * Creates the column of a native field held by its SC:R property whose writes also write a derived engine value.
+     *
+     * @param kind    the DAT table kind
+     * @param content the engine content of the game
+     * @param field   the field
+     * @param length  the number of elements of the field
+     * @param writer  writes the derived value of a type
+     * @return the created column
+     */
+    private static @NotNull DatColumn createDerivedColumn(@NotNull ScrDatKind kind, @NotNull GameContent content, @NotNull String field, int length,
+                                                          @NotNull DerivedWriter writer) {
+        return new DerivedColumn(getNativeColumn(kind, content, field), kind.getFirstType(field), length, writer);
+    }
+
+    private static @NotNull IntColumn getNativeColumn(@NotNull ScrDatKind kind, @NotNull GameContent content, @NotNull String field) {
+        TypeProperty<?> property = kind.getProperty(field);
+
+        return (IntColumn) content.getTable(kind.getContentKind()).getColumn(property);
+    }
+
+    /**
+     * Creates the column of a field held by one value of the rows of an engine property with several values per row.
+     *
+     * @param property the property
+     * @param column   the property column
+     * @param content  the engine content of the game
+     * @param position the value of each row that the field holds
+     * @param length   the number of elements of the field
+     * @return the created column
+     */
+    private static @NotNull DatColumn createRowColumn(@NotNull TypeProperty<?> property, @NotNull IntColumn column, @NotNull GameContent content,
+                                                      int position, int length) {
+        return new ScrPropertyColumn(column, property.getWidth(content.getDefinition()), position, 0, length);
+    }
+
+    private static @NotNull DatColumn createUnitColumn(@NotNull GameContent content, @NotNull String field, int length) {
+        ContentDefinition definition = content.getDefinition();
+        TypeTable<UnitType> units = content.getTable(UnitType.KIND);
 
         return switch (field) {
-            case UnitsDat.FLINGY_TYPE -> new DatColumn(length) {
-                @Override
-                public int get(int element) {
-                    return units.getMotionProfileIndex(element);
-                }
-
-                @Override
-                public void set(int element, int value) {
-                    units.setMotionProfileIndex(element, value);
-                }
-            };
-            case UnitsDat.HIT_POINTS -> new DatColumn(length) {
-                @Override
-                public int get(int element) {
-                    return units.getHitPoints(element);
-                }
-
-                @Override
-                public void set(int element, int value) {
-                    units.setHitPoints(element, value);
-                }
-            };
-            case UnitsDat.GROUND_WEAPON -> new DatColumn(length) {
-                @Override
-                public int get(int element) {
-                    return ScrNativeIds.toNativeWeapon(units.getGroundWeaponIndex(element));
-                }
-
-                @Override
-                public void set(int element, int value) {
-                    units.setGroundWeaponIndex(element, ScrNativeIds.fromNativeWeapon(value));
-                }
-            };
-            case UnitsDat.AIR_WEAPON -> new DatColumn(length) {
-                @Override
-                public int get(int element) {
-                    return ScrNativeIds.toNativeWeapon(units.getAirWeaponIndex(element));
-                }
-
-                @Override
-                public void set(int element, int value) {
-                    units.setAirWeaponIndex(element, ScrNativeIds.fromNativeWeapon(value));
-                }
-            };
-            case UnitsDat.COMPUTER_IDLE_ORDER -> new DatColumn(length) {
-                @Override
-                public int get(int element) {
-                    return ScrNativeIds.toNativeOrder(units.getIdleOrderIndex(element, ControllerKind.COMPUTER));
-                }
-
-                @Override
-                public void set(int element, int value) {
-                    units.setIdleOrderIndex(element, ControllerKind.COMPUTER, ScrNativeIds.fromNativeOrder(value));
-                }
-            };
-            case UnitsDat.HUMAN_IDLE_ORDER -> new DatColumn(length) {
-                @Override
-                public int get(int element) {
-                    return ScrNativeIds.toNativeOrder(units.getIdleOrderIndex(element, ControllerKind.HUMAN));
-                }
-
-                @Override
-                public void set(int element, int value) {
-                    units.setIdleOrderIndex(element, ControllerKind.HUMAN, ScrNativeIds.fromNativeOrder(value));
-                }
-            };
-            case UnitsDat.TARGET_ACQUISITION_RANGE -> new DatColumn(length) {
-                @Override
-                public int get(int element) {
-                    return units.getTargetAcquisitionRange(element);
-                }
-
-                @Override
-                public void set(int element, int value) {
-                    units.setTargetAcquisitionRange(element, value);
-                }
-            };
-            case UnitsDat.SIGHT_RANGE -> new DatColumn(length) {
-                @Override
-                public int get(int element) {
-                    return units.getSightRange(element);
-                }
-
-                @Override
-                public void set(int element, int value) {
-                    units.setSightRange(element, value);
-                }
-            };
-            case UnitsDat.ARMOR_UPGRADE -> new DatColumn(length) {
-                @Override
-                public int get(int element) {
-                    return ScrNativeIds.toNativeUpgrade(units.getArmorUpgradeIndex(element));
-                }
-
-                @Override
-                public void set(int element, int value) {
-                    units.setArmorUpgradeIndex(element, ScrNativeIds.fromNativeUpgrade(value));
-                }
-            };
-            case UnitsDat.ARMOR -> new DatColumn(length) {
-                @Override
-                public int get(int element) {
-                    return units.getArmor(element);
-                }
-
-                @Override
-                public void set(int element, int value) {
-                    units.setArmor(element, value);
-                }
-            };
-            case UnitsDat.PLACEMENT_WIDTH -> new DatColumn(length) {
-                @Override
-                public int get(int element) {
-                    return units.getPlacementWidth(element);
-                }
-
-                @Override
-                public void set(int element, int value) {
-                    units.setPlacementWidth(element, value);
-                }
-            };
-            case UnitsDat.PLACEMENT_HEIGHT -> new DatColumn(length) {
-                @Override
-                public int get(int element) {
-                    return units.getPlacementHeight(element);
-                }
-
-                @Override
-                public void set(int element, int value) {
-                    units.setPlacementHeight(element, value);
-                }
-            };
-            case UnitsDat.DIMENSION_LEFT -> new DatColumn(length) {
-                @Override
-                public int get(int element) {
-                    return units.getCollisionLeft(element);
-                }
-
-                @Override
-                public void set(int element, int value) {
-                    units.setCollisionLeft(element, value);
-                }
-            };
-            case UnitsDat.DIMENSION_UP -> new DatColumn(length) {
-                @Override
-                public int get(int element) {
-                    return units.getCollisionUp(element);
-                }
-
-                @Override
-                public void set(int element, int value) {
-                    units.setCollisionUp(element, value);
-                }
-            };
-            case UnitsDat.DIMENSION_RIGHT -> new DatColumn(length) {
-                @Override
-                public int get(int element) {
-                    return units.getCollisionRight(element);
-                }
-
-                @Override
-                public void set(int element, int value) {
-                    units.setCollisionRight(element, value);
-                }
-            };
-            case UnitsDat.DIMENSION_DOWN -> new DatColumn(length) {
-                @Override
-                public int get(int element) {
-                    return units.getCollisionDown(element);
-                }
-
-                @Override
-                public void set(int element, int value) {
-                    units.setCollisionDown(element, value);
-                }
-            };
-            case UnitsDat.MINERAL_COST -> new DatColumn(length) {
-                @Override
-                public int get(int element) {
-                    return units.getCost(element, minerals);
-                }
-
-                @Override
-                public void set(int element, int value) {
-                    units.setCost(element, minerals, value);
-                }
-            };
-            case UnitsDat.GAS_COST -> new DatColumn(length) {
-                @Override
-                public int get(int element) {
-                    return units.getCost(element, gas);
-                }
-
-                @Override
-                public void set(int element, int value) {
-                    units.setCost(element, gas, value);
-                }
-            };
-            case UnitsDat.BUILD_TIME -> new DatColumn(length) {
-                @Override
-                public int get(int element) {
-                    return units.getBuildTime(element);
-                }
-
-                @Override
-                public void set(int element, int value) {
-                    units.setBuildTime(element, value);
-                }
-            };
-            case UnitsDat.SUPPLY_PROVIDED -> new DatColumn(length) {
-                @Override
-                public int get(int element) {
-                    return units.getSupplyProvided(element);
-                }
-
-                @Override
-                public void set(int element, int value) {
-                    units.setSupplyProvided(element, value);
-                }
-            };
-            case UnitsDat.SUPPLY_REQUIRED -> new DatColumn(length) {
-                @Override
-                public int get(int element) {
-                    return units.getSupplyRequired(element);
-                }
-
-                @Override
-                public void set(int element, int value) {
-                    units.setSupplyRequired(element, value);
-                }
-            };
-            case UnitsDat.SPACE_REQUIRED -> new DatColumn(length) {
-                @Override
-                public int get(int element) {
-                    return units.getSpaceRequired(element);
-                }
-
-                @Override
-                public void set(int element, int value) {
-                    units.setSpaceRequired(element, value);
-                }
-            };
-            case UnitsDat.SPACE_PROVIDED -> new DatColumn(length) {
-                @Override
-                public int get(int element) {
-                    return units.getSpaceProvided(element);
-                }
-
-                @Override
-                public void set(int element, int value) {
-                    units.setSpaceProvided(element, value);
-                }
-            };
-            case UnitsDat.FLAGS -> {
-                IntColumn nativeValues = extension.get(kind.getExtensionKey(field));
+            case UnitsDat.FLINGY_TYPE -> new ScrPropertyColumn(units.getColumn(UnitProperties.MOTION_PROFILE), 0, length);
+            case UnitsDat.HIT_POINTS -> new ScrPropertyColumn(units.getColumn(UnitProperties.HIT_POINTS), 0, length);
+            case UnitsDat.TARGET_ACQUISITION_RANGE -> new ScrPropertyColumn(units.getColumn(UnitProperties.TARGET_ACQUISITION_RANGE), 0, length);
+            case UnitsDat.SIGHT_RANGE -> new ScrPropertyColumn(units.getColumn(UnitProperties.SIGHT_RANGE), 0, length);
+            case UnitsDat.ARMOR -> new ScrPropertyColumn(units.getColumn(UnitProperties.ARMOR), 0, length);
+            case UnitsDat.BUILD_TIME -> new ScrPropertyColumn(units.getColumn(UnitProperties.BUILD_TIME), 0, length);
+            case UnitsDat.HUMAN_IDLE_ORDER -> {
+                IntColumn idleOrders = units.getColumn(UnitProperties.IDLE_ORDER);
 
                 yield new DatColumn(length) {
                     @Override
                     public int get(int element) {
-                        return nativeValues.get(element);
+                        return ScrNativeIds.toNativeOrder(idleOrders.get(element));
                     }
 
                     @Override
                     public void set(int element, int value) {
-                        nativeValues.set(element, value);
-                        units.setTraits(element, ScrDerivedValueUtils.getUnitTraits(value));
+                        idleOrders.set(element, ScrNativeIds.fromNativeOrder(value));
                     }
                 };
             }
+            case UnitsDat.DIMENSION_LEFT -> createCollisionColumn(content, CollisionShapeProperty.LEFT_OFFSET, length);
+            case UnitsDat.DIMENSION_UP -> createCollisionColumn(content, CollisionShapeProperty.UP_OFFSET, length);
+            case UnitsDat.DIMENSION_RIGHT -> createCollisionColumn(content, CollisionShapeProperty.RIGHT_OFFSET, length);
+            case UnitsDat.DIMENSION_DOWN -> createCollisionColumn(content, CollisionShapeProperty.DOWN_OFFSET, length);
+            case UnitsDat.MINERAL_COST -> createRowColumn(UnitProperties.COST, units.getColumn(UnitProperties.COST), content,
+                                                          definition.requireIndex(ScrResources.MINERALS), length);
+            case UnitsDat.GAS_COST -> createRowColumn(UnitProperties.COST, units.getColumn(UnitProperties.COST), content,
+                                                      definition.requireIndex(ScrResources.GAS), length);
+            case UnitsDat.SUPPLY_PROVIDED -> createRowColumn(UnitProperties.CAPACITY_PROVIDED, units.getColumn(UnitProperties.CAPACITY_PROVIDED),
+                                                             content, definition.requireIndex(ScrCapacityKinds.SUPPLY), length);
+            case UnitsDat.SUPPLY_REQUIRED -> createRowColumn(UnitProperties.CAPACITY_USED, units.getColumn(UnitProperties.CAPACITY_USED), content,
+                                                             definition.requireIndex(ScrCapacityKinds.SUPPLY), length);
+            case UnitsDat.FLAGS -> createFlagsColumn(content, field, length);
             case UnitsDat.GROUP_FLAGS -> {
-                IntColumn nativeValues = extension.get(kind.getExtensionKey(field));
+                IntColumn factions = units.getColumn(UnitProperties.FACTION);
 
-                yield new DatColumn(length) {
-                    @Override
-                    public int get(int element) {
-                        return nativeValues.get(element);
-                    }
-
-                    @Override
-                    public void set(int element, int value) {
-                        nativeValues.set(element, value);
-                        units.setFactionIndex(element, ScrDerivedValueUtils.getUnitRaceIndex(value));
-                    }
-                };
+                yield createDerivedColumn(ScrDatKind.UNITS, content, field, length,
+                                          (type, value) -> factions.set(type, getRaceIndex(definition, ScrDerivedValueUtils.getUnitRace(value))));
             }
-            default -> createExtensionColumn(kind, units, field, length);
+            case UnitsDat.PLACEMENT_WIDTH -> createFootprintColumn(content, field, FootprintProperty.WIDTH_OFFSET, length);
+            case UnitsDat.PLACEMENT_HEIGHT -> createFootprintColumn(content, field, FootprintProperty.HEIGHT_OFFSET, length);
+            case UnitsDat.GROUND_WEAPON, UnitsDat.AIR_WEAPON -> createMountColumn(content, field, length);
+            default -> createPropertyColumn(ScrDatKind.UNITS, content, field, length);
         };
     }
 
-    private static @NotNull DatColumn createWeaponColumn(@NotNull ScrDatKind kind, @NotNull WeaponTypeTable weapons,
-                                                         @NotNull String field, int length) {
-        ColumnTable extension = weapons.getExtensionColumns();
+    /**
+     * Creates the column of a unit dimension field: one value of the collision shape of each unit type.
+     *
+     * @param content  the engine content of the game
+     * @param position the value of the collision shape that the field holds
+     * @param length   the number of elements of the field
+     * @return the created column
+     */
+    private static @NotNull DatColumn createCollisionColumn(@NotNull GameContent content, int position, int length) {
+        IntColumn collisions = content.getTable(UnitType.KIND).getColumn(UnitProperties.COLLISION);
 
-        return switch (field) {
-            case WeaponsDat.FLINGY_TYPE -> new DatColumn(length) {
-                @Override
-                public int get(int element) {
-                    return weapons.getProjectileIndex(element);
-                }
+        return new ScrPropertyColumn(collisions, CollisionShapeProperty.VALUE_COUNT, position, 0, length);
+    }
 
-                @Override
-                public void set(int element, int value) {
-                    weapons.setProjectileIndex(element, value);
-                }
-            };
-            case WeaponsDat.MINIMUM_RANGE -> new DatColumn(length) {
-                @Override
-                public int get(int element) {
-                    return weapons.getMinimumRange(element);
-                }
+    /**
+     * Creates the column of the special ability flags: the native flags in their SC:R property, the unit tags and the movement layer derived
+     * from them.
+     *
+     * @param content the engine content of the game
+     * @param field   the flags field
+     * @param length  the number of elements of the field
+     * @return the created column
+     */
+    private static @NotNull DatColumn createFlagsColumn(@NotNull GameContent content, @NotNull String field, int length) {
+        ContentDefinition definition = content.getDefinition();
+        TypeTable<UnitType> units = content.getTable(UnitType.KIND);
+        IntColumn tags = units.getColumn(UnitProperties.TAGS);
+        IntColumn layers = units.getColumn(UnitProperties.MOVEMENT_LAYER);
+        int[] tagIndices = getTagIndices(definition);
+        int wordCount = TypeSetProperty.getWordCount(definition.getTypes(UnitTag.KIND).getCount());
+        int ground = definition.requireIndex(MovementLayer.GROUND);
+        int air = definition.requireIndex(MovementLayer.AIR);
 
-                @Override
-                public void set(int element, int value) {
-                    weapons.setMinimumRange(element, value);
-                }
-            };
-            case WeaponsDat.MAXIMUM_RANGE -> new DatColumn(length) {
-                @Override
-                public int get(int element) {
-                    return weapons.getMaximumRange(element);
-                }
+        return createDerivedColumn(ScrDatKind.UNITS, content, field, length, (type, value) -> {
+            int[] words = ScrDerivedValueUtils.getTagWords(value, tagIndices, wordCount);
 
-                @Override
-                public void set(int element, int value) {
-                    weapons.setMaximumRange(element, value);
-                }
-            };
-            case WeaponsDat.DAMAGE_UPGRADE -> new DatColumn(length) {
-                @Override
-                public int get(int element) {
-                    return ScrNativeIds.toNativeUpgrade(weapons.getUpgradeIndex(element));
-                }
-
-                @Override
-                public void set(int element, int value) {
-                    weapons.setUpgradeIndex(element, ScrNativeIds.fromNativeUpgrade(value));
-                }
-            };
-            case WeaponsDat.DAMAGE_TYPE -> new DatColumn(length) {
-                @Override
-                public int get(int element) {
-                    return weapons.getDamageKind(element);
-                }
-
-                @Override
-                public void set(int element, int value) {
-                    weapons.setDamageKind(element, value);
-                }
-            };
-            case WeaponsDat.INNER_SPLASH_RADIUS -> new DatColumn(length) {
-                @Override
-                public int get(int element) {
-                    return weapons.getSplashInnerRadius(element);
-                }
-
-                @Override
-                public void set(int element, int value) {
-                    weapons.setSplashInnerRadius(element, value);
-                }
-            };
-            case WeaponsDat.MEDIUM_SPLASH_RADIUS -> new DatColumn(length) {
-                @Override
-                public int get(int element) {
-                    return weapons.getSplashMiddleRadius(element);
-                }
-
-                @Override
-                public void set(int element, int value) {
-                    weapons.setSplashMiddleRadius(element, value);
-                }
-            };
-            case WeaponsDat.OUTER_SPLASH_RADIUS -> new DatColumn(length) {
-                @Override
-                public int get(int element) {
-                    return weapons.getSplashOuterRadius(element);
-                }
-
-                @Override
-                public void set(int element, int value) {
-                    weapons.setSplashOuterRadius(element, value);
-                }
-            };
-            case WeaponsDat.DAMAGE_AMOUNT -> new DatColumn(length) {
-                @Override
-                public int get(int element) {
-                    return weapons.getDamage(element);
-                }
-
-                @Override
-                public void set(int element, int value) {
-                    weapons.setDamage(element, value);
-                }
-            };
-            case WeaponsDat.DAMAGE_BONUS -> new DatColumn(length) {
-                @Override
-                public int get(int element) {
-                    return weapons.getDamageBonus(element);
-                }
-
-                @Override
-                public void set(int element, int value) {
-                    weapons.setDamageBonus(element, value);
-                }
-            };
-            case WeaponsDat.COOLDOWN -> new DatColumn(length) {
-                @Override
-                public int get(int element) {
-                    return weapons.getCooldown(element);
-                }
-
-                @Override
-                public void set(int element, int value) {
-                    weapons.setCooldown(element, value);
-                }
-            };
-            case WeaponsDat.DAMAGE_FACTOR -> new DatColumn(length) {
-                @Override
-                public int get(int element) {
-                    return weapons.getDamageFactor(element);
-                }
-
-                @Override
-                public void set(int element, int value) {
-                    weapons.setDamageFactor(element, value);
-                }
-            };
-            case WeaponsDat.TARGET_FLAGS -> {
-                IntColumn nativeValues = extension.get(kind.getExtensionKey(field));
-
-                yield new DatColumn(length) {
-                    @Override
-                    public int get(int element) {
-                        return nativeValues.get(element);
-                    }
-
-                    @Override
-                    public void set(int element, int value) {
-                        nativeValues.set(element, value);
-                        weapons.setTargets(element, ScrDerivedValueUtils.getWeaponTargets(value));
-                    }
-                };
+            for (int word = 0; word < wordCount; word++) {
+                tags.set(type * wordCount + word, words[word]);
             }
-            default -> createExtensionColumn(kind, weapons, field, length);
+
+            layers.set(type, ScrDerivedValueUtils.isFlyer(value) ? air : ground);
+        });
+    }
+
+    /**
+     * Creates the column of a placement size field: the native size in pixels in its SC:R property, the footprint in cells derived from it.
+     *
+     * @param content  the engine content of the game
+     * @param field    the placement width or height field
+     * @param position the value of the footprint that the field derives
+     * @param length   the number of elements of the field
+     * @return the created column
+     */
+    private static @NotNull DatColumn createFootprintColumn(@NotNull GameContent content, @NotNull String field, int position, int length) {
+        IntColumn footprints = content.getTable(UnitType.KIND).getColumn(UnitProperties.FOOTPRINT);
+
+        return createDerivedColumn(ScrDatKind.UNITS, content, field, length, (type, value) -> {
+            footprints.set(type * FootprintProperty.VALUE_COUNT + position, ScrDerivedValueUtils.getPlacementCells(value));
+        });
+    }
+
+    /**
+     * Creates the column of a ground or air weapon field: the native weapon in its SC:R property, the weapon mounts of the unit type derived
+     * from both weapons. A weapon value that names no weapon of the content adds no mount.
+     *
+     * @param content the engine content of the game
+     * @param field   the ground or air weapon field
+     * @param length  the number of elements of the field
+     * @return the created column
+     */
+    private static @NotNull DatColumn createMountColumn(@NotNull GameContent content, @NotNull String field, int length) {
+        TypeRegistry<UnitType> unitTypes = content.getDefinition().getTypes(UnitType.KIND);
+        TypeRegistry<WeaponType> weaponTypes = content.getDefinition().getTypes(WeaponType.KIND);
+        TypeTable<UnitType> units = content.getTable(UnitType.KIND);
+        IntColumn groundWeapons = getNativeColumn(ScrDatKind.UNITS, content, UnitsDat.GROUND_WEAPON);
+        IntColumn airWeapons = getNativeColumn(ScrDatKind.UNITS, content, UnitsDat.AIR_WEAPON);
+
+        return createDerivedColumn(ScrDatKind.UNITS, content, field, length, (type, value) -> {
+            WeaponType groundWeapon = findWeapon(weaponTypes, groundWeapons.get(type));
+            WeaponType airWeapon = findWeapon(weaponTypes, airWeapons.get(type));
+
+            units.set(UnitProperties.WEAPONS, unitTypes.get(type), ScrDerivedValueUtils.getWeaponMounts(groundWeapon, airWeapon));
+        });
+    }
+
+    /**
+     * Returns the weapon a {@code units.dat} weapon value names ({@link ScrDerivedValueUtils#getWeaponIndex(int)}).
+     *
+     * @param weaponTypes the weapon types of the content
+     * @param value       the weapon value
+     * @return the weapon, or {@code null} for none or a value that names no weapon of the content
+     */
+    private static @Nullable WeaponType findWeapon(@NotNull TypeRegistry<WeaponType> weaponTypes, int value) {
+        int index = ScrDerivedValueUtils.getWeaponIndex(value);
+
+        return index >= 0 && index < weaponTypes.getCount() ? weaponTypes.get(index) : null;
+    }
+
+    private static @NotNull DatColumn createWeaponColumn(@NotNull GameContent content, @NotNull String field, int length) {
+        TypeTable<WeaponType> weapons = content.getTable(WeaponType.KIND);
+
+        return switch (field) {
+            case WeaponsDat.FLINGY_TYPE -> new ScrPropertyColumn(weapons.getColumn(WeaponProperties.PROJECTILE), 0, length);
+            case WeaponsDat.MINIMUM_RANGE -> new ScrPropertyColumn(weapons.getColumn(WeaponProperties.MINIMUM_RANGE), 0, length);
+            case WeaponsDat.MAXIMUM_RANGE -> new ScrPropertyColumn(weapons.getColumn(WeaponProperties.MAXIMUM_RANGE), 0, length);
+            case WeaponsDat.DAMAGE_TYPE -> new ScrPropertyColumn(weapons.getColumn(WeaponProperties.DAMAGE_KIND), 0, length);
+            case WeaponsDat.DAMAGE_AMOUNT -> new ScrPropertyColumn(weapons.getColumn(WeaponProperties.DAMAGE), 0, length);
+            case WeaponsDat.COOLDOWN -> new ScrPropertyColumn(weapons.getColumn(WeaponProperties.COOLDOWN), 0, length);
+            case WeaponsDat.DAMAGE_FACTOR -> new ScrPropertyColumn(weapons.getColumn(WeaponProperties.DAMAGE_FACTOR), 0, length);
+            case WeaponsDat.TARGET_FLAGS -> createTargetColumn(content, field, length);
+            case WeaponsDat.INNER_SPLASH_RADIUS,
+                 WeaponsDat.MEDIUM_SPLASH_RADIUS,
+                 WeaponsDat.OUTER_SPLASH_RADIUS -> createSplashColumn(content, field, length);
+            default -> createPropertyColumn(ScrDatKind.WEAPONS, content, field, length);
         };
     }
 
-    private static @NotNull DatColumn createFlingyColumn(@NotNull ScrDatKind kind, @NotNull MotionProfileTable flingies,
-                                                         @NotNull String field, int length) {
+    /**
+     * Creates the column of the target flags: the native flags in their SC:R property, the target filter of the weapon derived from them.
+     *
+     * @param content the engine content of the game
+     * @param field   the target flags field
+     * @param length  the number of elements of the field
+     * @return the created column
+     */
+    private static @NotNull DatColumn createTargetColumn(@NotNull GameContent content, @NotNull String field, int length) {
+        TypeRegistry<WeaponType> weaponTypes = content.getDefinition().getTypes(WeaponType.KIND);
+        TypeTable<WeaponType> weapons = content.getTable(WeaponType.KIND);
+
+        return createDerivedColumn(ScrDatKind.WEAPONS, content, field, length, (type, value) -> {
+            weapons.set(WeaponProperties.TARGETS, weaponTypes.get(type), ScrDerivedValueUtils.getWeaponTargets(value));
+        });
+    }
+
+    /**
+     * Creates the column of a splash radius field: the native radius in its SC:R property, the splash profile of the weapon derived from the
+     * three radii.
+     *
+     * @param content the engine content of the game
+     * @param field   the inner, medium or outer splash radius field
+     * @param length  the number of elements of the field
+     * @return the created column
+     */
+    private static @NotNull DatColumn createSplashColumn(@NotNull GameContent content, @NotNull String field, int length) {
+        TypeRegistry<WeaponType> weaponTypes = content.getDefinition().getTypes(WeaponType.KIND);
+        TypeTable<WeaponType> weapons = content.getTable(WeaponType.KIND);
+        IntColumn innerRadii = getNativeColumn(ScrDatKind.WEAPONS, content, WeaponsDat.INNER_SPLASH_RADIUS);
+        IntColumn mediumRadii = getNativeColumn(ScrDatKind.WEAPONS, content, WeaponsDat.MEDIUM_SPLASH_RADIUS);
+        IntColumn outerRadii = getNativeColumn(ScrDatKind.WEAPONS, content, WeaponsDat.OUTER_SPLASH_RADIUS);
+
+        return createDerivedColumn(ScrDatKind.WEAPONS, content, field, length, (type, value) -> {
+            SplashProfile splash = ScrDerivedValueUtils.getSplash(innerRadii.get(type), mediumRadii.get(type), outerRadii.get(type));
+
+            weapons.set(WeaponProperties.SPLASH, weaponTypes.get(type), splash);
+        });
+    }
+
+    private static @NotNull DatColumn createFlingyColumn(@NotNull GameContent content, @NotNull String field, int length) {
+        TypeTable<MotionProfile> flingies = content.getTable(MotionProfile.KIND);
+
         return switch (field) {
-            case FlingyDat.SPRITE -> new DatColumn(length) {
-                @Override
-                public int get(int element) {
-                    return flingies.getSpriteIndex(element);
-                }
-
-                @Override
-                public void set(int element, int value) {
-                    flingies.setSpriteIndex(element, value);
-                }
-            };
-            case FlingyDat.TOP_SPEED -> new DatColumn(length) {
-                @Override
-                public int get(int element) {
-                    return flingies.getTopSpeed(element);
-                }
-
-                @Override
-                public void set(int element, int value) {
-                    flingies.setTopSpeed(element, value);
-                }
-            };
-            case FlingyDat.ACCELERATION -> new DatColumn(length) {
-                @Override
-                public int get(int element) {
-                    return flingies.getAcceleration(element);
-                }
-
-                @Override
-                public void set(int element, int value) {
-                    flingies.setAcceleration(element, value);
-                }
-            };
-            case FlingyDat.HALT_DISTANCE -> new DatColumn(length) {
-                @Override
-                public int get(int element) {
-                    return flingies.getStoppingDistance(element);
-                }
-
-                @Override
-                public void set(int element, int value) {
-                    flingies.setStoppingDistance(element, value);
-                }
-            };
-            case FlingyDat.TURN_RATE -> new DatColumn(length) {
-                @Override
-                public int get(int element) {
-                    return flingies.getTurnRate(element);
-                }
-
-                @Override
-                public void set(int element, int value) {
-                    flingies.setTurnRate(element, value);
-                }
-            };
-            default -> createExtensionColumn(kind, flingies, field, length);
+            case FlingyDat.TOP_SPEED -> new ScrPropertyColumn(flingies.getColumn(MotionProperties.TOP_SPEED), 0, length);
+            case FlingyDat.ACCELERATION -> new ScrPropertyColumn(flingies.getColumn(MotionProperties.ACCELERATION), 0, length);
+            case FlingyDat.HALT_DISTANCE -> new ScrPropertyColumn(flingies.getColumn(MotionProperties.STOPPING_DISTANCE), 0, length);
+            case FlingyDat.TURN_RATE -> new ScrPropertyColumn(flingies.getColumn(MotionProperties.TURN_RATE), 0, length);
+            default -> createPropertyColumn(ScrDatKind.FLINGY, content, field, length);
         };
     }
 
-    private static @NotNull DatColumn createSpriteColumn(@NotNull ScrDatKind kind, @NotNull SpriteTypeTable sprites,
-                                                         @NotNull String field, int length) {
+    private static @NotNull DatColumn createImageColumn(@NotNull GameContent content, @NotNull String field, int length) {
+        if (field.equals(ImagesDat.ISCRIPT)) {
+            return new ScrPropertyColumn(content.getTable(VisualType.KIND).getColumn(VisualProperties.ANIMATION_SET), 0, length);
+        }
+
+        return createPropertyColumn(ScrDatKind.IMAGES, content, field, length);
+    }
+
+    private static @NotNull DatColumn createUpgradeColumn(@NotNull GameContent content, @NotNull String field, int length) {
+        TypeTable<UpgradeType> upgrades = content.getTable(UpgradeType.KIND);
+
         return switch (field) {
-            case SpritesDat.IMAGE -> new DatColumn(length) {
-                @Override
-                public int get(int element) {
-                    return sprites.getImageIndex(element);
-                }
-
-                @Override
-                public void set(int element, int value) {
-                    sprites.setImageIndex(element, value);
-                }
-            };
-            case SpritesDat.SELECTION_CIRCLE -> new DatColumn(length) {
-                @Override
-                public int get(int element) {
-                    return sprites.getSelectionSize(element + ScrSpriteTypeView.FIRST_SELECTABLE_SPRITE);
-                }
-
-                @Override
-                public void set(int element, int value) {
-                    sprites.setSelectionSize(element + ScrSpriteTypeView.FIRST_SELECTABLE_SPRITE, value);
-                }
-            };
-            default -> createExtensionColumn(kind, sprites, field, length);
+            case UpgradesDat.MAXIMUM_LEVEL -> new ScrPropertyColumn(upgrades.getColumn(UpgradeProperties.MAXIMUM_LEVEL), 0, length);
+            case UpgradesDat.RACE -> createRaceColumn(ScrDatKind.UPGRADES, content, field, length, upgrades.getColumn(UpgradeProperties.FACTION));
+            case UpgradesDat.MINERAL_COST,
+                 UpgradesDat.MINERAL_COST_FACTOR,
+                 UpgradesDat.GAS_COST,
+                 UpgradesDat.GAS_COST_FACTOR -> createUpgradeCostColumn(content, field, length);
+            case UpgradesDat.RESEARCH_TIME, UpgradesDat.RESEARCH_TIME_FACTOR -> createUpgradeTimeColumn(content, field, length);
+            default -> createPropertyColumn(ScrDatKind.UPGRADES, content, field, length);
         };
     }
 
-    private static @NotNull DatColumn createImageColumn(@NotNull ScrDatKind kind, @NotNull ImageTypeTable images, @NotNull String field, int length) {
-        ColumnTable extension = images.getExtensionColumns();
+    /**
+     * Creates the column of an upgrade cost field: the native value in its SC:R property, the level costs of the upgrade derived from its
+     * mineral and gas costs and factors.
+     *
+     * @param content the engine content of the game
+     * @param field   the mineral or gas cost or cost factor field
+     * @param length  the number of elements of the field
+     * @return the created column
+     */
+    private static @NotNull DatColumn createUpgradeCostColumn(@NotNull GameContent content, @NotNull String field, int length) {
+        TypeRegistry<UpgradeType> upgradeTypes = content.getDefinition().getTypes(UpgradeType.KIND);
+        TypeTable<UpgradeType> upgrades = content.getTable(UpgradeType.KIND);
+        IntColumn mineralCosts = getNativeColumn(ScrDatKind.UPGRADES, content, UpgradesDat.MINERAL_COST);
+        IntColumn mineralCostFactors = getNativeColumn(ScrDatKind.UPGRADES, content, UpgradesDat.MINERAL_COST_FACTOR);
+        IntColumn gasCosts = getNativeColumn(ScrDatKind.UPGRADES, content, UpgradesDat.GAS_COST);
+        IntColumn gasCostFactors = getNativeColumn(ScrDatKind.UPGRADES, content, UpgradesDat.GAS_COST_FACTOR);
+
+        return createDerivedColumn(ScrDatKind.UPGRADES, content, field, length, (type, value) -> {
+            LevelCost cost = ScrDerivedValueUtils.getUpgradeCost(mineralCosts.get(type), mineralCostFactors.get(type),
+                                                                 gasCosts.get(type), gasCostFactors.get(type));
+
+            upgrades.set(UpgradeProperties.COST, upgradeTypes.get(type), cost);
+        });
+    }
+
+    /**
+     * Creates the column of an upgrade research time field: the native value in its SC:R property, the research time per level of the upgrade
+     * derived from its time and time factor.
+     *
+     * @param content the engine content of the game
+     * @param field   the research time or research time factor field
+     * @param length  the number of elements of the field
+     * @return the created column
+     */
+    private static @NotNull DatColumn createUpgradeTimeColumn(@NotNull GameContent content, @NotNull String field, int length) {
+        TypeRegistry<UpgradeType> upgradeTypes = content.getDefinition().getTypes(UpgradeType.KIND);
+        TypeTable<UpgradeType> upgrades = content.getTable(UpgradeType.KIND);
+        IntColumn researchTimes = getNativeColumn(ScrDatKind.UPGRADES, content, UpgradesDat.RESEARCH_TIME);
+        IntColumn researchTimeFactors = getNativeColumn(ScrDatKind.UPGRADES, content, UpgradesDat.RESEARCH_TIME_FACTOR);
+
+        return createDerivedColumn(ScrDatKind.UPGRADES, content, field, length, (type, value) -> {
+            LevelCurve time = ScrDerivedValueUtils.getUpgradeTime(researchTimes.get(type), researchTimeFactors.get(type));
+
+            upgrades.set(UpgradeProperties.TIME, upgradeTypes.get(type), time);
+        });
+    }
+
+    private static @NotNull DatColumn createTechColumn(@NotNull GameContent content, @NotNull String field, int length) {
+        ContentDefinition definition = content.getDefinition();
+        TypeTable<TechType> techs = content.getTable(TechType.KIND);
 
         return switch (field) {
-            case ImagesDat.ISCRIPT -> new DatColumn(length) {
-                @Override
-                public int get(int element) {
-                    return images.getAnimationSetIndex(element);
-                }
-
-                @Override
-                public void set(int element, int value) {
-                    images.setAnimationSetIndex(element, value);
-                }
-            };
-            case ImagesDat.GRAPHIC_TURNS -> {
-                IntColumn nativeValues = extension.get(kind.getExtensionKey(field));
-
-                yield new DatColumn(length) {
-                    @Override
-                    public int get(int element) {
-                        return nativeValues.get(element);
-                    }
-
-                    @Override
-                    public void set(int element, int value) {
-                        nativeValues.set(element, value);
-                        images.setTurning(element, ScrDerivedValueUtils.isSet(value));
-                    }
-                };
-            }
-            case ImagesDat.CLICKABLE -> {
-                IntColumn nativeValues = extension.get(kind.getExtensionKey(field));
-
-                yield new DatColumn(length) {
-                    @Override
-                    public int get(int element) {
-                        return nativeValues.get(element);
-                    }
-
-                    @Override
-                    public void set(int element, int value) {
-                        nativeValues.set(element, value);
-                        images.setClickable(element, ScrDerivedValueUtils.isSet(value));
-                    }
-                };
-            }
-            default -> createExtensionColumn(kind, images, field, length);
+            case TechdataDat.MINERAL_COST -> createRowColumn(TechProperties.COST, techs.getColumn(TechProperties.COST), content,
+                                                             definition.requireIndex(ScrResources.MINERALS), length);
+            case TechdataDat.GAS_COST -> createRowColumn(TechProperties.COST, techs.getColumn(TechProperties.COST), content,
+                                                         definition.requireIndex(ScrResources.GAS), length);
+            case TechdataDat.RESEARCH_TIME -> new ScrPropertyColumn(techs.getColumn(TechProperties.RESEARCH_TIME), 0, length);
+            case TechdataDat.RACE -> createRaceColumn(ScrDatKind.TECHDATA, content, field, length, techs.getColumn(TechProperties.FACTION));
+            default -> createPropertyColumn(ScrDatKind.TECHDATA, content, field, length);
         };
     }
 
-    private static @NotNull DatColumn createUpgradeColumn(@NotNull ScrDatKind kind, @NotNull UpgradeTypeTable upgrades,
-                                                          @NotNull String field, int length) {
-        int minerals = ScrResources.MINERALS.getIndex();
-        int gas = ScrResources.GAS.getIndex();
-        ColumnTable extension = upgrades.getExtensionColumns();
+    /**
+     * Creates the column of a native race field whose writes also write the faction of the type.
+     *
+     * @param kind     the DAT table kind
+     * @param content  the engine content of the game
+     * @param field    the race field
+     * @param length   the number of elements of the field
+     * @param factions the faction column of the kind
+     * @return the created column
+     */
+    private static @NotNull DatColumn createRaceColumn(@NotNull ScrDatKind kind, @NotNull GameContent content, @NotNull String field, int length,
+                                                       @NotNull IntColumn factions) {
+        ContentDefinition definition = content.getDefinition();
 
-        return switch (field) {
-            case UpgradesDat.MINERAL_COST -> new DatColumn(length) {
-                @Override
-                public int get(int element) {
-                    return upgrades.getBaseCost(element, minerals);
-                }
-
-                @Override
-                public void set(int element, int value) {
-                    upgrades.setBaseCost(element, minerals, value);
-                }
-            };
-            case UpgradesDat.MINERAL_COST_FACTOR -> new DatColumn(length) {
-                @Override
-                public int get(int element) {
-                    return upgrades.getCostFactor(element, minerals);
-                }
-
-                @Override
-                public void set(int element, int value) {
-                    upgrades.setCostFactor(element, minerals, value);
-                }
-            };
-            case UpgradesDat.GAS_COST -> new DatColumn(length) {
-                @Override
-                public int get(int element) {
-                    return upgrades.getBaseCost(element, gas);
-                }
-
-                @Override
-                public void set(int element, int value) {
-                    upgrades.setBaseCost(element, gas, value);
-                }
-            };
-            case UpgradesDat.GAS_COST_FACTOR -> new DatColumn(length) {
-                @Override
-                public int get(int element) {
-                    return upgrades.getCostFactor(element, gas);
-                }
-
-                @Override
-                public void set(int element, int value) {
-                    upgrades.setCostFactor(element, gas, value);
-                }
-            };
-            case UpgradesDat.RESEARCH_TIME -> new DatColumn(length) {
-                @Override
-                public int get(int element) {
-                    return upgrades.getBaseTime(element);
-                }
-
-                @Override
-                public void set(int element, int value) {
-                    upgrades.setBaseTime(element, value);
-                }
-            };
-            case UpgradesDat.RESEARCH_TIME_FACTOR -> new DatColumn(length) {
-                @Override
-                public int get(int element) {
-                    return upgrades.getTimeFactor(element);
-                }
-
-                @Override
-                public void set(int element, int value) {
-                    upgrades.setTimeFactor(element, value);
-                }
-            };
-            case UpgradesDat.MAXIMUM_LEVEL -> new DatColumn(length) {
-                @Override
-                public int get(int element) {
-                    return upgrades.getMaximumLevel(element);
-                }
-
-                @Override
-                public void set(int element, int value) {
-                    upgrades.setMaximumLevel(element, value);
-                }
-            };
-            case UpgradesDat.RACE -> {
-                IntColumn nativeValues = extension.get(kind.getExtensionKey(field));
-
-                yield new DatColumn(length) {
-                    @Override
-                    public int get(int element) {
-                        return nativeValues.get(element);
-                    }
-
-                    @Override
-                    public void set(int element, int value) {
-                        nativeValues.set(element, value);
-                        upgrades.setFactionIndex(element, ScrDerivedValueUtils.getRaceIndex(value));
-                    }
-                };
-            }
-            default -> createExtensionColumn(kind, upgrades, field, length);
-        };
+        return createDerivedColumn(kind, content, field, length, (type, value) -> factions.set(type, getRaceIndex(definition, value)));
     }
 
-    private static @NotNull DatColumn createTechColumn(@NotNull ScrDatKind kind, @NotNull TechTypeTable techs, @NotNull String field, int length) {
-        int minerals = ScrResources.MINERALS.getIndex();
-        int gas = ScrResources.GAS.getIndex();
-        ColumnTable extension = techs.getExtensionColumns();
+    private static @NotNull DatColumn createOrderColumn(@NotNull GameContent content, @NotNull String field, int length) {
+        TypeTable<OrderType> orders = content.getTable(OrderType.KIND);
 
         return switch (field) {
-            case TechdataDat.MINERAL_COST -> new DatColumn(length) {
-                @Override
-                public int get(int element) {
-                    return techs.getCost(element, minerals);
-                }
-
-                @Override
-                public void set(int element, int value) {
-                    techs.setCost(element, minerals, value);
-                }
-            };
-            case TechdataDat.GAS_COST -> new DatColumn(length) {
-                @Override
-                public int get(int element) {
-                    return techs.getCost(element, gas);
-                }
-
-                @Override
-                public void set(int element, int value) {
-                    techs.setCost(element, gas, value);
-                }
-            };
-            case TechdataDat.RESEARCH_TIME -> new DatColumn(length) {
-                @Override
-                public int get(int element) {
-                    return techs.getResearchTime(element);
-                }
-
-                @Override
-                public void set(int element, int value) {
-                    techs.setResearchTime(element, value);
-                }
-            };
-            case TechdataDat.ENERGY_COST -> new DatColumn(length) {
-                @Override
-                public int get(int element) {
-                    return techs.getEnergyCost(element);
-                }
-
-                @Override
-                public void set(int element, int value) {
-                    techs.setEnergyCost(element, value);
-                }
-            };
-            case TechdataDat.RACE -> {
-                IntColumn nativeValues = extension.get(kind.getExtensionKey(field));
-
-                yield new DatColumn(length) {
-                    @Override
-                    public int get(int element) {
-                        return nativeValues.get(element);
-                    }
-
-                    @Override
-                    public void set(int element, int value) {
-                        nativeValues.set(element, value);
-                        techs.setFactionIndex(element, ScrDerivedValueUtils.getRaceIndex(value));
-                    }
-                };
-            }
-            default -> createExtensionColumn(kind, techs, field, length);
-        };
-    }
-
-    private static @NotNull DatColumn createOrderColumn(@NotNull ScrDatKind kind, @NotNull OrderTypeTable orders, @NotNull String field, int length) {
-        ColumnTable extension = orders.getExtensionColumns();
-
-        return switch (field) {
-            case OrdersDat.WEAPON -> new DatColumn(length) {
-                @Override
-                public int get(int element) {
-                    return ScrNativeIds.toNativeWeapon(orders.getWeaponIndex(element));
-                }
-
-                @Override
-                public void set(int element, int value) {
-                    orders.setWeaponIndex(element, ScrNativeIds.fromNativeWeapon(value));
-                }
-            };
-            case OrdersDat.TECHNOLOGY -> new DatColumn(length) {
-                @Override
-                public int get(int element) {
-                    return ScrNativeIds.toNativeTech(orders.getTechIndex(element));
-                }
-
-                @Override
-                public void set(int element, int value) {
-                    orders.setTechIndex(element, ScrNativeIds.fromNativeTech(value));
-                }
-            };
             case OrdersDat.CAN_BE_INTERRUPTED -> {
-                IntColumn nativeValues = extension.get(kind.getExtensionKey(field));
+                BooleanColumn interruptible = orders.getColumn(OrderProperties.INTERRUPTIBLE);
 
-                yield new DatColumn(length) {
-                    @Override
-                    public int get(int element) {
-                        return nativeValues.get(element);
-                    }
-
-                    @Override
-                    public void set(int element, int value) {
-                        nativeValues.set(element, value);
-                        orders.setInterruptible(element, ScrDerivedValueUtils.isSet(value));
-                    }
-                };
+                yield createDerivedColumn(ScrDatKind.ORDERS, content, field, length,
+                                          (type, value) -> interruptible.set(type, ScrDerivedValueUtils.isSet(value)));
             }
             case OrdersDat.CAN_BE_QUEUED -> {
-                IntColumn nativeValues = extension.get(kind.getExtensionKey(field));
+                BooleanColumn queueable = orders.getColumn(OrderProperties.QUEUEABLE);
 
-                yield new DatColumn(length) {
-                    @Override
-                    public int get(int element) {
-                        return nativeValues.get(element);
-                    }
-
-                    @Override
-                    public void set(int element, int value) {
-                        nativeValues.set(element, value);
-                        orders.setQueueable(element, ScrDerivedValueUtils.isSet(value));
-                    }
-                };
+                yield createDerivedColumn(ScrDatKind.ORDERS, content, field, length,
+                                          (type, value) -> queueable.set(type, ScrDerivedValueUtils.isSet(value)));
             }
-            default -> createExtensionColumn(kind, orders, field, length);
+            default -> createPropertyColumn(ScrDatKind.ORDERS, content, field, length);
         };
     }
 
-    private static @NotNull DatColumn createSoundColumn(@NotNull ScrDatKind kind, @NotNull SoundTypeTable sounds, @NotNull String field, int length) {
-        return switch (field) {
-            case SfxdataDat.PRIORITY -> new DatColumn(length) {
-                @Override
-                public int get(int element) {
-                    return sounds.getPriority(element);
-                }
+    /**
+     * Returns the content index of the tag of each special ability flag bit.
+     *
+     * @param definition the content
+     * @return the tag index of each bit
+     */
+    private static int @NotNull [] getTagIndices(@NotNull ContentDefinition definition) {
+        int[] indices = new int[ScrUnitTags.FLAG_COUNT];
 
-                @Override
-                public void set(int element, int value) {
-                    sounds.setPriority(element, value);
-                }
-            };
-            case SfxdataDat.VOLUME -> new DatColumn(length) {
-                @Override
-                public int get(int element) {
-                    return sounds.getVolume(element);
-                }
+        for (int bit = 0; bit < indices.length; bit++) {
+            indices[bit] = definition.requireIndex(ScrUnitTags.getTag(bit));
+        }
 
-                @Override
-                public void set(int element, int value) {
-                    sounds.setVolume(element, value);
-                }
-            };
-            default -> createExtensionColumn(kind, sounds, field, length);
-        };
+        return indices;
+    }
+
+    /**
+     * Returns the content index of the faction of a native race number.
+     *
+     * @param definition the content
+     * @param nativeRace the native race number, or any other value for none
+     * @return the faction index, or {@link TypeRegistry#NO_INDEX} for a value that is not a playable race
+     */
+    private static int getRaceIndex(@NotNull ContentDefinition definition, int nativeRace) {
+        Faction race = ScrNativeIds.raceOf(nativeRace);
+
+        return race != null ? definition.requireIndex(race) : TypeRegistry.NO_INDEX;
     }
 
 

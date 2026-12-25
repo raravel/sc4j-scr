@@ -5,7 +5,7 @@ import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 
 /**
- * Tests the shared setup boundary while retaining replay-only raw fields.
+ * Checks the {@link GameSettings} values of {@link ReplaySettings} and its replay-only raw fields.
  */
 final class ReplaySettingsTest {
     /**
@@ -39,6 +39,7 @@ final class ReplaySettingsTest {
         Assertions.assertEquals(0x80000000L, settings.getStartingMinerals());
         Assertions.assertEquals(0xFEDCBA98L, replaySettings.getStartingGas());
         Assertions.assertFalse(settings.createsMeleeUnitsForPlayer(3));
+
         meleePlayers[3] = true;
 
         Assertions.assertTrue(settings.createsMeleeUnitsForPlayer(3));

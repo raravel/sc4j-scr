@@ -43,8 +43,10 @@ final class SyncState {
 
     private static final int INITIAL_ENTRIES = 64;
     private static final int GROWTH_FACTOR = 2;
+
     private static final int WORD_MASK = 0xFFFF;
     private static final int BYTE_MASK = 0xFF;
+
     private static final int SORT_KEY_SHIFT = Integer.SIZE;
     private static final long SORT_OFFSET_MASK = 0xFFFFFFFFL;
 
@@ -92,7 +94,9 @@ final class SyncState {
         return offsets;
     }
 
+
     private boolean captured;
+
     private int frame;
     private int generator;
     private final int @NotNull [] minerals;
@@ -114,7 +118,8 @@ final class SyncState {
      * Creates an empty {@link SyncState} instance.
      */
     SyncState() {
-        this.captured  = false;
+        this.captured = false;
+
         this.frame     = 0;
         this.generator = 0;
         this.minerals  = new int[PlayerTable.PLAYER_SLOTS];
@@ -177,7 +182,8 @@ final class SyncState {
     }
 
     private void captureValues(@NotNull Game game) {
-        this.captured  = true;
+        this.captured = true;
+
         this.frame     = game.getCurrentFrame();
         this.generator = game.getRandom().getState();
 
@@ -272,7 +278,8 @@ final class SyncState {
     @NotNull SyncState copy() {
         SyncState copy = new SyncState();
 
-        copy.captured  = this.captured;
+        copy.captured = this.captured;
+
         copy.frame     = this.frame;
         copy.generator = this.generator;
 

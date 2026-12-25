@@ -6,7 +6,7 @@ import org.jetbrains.annotations.NotNull;
 
 /**
  * Registers the client's own {@code /preview} command: the developer inspection of the selected map placement's image, its shown GRP frame and
- * mirroring, and the manual image script preview with its requested animation.
+ * mirroring, and the iscript preview with its requested iscript animation.
  */
 public final class PreviewCommands {
     /**
@@ -49,7 +49,7 @@ public final class PreviewCommands {
         int getRequestedAnimation();
 
         /**
-         * Starts the image script preview of the selected placement and pauses the session; nothing starts without a selected placement.
+         * Starts the iscript preview of the selected placement and pauses the session; nothing starts without a selected placement.
          *
          * @return {@code true} if a preview started, {@code false} otherwise
          */
@@ -71,7 +71,7 @@ public final class PreviewCommands {
         /**
          * Mirrors the shown GRP frame and closes the preview.
          *
-         * @return {@code true} if the frame is now mirrored, {@code false} otherwise
+         * @return {@code true} if the frame is mirrored after the toggle, {@code false} otherwise
          */
         boolean toggleMirror();
 
@@ -88,7 +88,7 @@ public final class PreviewCommands {
         void playAnimation();
 
         /**
-         * Runs the open preview's image script once.
+         * Runs one step of the open preview's iscript.
          */
         void stepPreview();
     }

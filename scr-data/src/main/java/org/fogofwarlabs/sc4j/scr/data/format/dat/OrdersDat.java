@@ -11,6 +11,7 @@ public final class OrdersDat {
      * The number of orders.dat entries.
      */
     public static final int ORDER_COUNT = 189;
+
     /**
      * The {@code Label} column name.
      */
@@ -87,6 +88,7 @@ public final class OrdersDat {
      * The {@code Obscured} column name.
      */
     public static final @NotNull String OBSCURED_ORDER = "Obscured";
+
     /**
      * The alignment of the orders.dat column arrays in the game's memory, where they follow each other in file order.
      */

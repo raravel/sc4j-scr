@@ -20,11 +20,11 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Loads {@code THG2} records through standalone sprite creation, unit creation or filtering, in record order.
+ * Loads the {@code THG2} records of a map in record order: a record creates a sprite effect, creates a unit or is filtered out.
  */
 public final class MapSpriteEffectLoader {
     /**
-     * Retains a source record, its route and the actual allocation and random-state outcome.
+     * Holds the outcome of one {@code THG2} record: its route, the sprite effect or unit it created and the random state before and after it.
      */
     public static final class Creation {
         private final @NotNull ChkThingy record;
@@ -59,49 +59,49 @@ public final class MapSpriteEffectLoader {
         }
 
         /**
-         * @return the immutable source record with coordinates, original owner and flags
+         * @return the {@code THG2} record, with its position, owner and flags
          */
         public @NotNull ChkThingy getRecord() {
             return this.record;
         }
 
         /**
-         * @return the absolute original CHK record offset
+         * @return the absolute offset of the record in the CHK data
          */
         public int getSourceOffset() {
             return this.record.getSourceOffset();
         }
 
         /**
-         * @return the executed constructor route, including filtered records
+         * @return the route the record took, {@link GameLoader.InitializationRoute#THG2_FILTERED} for a filtered record
          */
         public @NotNull GameLoader.InitializationRoute getRoute() {
             return this.route;
         }
 
         /**
-         * @return the effective owner BYTE passed to a constructor
+         * @return the owner BYTE a unit of the record is created for ({@link ChkThingy#getCreationOwner()})
          */
         public int getOwner() {
             return this.record.getCreationOwner();
         }
 
         /**
-         * @return the allocated standalone slot, or {@code -1} when absent
+         * @return the sprite effect pool slot the record created, or {@code -1} if it created none
          */
         public int getThingyPoolIndex() {
             return this.thingyPoolIndex;
         }
 
         /**
-         * @return the allocated unit index, or {@code 0} when absent
+         * @return the unit pool slot the record created, or {@code 0} if it created none
          */
         public int getUnitPoolIndex() {
             return this.unitPoolIndex;
         }
 
         /**
-         * @return the unit generation at creation, or {@code 0} when absent
+         * @return the generation of the created unit's pool slot, or {@code 0} if the record created no unit
          */
         public int getGeneration() {
             return this.generation;
@@ -137,22 +137,20 @@ public final class MapSpriteEffectLoader {
     }
 
     /**
-     * Executes one complete {@code THG2} occurrence in record order with established creation contexts.
+     * Loads the records of one {@code THG2} section in record order.
      * <p>
-     * A failed standalone allocation does not stop the original section handler. Unit construction and its conditional post-effect retain their
-     * existing unsupported boundaries explicitly.
+     * A failed sprite effect allocation does not stop the section. Exceptions of the unit creation and its post-creation effect pass through.
      *
      * @param creation         the unit creation inputs
-     * @param game             the initialized native state, including mandatory startup thingy creation
-     * @param section          the original {@code THG2} descriptor
-     * @param records          the decoded records belonging only to this occurrence
-     * @param settings         the established game settings
-     * @param expansionEnabled the native expansion flag
-     * @param instructionLimit the iscript execution bound
-     * @return immutable outcomes for every record, including filtered and failed requests
-     * @throws IllegalArgumentException      if the section is not a complete {@code THG2} section or the records are not the complete records of
-     *                                       this section occurrence
-     * @throws UnsupportedOperationException if a sprite precedes the startup thingy allocation or a unit owner has no record
+     * @param game             the initialized game, with the startup sprite effect created
+     * @param section          the {@code THG2} section
+     * @param records          the decoded records of this section only
+     * @param settings         the game settings
+     * @param expansionEnabled whether the expansion is enabled
+     * @param instructionLimit the instruction limit of each animation program run
+     * @return the outcome of every record, filtered and failed ones included; the list cannot be modified
+     * @throws IllegalArgumentException      if the section is not a complete {@code THG2} section or the records are not the complete records of this section
+     * @throws UnsupportedOperationException if a sprite record comes before the startup sprite effect exists or a unit owner has no player record
      */
     public static @NotNull List<Creation> load(@NotNull UnitCreationContext creation, @NotNull Game game,
                                                @NotNull ChkSection section,
@@ -188,7 +186,7 @@ public final class MapSpriteEffectLoader {
                 }
 
                 route  = GameLoader.InitializationRoute.THG2_SPRITE_CONSTRUCTOR;
-                thingy = game.getIscriptExecutor().createSpriteEffect(record.getTypeIdentifier(),
+                thingy = game.getIscriptExecutor().createSpriteEffect(record.getTypeId(),
                                                                       record.getHorizontal(), record.getVertical(),
                                                                       record.getOwner(),
                                                                       instructionLimit);
@@ -203,7 +201,7 @@ public final class MapSpriteEffectLoader {
                 }
 
                 unit = PreplacedUnitLoaderUtils.create(creation, game,
-                                                       record.getTypeIdentifier(),
+                                                       record.getTypeId(),
                                                        record.getHorizontal(), record.getVertical(),
                                                        owner, player.getType(),
                                                        expansionEnabled,
@@ -225,9 +223,9 @@ public final class MapSpriteEffectLoader {
     /**
      * Applies the {@code THG2} post-creation effect: disables the created doodad unit ({@link DoodadOrders#disableAtCreation}).
      *
-     * @param game             the game state
+     * @param game             the game
      * @param unit             the created unit
-     * @param instructionLimit the iscript execution bound
+     * @param instructionLimit the instruction limit of each animation program run
      */
     static void applyPostCreationEffect(@NotNull Game game, @NotNull Unit unit, int instructionLimit) {
         game.getDoodadOrders().disableAtCreation(unit, instructionLimit);

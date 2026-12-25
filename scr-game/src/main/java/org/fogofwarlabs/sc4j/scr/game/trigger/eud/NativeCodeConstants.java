@@ -19,13 +19,13 @@ import java.util.zip.DataFormatException;
 import java.util.zip.Inflater;
 
 /**
- * Holds the read-only classic code constants of Remastered's type-7 EUD regions, read from the installed SC:R
- * 1.23.10.13515 executable.
+ * Holds the read-only data of the type-7 classic regions, read from the installed StarCraft: Remastered 1.23.10.13515
+ * executable: the classic code constants, the Storm archive records and the initial bytes of the wider type-7 regions.
  * <p>
- * Reads the executable's {@code .rdata} runs of {@code 8}-byte (classic address, DWORD) records. Each {@code 4}-byte type-7 base below
+ * Reads the executable's {@code .rdata} runs of {@code 8}-byte (classic address, DWORD) records. Each {@code 4}-byte type-7 base
  * occurs there exactly once as the address of a record inside a run, and its DWORD is served as the region's content. No
- * value is embedded here. They are read from the user's executable after checking its file version and the record
- * structure. If the executable is missing, has another version or the structure does not match, loading returns
+ * value is embedded here: all of them are read from the installed executable after checking its file version and the
+ * record structure. If the executable is missing, has another version or the structure does not match, loading returns
  * {@code false}. Writes replace the region's stored DWORD ({@link ClassicCodeConstantRegion}).
  */
 public final class NativeCodeConstants {
@@ -61,7 +61,6 @@ public final class NativeCodeConstants {
      * The image base the executable must have.
      */
     private static final long IMAGE_BASE = 0x140000000L;
-
     /**
      * The executable's file version: major, minor, patch, build.
      */
@@ -71,37 +70,30 @@ public final class NativeCodeConstants {
      * The DOS header magic {@code MZ}.
      */
     private static final int DOS_MAGIC = 0x5A4D;
-
     /**
      * The DOS header field holding the file offset of the PE header.
      */
     private static final int PE_HEADER_POINTER = 0x3C;
-
     /**
      * The PE signature {@code PE\0\0}.
      */
     private static final int PE_SIGNATURE = 0x00004550;
-
     /**
      * The PE header field holding the section count WORD.
      */
     private static final int SECTION_COUNT_FIELD = 6;
-
     /**
      * The PE header field holding the optional header size WORD.
      */
     private static final int OPTIONAL_HEADER_SIZE_FIELD = 20;
-
     /**
      * The size of the PE signature and file header, the offset of the optional header.
      */
     private static final int OPTIONAL_HEADER = 24;
-
     /**
      * The optional header magic of a {@code 64}-bit image.
      */
     private static final int PE32_PLUS_MAGIC = 0x20B;
-
     /**
      * The optional header field holding the image base QWORD of a {@code 64}-bit image.
      */
@@ -111,22 +103,18 @@ public final class NativeCodeConstants {
      * The size of a section table entry.
      */
     private static final int SECTION_ENTRY_SIZE = 40;
-
     /**
      * The size of a section name.
      */
     private static final int SECTION_NAME_SIZE = 8;
-
     /**
      * The section entry field holding the virtual address DWORD.
      */
     private static final int SECTION_VIRTUAL_ADDRESS = 12;
-
     /**
      * The section entry field holding the raw data size DWORD.
      */
     private static final int SECTION_RAW_SIZE = 16;
-
     /**
      * The section entry field holding the raw data file offset DWORD.
      */
@@ -136,12 +124,10 @@ public final class NativeCodeConstants {
      * The signature that starts the fixed file information of the version resource ({@code 0xFEEF04BD}).
      */
     private static final byte @NotNull [] FIXED_FILE_INFO_SIGNATURE = {(byte) 0xBD, 0x04, (byte) 0xEF, (byte) 0xFE};
-
     /**
      * The fixed file information field holding the most significant file version DWORD.
      */
     private static final int FILE_VERSION_MOST = 8;
-
     /**
      * The fixed file information field holding the least significant file version DWORD.
      */
@@ -151,17 +137,14 @@ public final class NativeCodeConstants {
      * The start of the virtual address range the code-constant records must lie in.
      */
     private static final long RECORD_AREA_START = 0x140AD1958L;
-
     /**
      * The end of the virtual address range the code-constant records must lie in.
      */
     private static final long RECORD_AREA_END = 0x140AD9740L;
-
     /**
      * The size of a code-constant record: the classic address and the DWORD.
      */
     private static final int RECORD_SIZE = 2 * Integer.BYTES;
-
     /**
      * The fewest records of a run that holds a code constant.
      */
@@ -171,17 +154,14 @@ public final class NativeCodeConstants {
      * The start of the classic image range a record address lies in.
      */
     private static final int CLASSIC_IMAGE_START = 0x400000;
-
     /**
      * The end of the classic image range a record address lies in.
      */
     private static final int CLASSIC_IMAGE_END = 0x700000;
-
     /**
      * The start of the classic heap range a record address lies in.
      */
     private static final int CLASSIC_HEAP_START = 0x19000000;
-
     /**
      * The end of the classic heap range a record address lies in.
      */
@@ -191,12 +171,10 @@ public final class NativeCodeConstants {
      * The virtual address of the inflated size DWORD of the Storm archive records.
      */
     private static final long STORM_ARCHIVE_SIZE = 0x140DB16E4L;
-
     /**
      * The virtual address of the zlib stream of the Storm archive records.
      */
     private static final long STORM_ARCHIVE_DATA = 0x140DB16E8L;
-
     /**
      * The length of the zlib stream of the Storm archive records.
      */
@@ -206,12 +184,10 @@ public final class NativeCodeConstants {
      * The virtual address of the type-7 records.
      */
     private static final long SNAPSHOT_START = 0x140AD1A00L;
-
     /**
      * The size of the type-7 records.
      */
     private static final int SNAPSHOT_SIZE = 0x7A99;
-
     /**
      * The address and size bit that marks a record with more than one DWORD.
      */
@@ -429,7 +405,7 @@ public final class NativeCodeConstants {
     }
 
     /**
-     * Finds the image file offset of a classic virtual range: the offset in the first section whose raw bytes hold the whole range.
+     * Finds the image file offset of a virtual address range: the offset in the first section whose raw bytes hold the whole range.
      *
      * @param buffer  the little-endian executable image
      * @param address the virtual address of the range
@@ -518,17 +494,14 @@ public final class NativeCodeConstants {
 
 
     private @Nullable Map<Integer, Integer> values;
-
     /**
      * The decompressed Storm archive records (four archives), or {@code null} while unknown.
      */
     private byte @Nullable [] stormArchives;
-
     /**
      * The classic 1.16 data records of the type-7 regions, by base, or {@code null} while unknown.
      */
     private @Nullable Map<Integer, byte[]> snapshot;
-
     private @Nullable String reason;
 
     /**
@@ -542,9 +515,8 @@ public final class NativeCodeConstants {
     }
 
     /**
-     * Tells whether the Storm archive records the emulation builds its archive list from are known: the zlib stream of the
-     * executable inflated to its stored size, chunks of a tag byte, a DWORD length and the bytes, three per archive (tag
-     * {@code % 10}: {@code 1} the MPQ header, {@code 2} the block table, {@code 3} the hash table).
+     * Tells whether the Storm archive records that the emulation builds its archive list from are known
+     * ({@link #parseStormArchives}).
      *
      * @return {@code true} if the Storm archive records are known, {@code false} otherwise
      */
@@ -553,7 +525,7 @@ public final class NativeCodeConstants {
     }
 
     /**
-     * @return the retained Storm archive records, which may precede a failed reload
+     * @return the retained Storm archive records, which a failed reload keeps from the previous load
      * @throws UnsupportedOperationException if no Storm archive array is currently retained
      */
     public byte @NotNull [] getStormArchives() {
@@ -567,9 +539,8 @@ public final class NativeCodeConstants {
     }
 
     /**
-     * Returns the initial bytes of a type-7 region. The emulation attaches a buffer to each type-7 region from the
-     * type-7 records of the executable (the host of a region is found by base and size); the records are the classic 1.16
-     * data at those addresses ({@link #parseSnapshot}).
+     * Returns the initial bytes of a type-7 region, found by base and size. The emulation fills the buffer of each type-7
+     * region from these records, which hold the classic 1.16 data at those addresses ({@link #parseSnapshot}).
      *
      * @param address the region base
      * @param size    the region size

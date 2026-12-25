@@ -6,11 +6,11 @@ import java.util.Arrays;
 import java.util.function.IntUnaryOperator;
 
 /**
- * Tracks command-button hotkey presses and mouse holds.
- * Hotkey actions run when the {@code 20} ms release timer expires; pressing an already held key activates it immediately.
- * A second hotkey while another timer is pending stays pressed until pressed again.
- * A card refresh cancels a press when its slot changes or disappears, so releases cannot activate a replacement button.
- * Mouse release activates a button only when its press remains valid and the pointer is still over the button.
+ * Tracks the hotkey presses and mouse holds of command buttons.
+ * <p>
+ * A hotkey press activates its button when the {@code 20} ms release timer expires; pressing a held key again activates it at once. A second
+ * hotkey pressed while another timer is pending stays pressed until it is pressed again. A press ends without activation when a card refresh
+ * changes the icon of its slot. A mouse release activates a button only while its press is kept and the pointer is over the button.
  */
 public final class HotkeyPress {
     /**
@@ -22,10 +22,14 @@ public final class HotkeyPress {
     private final int @NotNull [] pressCancellations;
 
     /**
-     * The command button the left mouse button holds pressed, or {@code -1}, and its slot's cancellation count then.
+     * The command button slot the left mouse button holds pressed, or {@code -1}.
      */
     private int mouseSlot;
+    /**
+     * The cancellation count of the mouse slot when it was pressed.
+     */
     private int mouseCancellations;
+
     private int timerSlot;
     private long deadline;
     private boolean timerQueued;
@@ -40,10 +44,11 @@ public final class HotkeyPress {
 
         this.mouseSlot          = -1;
         this.mouseCancellations = 0;
-        this.timerSlot          = -1;
-        this.deadline           = 0;
-        this.timerQueued        = false;
-        this.releasedQueued     = false;
+
+        this.timerSlot      = -1;
+        this.deadline       = 0;
+        this.timerQueued    = false;
+        this.releasedQueued = false;
     }
 
     /**

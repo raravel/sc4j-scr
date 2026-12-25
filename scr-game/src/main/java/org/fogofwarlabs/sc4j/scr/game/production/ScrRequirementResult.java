@@ -1,13 +1,13 @@
 package org.fogofwarlabs.sc4j.scr.game.production;
 
 import org.fogofwarlabs.sc4j.base.exception.Exceptions;
-import org.fogofwarlabs.sc4j.engine.content.requirement.RequirementResult;
+import org.fogofwarlabs.sc4j.engine.rules.requirement.RequirementResult;
 import org.jetbrains.annotations.NotNull;
 
 /**
  * Holds the result of an SC:R requirement test as the engine sees it: the native result word, which is {@code 0} when the
  * requirement holds and otherwise a failure code, {@link ScrRequirementSystem#FAILED_WITHOUT_CODE}, and possibly
- * {@link ScrRequirementSystem#DISABLED}. One shared instance exists per result word, so a check allocates nothing.
+ * {@link ScrRequirementSystem#DISABLED}. One shared instance exists per result word.
  */
 public final class ScrRequirementResult implements RequirementResult {
     /**

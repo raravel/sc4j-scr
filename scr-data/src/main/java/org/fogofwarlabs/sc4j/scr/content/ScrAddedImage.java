@@ -1,7 +1,7 @@
 package org.fogofwarlabs.sc4j.scr.content;
 
 import org.fogofwarlabs.sc4j.base.exception.Exceptions;
-import org.fogofwarlabs.sc4j.engine.content.type.ImageType;
+import org.fogofwarlabs.sc4j.engine.content.type.VisualType;
 import org.fogofwarlabs.sc4j.scr.content.table.ScrDatKind;
 import org.fogofwarlabs.sc4j.scr.data.format.dat.DatTable;
 import org.fogofwarlabs.sc4j.scr.data.format.dat.ImagesDat;
@@ -17,11 +17,10 @@ import java.util.Set;
  * Describes an image a mod adds after the native {@code images.dat} entries ({@link ScrAddedGraphics}): its engine identity, one value per
  * {@code images.dat} field and its frames.
  * <p>
- * The values start as a copy of a native base image of the installed data (draw function, color shift, turns, script, overlay files); the mod then
+ * The values start as a copy of a native base image of the installed data (draw function, colour shift, turns, script, overlay files); the mod then
  * changes the values it wants, typically the script ({@link ImagesDat#ISCRIPT}, a native or added script id). The overlay files (attack, damage,
- * special, landing and liftoff dust, shield) stay the base image's, so the frame layout of the image's frames should follow the base image's
- * frame sets where the script uses overlays, unless the image has its own overlay offsets of a table ({@link Builder#setOverlayOffsets}), which
- * the overlay opcodes then read instead of the base image's file. The frames are the mod's own files ({@link ScrModGraphics}); without them the
+ * special, landing and liftoff dust, shield) stay the base image's; the overlay opcodes read them by the image's frame numbers unless the image has
+ * its own offsets of the table ({@link Builder#setOverlayOffsets}). The frames are the mod's own files ({@link ScrModGraphics}); without them the
  * image shows the base image's installed frames.
  */
 public final class ScrAddedImage {
@@ -33,10 +32,21 @@ public final class ScrAddedImage {
                                                                       ImagesDat.LIFTOFF_DUST_OVERLAY);
 
     /**
+     * The number of overlay tables, attack through shield.
+     */
+    private static final int OVERLAY_TABLE_COUNT = ScrImageTypeView.OVERLAY_SHIELD + 1;
+    /**
+     * The values of one overlay position: x and y.
+     */
+    private static final int POSITION_VALUES = 2;
+
+    private static final int WORD_MASK = 0xFFFF;
+
+    /**
      * Builds {@link ScrAddedImage} instances.
      */
     public static final class Builder {
-        private final @NotNull ImageType type;
+        private final @NotNull VisualType type;
         private final int baseImage;
 
         private final @NotNull ScrAddedDatValues values;
@@ -52,7 +62,7 @@ public final class ScrAddedImage {
          * @param images    the installed {@code images.dat} table the values are read from
          * @throws IllegalArgumentException if the base image is not a native entry
          */
-        public Builder(@NotNull ImageType type, int baseImage, @NotNull DatTable images) {
+        public Builder(@NotNull VisualType type, int baseImage, @NotNull DatTable images) {
             this.type      = type;
             this.baseImage = baseImage;
 
@@ -101,8 +111,7 @@ public final class ScrAddedImage {
          * @param overlayType the overlay table, {@link ScrImageTypeView#OVERLAY_ATTACK} through {@link ScrImageTypeView#OVERLAY_SHIELD}
          * @param offsets     per frame, the x and y offsets of each position in turn; every frame holds the same number of positions
          * @return this instance for chaining
-         * @throws IllegalArgumentException if the table is unknown, there is no frame or position, the frames hold different numbers of values
-         *                                  or an offset is outside a signed WORD
+         * @throws IllegalArgumentException if the table is unknown, there is no frame or position, the frames hold different numbers of values or an offset is outside a signed WORD
          */
         public @NotNull Builder setOverlayOffsets(int overlayType, int @NotNull [] @NotNull [] offsets) {
             if (overlayType < ScrImageTypeView.OVERLAY_ATTACK || overlayType > ScrImageTypeView.OVERLAY_SHIELD) {
@@ -145,17 +154,7 @@ public final class ScrAddedImage {
         }
     }
 
-    /**
-     * The number of overlay tables, attack through shield.
-     */
-    private static final int OVERLAY_TABLE_COUNT = ScrImageTypeView.OVERLAY_SHIELD + 1;
-    /**
-     * The values of one overlay position: x and y.
-     */
-    private static final int POSITION_VALUES = 2;
-    private static final int WORD_MASK = 0xFFFF;
-
-    private final @NotNull ImageType type;
+    private final @NotNull VisualType type;
     private final int baseImage;
 
     private final @NotNull ScrAddedDatValues values;
@@ -176,7 +175,7 @@ public final class ScrAddedImage {
     /**
      * @return the engine identity of the image
      */
-    public @NotNull ImageType getType() {
+    public @NotNull VisualType getType() {
         return this.type;
     }
 
@@ -196,8 +195,7 @@ public final class ScrAddedImage {
 
     /**
      * @param overlayType the overlay table, {@link ScrImageTypeView#OVERLAY_ATTACK} through {@link ScrImageTypeView#OVERLAY_SHIELD}
-     * @return {@code true} if the image has its own offsets of the table ({@link Builder#setOverlayOffsets}), {@code false} otherwise (it reads
-     * its base image's overlay file)
+     * @return {@code true} if the image has its own offsets of the table ({@link Builder#setOverlayOffsets}), {@code false} otherwise (it reads its base image's overlay file)
      */
     public boolean hasOverlayOffsets(int overlayType) {
         return overlayType >= 0 && overlayType < OVERLAY_TABLE_COUNT && this.overlayOffsets[overlayType] != null;

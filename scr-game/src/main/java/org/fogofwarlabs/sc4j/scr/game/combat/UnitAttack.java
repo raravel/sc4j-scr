@@ -1,7 +1,7 @@
 package org.fogofwarlabs.sc4j.scr.game.combat;
 
 import org.fogofwarlabs.sc4j.base.exception.Exceptions;
-import org.fogofwarlabs.sc4j.engine.movement.MovementFlags;
+import org.fogofwarlabs.sc4j.engine.movement.MovementSystem;
 import org.fogofwarlabs.sc4j.scr.content.ScrOrderIds;
 import org.fogofwarlabs.sc4j.scr.content.ScrUnitIds;
 import org.fogofwarlabs.sc4j.scr.content.ScrWeaponIds;
@@ -13,6 +13,7 @@ import org.fogofwarlabs.sc4j.scr.game.ai.ComputerCombat;
 import org.fogofwarlabs.sc4j.scr.game.ai.ComputerOrders;
 import org.fogofwarlabs.sc4j.scr.game.ai.ComputerPlayerPhase;
 import org.fogofwarlabs.sc4j.scr.game.movement.FlingyMotionUtils;
+import org.fogofwarlabs.sc4j.scr.game.movement.FlingyMovementFlags;
 import org.fogofwarlabs.sc4j.scr.game.order.OrderPool;
 import org.fogofwarlabs.sc4j.scr.game.order.UnitOrderEligibility;
 import org.fogofwarlabs.sc4j.scr.game.player.Player;
@@ -356,7 +357,7 @@ public final class UnitAttack {
      * @throws NullPointerException  if the world was built without game data
      */
     public boolean canFireWeapon(@NotNull Unit unit, int weapon) {
-        if ((unit.getMovementFlags() & MovementFlags.STARTING_ATTACK) != 0) {
+        if ((unit.getMovementFlags() & FlingyMovementFlags.STARTING_ATTACK) != 0) {
             return false;
         }
 
@@ -441,10 +442,9 @@ public final class UnitAttack {
      * Updates the attack order by reacquiring a target, moving into range and firing.
      * <p>
      * A computer player's unit not attacking a building first returns a guard to its post, and a unit with a computer record may use a stim pack
-     * before firing.
+     * before firing ({@link ComputerCombat#useStimPack}).
      * <p>
-     * Only an admitted computer Marine or Firebat reaches the stim operation after target reacquisition and movement-range handling. Its random draws
-     * and sound precede damage.
+     * The stim pack check runs after target reacquisition and the move into range. Its random draws and sound precede the weapon fire.
      *
      * @param unit             the attacking unit
      * @param instructionLimit the animation and order instruction budget
@@ -488,7 +488,7 @@ public final class UnitAttack {
 
         unit.setOrderTimer(TARGET_SEARCH_DELAY);
 
-        if (!this.game.getEngineGame().getMovement().isAtDestination(unit)) {
+        if (!this.game.getEngineGame().getSystem(MovementSystem.KEY).isAtDestination(unit)) {
             this.acquireAttackMoveTarget(unit, true, instructionLimit);
         } else {
             this.game.getOrders().finishOrder(unit, instructionLimit);
@@ -631,7 +631,7 @@ public final class UnitAttack {
 
         Sprite sprite = unit.requireSprite();
 
-        this.game.getEngineGame().getMovement().setDestination(unit, sprite.getX(), sprite.getY());
+        this.game.getEngineGame().getSystem(MovementSystem.KEY).setDestination(unit, sprite.getX(), sprite.getY());
         unit.setDirectionTargetX(unit.getOrderTargetX());
         unit.setDirectionTargetY(unit.getOrderTargetY());
     }
@@ -711,9 +711,9 @@ public final class UnitAttack {
         }
 
         if (unit.getPrimaryOrderState() == ORDER_STATE_RUNNING) {
-            if (this.game.getEngineGame().getMovement().isAtDestination(unit) && (unit.getStatus() & UnitStatusFlags.IMMOVABLE) != 0 ||
+            if (this.game.getEngineGame().getSystem(MovementSystem.KEY).isAtDestination(unit) && (unit.getStatus() & UnitStatusFlags.IMMOVABLE) != 0 ||
                 this.game.getUnitTargeting().isInRange(unit, target, SUICIDE_CONTACT_RANGE)) {
-                this.game.getEngineGame().getMovement().stop(unit);
+                this.game.getEngineGame().getSystem(MovementSystem.KEY).stop(unit);
 
                 if (!this.game.getUnitTargeting().isInRange(unit, target, this.getSuicideSplashRadius())) {
                     this.game.getOrders().finishOrder(unit, instructionLimit);
@@ -723,7 +723,7 @@ public final class UnitAttack {
 
                 this.startSuicide(unit, instructionLimit);
             } else if (this.game.getUnitTargeting().isInRange(unit, target, SUICIDE_AHEAD_RANGE) &&
-                       (target.getMovementFlags() & MovementFlags.ACCELERATING) != 0) {
+                       (target.getMovementFlags() & FlingyMovementFlags.ACCELERATING) != 0) {
                 this.game.getUnitHangar().moveAheadOfTarget(unit, target);
             } else {
                 this.tryFollowTarget(unit, target, instructionLimit);
@@ -736,7 +736,8 @@ public final class UnitAttack {
     /**
      * Moves to the order position and detonates.
      * <p>
-     * The finishing path marks the lifetime expired before requesting death.
+     * The finishing path marks the lifetime expired before requesting death. A start move that starts a computer transport pickup returns in the
+     * start state.
      *
      * @param unit             the Infested Terran
      * @param instructionLimit the order and script budget
@@ -746,13 +747,14 @@ public final class UnitAttack {
         int targetY = (short) unit.getOrderTargetY();
 
         if (unit.getPrimaryOrderState() == ORDER_STATE_START) {
-            this.game.getEngineGame().getMovement().setDestination(unit, targetX, targetY);
-            unit.setDirectionTargetX(targetX);
-            unit.setDirectionTargetY(targetY);
+            if (!this.game.getUnitPointMovement().moveToPoint(unit, targetX, targetY)) {
+                return;
+            }
+
             unit.setPrimaryOrderState(ORDER_STATE_RUNNING);
         }
 
-        if (unit.getPrimaryOrderState() == ORDER_STATE_RUNNING && this.game.getEngineGame().getMovement().isAtDestination(unit)) {
+        if (unit.getPrimaryOrderState() == ORDER_STATE_RUNNING && this.game.getEngineGame().getSystem(MovementSystem.KEY).isAtDestination(unit)) {
             int horizontal = (targetX << FIXED_POINT_FRACTION_BITS) - unit.getFixedPositionX();
             int vertical = (targetY << FIXED_POINT_FRACTION_BITS) - unit.getFixedPositionY();
 
@@ -872,7 +874,7 @@ public final class UnitAttack {
         }
 
         if ((unit.getUnitId() == ScrUnitIds.TERRAN_GOLIATH || unit.getUnitId() == ScrUnitIds.HERO_ALAN_SCHEZAR) &&
-            (unit.getMovementFlags() & MovementFlags.ACCELERATING) == 0) {
+            (unit.getMovementFlags() & FlingyMovementFlags.ACCELERATING) == 0) {
             Sprite sprite = unit.requireSprite();
             int direction = FlingyMotionUtils.calculateDirection((short) unit.getOrderTargetX() - sprite.getX(),
                                                                  (short) unit.getOrderTargetY() - sprite.getY());
@@ -887,7 +889,8 @@ public final class UnitAttack {
     /**
      * Moves to the position, resolves a visible unit of the requested type and queues its target order.
      * <p>
-     * On a target path, a turret's queued and activated order precedes the main unit's order.
+     * On a target path, a turret's queued and activated order precedes the main unit's order. A start move that starts a computer transport
+     * pickup keeps the start state.
      *
      * @param unit             the moving unit
      * @param instructionLimit the animation and order instruction budget
@@ -899,10 +902,8 @@ public final class UnitAttack {
         int positionY = (short) unit.getOrderTargetY();
 
         if (unit.getPrimaryOrderState() == ORDER_STATE_START) {
-            if ((unit.getStatus() & UnitStatusFlags.CAN_MOVE) != 0) {
-                this.game.getEngineGame().getMovement().setDestination(unit, positionX, positionY);
-                unit.setDirectionTargetX(positionX);
-                unit.setDirectionTargetY(positionY);
+            if ((unit.getStatus() & UnitStatusFlags.CAN_MOVE) != 0 && !this.game.getUnitPointMovement().moveToPoint(unit, positionX, positionY)) {
+                return;
             }
 
             unit.setPrimaryOrderState(ORDER_STATE_RUNNING);
@@ -945,7 +946,8 @@ public final class UnitAttack {
     /**
      * Queues the return leg, moves without stopping and acquires attack targets.
      * <p>
-     * Startup records user action before common replacement and activation.
+     * In its first update, unless a Patrol order is next, the unit sets its order-done user action flag, replaces its queued orders with Patrol to
+     * the order target, activates it and queues Patrol back to its current position.
      *
      * @param unit             the patrolling unit
      * @param instructionLimit the animation and order instruction budget
@@ -1008,7 +1010,7 @@ public final class UnitAttack {
             }
         }
 
-        if (!this.game.getEngineGame().getMovement().isAtDestination(unit)) {
+        if (!this.game.getEngineGame().getSystem(MovementSystem.KEY).isAtDestination(unit)) {
             this.acquireAttackMoveTarget(unit, false, instructionLimit);
 
             return;
@@ -1103,6 +1105,20 @@ public final class UnitAttack {
     }
 
     /**
+     * Creates one bullet of the weapon where its behavior places it, with the weapon's own launch offset ({@link #launch(Unit, int, int, int)}).
+     *
+     * @param unit             the attacking unit, whose order target the bullet takes
+     * @param weapon           the {@code weapons.dat} index
+     * @param instructionLimit the bullet sprite budget
+     * @return {@code true} if a bullet was created, {@code false} otherwise
+     * @throws IllegalStateException if the weapon launches from the unit and the unit has no sprite
+     * @throws NullPointerException  if the world was built without game data
+     */
+    boolean launch(@NotNull Unit unit, int weapon, int instructionLimit) {
+        return this.launch(unit, weapon, WEAPON_FORWARD_OFFSET, instructionLimit);
+    }
+
+    /**
      * Creates one bullet of the weapon where its behavior places it: at the target appearance point, at the order target position or at the
      * forward and upward offsets from the unit; an appear-at-target-unit weapon without an order target and a weapon that launches no bullets
      * ({@link ProjectilePhase#launchesBullets}) create none.
@@ -1111,10 +1127,11 @@ public final class UnitAttack {
      * @param weapon           the {@code weapons.dat} index
      * @param forwardOffset    the launch offset, or {@code -1} for the weapon's own offset
      * @param instructionLimit the bullet sprite budget
+     * @return {@code true} if a bullet was created, {@code false} otherwise
      * @throws IllegalStateException if the weapon launches from the unit and the unit has no sprite
      * @throws NullPointerException  if the world was built without game data
      */
-    private void launch(@NotNull Unit unit, int weapon, int forwardOffset, int instructionLimit) {
+    private boolean launch(@NotNull Unit unit, int weapon, int forwardOffset, int instructionLimit) {
         ScrWeaponTypeView weapons = this.game.requireGameData().getWeaponTypes();
         int behavior = weapons.getBehavior(weapon);
         int positionX;
@@ -1124,7 +1141,7 @@ public final class UnitAttack {
             Unit target = unit.getOrderTargetUnit();
 
             if (target == null) {
-                return;
+                return false;
             }
 
             long position = this.getTargetAppearancePosition(unit, target);
@@ -1143,9 +1160,11 @@ public final class UnitAttack {
             positionY = sprite.getY() + (int) (vector >>> FlingyMotionUtils.DIRECTION_VECTOR_VERTICAL_SHIFT) - (byte) weapons.getUpwardOffset(weapon);
         }
 
-        if (this.game.getProjectilePhase().launchesBullets(weapon)) {
-            this.game.getProjectilePhase().create(unit, weapon, positionX, positionY, instructionLimit);
+        if (!this.game.getProjectilePhase().launchesBullets(weapon)) {
+            return false;
         }
+
+        return this.game.getProjectilePhase().create(unit, weapon, positionX, positionY, instructionLimit) != null;
     }
 
 
@@ -1165,7 +1184,7 @@ public final class UnitAttack {
             return false;
         }
 
-        if (this.game.getEngineGame().getCombat().isEnemy(unit, target) && this.game.getUnitTargeting().canAttackTarget(unit, target)) {
+        if (this.game.getUnitTargeting().isEnemy(unit, target) && this.game.getUnitTargeting().canAttackTarget(unit, target)) {
             this.attackTarget(unit, target, instructionLimit);
             unit.setStatus(unit.getStatus() | UnitStatusFlags.AUTOMATIC_ATTACK_STARTED);
 
@@ -1243,7 +1262,7 @@ public final class UnitAttack {
         boolean computer = unit.getComputerRecord() != null;
 
         if (target != null) {
-            if (computer && !this.game.getEngineGame().getCombat().isEnemy(unit, target)) {
+            if (computer && !this.game.getUnitTargeting().isEnemy(unit, target)) {
                 return;
             }
 
@@ -1266,7 +1285,7 @@ public final class UnitAttack {
 
         if (automaticTarget != null) {
             if (this.game.getUnitTargeting().canAttackTarget(unit, automaticTarget) &&
-                this.game.getEngineGame().getCombat().isEnemy(unit, automaticTarget) &&
+                this.game.getUnitTargeting().isEnemy(unit, automaticTarget) &&
                 !this.isClaimedByComputer(unit, automaticTarget)) {
                 int automaticPriority = this.game.getUnitTargeting().getAttackPriority(unit, automaticTarget);
 
@@ -1348,7 +1367,7 @@ public final class UnitAttack {
 
         if (!this.game.getUnitTargeting().canAttackTarget(unit, target)) {
             if (target == null || (unit.getStatus() & UnitStatusFlags.READY_TO_ATTACK) != 0) {
-                this.game.getEngineGame().getMovement().stop(unit);
+                this.game.getEngineGame().getSystem(MovementSystem.KEY).stop(unit);
                 this.game.getOrders().finishOrder(unit, instructionLimit);
             } else {
                 if (unit.getComputerRecord() == null) {
@@ -1382,7 +1401,7 @@ public final class UnitAttack {
         }
 
         if (this.game.getUnitTargeting().isOutOfMaximumRange(unit, target)) {
-            boolean immovableAtTarget = this.game.getEngineGame().getMovement().isAtDestination(unit) &&
+            boolean immovableAtTarget = this.game.getEngineGame().getSystem(MovementSystem.KEY).isAtDestination(unit) &&
                                         (unit.getStatus() & UnitStatusFlags.IMMOVABLE) != 0;
             boolean airOutOfReach = (unit.getStatus() & UnitStatusFlags.READY_TO_ATTACK) != 0 &&
                                     (unit.getStatus() & UnitStatusFlags.AUTOMATIC_ATTACK_STARTED) == 0 &&
@@ -1426,7 +1445,7 @@ public final class UnitAttack {
         if (this.game.getBaseType(unit) == ScrUnitIds.ZERG_SCOURGE) {
             this.followAhead(unit, target, instructionLimit);
         } else {
-            this.game.getEngineGame().getMovement().stop(unit);
+            this.game.getEngineGame().getSystem(MovementSystem.KEY).stop(unit);
         }
 
         return true;
@@ -1479,7 +1498,7 @@ public final class UnitAttack {
      * @throws IllegalStateException if the unit has no sprite
      */
     private void startAttack(@NotNull Unit unit, int weapon, boolean air, int randomSource, int instructionLimit) {
-        unit.setMovementFlags(unit.getMovementFlags() | MovementFlags.STARTING_ATTACK);
+        unit.setMovementFlags(unit.getMovementFlags() | FlingyMovementFlags.STARTING_ATTACK);
 
         int cooldown = this.getModifiedCooldown(unit, weapon) + (this.game.getRandom().next(randomSource) & COOLDOWN_VARIATION_MASK) - 1;
 
@@ -1540,7 +1559,7 @@ public final class UnitAttack {
             return true;
         }
 
-        if ((unit.getMovementFlags() & MovementFlags.STARTING_ATTACK) != 0) {
+        if ((unit.getMovementFlags() & FlingyMovementFlags.STARTING_ATTACK) != 0) {
             return true;
         }
 
@@ -1614,7 +1633,7 @@ public final class UnitAttack {
 
         Unit target = unit.getAutomaticTargetUnit();
 
-        if (target != null && this.game.getEngineGame().getCombat().isEnemy(unit, target) &&
+        if (target != null && this.game.getUnitTargeting().isEnemy(unit, target) &&
             (target.requireSprite().getFlags() & Sprite.FLAG_HIDDEN) == 0 &&
             (target.getStatus() & UnitStatusFlags.INVINCIBLE) == 0 && !UnitTargeting.isUndetected(unit, target)) {
             if (unit.getComputerRecord() != null) {
@@ -1668,7 +1687,7 @@ public final class UnitAttack {
      */
     public void interruptForAttack(@NotNull Unit unit, @NotNull Unit target, boolean stopBeforeAttacking, int instructionLimit) {
         if (stopBeforeAttacking) {
-            this.game.getEngineGame().getMovement().stop(unit);
+            this.game.getEngineGame().getSystem(MovementSystem.KEY).stop(unit);
         }
 
         this.game.getOrders().queueFront(unit,
@@ -1732,7 +1751,7 @@ public final class UnitAttack {
             return;
         }
 
-        if (this.game.getUnitTargeting().canSeeTarget(unit, target) && (target.getMovementFlags() & MovementFlags.ACCELERATING) != 0) {
+        if (this.game.getUnitTargeting().canSeeTarget(unit, target) && (target.getMovementFlags() & FlingyMovementFlags.ACCELERATING) != 0) {
             Sprite targetSprite = target.requireSprite();
             int destinationX = targetSprite.getX();
             int destinationY = targetSprite.getY();
@@ -1747,7 +1766,7 @@ public final class UnitAttack {
                 destinationY = positionY;
             }
 
-            this.game.getEngineGame().getMovement().setDestination(unit, destinationX, destinationY);
+            this.game.getEngineGame().getSystem(MovementSystem.KEY).setDestination(unit, destinationX, destinationY);
         } else {
             this.tryFollowTarget(unit, target, instructionLimit);
         }

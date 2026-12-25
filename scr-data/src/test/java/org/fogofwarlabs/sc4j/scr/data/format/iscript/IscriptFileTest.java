@@ -2,6 +2,7 @@ package org.fogofwarlabs.sc4j.scr.data.format.iscript;
 
 import org.fogofwarlabs.sc4j.scr.core.test.ExternalInput;
 import org.fogofwarlabs.sc4j.scr.core.test.RequiresInstallation;
+import org.fogofwarlabs.sc4j.scr.core.test.TestWorkUtils;
 import org.fogofwarlabs.sc4j.scr.data.format.casc.CascStorage;
 import org.jetbrains.annotations.Nullable;
 import org.junit.jupiter.api.Assertions;
@@ -20,17 +21,20 @@ final class IscriptFileTest {
     private static final int MAXIMUM_OPCODE = 0x44;
     private static final int PLAYFRAM = 0x00;
     private static final int END = 0x16;
+
     /**
-     * The identifier table offset of the synthetic decoding script, whose DWORD starts the file with the bytes {@code E6 97 00 00} as in the
+     * The ID table offset of the synthetic decoding script, whose DWORD starts the file with the bytes {@code E6 97 00 00} as in the
      * installed file.
      */
     private static final int DECODING_TABLE_OFFSET = 0x97E6;
+
     /**
-     * The size of an identifier table entry: the script identifier WORD and the header offset WORD.
+     * The size of an ID table entry: the script ID WORD and the header offset WORD.
      */
     private static final int TABLE_ENTRY_SIZE = 4;
     private static final int TABLE_ENTRY_HEADER_OFFSET = 2;
     private static final int TABLE_TERMINATOR_ID = 65535;
+
     private static final int HEADER_TYPE_OFFSET = 4;
     /**
      * The offset of the animation offset table inside a header, after the magic and the type.
@@ -45,7 +49,7 @@ final class IscriptFileTest {
             return;
         }
 
-        try (CascStorage storage = CascStorage.open(ExternalInput.INSTALLATION.getPath())) {
+        try (CascStorage storage = CascStorage.open(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute())) {
             scriptBytes = storage.readFile("scripts/iscript.bin");
             iscriptFile = IscriptFile.parse(scriptBytes);
         }
@@ -124,15 +128,15 @@ final class IscriptFileTest {
         int checkedHeaders = 0;
 
         for (int entryOffset = tableOffset; entryOffset <= data.capacity() - TABLE_ENTRY_SIZE; entryOffset += TABLE_ENTRY_SIZE) {
-            int identifier = Short.toUnsignedInt(data.getShort(entryOffset));
+            int id = Short.toUnsignedInt(data.getShort(entryOffset));
 
-            if (identifier == TABLE_TERMINATOR_ID) {
+            if (id == TABLE_TERMINATOR_ID) {
                 break;
             }
 
             int headerOffset = Short.toUnsignedInt(data.getShort(entryOffset + TABLE_ENTRY_HEADER_OFFSET));
             int declaredType = Short.toUnsignedInt(data.getShort(headerOffset + HEADER_TYPE_OFFSET));
-            IscriptHeader header = activeIscriptFile.findHeader(identifier);
+            IscriptHeader header = activeIscriptFile.findHeader(id);
 
             Assertions.assertNotNull(header);
             Assertions.assertEquals(declaredType, header.getType());
@@ -141,8 +145,8 @@ final class IscriptFileTest {
                 int expected = Short.toUnsignedInt(data.getShort(headerOffset + HEADER_ANIMATIONS_OFFSET + animationIndex * Short.BYTES));
 
                 Assertions.assertEquals(expected, header.getAnimationOffset(animationIndex),
-                                        "Script " + identifier + ", animation " + animationIndex);
-                Assertions.assertEquals(expected, activeIscriptFile.getAnimationOffset(identifier, animationIndex));
+                                        "Script " + id + ", animation " + animationIndex);
+                Assertions.assertEquals(expected, activeIscriptFile.getAnimationOffset(id, animationIndex));
             }
 
             checkedHeaders++;

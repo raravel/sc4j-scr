@@ -5,6 +5,7 @@ import org.fogofwarlabs.sc4j.scr.client.ClientSessionScenario;
 import org.fogofwarlabs.sc4j.scr.client.world.ScrGameView;
 import org.fogofwarlabs.sc4j.scr.core.test.ExternalInput;
 import org.fogofwarlabs.sc4j.scr.core.test.RequiresInstallation;
+import org.fogofwarlabs.sc4j.scr.core.test.TestWorkUtils;
 import org.fogofwarlabs.sc4j.scr.data.format.replay.ReplayCommand;
 import org.fogofwarlabs.sc4j.scr.game.player.Player;
 import org.fogofwarlabs.sc4j.scr.game.player.PlayerTable;
@@ -30,7 +31,7 @@ import java.util.List;
 final class ScoreScreenTest {
     private static final long SELECT_TIME = 1000;
     /**
-     * A pump interval just past the {@code 20} ms fill timer period, so that every pump fires the timer once.
+     * A pump interval just past the {@code 20} ms fill timer period: every pump fires the timer once.
      */
     private static final int PUMP_INTERVAL = 21;
     private static final int MAXIMUM_PUMPS = 250;
@@ -78,7 +79,7 @@ final class ScoreScreenTest {
     private static final @NotNull String HUMAN_NAME = "Human";
     private static final @NotNull String COMPUTER_NAME = "Computer";
     /**
-     * The slot name of a single-player computer, which takes no row, and the force name of a row outside UMS games.
+     * The slot name of a single-player computer, which takes no row, and the force name of a row outside Use Map Settings games.
      */
     private static final @NotNull String NO_SLOT_NAME = "";
     private static final @NotNull String NO_FORCE_NAME = "";
@@ -168,11 +169,13 @@ final class ScoreScreenTest {
         ScoreScreen.Counter large = score.getCounter(LOCAL_SHOWN_ROW, LARGE_VALUE_COLUMN);
 
         Assertions.assertFalse(large.isShown(), "the text is written by the first tick");
+
         // The timer fires when the pump's clock is past its interval, one step per pump.
         timers.pump((int) SELECT_TIME + PUMP_INTERVAL);
 
         Assertions.assertTrue(large.isShown());
         Assertions.assertEquals(LARGE_FIRST_STEP, large.getValue(), "1000 / 8");
+
         timers.pump((int) SELECT_TIME + 2 * PUMP_INTERVAL);
 
         Assertions.assertEquals(LARGE_FIRST_STEP + (LARGE_VALUE - LARGE_FIRST_STEP) / FILL_DIVISOR, large.getValue());
@@ -204,6 +207,7 @@ final class ScoreScreenTest {
 
         Assertions.assertEquals(List.of(1, 2, 0), shown.stream().map(ScoreScreen.Row::getPlayer).toList());
         Assertions.assertEquals(LARGE_VALUE, score.getColumnMaximum(LARGE_VALUE_COLUMN));
+
         score.selectTab(ScoreScreen.Tab.UNITS, SELECT_TIME + TAB_CHANGE_DELAY);
 
         Assertions.assertEquals(ScoreScreen.Tab.UNITS, score.getTab());
@@ -216,9 +220,11 @@ final class ScoreScreenTest {
 
         Assertions.assertFalse(score.isEnabled(ScoreScreen.WATCH_REPLAY_CONTROL), "Watch Replay is disabled in single player");
         Assertions.assertTrue(score.isEnabled(ScoreScreen.SAVE_REPLAY_CONTROL));
+
         score.setReplaySaved();
 
         Assertions.assertFalse(score.isEnabled(ScoreScreen.SAVE_REPLAY_CONTROL));
+
         // A multiplayer game's written replay enables Watch Replay.
         score.setWatchedReplay(Path.of(WATCHED_REPLAY_FILE));
 
@@ -247,7 +253,7 @@ final class ScoreScreenTest {
     @RequiresInstallation
     @Test
     void collect_rows_should_keep_left_and_removed_players_with_force_names() throws IOException {
-        try (ClientSession session = ClientSession.startCampaign(ExternalInput.INSTALLATION.getPath(),
+        try (ClientSession session = ClientSession.startCampaign(TestWorkUtils.getScope(), ExternalInput.INSTALLATION.getPath(),
                                                                  CAMPAIGN_MISSION, PLAYER_NAME, FASTEST_SPEED, ClientSessionScenario.GAME_SEED,
                                                                  LOCALE)) {
             session.getCamera().setViewportSize(RunningGameScenario.VIEWPORT_WIDTH, RunningGameScenario.VIEWPORT_HEIGHT);
@@ -276,7 +282,7 @@ final class ScoreScreenTest {
             names[human]    = HUMAN_NAME;
             names[computer] = NO_SLOT_NAME;
 
-            // Single player: a computer without a slot name takes no row; no force names outside UMS.
+            // Single-player game: a computer without a slot name takes no row; no force names outside Use Map Settings.
             List<ScoreScreen.Row> rows = ScoreScreen.collectRows(new ScrGameView(game), names, COMPUTER_NAME, false, null);
 
             Assertions.assertNotNull(findPlayerRow(rows, human));

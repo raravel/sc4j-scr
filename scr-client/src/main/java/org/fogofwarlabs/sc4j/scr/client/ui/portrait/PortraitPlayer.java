@@ -1,14 +1,16 @@
 package org.fogofwarlabs.sc4j.scr.client.ui.portrait;
 
 import org.fogofwarlabs.sc4j.base.exception.Exceptions;
+import org.fogofwarlabs.sc4j.base.work.WorkLane;
+import org.fogofwarlabs.sc4j.base.work.WorkScope;
 import org.fogofwarlabs.sc4j.engine.client.video.VideoClip;
 import org.fogofwarlabs.sc4j.engine.client.video.VideoClipDecoder;
+import org.fogofwarlabs.sc4j.engine.resource.text.StringTable;
 import org.fogofwarlabs.sc4j.scr.content.ScrAddedGraphics;
 import org.fogofwarlabs.sc4j.scr.data.format.casc.AssetResolver;
-import org.fogofwarlabs.sc4j.scr.data.format.casc.CascStorage;
 import org.fogofwarlabs.sc4j.scr.data.format.dat.PortdataDat;
-import org.fogofwarlabs.sc4j.scr.data.format.text.TblFile;
 import org.fogofwarlabs.sc4j.scr.data.resource.ScrModPortrait;
+import org.fogofwarlabs.sc4j.scr.data.resource.ScrResourceProvider;
 import org.fogofwarlabs.sc4j.scr.data.type.PortraitTypeTable;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
@@ -18,12 +20,10 @@ import java.util.HashMap;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
 
 /**
  * Chooses and times portrait clips with the private portrait generator shared by static noise.
- * Clip reads and decoding run on a single background executor and are cached by path.
+ * Clip reads and decoding run one at a time on a serial view of the background lane of a work scope and are cached by path.
  * Changing the shown unit or portrait restarts its clip and static; talking clips continue until their deadline.
  * <p>
  * A portrait id after the native {@code portdata.dat} entries names an added portrait ({@link ScrAddedGraphics#addPortrait}) of the graphics set
@@ -33,7 +33,7 @@ import java.util.concurrent.Executors;
 public final class PortraitPlayer {
     private static final int REPEATED_CHOICE_OFFSET = 2;
     /**
-     * The clip path prefix of the classic asset set, the prefix until {@link #setPrefix} selects another set.
+     * The clip path prefix of the SD asset set, the prefix until {@link #setPrefix} selects another set.
      */
     private static final @NotNull String CLASSIC_PREFIX = "SD/portrait/";
     /**
@@ -41,7 +41,7 @@ public final class PortraitPlayer {
      */
     private static final @NotNull String PORTRAIT_FOLDER = "portrait/";
     private static final @NotNull String CLIP_EXTENSION = ".webm";
-    private static final @NotNull String LOADER_THREAD_NAME = "portrait-loader";
+    private static final @NotNull String LOADER_LANE_NAME = "portrait-loader";
 
 
     private static final class Loaded {
@@ -103,13 +103,14 @@ public final class PortraitPlayer {
         }
     }
 
-    private final @NotNull CascStorage storage;
+    private final @NotNull ScrResourceProvider resources;
     private final @NotNull PortraitTypeTable portraits;
-    private final @NotNull TblFile paths;
+    private final @NotNull StringTable paths;
     private final @NotNull VideoClipDecoder decoder;
 
     private final @NotNull Map<String, CompletableFuture<Loaded>> clips;
-    private final @NotNull ExecutorService loader;
+    private final @NotNull WorkLane loader;
+
     private final @NotNull PortraitGenerator generator;
     private final @NotNull PortraitStatic noise;
 
@@ -120,11 +121,13 @@ public final class PortraitPlayer {
 
     private @Nullable Object shownUnit;
     private int shownPortrait;
+
     private int portrait;
     private @Nullable CompletableFuture<Loaded> pending;
     private @Nullable VideoClip clip;
     private @Nullable String clipPath;
     private long clipStart;
+
     private @Nullable VideoClip lastClip;
     private int lastIndex;
 
@@ -135,24 +138,21 @@ public final class PortraitPlayer {
     /**
      * Creates a {@link PortraitPlayer} instance.
      *
-     * @param storage the installed game storage, for the clips
-     * @param tables  the client's portrait tables
-     * @param decoder the clip decoder
+     * @param work      the scope whose background lane reads and decodes the clips, such as the client's scope
+     * @param resources the resource provider of the installation, for the clips
+     * @param tables    the client's portrait tables
+     * @param decoder   the clip decoder
      */
-    public PortraitPlayer(@NotNull CascStorage storage, @NotNull PortraitTables tables, @NotNull VideoClipDecoder decoder) {
-        this.storage   = storage;
+    public PortraitPlayer(@NotNull WorkScope work,
+                          @NotNull ScrResourceProvider resources, @NotNull PortraitTables tables, @NotNull VideoClipDecoder decoder) {
+        this.resources = resources;
         this.portraits = tables.getPortraits();
         this.paths     = tables.getPaths();
         this.decoder   = decoder;
 
-        this.clips     = new HashMap<>();
-        this.loader    = Executors.newSingleThreadExecutor(task -> {
-            Thread thread = new Thread(task, LOADER_THREAD_NAME);
+        this.clips  = new HashMap<>();
+        this.loader = work.getBackground().createSerial(LOADER_LANE_NAME);
 
-            thread.setDaemon(true);
-
-            return thread;
-        });
         this.generator = new PortraitGenerator();
         this.noise     = new PortraitStatic(this.generator);
 
@@ -163,13 +163,15 @@ public final class PortraitPlayer {
 
         this.shownUnit     = null;
         this.shownPortrait = -1;
-        this.portrait      = -1;
-        this.pending       = null;
-        this.clip          = null;
-        this.clipPath      = null;
-        this.clipStart     = 0;
-        this.lastClip      = null;
-        this.lastIndex     = -1;
+
+        this.portrait  = -1;
+        this.pending   = null;
+        this.clip      = null;
+        this.clipPath  = null;
+        this.clipStart = 0;
+
+        this.lastClip  = null;
+        this.lastIndex = -1;
 
         this.talking      = false;
         this.talkEnd      = 0;
@@ -196,7 +198,7 @@ public final class PortraitPlayer {
     }
 
     /**
-     * Sets the path prefix of the asset set: {@code SD/portrait/} for classic graphics, {@code HD2/portrait/} or {@code portrait/} for HD.
+     * Sets the path prefix of the asset set: {@code SD/portrait/} for SD, {@code HD2/portrait/} for HD2 or {@code portrait/} for HD.
      * The asset set of the prefix chooses the clips of an added portrait.
      *
      * @param prefix the path prefix
@@ -246,14 +248,13 @@ public final class PortraitPlayer {
 
     /**
      * Changes the shown unit or portrait and restarts its clip and static.
-     * An invalid portrait hides it immediately; showing the same unit and portrait retains playback.
+     * An invalid portrait hides it immediately; showing the same unit and portrait keeps playback.
      *
      * @param unit     the unit object, or {@code null} for a transmission
-     * @param portrait the portdata.dat entry, or a negative value for none
+     * @param portrait the {@code portdata.dat} entry or added portrait id, or a negative value for none
      * @param now      a monotonic clock in milliseconds
-     * @throws IOException if the clip cannot be read
      */
-    public void show(@Nullable Object unit, int portrait, long now) throws IOException {
+    public void show(@Nullable Object unit, int portrait, long now) {
         if (!this.isPortrait(portrait)) {
             this.shownUnit     = null;
             this.shownPortrait = -1;
@@ -278,10 +279,10 @@ public final class PortraitPlayer {
     /**
      * Returns the frame to show for a portrait at a time, starting or changing clips as needed.
      *
-     * @param portrait the portdata.dat entry, or a negative value for none
+     * @param portrait the {@code portdata.dat} entry or added portrait id, or a negative value for none
      * @param now      a monotonic clock in milliseconds
-     * @return the frame to show, or {@code null} for no portrait or while no clip is loaded
-     * @throws IOException if the clip cannot be read or decoded
+     * @return the frame to show, or {@code null} for no portrait, while no clip is loaded or when no clip file of the choice can be read
+     * @throws IOException if the clip cannot be decoded
      */
     public @Nullable Frame update(int portrait, long now) throws IOException {
         if (!this.isPortrait(portrait)) {
@@ -386,9 +387,8 @@ public final class PortraitPlayer {
      *
      * @param now                  a monotonic clock in milliseconds
      * @param durationMilliseconds the talking duration
-     * @throws IOException if the clip cannot be read
      */
-    public void talk(long now, long durationMilliseconds) throws IOException {
+    public void talk(long now, long durationMilliseconds) {
         if (this.portrait < 0) {
             return;
         }
@@ -465,7 +465,7 @@ public final class PortraitPlayer {
      * Returns the clip path prefix of an installed portrait directory in the current asset set.
      */
     private @NotNull String getClipPrefix(int directory) {
-        return this.prefix + (directory > 0 ? this.paths.getString(directory - 1).replace('\\', '/') : "");
+        return this.prefix + (directory > 0 ? this.paths.get(directory - 1).replace('\\', '/') : "");
     }
 
     /**
@@ -480,7 +480,7 @@ public final class PortraitPlayer {
         CompletableFuture<Loaded> future = this.clips.get(key);
 
         if (future == null || future.isCompletedExceptionally()) {
-            future = CompletableFuture.supplyAsync(() -> this.loadClip(base, choice, added), this.loader);
+            future = this.loader.supply(LOADER_LANE_NAME, () -> this.loadClip(base, choice, added));
 
             this.clips.put(key, future);
         }
@@ -489,7 +489,7 @@ public final class PortraitPlayer {
     }
 
     /**
-     * Reads and decodes a clip on the loader thread, trying lower numbers when a file is missing.
+     * Reads and decodes a clip on the loader lane, trying lower numbers when a file is missing.
      *
      * @param base   the clip path prefix
      * @param choice the first clip number to try
@@ -504,14 +504,14 @@ public final class PortraitPlayer {
                              ? null
                              : base.replaceFirst(PORTRAIT_FOLDER, this.skin + "/" + PORTRAIT_FOLDER) + number + CLIP_EXTENSION;
 
-            if (skinned != null && this.storage.hasFile(skinned)) {
+            if (skinned != null && this.resources.containsFile(skinned)) {
                 path = skinned;
             }
 
             byte[] webm;
 
             try {
-                webm = added != null ? added.readClip(path) : this.storage.readFile(path);
+                webm = added != null ? added.readClip(path) : this.resources.readFile(path);
             } catch (IOException exception) {
                 continue;
             }

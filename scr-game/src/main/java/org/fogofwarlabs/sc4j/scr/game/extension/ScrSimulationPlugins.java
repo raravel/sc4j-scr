@@ -1,14 +1,27 @@
 package org.fogofwarlabs.sc4j.scr.game.extension;
 
+import org.fogofwarlabs.sc4j.base.exception.Exceptions;
+import org.fogofwarlabs.sc4j.engine.state.StateHash;
+import org.fogofwarlabs.sc4j.engine.state.StateHashContributor;
+import org.fogofwarlabs.sc4j.engine.state.StateScope;
+import org.fogofwarlabs.sc4j.engine.state.snapshot.SnapshotContributor;
+import org.fogofwarlabs.sc4j.engine.state.snapshot.StateSnapshotBuffer;
+import org.fogofwarlabs.sc4j.engine.state.snapshot.StateSnapshotReader;
+import org.fogofwarlabs.sc4j.engine.state.snapshot.StateSnapshotWriter;
 import org.fogofwarlabs.sc4j.scr.content.ScrOrderIds;
+import org.fogofwarlabs.sc4j.scr.content.ScrUnitIds;
 import org.fogofwarlabs.sc4j.scr.data.type.constant.UnitTypeFlags;
 import org.fogofwarlabs.sc4j.scr.game.combat.ProjectilePhase;
 import org.fogofwarlabs.sc4j.scr.game.extension.simulation.*;
 import org.fogofwarlabs.sc4j.scr.game.player.Player;
+import org.fogofwarlabs.sc4j.scr.game.sprite.Sprite;
+import org.fogofwarlabs.sc4j.scr.game.sprite.SpriteImage;
 import org.fogofwarlabs.sc4j.scr.game.state.Game;
 import org.fogofwarlabs.sc4j.scr.game.unit.Unit;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
+
+import java.io.IOException;
 
 /**
  * The simulation plugins of one game ({@link ScrSimulationExtensionUtils#createPlugins}) as the simulation routines reach them: the routines report
@@ -17,12 +30,25 @@ import org.jetbrains.annotations.Nullable;
  * routines create no event or decision object.
  * <p>
  * While the plugins decide a decision of one kind, an offer of the same kind is not passed on: the routine continues with its own values.
+ * <p>
+ * This object is the plugins' part of the game snapshot: it writes and reads the state of every plugin in extension order, and the game can
+ * snapshot only while every plugin can ({@link ScrSimulationPlugin}). It mixes into the state hash the state of the plugins that are also a
+ * {@link StateHashContributor}, and nothing for the others.
  */
-public final class ScrSimulationPlugins {
+public final class ScrSimulationPlugins implements SnapshotContributor, StateHashContributor {
+    private static @NotNull SnapshotContributor requireContributor(@NotNull ScrSimulationPlugin plugin) {
+        if (!(plugin instanceof SnapshotContributor contributor)) {
+            throw Exceptions.newIllegalStateException("The simulation plugin {0} cannot write or read its state in the game snapshot.", plugin);
+        }
+
+        return contributor;
+    }
+
+
     private final @NotNull Game game;
     private final @NotNull ScrSimulationPlugin @NotNull [] plugins;
 
-    /* Whether the plugins are deciding a decision of each kind. */
+    // Whether the plugins are deciding a decision of each kind.
     private boolean decidingWeaponDamage;
     private boolean decidingOrder;
     private boolean decidingTarget;
@@ -75,6 +101,21 @@ public final class ScrSimulationPlugins {
     }
 
     /**
+     * Asks every plugin whether the replay of the live game is recorded ({@link ScrSimulationPlugin#allowsReplay()}).
+     *
+     * @return {@code true} if every plugin allows the replay, {@code false} otherwise
+     */
+    public boolean allowsReplay() {
+        for (ScrSimulationPlugin plugin : this.plugins) {
+            if (!plugin.allowsReplay()) {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /**
      * Hands a mod command to every plugin ({@link ScrSimulationPlugin#onModCommand}).
      *
      * @param player the issuing player's record
@@ -88,9 +129,120 @@ public final class ScrSimulationPlugins {
 
 
     /**
+     * Tests whether this part can write and read its state in its game. If any part returns {@code false}, the game takes no snapshot
+     * ({@link org.fogofwarlabs.sc4j.engine.game.Game#canSnapshot()}). A part made of other contributors answers for them too. The answer does not
+     * change once the game's systems are attached.
+     *
+     * @return {@code true} if this part can write and read its state, {@code false} otherwise
+     */
+    @Override
+    public boolean canSnapshot() {
+        for (ScrSimulationPlugin plugin : this.plugins) {
+            if (!(plugin instanceof SnapshotContributor contributor) || !contributor.canSnapshot()) {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /**
+     * Tests whether this part can write its state concurrently with the other parts of its game that answer {@code true}
+     * ({@link StateSnapshotBuffer#capture}). Such a part's {@link #writeSnapshot} only reads, or changes only state that no other part's
+     * {@link #writeSnapshot}, {@link StateHashContributor#contributeStateHash} or getter reads, and writes the same values on any thread. It never
+     * runs while the game runs a tick or while the same part writes its state for another capture. A part made of other contributors answers for them
+     * too ({@link SnapshotContributor#isConcurrentCaptureReady}). A part that answers {@code false} is written alone, after every part before it and
+     * before every part after it, as a single writer writes it.
+     * <p>
+     * Every plugin must be ready ({@link SnapshotContributor#isConcurrentCaptureReady}).
+     *
+     * @return {@code true} if this part can write its state concurrently with other parts, {@code false} otherwise
+     */
+    @Override
+    public boolean canCaptureConcurrently() {
+        for (ScrSimulationPlugin plugin : this.plugins) {
+            if (!SnapshotContributor.isConcurrentCaptureReady(plugin)) {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /**
+     * Writes this part of the simulation state.
+     * <p>
+     * Writes the number of plugins, then the state of every plugin in extension order.
+     *
+     * @param writer the writer of the snapshot
+     * @throws IllegalStateException if a plugin is not a {@link SnapshotContributor}
+     */
+    @Override
+    public void writeSnapshot(@NotNull StateSnapshotWriter writer) {
+        writer.writeInt(this.plugins.length);
+
+        for (ScrSimulationPlugin plugin : this.plugins) {
+            requireContributor(plugin).writeSnapshot(writer);
+        }
+    }
+
+    /**
+     * Reads this part of the simulation state back, replacing the current values.
+     *
+     * @param reader the reader of the snapshot
+     * @throws IOException           if the snapshot ends early or its values do not fit this part
+     * @throws IllegalStateException if a plugin is not a {@link SnapshotContributor}
+     */
+    @Override
+    public void readSnapshot(@NotNull StateSnapshotReader reader) throws IOException {
+        reader.readLength(this.plugins.length);
+
+        for (ScrSimulationPlugin plugin : this.plugins) {
+            requireContributor(plugin).readSnapshot(reader);
+        }
+    }
+
+    /**
+     * Mixes this part of the simulation state into the hash, as the pass of a scope holds it.
+     * <p>
+     * Mixes the state of every plugin that is a {@link StateHashContributor}, in extension order.
+     *
+     * @param hash  the hash being computed
+     * @param scope the scope of the pass, {@link StateScope#SHARED} for the shared state hash or {@link StateScope#MACHINE} for the full one
+     */
+    @Override
+    public void contributeStateHash(@NotNull StateHash hash, @NotNull StateScope scope) {
+        for (ScrSimulationPlugin plugin : this.plugins) {
+            if (plugin instanceof StateHashContributor contributor) {
+                contributor.contributeStateHash(hash, scope);
+            }
+        }
+    }
+
+    /**
+     * Checks whether this part holds state its shared pass leaves out. The game asks its content, pools and systems once, after its systems are
+     * attached ({@link org.fogofwarlabs.sc4j.engine.game.Game#hasMachineState()}). A part made of other contributors answers for them too.
+     * <p>
+     * Checks every plugin that is a {@link StateHashContributor}.
+     *
+     * @return {@code true} if this part holds state its shared pass leaves out, {@code false} otherwise
+     */
+    @Override
+    public boolean hasMachineState() {
+        for (ScrSimulationPlugin plugin : this.plugins) {
+            if (plugin instanceof StateHashContributor contributor && contributor.hasMachineState()) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+
+    /**
      * Offers the base damage of a weapon hit ({@link WeaponDamageDecision}).
      *
-     * @param weapon       the weapons.dat entry
+     * @param weapon       the weapons.dat entry, or {@code -1} for damage without a weapon
      * @param source       the attacking unit, or {@code null} for none
      * @param sourcePlayer the attacking player slot
      * @param target       the hit unit
@@ -119,33 +271,37 @@ public final class ScrSimulationPlugins {
      * Offers an order issued to a unit ({@link OrderDecision}) and reports it ({@link OrderIssuedEvent}) unless it is rejected. The Die order and
      * the orders of a turret are reported without a decision.
      *
-     * @param unit           the receiving unit
-     * @param orderId        the orders.dat entry
-     * @param targetUnit     the target unit, or {@code null} for a position target
-     * @param positionX      the target X coordinate
-     * @param positionY      the target Y coordinate
-     * @param targetUnitType the target unit type of a build or placement order
-     * @param queued         whether the order is requested as a queued order
+     * @param unit               the receiving unit
+     * @param orderId            the orders.dat entry
+     * @param targetUnit         the target unit, or {@code null} for a position target
+     * @param positionX          the target X coordinate
+     * @param positionY          the target Y coordinate
+     * @param requestedPositionX the X coordinate the order was asked for
+     * @param requestedPositionY the Y coordinate the order was asked for
+     * @param targetUnitType     the target unit type of a build or placement order
+     * @param queued             whether the order is requested as a queued order
      * @return the decision, which the plugins decided unless it offers no decision
      */
     public @NotNull OrderDecision decideOrder(@NotNull Unit unit,
                                               int orderId,
                                               @Nullable Unit targetUnit,
                                               int positionX, int positionY,
+                                              int requestedPositionX, int requestedPositionY,
                                               int targetUnitType,
                                               boolean queued) {
         boolean turret = this.isTurret(unit);
         SimulationUnit captured = this.capture(unit);
-        OrderDecision decision = new OrderDecision(captured, orderId, targetUnit, positionX, positionY, targetUnitType, queued);
+        OrderDecision decision = new OrderDecision(captured,
+                                                   orderId,
+                                                   targetUnit,
+                                                   positionX, positionY,
+                                                   requestedPositionX, requestedPositionY,
+                                                   targetUnitType,
+                                                   queued,
+                                                   false);
 
         if (!this.decidingOrder && !turret && orderId != ScrOrderIds.DIE) {
-            this.decidingOrder = true;
-
-            try {
-                this.decide(decision);
-            } finally {
-                this.decidingOrder = false;
-            }
+            this.offerOrder(decision);
         }
 
         if (!decision.isRejected() && !turret) {
@@ -158,6 +314,50 @@ public final class ScrSimulationPlugins {
         }
 
         return decision;
+    }
+
+    /**
+     * Offers an order a game routine inserts into a unit's queue ({@link OrderDecision#isInserted()}); it reports no event.
+     *
+     * @param unit           the receiving unit
+     * @param orderId        the orders.dat entry
+     * @param targetUnit     the target unit, or {@code null} for a position target
+     * @param positionX      the target X coordinate
+     * @param positionY      the target Y coordinate
+     * @param targetUnitType the target unit type, or {@link ScrUnitIds#NONE} for none
+     * @return the decision the plugins decided, or {@code null} for the Die order, an order of a turret and while an order is being decided
+     */
+    public @Nullable OrderDecision decideInsertedOrder(@NotNull Unit unit,
+                                                       int orderId,
+                                                       @Nullable Unit targetUnit,
+                                                       int positionX, int positionY,
+                                                       int targetUnitType) {
+        if (this.decidingOrder || orderId == ScrOrderIds.DIE || this.isTurret(unit)) {
+            return null;
+        }
+
+        OrderDecision decision = new OrderDecision(this.capture(unit),
+                                                   orderId,
+                                                   targetUnit,
+                                                   positionX, positionY,
+                                                   positionX, positionY,
+                                                   targetUnitType,
+                                                   false,
+                                                   true);
+
+        this.offerOrder(decision);
+
+        return decision;
+    }
+
+    private void offerOrder(@NotNull OrderDecision decision) {
+        this.decidingOrder = true;
+
+        try {
+            this.decide(decision);
+        } finally {
+            this.decidingOrder = false;
+        }
     }
 
     /**
@@ -197,6 +397,68 @@ public final class ScrSimulationPlugins {
 
 
     /**
+     * Adjusts the maximum range of a unit's weapon through every plugin ({@link ScrSimulationPlugin#adjustWeaponRange}).
+     *
+     * @param unit   the attacking unit or turret
+     * @param weapon the weapons.dat entry
+     * @param range  the range in pixels after the native bonuses
+     * @return the adjusted range in pixels
+     */
+    public int adjustWeaponRange(@NotNull Unit unit, int weapon, int range) {
+        for (ScrSimulationPlugin plugin : this.plugins) {
+            range = plugin.adjustWeaponRange(unit, weapon, range);
+        }
+
+        return range;
+    }
+
+    /**
+     * Adjusts a movement speed of a unit through every plugin ({@link ScrSimulationPlugin#adjustMovementSpeed}).
+     *
+     * @param unit  the unit
+     * @param speed the speed after the speed modifiers in {@code 1/256} pixels per frame
+     * @return the adjusted speed
+     */
+    public int adjustMovementSpeed(@NotNull Unit unit, int speed) {
+        for (ScrSimulationPlugin plugin : this.plugins) {
+            speed = plugin.adjustMovementSpeed(unit, speed);
+        }
+
+        return speed;
+    }
+
+    /**
+     * Adjusts the acceleration of a unit through every plugin ({@link ScrSimulationPlugin#adjustAcceleration}).
+     *
+     * @param unit         the unit
+     * @param acceleration the acceleration after the speed modifiers
+     * @return the adjusted acceleration
+     */
+    public int adjustAcceleration(@NotNull Unit unit, int acceleration) {
+        for (ScrSimulationPlugin plugin : this.plugins) {
+            acceleration = plugin.adjustAcceleration(unit, acceleration);
+        }
+
+        return acceleration;
+    }
+
+    /**
+     * Adjusts the maximum hit points of a unit through every plugin ({@link ScrSimulationPlugin#adjustMaximumHitPoints}).
+     *
+     * @param unit             the unit
+     * @param maximumHitPoints the {@code units.dat} hit points of the unit's type in {@code 1/256} points
+     * @return the adjusted maximum hit points
+     */
+    public int adjustMaximumHitPoints(@NotNull Unit unit, int maximumHitPoints) {
+        for (ScrSimulationPlugin plugin : this.plugins) {
+            maximumHitPoints = plugin.adjustMaximumHitPoints(unit, maximumHitPoints);
+        }
+
+        return maximumHitPoints;
+    }
+
+
+    /**
      * Reports a created unit ({@link UnitCreatedEvent}).
      *
      * @param unit the created unit
@@ -224,6 +486,17 @@ public final class ScrSimulationPlugins {
      */
     public void reportUnitDied(@NotNull Unit unit, @Nullable Unit killer, int killerPlayer, int weapon) {
         this.report(new UnitDiedEvent(this.capture(unit), this.captureNullable(killer), killerPlayer, weapon));
+    }
+
+    /**
+     * Reports a sprite an image's iscript created ({@link SpriteCreatedEvent}).
+     *
+     * @param sprite      the created sprite
+     * @param sourceImage the image whose iscript created it
+     * @param source      the sprite of that image
+     */
+    public void reportSpriteCreated(@NotNull Sprite sprite, @NotNull SpriteImage sourceImage, @NotNull Sprite source) {
+        this.report(new SpriteCreatedEvent(sprite.getPoolIndex(), sprite.getSpriteTypeId(), source.getPoolIndex(), sourceImage.getImageTypeId()));
     }
 
     /**
@@ -408,5 +681,31 @@ public final class ScrSimulationPlugins {
      */
     private boolean isTurret(@NotNull Unit unit) {
         return (this.game.requireGameData().getUnitTypes().getFlags(unit.getUnitId()) & UnitTypeFlags.SUBUNIT) != 0;
+    }
+
+    /**
+     * Closes every plugin ({@link ScrSimulationPlugin#close()}) in reverse extension order. A plugin whose close fails does not keep the later
+     * plugins from closing.
+     *
+     * @throws RuntimeException if a plugin's close fails: the first failure, with the later ones suppressed
+     */
+    public void close() {
+        RuntimeException failure = null;
+
+        for (int index = this.plugins.length - 1; index >= 0; index--) {
+            try {
+                this.plugins[index].close();
+            } catch (RuntimeException exception) {
+                if (failure == null) {
+                    failure = exception;
+                } else {
+                    failure.addSuppressed(exception);
+                }
+            }
+        }
+
+        if (failure != null) {
+            throw failure;
+        }
     }
 }

@@ -14,9 +14,9 @@ public final class MinimapPreviewUnit {
     /**
      * Creates a {@link MinimapPreviewUnit} instance.
      *
-     * @param x     the map x in pixels
-     * @param y     the map y in pixels
-     * @param type  the unit type
+     * @param x     the horizontal position in map pixels
+     * @param y     the vertical position in map pixels
+     * @param type  the unit type id
      * @param owner the owning player slot
      */
     public MinimapPreviewUnit(int x, int y, int type, int owner) {
@@ -29,21 +29,21 @@ public final class MinimapPreviewUnit {
     }
 
     /**
-     * @return the map x in pixels
+     * @return the horizontal position in map pixels
      */
     public int getX() {
         return this.x;
     }
 
     /**
-     * @return the map y in pixels
+     * @return the vertical position in map pixels
      */
     public int getY() {
         return this.y;
     }
 
     /**
-     * @return the unit type
+     * @return the unit type id
      */
     public int getType() {
         return this.type;

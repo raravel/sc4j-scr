@@ -237,8 +237,7 @@ public final class RecorderStateUtils {
      * Finds the unit a unit's union points to.
      *
      * @param unit a unit
-     * @return the worker gather target or the linked unit ({@link UnitQueries#getLinkedUnit}: silo nuke or nydus exit) held by the unit union,
-     * or {@code null} if the union holds no unit
+     * @return the worker's gather target or the linked unit ({@link UnitQueries#getLinkedUnit}) the union holds, or {@code null} if it holds no unit
      */
     public static @Nullable Unit getUnionPointerTarget(@NotNull Unit unit) {
         if (unit.getGatherTarget() != null) {
@@ -259,7 +258,7 @@ public final class RecorderStateUtils {
             return UNION_POINTER;
         }
 
-        // Pointers outside the pool: pylon psi field sprite and ghost nuke dot.
+        // A Pylon's psi field and a Ghost's nuke dot are sprites, not units of the pool.
         return unit.getPsiFieldSprite() != null || unit.getNukeDot() != null ? UNION_SPRITE : UNION_WORDS;
     }
 

@@ -1,6 +1,5 @@
 package org.fogofwarlabs.sc4j.scr.client.ui.console;
 
-import org.fogofwarlabs.sc4j.scr.core.LcgRandom;
 import org.fogofwarlabs.sc4j.scr.game.player.Player;
 import org.fogofwarlabs.sc4j.scr.game.player.PlayerTypes;
 import org.fogofwarlabs.sc4j.scr.game.player.UnitAccounting;
@@ -40,7 +39,7 @@ public final class ResourceGameScenario {
      * @return the created {@link Game} instance
      */
     public static @NotNull Game createGame(@NotNull UnitAccounting accounting, int race, int minerals, int gas) {
-        Game game = Game.create(null, new GameMap(1, 1, 0, new int[1]), new LcgRandom(0));
+        Game game = Game.create(null, new GameMap(1, 1, 0, new int[1]), 0);
         Player player = new Player(PLAYER, PLAYER, PlayerTypes.HUMAN, race, 0);
 
         player.setMinerals(minerals);
@@ -69,7 +68,9 @@ public final class ResourceGameScenario {
         accounting.writeContextDword(SUPPLY_CAPS_OFFSET + raceOffset, cap);
     }
 
-
+    /**
+     * Creates a {@link ResourceGameScenario} instance.
+     */
     private ResourceGameScenario() {
     }
 }

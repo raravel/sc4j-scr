@@ -2,17 +2,17 @@ package org.fogofwarlabs.sc4j.scr.game.sprite.script;
 
 import org.fogofwarlabs.sc4j.scr.content.ScrOrderIds;
 import org.fogofwarlabs.sc4j.scr.content.ScrUnitIds;
-import org.fogofwarlabs.sc4j.scr.core.LcgRandom;
 import org.fogofwarlabs.sc4j.scr.core.test.ExternalInput;
 import org.fogofwarlabs.sc4j.scr.core.test.RequiresInstallation;
+import org.fogofwarlabs.sc4j.scr.core.test.TestWorkUtils;
 import org.fogofwarlabs.sc4j.scr.game.sprite.Sprite;
 import org.fogofwarlabs.sc4j.scr.game.sprite.SpriteImage;
 import org.fogofwarlabs.sc4j.scr.game.sprite.SpriteScenario;
 import org.fogofwarlabs.sc4j.scr.game.state.Game;
 import org.fogofwarlabs.sc4j.scr.game.state.GameData;
 import org.fogofwarlabs.sc4j.scr.game.terrain.GameMap;
-import org.fogofwarlabs.sc4j.scr.game.test.UnitTestUtils;
 import org.fogofwarlabs.sc4j.scr.game.unit.Unit;
+import org.fogofwarlabs.sc4j.scr.game.unit.UnitPoolScenario;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 
@@ -37,6 +37,7 @@ final class IscriptNonbreakingTest {
      * The seed of the game random generator.
      */
     private static final int RANDOM_SEED = 1;
+
     /**
      * The capacity of the image pool.
      */
@@ -57,6 +58,15 @@ final class IscriptNonbreakingTest {
      * The image type of the worker's main image.
      */
     private static final int IMAGE_TYPE = 21;
+    /**
+     * The sprite type of the worker sprite, which the nonbreaking block does not depend on.
+     */
+    private static final int SPRITE_TYPE = 0;
+    /**
+     * The pool index of the worker.
+     */
+    private static final int UNIT_POOL_INDEX = 1;
+
     /**
      * The script offset of a {@code nobrkcodestart} instruction.
      */
@@ -82,6 +92,11 @@ final class IscriptNonbreakingTest {
      */
     private static final int SEARCH_INSTRUCTION_LIMIT = 256;
     /**
+     * The animation force that honors the sprite's nonbreaking flag.
+     */
+    private static final int UNFORCED = 0;
+
+    /**
      * The horizontal target of the queued Move order.
      */
     private static final int MOVE_TARGET_X = 120;
@@ -105,23 +120,11 @@ final class IscriptNonbreakingTest {
      * The user action flag of a finished order.
      */
     private static final int ORDER_DONE_FLAG = 0x1;
-    /**
-     * The animation force that honors the sprite's nonbreaking flag.
-     */
-    private static final int UNFORCED = 0;
-    /**
-     * The sprite type of the worker sprite, which the nonbreaking block does not depend on.
-     */
-    private static final int SPRITE_TYPE = 0;
-    /**
-     * The pool index of the worker.
-     */
-    private static final int UNIT_POOL_INDEX = 1;
 
     @Test
     void nonbreaking_code_blocks_animation_until_its_end_opcode_releases_the_queued_order() throws Exception {
-        try (GameData data = GameData.loadFrom(ExternalInput.INSTALLATION.getPath())) {
-            Game game = Game.create(data, new GameMap(MAP_DIMENSION, MAP_DIMENSION, TILESET, new int[MAP_TILE_COUNT]), new LcgRandom(RANDOM_SEED));
+        try (GameData data = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute())) {
+            Game game = Game.create(data, new GameMap(MAP_DIMENSION, MAP_DIMENSION, TILESET, new int[MAP_TILE_COUNT]), RANDOM_SEED);
 
             game.getSpriteSystem().initializeImagePool(IMAGE_POOL_CAPACITY);
             game.initializeOrderPool(ORDER_POOL_CAPACITY);
@@ -132,7 +135,7 @@ final class IscriptNonbreakingTest {
             sprite.insertHeadImage(image);
             sprite.setMainImage(image);
 
-            Unit unit = UnitTestUtils.createUnit(UNIT_POOL_INDEX);
+            Unit unit = UnitPoolScenario.createUnit(game, UNIT_POOL_INDEX);
 
             unit.setUnitId(ScrUnitIds.TERRAN_SCV);
             unit.setSprite(sprite);

@@ -12,8 +12,8 @@ import java.util.function.Supplier;
 /**
  * Reads and writes the game-context byte that an entry of a per-player table addresses, for the upgrade and technology storages.
  * <p>
- * The table layout bounds neither the player nor the identifier: the player is an unsigned DWORD, so a player past the player slots (an owner byte
- * that EUD wrote) or an identifier past the table addresses another game-context byte by the same layout. The owning storage serves the bytes of its
+ * The table layout bounds neither the player nor the ID: the player is an unsigned DWORD, so a player past the player slots (an owner byte
+ * that EUD wrote) or an ID past the table addresses another game-context byte by the same layout. The owning storage serves the bytes of its
  * own tables; the game-context view serves every other byte. A byte past the game context is not represented.
  */
 final class ContextTableAccess {
@@ -23,37 +23,37 @@ final class ContextTableAccess {
     private static final long DWORD_MASK = 0xFFFFFFFFL;
 
     /**
-     * Returns the game-context offset of a byte entry: a classic identifier indexes the classic table by player rows of the classic entries, any
-     * other identifier indexes the expansion table by player rows of the expansion entries. Neither index is bounded.
+     * Returns the game-context offset of a byte entry: a classic ID indexes the classic table by player rows of the classic entries, any
+     * other ID indexes the expansion table by player rows of the expansion entries. Neither index is bounded.
      *
      * @param classicOffset   the game-context offset of the classic table
      * @param classicCount    the classic entries of one player row
      * @param expansionOffset the game-context offset of the expansion table (the first expansion entry of player {@code 0})
      * @param expansionCount  the expansion entries of one player row
      * @param playerIndex     the player DWORD, unsigned
-     * @param identifier      the entry identifier, nonnegative
+     * @param id              the entry ID, nonnegative
      * @return the unsigned game-context offset
      */
-    static long getEntryOffset(int classicOffset, int classicCount, int expansionOffset, int expansionCount, int playerIndex, int identifier) {
+    static long getEntryOffset(int classicOffset, int classicCount, int expansionOffset, int expansionCount, int playerIndex, int id) {
         long player = playerIndex & DWORD_MASK;
 
-        return identifier < classicCount
-               ? classicOffset + player * classicCount + identifier
-               : expansionOffset - classicCount + player * expansionCount + identifier;
+        return id < classicCount
+               ? classicOffset + player * classicCount + id
+               : expansionOffset - classicCount + player * expansionCount + id;
     }
 
     /**
-     * Returns the game-context offset of the byte that holds an entry bit: one row of bit bytes per player, indexed by the identifier's byte. Neither
+     * Returns the game-context offset of the byte that holds an entry bit: one row of bit bytes per player, indexed by the ID's byte. Neither
      * index is bounded.
      *
      * @param bitsOffset     the game-context offset of the bit table
      * @param bytesPerPlayer the bit bytes of one player row
      * @param playerIndex    the player DWORD, unsigned
-     * @param identifier     the entry identifier, nonnegative
+     * @param id             the entry ID, nonnegative
      * @return the unsigned game-context offset
      */
-    static long getBitByteOffset(int bitsOffset, int bytesPerPlayer, int playerIndex, int identifier) {
-        return bitsOffset + (playerIndex & DWORD_MASK) * bytesPerPlayer + (identifier >> PlayerTable.BIT_SET_BYTE_SHIFT);
+    static long getBitByteOffset(int bitsOffset, int bytesPerPlayer, int playerIndex, int id) {
+        return bitsOffset + (playerIndex & DWORD_MASK) * bytesPerPlayer + (id >> PlayerTable.BIT_SET_BYTE_SHIFT);
     }
 
     /**
@@ -127,27 +127,27 @@ final class ContextTableAccess {
      * Tests an entry bit in the byte at an addressed game-context offset.
      *
      * @param contextOffset the unsigned game-context offset of the bit byte
-     * @param identifier    the entry identifier, whose low bits select the bit
+     * @param id            the entry ID, whose low bits select the bit
      * @return {@code true} if the bit is set, {@code false} otherwise
      * @throws UnsupportedOperationException if the byte lies past the game context, or outside the owning storage's tables without a game context
      */
-    boolean isBitSet(long contextOffset, int identifier) {
-        return (this.readByte(contextOffset) >> (identifier & PlayerTable.BIT_SET_BIT_MASK) & 1) != 0;
+    boolean isBitSet(long contextOffset, int id) {
+        return (this.readByte(contextOffset) >> (id & PlayerTable.BIT_SET_BIT_MASK) & 1) != 0;
     }
 
     /**
      * Sets or clears an entry bit in the byte at an addressed game-context offset, keeping the other bits of the byte.
      *
      * @param contextOffset the unsigned game-context offset of the bit byte
-     * @param identifier    the entry identifier, whose low bits select the bit
+     * @param id            the entry ID, whose low bits select the bit
      * @param set           whether the bit is set rather than cleared
      * @throws UnsupportedOperationException if the byte lies past the game context, or outside the owning storage's tables without a game context
      */
-    void setBit(long contextOffset, int identifier, boolean set) {
+    void setBit(long contextOffset, int id, boolean set) {
         int offset = checkContextOffset(contextOffset);
         GameContextBytes bytes = this.getBytesAt(offset);
         int value = bytes.readContextByte(offset);
-        int bit = 1 << (identifier & PlayerTable.BIT_SET_BIT_MASK);
+        int bit = 1 << (id & PlayerTable.BIT_SET_BIT_MASK);
 
         bytes.writeContextByte(offset, set ? value | bit : value & ~bit);
     }

@@ -9,13 +9,14 @@ import java.nio.charset.StandardCharsets;
 import java.util.zip.CRC32;
 
 /**
- * Encodes replay files of uncompressed sections from a header and data blocks, for the tests that read a replay built from their own inputs.
+ * Encodes replay files of uncompressed sections from a header and data blocks.
  */
 public final class ReplayFileScenario {
     /**
-     * The identifier section that starts a replay file.
+     * The ID section that starts a replay file.
      */
-    private static final @NotNull String REPLAY_IDENTIFIER = "reRS";
+    private static final @NotNull String REPLAY_ID = "reRS";
+
     /**
      * The value whose exclusive or with a section's CRC-32 is the section checksum.
      */
@@ -34,7 +35,7 @@ public final class ReplayFileScenario {
     private static final int EMPTY_SECTION_HEADER_SIZE = 2 * Integer.BYTES;
 
     /**
-     * Encodes a replay file: the identifier section, the header section, then for each block a section that holds the block's byte length as a
+     * Encodes a replay file: the ID section, the header section, then for each block a section that holds the block's byte length as a
      * DWORD followed by the block's own section.
      * <p>
      * A section is stored as its checksum, its chunk count and, when it has data, the data size and the data as one uncompressed chunk; an empty
@@ -47,7 +48,7 @@ public final class ReplayFileScenario {
     public static byte @NotNull [] encode(byte @NotNull [] header, byte @NotNull [] @NotNull ... blocks) {
         ByteArrayOutputStream output = new ByteArrayOutputStream();
 
-        writeSection(output, REPLAY_IDENTIFIER.getBytes(StandardCharsets.US_ASCII));
+        writeSection(output, REPLAY_ID.getBytes(StandardCharsets.US_ASCII));
         writeSection(output, header);
 
         for (byte[] block : blocks) {

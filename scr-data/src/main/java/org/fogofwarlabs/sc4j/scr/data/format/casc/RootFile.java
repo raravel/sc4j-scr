@@ -25,7 +25,7 @@ public final class RootFile {
      * Parses the given root file content.
      *
      * @param content the BLTE-decoded root file content
-     * @return the parsed {@link RootFile} instance
+     * @return the created {@link RootFile} instance
      * @throws IOException if the content holds no entries
      */
     public static @NotNull RootFile parse(byte @NotNull [] content) throws IOException {

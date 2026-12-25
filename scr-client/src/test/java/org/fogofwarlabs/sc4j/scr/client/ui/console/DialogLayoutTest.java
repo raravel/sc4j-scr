@@ -1,9 +1,10 @@
 package org.fogofwarlabs.sc4j.scr.client.ui.console;
 
-import org.fogofwarlabs.sc4j.engine.resource.dialog.DialogControl;
-import org.fogofwarlabs.sc4j.engine.resource.dialog.DialogDefinition;
+import org.fogofwarlabs.sc4j.engine.client.ui.definition.ControlDefinition;
+import org.fogofwarlabs.sc4j.engine.client.ui.definition.DialogDefinition;
 import org.fogofwarlabs.sc4j.scr.client.ui.dialog.ScrControl;
 import org.fogofwarlabs.sc4j.scr.client.ui.dialog.ScrDialog;
+import org.fogofwarlabs.sc4j.scr.data.resource.dialog.ScrControlKinds;
 import org.fogofwarlabs.sc4j.scr.data.resource.dialog.ScrControlType;
 import org.fogofwarlabs.sc4j.scr.data.resource.dialog.ScrDialogControlUtils;
 import org.fogofwarlabs.sc4j.scr.game.extension.ScrConsolePlacement;
@@ -16,8 +17,9 @@ import java.util.Set;
 
 /**
  * Checks a placed dialog layout: the dialog moves with the controls that keep their place in it, a control placed on its own lies at its place,
- * and the dialog's runtime state built from the placed definition hits the controls where the layout draws them. Checks the minimap dialog grown
- * with its area: at its installed place it keeps its bottom-left corner, and placed at a corner by its grown size it keeps the area on screen.
+ * a hidden control keeps its place, the dialog's runtime state built from the placed definition hits the controls where the layout draws them,
+ * and the minimap dialog grown with its area keeps its bottom-left corner at its installed place and keeps the area on screen when placed at a
+ * corner by its grown size.
  */
 final class DialogLayoutTest {
     private static final int FIRST = 1;
@@ -55,8 +57,9 @@ final class DialogLayoutTest {
      */
     private static final float WIDE_INTERFACE = 854;
 
-    private static @NotNull DialogControl createButton(int identifier, int left) {
-        return ScrDialogControlUtils.createControl(ScrControlType.PUSHBUTTON, identifier, left, CONTROL_TOP, CONTROL_SIZE, CONTROL_SIZE,
+    private static @NotNull ControlDefinition createButton(int id, int left) {
+        return ScrDialogControlUtils.createControl(ScrControlKinds.of(ScrControlType.PUSHBUTTON), id,
+                                                   left, CONTROL_TOP, CONTROL_SIZE, CONTROL_SIZE,
                                                    Set.of("WS_VISIBLE"), "", List.of());
     }
 
@@ -66,11 +69,16 @@ final class DialogLayoutTest {
     }
 
     private static @NotNull DialogLayout createMinimap() {
-        DialogControl area = ScrDialogControlUtils.createControl(ScrControlType.RECT, ScrConsolePlacement.MINIMAP_AREA_CONTROL, AREA_LEFT, AREA_TOP,
-                                                                 ScrConsolePlacement.MINIMAP_SIZE, ScrConsolePlacement.MINIMAP_SIZE, Set.of(), "",
-                                                                 List.of());
-        DialogControl terrain = ScrDialogControlUtils.createControl(ScrControlType.PUSHBUTTON, TERRAIN_BUTTON, TERRAIN_LEFT, TERRAIN_TOP,
-                                                                    TERRAIN_WIDTH, TERRAIN_HEIGHT, Set.of("WS_VISIBLE"), "", List.of());
+        ControlDefinition area = ScrDialogControlUtils.createControl(
+                ScrControlKinds.of(ScrControlType.RECT), ScrConsolePlacement.MINIMAP_AREA_CONTROL,
+                AREA_LEFT, AREA_TOP, ScrConsolePlacement.MINIMAP_SIZE, ScrConsolePlacement.MINIMAP_SIZE,
+                Set.of(), "", List.of()
+        );
+        ControlDefinition terrain = ScrDialogControlUtils.createControl(
+                ScrControlKinds.of(ScrControlType.PUSHBUTTON), TERRAIN_BUTTON,
+                TERRAIN_LEFT, TERRAIN_TOP, TERRAIN_WIDTH, TERRAIN_HEIGHT,
+                Set.of("WS_VISIBLE"), "", List.of()
+        );
 
         return DialogLayout.of(new DialogDefinition("minimap", 0, MINIMAP_TOP, MINIMAP_WIDTH, MINIMAP_HEIGHT, List.of(area, terrain)));
     }
@@ -78,8 +86,8 @@ final class DialogLayoutTest {
     @Test
     void a_placed_control_lies_at_its_place_and_the_others_move_with_the_dialog() {
         DialogLayout placed = createLayout().createPlacedLayout(MOVED_LEFT, MOVED_TOP,
-                                                                identifier -> identifier == FIRST ? new int[]{PLACED_FIRST_LEFT, PLACED_FIRST_TOP}
-                                                                                                  : null);
+                                                                id -> id == FIRST ? new int[]{PLACED_FIRST_LEFT, PLACED_FIRST_TOP}
+                                                                                  : null);
 
         Assertions.assertEquals(MOVED_LEFT, placed.getX());
         Assertions.assertEquals(MOVED_TOP, placed.getY());
@@ -94,8 +102,8 @@ final class DialogLayoutTest {
     @Test
     void the_runtime_state_of_a_placed_dialog_hits_the_controls_at_their_places() {
         DialogLayout placed = createLayout().createPlacedLayout(MOVED_LEFT, MOVED_TOP,
-                                                                identifier -> identifier == FIRST ? new int[]{PLACED_FIRST_LEFT, PLACED_FIRST_TOP}
-                                                                                                  : null);
+                                                                id -> id == FIRST ? new int[]{PLACED_FIRST_LEFT, PLACED_FIRST_TOP}
+                                                                                  : null);
         ScrDialog dialog = new ScrDialog(placed.getDefinition());
         ScrControl first = dialog.findControlAt(PLACED_FIRST_LEFT + 1 - placed.getX(), PLACED_FIRST_TOP + 1 - placed.getY());
         ScrControl second = dialog.findControlAt(MOVED_LEFT + SECOND_LEFT + 1 - placed.getX(), MOVED_TOP + CONTROL_TOP + 1 - placed.getY());
@@ -105,6 +113,39 @@ final class DialogLayoutTest {
         Assertions.assertNotNull(second);
         Assertions.assertEquals(SECOND, second.getDefinition().getId());
         Assertions.assertNull(dialog.findControlAt(FIRST_LEFT + 1, CONTROL_TOP + 1), "the first control left its place in the dialog");
+    }
+
+    @Test
+    void a_hidden_control_keeps_its_place_inside_a_wide_interface() {
+        ScrConsolePlacement placement = new ScrConsolePlacement(SCREEN_WIDTH, SCREEN_HEIGHT);
+        int classicLeft = ScrConsolePlacement.Anchor.CENTER.computeClassicLeft(WIDE_INTERFACE);
+
+        placement.hideControl(ScrConsolePlacement.Dialog.COMMAND_CARD, FIRST);
+        placement.moveControl(ScrConsolePlacement.Dialog.COMMAND_CARD, SECOND, MOVED_LEFT, MOVED_TOP);
+        placement.hideControl(ScrConsolePlacement.Dialog.COMMAND_CARD, SECOND);
+
+        DialogLayout placed = ScrHudLayout.placeDialog(createLayout(), ScrConsolePlacement.Dialog.COMMAND_CARD, placement, WIDE_INTERFACE);
+
+        Assertions.assertEquals(DIALOG_LEFT + FIRST_LEFT, placed.getControl(FIRST).getX(), "a hidden control stays in its dialog");
+        Assertions.assertEquals(DIALOG_TOP + CONTROL_TOP, placed.getControl(FIRST).getY());
+        Assertions.assertEquals(MOVED_LEFT + classicLeft, placed.getControl(SECOND).getX(), "a hidden moved control stays at its moved place");
+        Assertions.assertEquals(MOVED_TOP, placed.getControl(SECOND).getY());
+    }
+
+    @Test
+    void a_hidden_control_keeps_a_moved_dialog_at_its_place() {
+        ScrConsolePlacement placement = new ScrConsolePlacement(SCREEN_WIDTH, SCREEN_HEIGHT);
+        DialogLayout popup = createLayout().createMovedLayout(MOVED_LEFT, -MOVED_TOP);
+
+        placement.hideControl(ScrConsolePlacement.Dialog.TEXT_BOX, FIRST);
+
+        DialogLayout placed = ScrHudLayout.placeDialog(popup, ScrConsolePlacement.Dialog.TEXT_BOX, placement, WIDE_INTERFACE);
+
+        Assertions.assertEquals(DIALOG_LEFT + MOVED_LEFT, placed.getX());
+        Assertions.assertEquals(DIALOG_TOP - MOVED_TOP, placed.getY());
+        Assertions.assertEquals(DIALOG_LEFT + MOVED_LEFT + FIRST_LEFT, placed.getControl(FIRST).getX());
+        Assertions.assertEquals(DIALOG_LEFT + MOVED_LEFT + SECOND_LEFT, placed.getControl(SECOND).getX());
+        Assertions.assertEquals(DIALOG_TOP - MOVED_TOP + CONTROL_TOP, placed.getControl(SECOND).getY());
     }
 
     @Test
@@ -132,7 +173,7 @@ final class DialogLayoutTest {
 
         placement.setMinimapSize(LARGE_MINIMAP);
 
-        DialogLayout placed = ConsoleView.placeDialog(createMinimap(), ScrConsolePlacement.Dialog.MINIMAP, placement, SCREEN_WIDTH);
+        DialogLayout placed = ScrHudLayout.placeDialog(createMinimap(), ScrConsolePlacement.Dialog.MINIMAP, placement, SCREEN_WIDTH);
         DialogLayout.Control area = placed.getControl(ScrConsolePlacement.MINIMAP_AREA_CONTROL);
         DialogLayout.Control installedArea = createMinimap().getControl(ScrConsolePlacement.MINIMAP_AREA_CONTROL);
 
@@ -151,7 +192,7 @@ final class DialogLayoutTest {
         placement.setDialogAnchor(ScrConsolePlacement.Dialog.MINIMAP, ScrConsolePlacement.Anchor.RIGHT);
         placement.moveDialog(ScrConsolePlacement.Dialog.MINIMAP, SCREEN_WIDTH - (MINIMAP_WIDTH + GROWTH), SCREEN_HEIGHT - (MINIMAP_HEIGHT + GROWTH));
 
-        DialogLayout placed = ConsoleView.placeDialog(createMinimap(), ScrConsolePlacement.Dialog.MINIMAP, placement, WIDE_INTERFACE);
+        DialogLayout placed = ScrHudLayout.placeDialog(createMinimap(), ScrConsolePlacement.Dialog.MINIMAP, placement, WIDE_INTERFACE);
         DialogLayout.Control area = placed.getControl(ScrConsolePlacement.MINIMAP_AREA_CONTROL);
 
         Assertions.assertEquals(WIDE_INTERFACE, placed.getX() + placed.getWidth());

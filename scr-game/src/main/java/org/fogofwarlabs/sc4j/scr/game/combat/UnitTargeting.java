@@ -1,8 +1,7 @@
 package org.fogofwarlabs.sc4j.scr.game.combat;
 
 import org.fogofwarlabs.sc4j.base.exception.Exceptions;
-import org.fogofwarlabs.sc4j.engine.content.modifier.Stat;
-import org.fogofwarlabs.sc4j.engine.movement.MovementFlags;
+import org.fogofwarlabs.sc4j.engine.content.type.Stat;
 import org.fogofwarlabs.sc4j.scr.content.ScrUnitIds;
 import org.fogofwarlabs.sc4j.scr.content.ScrWeaponIds;
 import org.fogofwarlabs.sc4j.scr.data.format.terrain.TerrainTileset;
@@ -16,6 +15,7 @@ import org.fogofwarlabs.sc4j.scr.game.ai.ComputerPlayerPhase;
 import org.fogofwarlabs.sc4j.scr.game.ai.ComputerTerrain;
 import org.fogofwarlabs.sc4j.scr.game.extension.ScrSimulationPlugins;
 import org.fogofwarlabs.sc4j.scr.game.movement.FlingyMotionUtils;
+import org.fogofwarlabs.sc4j.scr.game.movement.FlingyMovementFlags;
 import org.fogofwarlabs.sc4j.scr.game.order.UnitOrderEligibility;
 import org.fogofwarlabs.sc4j.scr.game.player.*;
 import org.fogofwarlabs.sc4j.scr.game.sprite.Sprite;
@@ -522,7 +522,8 @@ public final class UnitTargeting {
     }
 
     /**
-     * Applies Bunker, unit range upgrade and hero bonuses to the weapon's maximum range.
+     * Applies Bunker, unit range upgrade and hero bonuses to the weapon's maximum range, then the simulation plugins' adjustment
+     * ({@link ScrSimulationPlugins#adjustWeaponRange}).
      *
      * @param unit   the attacking unit
      * @param weapon the weapon
@@ -548,7 +549,9 @@ public final class UnitTargeting {
             range += ALAN_SCHEZAR_RANGE_BONUS;
         }
 
-        return range;
+        ScrSimulationPlugins plugins = this.game.getSimulationPlugins();
+
+        return plugins != null ? plugins.adjustWeaponRange(unit, weapon, range) : range;
     }
 
     /**
@@ -570,11 +573,11 @@ public final class UnitTargeting {
      * @return the extra range in whole pixels
      */
     public int getTargetMovementRange(@NotNull Unit unit, @NotNull Unit target) {
-        if ((unit.getMovementFlags() & MovementFlags.ACCELERATING) == 0) {
+        if ((unit.getMovementFlags() & FlingyMovementFlags.ACCELERATING) == 0) {
             return 0;
         }
 
-        if ((target.getMovementFlags() & MovementFlags.ACCELERATING) != 0 &&
+        if ((target.getMovementFlags() & FlingyMovementFlags.ACCELERATING) != 0 &&
             Math.abs((byte) (target.getTargetHeading() - unit.getTargetHeading())) <= FlingyMotionUtils.DIRECTION_EIGHTH_TURN) {
             return 0;
         }

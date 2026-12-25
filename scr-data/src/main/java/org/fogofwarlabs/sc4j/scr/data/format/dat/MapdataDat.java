@@ -10,6 +10,7 @@ public final class MapdataDat {
      * The number of mapdata.dat entries.
      */
     public static final int MAP_COUNT = 65;
+
     /**
      * The {@code Mission Dir} column name.
      */

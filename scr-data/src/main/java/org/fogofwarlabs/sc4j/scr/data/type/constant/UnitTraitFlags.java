@@ -79,7 +79,8 @@ public final class UnitTraitFlags {
      */
     public static final int BUILDING_VISIBILITY = 1 << 17;
     /**
-     * The types without sight of their own: the Nuclear Missile.
+     * The types without sight of their own: natively the Nuclear Missile; a mod marks more types
+     * ({@link org.fogofwarlabs.sc4j.scr.data.type.ScrUnitTypeView#setSightless(int, boolean)}).
      */
     public static final int SIGHTLESS = 1 << 18;
     /**

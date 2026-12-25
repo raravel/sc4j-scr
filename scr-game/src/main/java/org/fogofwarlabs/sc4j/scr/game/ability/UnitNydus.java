@@ -1,6 +1,7 @@
 package org.fogofwarlabs.sc4j.scr.game.ability;
 
 import org.fogofwarlabs.sc4j.base.exception.Exceptions;
+import org.fogofwarlabs.sc4j.engine.movement.MovementSystem;
 import org.fogofwarlabs.sc4j.scr.content.ScrOrderIds;
 import org.fogofwarlabs.sc4j.scr.content.ScrUnitIds;
 import org.fogofwarlabs.sc4j.scr.data.type.ScrUnitTypeView;
@@ -48,7 +49,8 @@ public final class UnitNydus {
     }
 
     /**
-     * Tests same-owner, non-flying Zerg travel through completed paired canals.
+     * Tests whether a unit may travel through a Nydus Canal: a non-flying Zerg unit of the canal's owner, and a completed canal with a completed
+     * exit.
      *
      * @param unit   the entering unit
      * @param target the candidate Nydus Canal
@@ -77,7 +79,7 @@ public final class UnitNydus {
      * Creates the incomplete exit at the target and links both ends. A blocked exit site raises the blocked build location error; a failed creation
      * notifies the canal's owner before the order ends.
      * <p>
-     * Rejected placement still requests order completion. The links are written only after creep registration returns.
+     * The links are written after the creep provider is added.
      *
      * @param canal            the completed Nydus Canal
      * @param instructionLimit the creation, construction image and order budget
@@ -120,7 +122,7 @@ public final class UnitNydus {
 
             ScrUnitTypeView units = this.game.requireGameData().getUnitTypes();
 
-            exit.setHitPoints(units.getHitPoints(ScrUnitIds.ZERG_NYDUS_CANAL) / UnitInitializer.CONSTRUCTION_START_DIVISOR);
+            exit.setHitPoints(this.game.getUnitHealth().getMaximumHitPoints(exit) / UnitInitializer.CONSTRUCTION_START_DIVISOR);
             this.game.getOrders().issueUntargeted(exit, ScrOrderIds.INCOMPLETE_MORPHING, instructionLimit);
             UnitMorphing.writeButtonSet(units, exit, ButtonSetIds.EMPTY);
 
@@ -148,7 +150,7 @@ public final class UnitNydus {
     /**
      * Walks into the canal, then reappears beside its exit, or where it entered when no place beside the exit is free.
      * <p>
-     * Rejected targets still request order completion.
+     * A unit that cannot enter the canal finishes the order.
      *
      * @param unit             the entering unit
      * @param instructionLimit the order budget
@@ -176,7 +178,8 @@ public final class UnitNydus {
             }
 
             unit.setPrimaryOrderState(ENTER_STATE_WALKING);
-        } else if (unit.getPrimaryOrderState() == ENTER_STATE_WALKING && this.game.getEngineGame().getMovement().isAtDestination(unit)) {
+        } else if (unit.getPrimaryOrderState() == ENTER_STATE_WALKING &&
+                   this.game.getEngineGame().getSystem(MovementSystem.KEY).isAtDestination(unit)) {
             if ((unit.getStatus() & UnitStatusFlags.IMMOVABLE) != 0) {
                 this.game.getOrders().finishOrder(unit, instructionLimit);
             } else {
@@ -205,15 +208,11 @@ public final class UnitNydus {
         }
 
         if (this.game.getUnitPositioning().find(unit, exitSprite.getX(), exitSprite.getY(), position)) {
-            Sprite targetSprite = target.requireSprite();
-
-            this.game.getInterfaceLink().getSoundEvents().add(SoundIds.NYDUS_CANAL_TRANSIT,
-                                                              targetSprite.getX(), targetSprite.getY(),
-                                                              target.getUnitId());
+            this.game.getUnitSounds().play(SoundIds.NYDUS_CANAL_TRANSIT, target);
             this.game.getUnitPositioning().move(unit, position[UnitPositioning.X_INDEX], position[UnitPositioning.Y_INDEX]);
             this.game.getUnitVisibility().show(unit, context.isFoliageEnabled());
             this.game.getOrders().finishOrder(unit, instructionLimit);
-            this.game.getInterfaceLink().getSoundEvents().add(SoundIds.NYDUS_CANAL_TRANSIT, exitSprite.getX(), exitSprite.getY(), exit.getUnitId());
+            this.game.getUnitSounds().play(SoundIds.NYDUS_CANAL_TRANSIT, exit);
         } else {
             this.game.getUnitPositioning().move(unit, previousX, previousY);
             this.game.getUnitVisibility().show(unit, context.isFoliageEnabled());

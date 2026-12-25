@@ -1,6 +1,9 @@
 package org.fogofwarlabs.sc4j.scr.game.ai;
 
 import org.fogofwarlabs.sc4j.base.exception.Exceptions;
+import org.fogofwarlabs.sc4j.engine.column.ColumnKey;
+import org.fogofwarlabs.sc4j.engine.column.ColumnReset;
+import org.fogofwarlabs.sc4j.engine.column.IntColumn;
 import org.fogofwarlabs.sc4j.scr.game.save.SaveFileReader;
 import org.fogofwarlabs.sc4j.scr.game.save.SaveReferences;
 import org.fogofwarlabs.sc4j.scr.game.unit.Unit;
@@ -10,13 +13,14 @@ import org.jetbrains.annotations.Nullable;
 import java.io.UncheckedIOException;
 import java.nio.ByteBuffer;
 import java.util.Arrays;
+import java.util.List;
 
 /**
- * Retains one entry of the computer unit-record pools that a unit references: a guard, worker, building or military
- * record.
+ * Retains one entry of the computer unit-record pools that a unit references: a guard, worker, building or military record.
  * <p>
- * Every kind has a pool of {@code 1000} records linked as intrusive lists; the free and the active list of a pool share the
- * record's links. The kind distinguishes the records behind the shared unit reference.
+ * Every kind has a pool of {@code 1000} records linked as intrusive lists; the free and the active list of a pool share the record's links.
+ * The kind distinguishes the records behind the shared unit reference: a unit holds the kind and the pool index of its record in a unit pool
+ * column ({@link #UNIT_COLUMN}), resolved through the record pools of its game ({@link ComputerUnitRecordPools}).
  */
 public final class ComputerUnitRecord {
     /**
@@ -37,6 +41,16 @@ public final class ComputerUnitRecord {
     public static final int KIND_MILITARY = 4;
 
     /**
+     * The reference of a unit to its record ({@link #encodeReference}), {@code 0} for none ({@link Unit#getComputerRecord()}); a slot keeps it
+     * when it is allocated again ({@link ColumnReset#KEEP}).
+     */
+    public static final @NotNull ColumnKey<IntColumn> UNIT_COLUMN = ColumnKey.ofInt("computerRecord", 0, ColumnReset.KEEP);
+    /**
+     * The unit pool columns of the computer records, in registration order.
+     */
+    public static final @NotNull List<@NotNull ColumnKey<?>> UNIT_COLUMNS = List.of(UNIT_COLUMN);
+
+    /**
      * The saved record sizes of the military, guard, worker and building pools.
      */
     static final int SAVED_MILITARY_SIZE = 0x14;
@@ -52,6 +66,15 @@ public final class ComputerUnitRecord {
      * The mask of unsigned WORD fields read from saved records.
      */
     private static final int WORD_MASK = 0xFFFF;
+
+    /**
+     * The shift of the kind in a reference to a record ({@link #encodeReference}), above the one-based index in the kind's pool.
+     */
+    private static final int REFERENCE_KIND_SHIFT = 16;
+    /**
+     * The mask of the one-based index in the kind's pool in a reference to a record.
+     */
+    private static final int REFERENCE_INDEX_MASK = 0xFFFF;
 
     /**
      * The fields every saved record starts with: the links as one-based indices and the kind BYTE.
@@ -132,6 +155,39 @@ public final class ComputerUnitRecord {
         return pool[value - 1];
     }
 
+    /**
+     * Encodes a record as a unit references it, in its unit pool column ({@link #UNIT_COLUMN}) and in a saved unit: the kind in the high WORD
+     * and the one-based index in the kind's pool in the low WORD.
+     *
+     * @param record a record, or {@code null}
+     * @return the reference, or {@code 0} for {@code null}
+     */
+    public static int encodeReference(@Nullable ComputerUnitRecord record) {
+        return record == null ? 0 : record.kind << REFERENCE_KIND_SHIFT | record.poolIndex + 1;
+    }
+
+    /**
+     * Decodes a reference ({@link #encodeReference}) to the record it names in the record pools of a game.
+     *
+     * @param pools     the record pools the reference indexes
+     * @param reference the kind in the high WORD and the one-based index in the kind's pool in the low WORD, or {@code 0} for none
+     * @return the record, or {@code null} for {@code 0}
+     * @throws IndexOutOfBoundsException if the reference names no record of the pools
+     */
+    public static @Nullable ComputerUnitRecord decodeReference(@NotNull ComputerUnitRecordPools pools, int reference) {
+        if (reference == 0) {
+            return null;
+        }
+
+        int index = reference & REFERENCE_INDEX_MASK;
+
+        if (index == 0) {
+            throw Exceptions.newIndexOutOfBoundsException("The computer record reference 0x{0} names no record.", Integer.toHexString(reference));
+        }
+
+        return pools.getUnitRecord(reference >>> REFERENCE_KIND_SHIFT, index - 1);
+    }
+
 
     private final int kind;
     private final int poolIndex;
@@ -203,8 +259,7 @@ public final class ComputerUnitRecord {
     /**
      * Creates a {@link ComputerUnitRecord} instance without unit, town or region record.
      *
-     * @param kind      the record kind: {@link #KIND_GUARD}, {@link #KIND_WORKER}, {@link #KIND_BUILDING} or
-     *                  {@link #KIND_MILITARY}
+     * @param kind      the record kind: {@link #KIND_GUARD}, {@link #KIND_WORKER}, {@link #KIND_BUILDING} or {@link #KIND_MILITARY}
      * @param poolIndex the zero-based index in the record pool of the kind
      */
     public ComputerUnitRecord(int kind, int poolIndex) {
@@ -237,8 +292,7 @@ public final class ComputerUnitRecord {
     }
 
     /**
-     * @return the record kind: {@link #KIND_GUARD}, {@link #KIND_WORKER}, {@link #KIND_BUILDING} or
-     * {@link #KIND_MILITARY}
+     * @return the record kind: {@link #KIND_GUARD}, {@link #KIND_WORKER}, {@link #KIND_BUILDING} or {@link #KIND_MILITARY}
      */
     public int getKind() {
         return this.kind;
@@ -268,9 +322,7 @@ public final class ComputerUnitRecord {
     }
 
     /**
-     * Returns the town in the town slot of the record. Worker and building records hold their town there; in a military
-     * record the same slot holds the region record and in a guard record the guarded type and positions, which name no town.
-     * Every routine that takes the town of a unit's record reads this slot whatever the kind of the record.
+     * Returns the town of a worker or building record. Military and guard records hold no town.
      *
      * @return the town of the record
      * @throws IllegalStateException         if a worker or building record has no town

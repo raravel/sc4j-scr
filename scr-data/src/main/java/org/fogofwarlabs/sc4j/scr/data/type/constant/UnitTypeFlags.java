@@ -1,7 +1,7 @@
 package org.fogofwarlabs.sc4j.scr.data.type.constant;
 
 /**
- * Names units.dat special ability flags; bits without an established meaning keep numeric names.
+ * Names {@code units.dat} special ability flags; bits without an established meaning keep numeric names.
  */
 public final class UnitTypeFlags {
     /**

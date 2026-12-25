@@ -11,8 +11,8 @@ import org.jetbrains.annotations.Nullable;
  * The game start selects the condition's trigger resource from it and registers its records for every player; Greed and
  * Slaughter pick the resource by the game options' subtype value DWORD and fail the game start for any other value.
  * {@link #CAPTURE_THE_FLAG} also creates the flag beacons first ({@link CaptureTheFlag}). Player removal kills the
- * departing player's units in {@link #CAPTURE_THE_FLAG} and {@link #SUDDEN_DEATH} instead of giving them to the neutral
- * player.
+ * departing player's units in {@link #CAPTURE_THE_FLAG} and {@link #SUDDEN_DEATH}; the other conditions give them to the
+ * neutral player.
  */
 public enum VictoryCondition {
     /**
@@ -20,27 +20,27 @@ public enum VictoryCondition {
      */
     NONE(0, null),
     /**
-     * Melee: {@code triggers\Melee.trg}.
+     * Melee: {@code triggers/Melee.trg}.
      */
     MELEE(1, "Melee"),
     /**
-     * Greed: {@code triggers\Greed<resources>.trg} for 2500, 5000, 7500 or 10000 resources.
+     * Greed: {@code triggers/Greed<resources>.trg} for 2500, 5000, 7500 or 10000 resources.
      */
     GREED(3, "Greed", 2500, 5000, 7500, 10000),
     /**
-     * Capture the Flag: the flag beacons, then {@code triggers\CTF.trg}.
+     * Capture the Flag: the flag beacons, then {@code triggers/CTF.trg}.
      */
     CAPTURE_THE_FLAG(4, "CTF"),
     /**
-     * Sudden Death: {@code triggers\SuddenDeath.trg}.
+     * Sudden Death: {@code triggers/SuddenDeath.trg}.
      */
     SUDDEN_DEATH(5, "SuddenDeath"),
     /**
-     * Slaughter: {@code triggers\Slaughter<minutes>.trg} for 15, 30, 45 or 60 minutes.
+     * Slaughter: {@code triggers/Slaughter<minutes>.trg} for 15, 30, 45 or 60 minutes.
      */
     SLAUGHTER(6, "Slaughter", 15, 30, 45, 60),
     /**
-     * One on One: the Melee resource {@code triggers\Melee.trg}.
+     * One on One: the Melee resource {@code triggers/Melee.trg}.
      */
     ONE_ON_ONE(7, "Melee");
 

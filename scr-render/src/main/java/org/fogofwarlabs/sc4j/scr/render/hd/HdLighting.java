@@ -1,22 +1,21 @@
 package org.fogofwarlabs.sc4j.scr.render.hd;
 
+import org.fogofwarlabs.sc4j.base.exception.Exceptions;
 import org.fogofwarlabs.sc4j.base.exception.IgnoreException;
-import org.fogofwarlabs.sc4j.engine.client.render.GraphicsDevice;
-import org.fogofwarlabs.sc4j.engine.client.render.ShaderProgram;
+import org.fogofwarlabs.sc4j.engine.client.render.*;
 import org.fogofwarlabs.sc4j.scr.render.OverlayPass;
 import org.fogofwarlabs.sc4j.scr.render.WorldRenderer;
 import org.jetbrains.annotations.NotNull;
-import org.lwjgl.system.MemoryUtil;
+import org.jetbrains.annotations.Nullable;
 
 import java.io.Closeable;
 import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
 import java.nio.FloatBuffer;
 import java.util.Arrays;
 
-import static org.lwjgl.opengl.GL33C.*;
-
 /**
- * Resolves HD deferred color, effect and lighting targets into the world frame, then applies bloom. Screen-tile quads reference contiguous ranges of
+ * Resolves HD deferred colour, effect and lighting targets into the world frame, then applies bloom. Screen-tile quads reference contiguous ranges of
  * the point lights that reach each tile.
  */
 final class HdLighting implements AutoCloseable {
@@ -25,7 +24,7 @@ final class HdLighting implements AutoCloseable {
      */
     static final int TILE_SIZE = 64;
     /**
-     * The scene framebuffer's G-buffer attachments after its color and effect targets ({@link WorldRenderer#COLOR_TARGET},
+     * The scene framebuffer's G-buffer attachments after its colour and effect targets ({@link WorldRenderer#COLOR_TARGET},
      * {@link WorldRenderer#EFFECT_TARGET}): emissive, specular, normal and AO/depth/lighting.
      */
     static final int EMISSIVE_ATTACHMENT = 2;
@@ -33,7 +32,7 @@ final class HdLighting implements AutoCloseable {
     static final int NORMAL_ATTACHMENT = 4;
     static final int AO_DEPTH_ATTACHMENT = 5;
     /**
-     * The number of scene framebuffer attachments: color, effect and the four G-buffer targets.
+     * The number of scene framebuffer attachments: colour, effect and the four G-buffer targets.
      */
     static final int ATTACHMENT_COUNT = AO_DEPTH_ATTACHMENT + 1;
 
@@ -41,6 +40,7 @@ final class HdLighting implements AutoCloseable {
      * The renderer name of the shader failure messages.
      */
     private static final @NotNull String SHADER_PROGRAM_NAME = "HD lighting";
+
     /**
      * The G-buffer targets that only the deferred path has, from {@link #EMISSIVE_ATTACHMENT} on.
      */
@@ -52,13 +52,15 @@ final class HdLighting implements AutoCloseable {
     private static final int GBUFFER_SPECULAR = SPECULAR_ATTACHMENT - EMISSIVE_ATTACHMENT;
     private static final int GBUFFER_NORMAL = NORMAL_ATTACHMENT - EMISSIVE_ATTACHMENT;
     private static final int GBUFFER_AO_DEPTH = AO_DEPTH_ATTACHMENT - EMISSIVE_ATTACHMENT;
+
     /**
-     * The draw buffers of the resolve pass (the lit and bright targets) and of the blur passes.
+     * The colour targets of the resolve: the lit scene and its bright part.
      */
-    private static final int RESOLVE_TARGET_COUNT = 2;
-    private static final int BLUR_TARGET_COUNT = 1;
+    private static final int LIT_TARGET = 0;
+    private static final int BRIGHT_TARGET = 1;
+
     /**
-     * The floats of one light: position x, y, z and radius; color r, g, b and intensity (two RGBA32F buffer texels).
+     * The floats of one light: position x, y, z and radius; colour r, g, b and intensity (two RGBA32F buffer texels).
      */
     private static final int LIGHT_FLOATS = 8;
     private static final int LIGHT_X = 0;
@@ -69,6 +71,7 @@ final class HdLighting implements AutoCloseable {
     private static final int LIGHT_GREEN = 5;
     private static final int LIGHT_BLUE = 6;
     private static final int LIGHT_INTENSITY = 7;
+
     /**
      * The initial light capacity of a frame; the light array doubles when it is full.
      */
@@ -77,6 +80,7 @@ final class HdLighting implements AutoCloseable {
      * The factor by which the light array and the light lists of the tiles grow.
      */
     private static final int CAPACITY_GROWTH = 2;
+
     /**
      * The floats of one RGBA32F texel of the light buffer.
      */
@@ -85,8 +89,9 @@ final class HdLighting implements AutoCloseable {
      * The texture unit of {@code lightBuffer}.
      */
     private static final int LIGHT_BUFFER_UNIT = 6;
+
     /**
-     * The mask of an unsigned color channel byte.
+     * The mask of an unsigned colour channel byte.
      */
     private static final int BYTE_MASK = 0xFF;
 
@@ -97,8 +102,6 @@ final class HdLighting implements AutoCloseable {
     /**
      * The full-screen quad's vertex attributes: position and texture coordinates.
      */
-    private static final int POSITION_ATTRIBUTE = 0;
-    private static final int COORDINATES_ATTRIBUTE = 1;
     private static final int QUAD_ATTRIBUTES = 2;
     private static final int QUAD_VERTEX_FLOATS = VECTOR_COMPONENTS * QUAD_ATTRIBUTES;
     /**
@@ -323,54 +326,50 @@ final class HdLighting implements AutoCloseable {
                                                         }
                                                         """;
 
-    private static @NotNull ShaderProgram compileProgram(@NotNull String vertexSource, @NotNull String fragmentSource,
+    private static @NotNull ShaderProgram compileProgram(@NotNull GraphicsDevice device, @NotNull String vertexSource, @NotNull String fragmentSource,
                                                          @NotNull String @NotNull ... samplers) {
-        ShaderProgram program = GraphicsDevice.getCurrent().createShaderProgram(SHADER_PROGRAM_NAME, vertexSource, fragmentSource);
-
-        program.use();
+        ShaderSource source = new ShaderSource(ShaderLanguage.GLSL_330, vertexSource, fragmentSource);
+        ShaderProgram program = device.createShaderProgram(SHADER_PROGRAM_NAME, source);
 
         for (int unit = 0; unit < samplers.length; unit++) {
-            glUniform1i(program.getUniformLocation(samplers[unit]), unit);
+            program.getIntUniform(samplers[unit]).set(unit);
         }
 
         return program;
     }
 
-    private static int createTarget(int width, int height) {
-        int texture = glGenTextures();
-
-        glBindTexture(GL_TEXTURE_2D, texture);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, width, height, 0, GL_RGBA, GL_UNSIGNED_BYTE, (ByteBuffer) null);
-
-        return texture;
+    private static @NotNull Texture createTarget(@NotNull GraphicsDevice device, int width, int height) {
+        return device.createTexture(width, height, TextureFormat.RGBA8, TextureSampling.LINEAR);
     }
 
     private static void putTileVertex(@NotNull FloatBuffer vertices, float horizontal, float vertical, float offset, float count) {
         vertices.put(horizontal).put(vertical).put(horizontal).put(vertical).put(offset).put(count);
     }
 
+    private static void closeTexture(@Nullable Texture texture) {
+        if (texture != null) {
+            texture.close();
+        }
+    }
+
+
+    private final @NotNull GraphicsDevice device;
+
     private final @NotNull ShaderProgram blitProgram;
     private final @NotNull ShaderProgram blurProgram;
     private final @NotNull ShaderProgram bloomProgram;
 
-    private final int blitSpriteWidth;
-    private final int blitInverseResolution;
-    private final int blitLightingScale;
-    private final int blitDebugView;
-    private final int blurInverseResolution;
+    private final @NotNull FloatUniform blitSpriteWidth;
+    private final @NotNull Vector2Uniform blitInverseResolution;
+    private final @NotNull FloatUniform blitLightingScale;
+    private final @NotNull IntUniform blitDebugView;
+    private final @NotNull Vector2Uniform blurInverseResolution;
 
-    private final int vertexArray;
-    private final int vertexBuffer;
+    private final @NotNull VertexBuffer quadBuffer;
+    private final @NotNull VertexBuffer tileVertexBuffer;
 
-    private final int tileVertexArray;
-    private final int tileVertexBuffer;
+    private final @NotNull TextureBuffer lightTexture;
 
-    private final int lightBuffer;
-    private final int lightTexture;
     private float @NotNull [] lights;
     private int lightCount;
     /**
@@ -378,83 +377,69 @@ final class HdLighting implements AutoCloseable {
      */
     private int @NotNull [] tileLightIndices;
 
+    /**
+     * The native memory of the light buffer and of the tile vertices, grown as needed.
+     */
+    private @NotNull ByteBuffer lightTexels;
+    private @NotNull FloatBuffer tileVertices;
+
     private int debugView;
 
-    private final int @NotNull [] gbufferTextures;
-    private int workFramebuffer;
-    private int litTexture;
-    private int brightTexture;
-    private int blurTexture;
+    private final @Nullable Texture @NotNull [] gbufferTextures;
+    private @Nullable RenderTarget workTarget;
+    private @Nullable Texture litTexture;
+    private @Nullable Texture brightTexture;
+    private @Nullable Texture blurTexture;
     private int width;
     private int height;
 
     private boolean closed;
 
     /**
-     * Creates an {@link HdLighting} instance on the current OpenGL 3.3 context.
+     * Creates an {@link HdLighting} instance on a graphics device.
+     *
+     * @param device the graphics device
      */
-    HdLighting() {
-        // The target table comes first: a failing step closes the lighting, which releases what the steps before it created and reads the table.
-        this.gbufferTextures = new int[GBUFFER_TARGETS];
+    HdLighting(@NotNull GraphicsDevice device) {
+        // The target table is assigned first: a failing step closes the lighting, which reads the table.
+        this.device          = device;
+        this.gbufferTextures = new Texture[GBUFFER_TARGETS];
 
         try {
-            this.blitProgram = compileProgram(BLIT_VERTEX_SHADER,
-                                              BLIT_SHADER,
+            this.blitProgram = compileProgram(device, BLIT_VERTEX_SHADER, BLIT_SHADER,
                                               "spriteTex", "effectTex", "emissiveTex", "specularTex", "normalTex", "ao_d_lTex");
-            glUniform1i(this.blitProgram.getUniformLocation("lightBuffer"), LIGHT_BUFFER_UNIT);
-            this.blurProgram  = compileProgram(VERTEX_SHADER, BLUR_SHADER, "spriteTex");
-            this.bloomProgram = compileProgram(VERTEX_SHADER, BLOOM_SHADER, "spriteTex", "sampleTex");
+            this.blitProgram.getIntUniform("lightBuffer").set(LIGHT_BUFFER_UNIT);
+            this.blurProgram  = compileProgram(device, VERTEX_SHADER, BLUR_SHADER, "spriteTex");
+            this.bloomProgram = compileProgram(device, VERTEX_SHADER, BLOOM_SHADER, "spriteTex", "sampleTex");
 
-            this.blitSpriteWidth       = this.blitProgram.getUniformLocation("spriteWidth");
-            this.blitInverseResolution = this.blitProgram.getUniformLocation("invResolution");
-            this.blitLightingScale     = this.blitProgram.getUniformLocation("lightingScale");
-            this.blitDebugView         = this.blitProgram.getUniformLocation("debugView");
-            this.blurInverseResolution = this.blurProgram.getUniformLocation("invResolution");
+            this.blitSpriteWidth       = this.blitProgram.getFloatUniform("spriteWidth");
+            this.blitInverseResolution = this.blitProgram.getVector2Uniform("invResolution");
+            this.blitLightingScale     = this.blitProgram.getFloatUniform("lightingScale");
+            this.blitDebugView         = this.blitProgram.getIntUniform("debugView");
+            this.blurInverseResolution = this.blurProgram.getVector2Uniform("invResolution");
 
-            this.vertexArray  = glGenVertexArrays();
-            this.vertexBuffer = glGenBuffers();
-            glBindVertexArray(this.vertexArray);
-            glBindBuffer(GL_ARRAY_BUFFER, this.vertexBuffer);
-            glBufferData(GL_ARRAY_BUFFER, QUAD, GL_STATIC_DRAW);
-            glEnableVertexAttribArray(POSITION_ATTRIBUTE);
-            glEnableVertexAttribArray(COORDINATES_ATTRIBUTE);
-            glVertexAttribPointer(POSITION_ATTRIBUTE, VECTOR_COMPONENTS, GL_FLOAT, false, QUAD_VERTEX_FLOATS * Float.BYTES, 0L);
-            glVertexAttribPointer(COORDINATES_ATTRIBUTE,
-                                  VECTOR_COMPONENTS,
-                                  GL_FLOAT,
-                                  false,
-                                  QUAD_VERTEX_FLOATS * Float.BYTES,
-                                  (long) VECTOR_COMPONENTS * Float.BYTES);
+            this.quadBuffer = device.createVertexBuffer(VertexLayout.of(VECTOR_COMPONENTS, VECTOR_COMPONENTS), VertexBufferUsage.STATIC);
+            this.quadBuffer.replace(FloatBuffer.wrap(QUAD));
+            this.tileVertexBuffer = device.createVertexBuffer(VertexLayout.of(VECTOR_COMPONENTS, VECTOR_COMPONENTS, VECTOR_COMPONENTS),
+                                                              VertexBufferUsage.STREAM);
 
-            this.tileVertexArray  = glGenVertexArrays();
-            this.tileVertexBuffer = glGenBuffers();
-            glBindVertexArray(this.tileVertexArray);
-            glBindBuffer(GL_ARRAY_BUFFER, this.tileVertexBuffer);
+            this.lightTexture = device.createTextureBuffer(TextureFormat.RGBA32F);
 
-            for (int attribute = 0; attribute < TILE_ATTRIBUTES; attribute++) {
-                glEnableVertexAttribArray(attribute);
-                glVertexAttribPointer(attribute,
-                                      VECTOR_COMPONENTS,
-                                      GL_FLOAT,
-                                      false,
-                                      TILE_VERTEX_FLOATS * Float.BYTES,
-                                      (long) attribute * VECTOR_COMPONENTS * Float.BYTES);
-            }
-
-            this.lightBuffer      = glGenBuffers();
-            this.lightTexture     = glGenTextures();
             this.lights           = new float[INITIAL_LIGHT_CAPACITY * LIGHT_FLOATS];
             this.lightCount       = 0;
             this.tileLightIndices = new int[0];
 
+            this.lightTexels  = ByteBuffer.allocateDirect(0).order(ByteOrder.nativeOrder());
+            this.tileVertices = ByteBuffer.allocateDirect(0).order(ByteOrder.nativeOrder()).asFloatBuffer();
+
             this.debugView = 0;
 
-            this.workFramebuffer = 0;
-            this.litTexture      = 0;
-            this.brightTexture   = 0;
-            this.blurTexture     = 0;
-            this.width           = 0;
-            this.height          = 0;
+            this.workTarget    = null;
+            this.litTexture    = null;
+            this.brightTexture = null;
+            this.blurTexture   = null;
+            this.width         = 0;
+            this.height        = 0;
 
             this.closed = false;
         } catch (RuntimeException exception) {
@@ -465,10 +450,10 @@ final class HdLighting implements AutoCloseable {
     }
 
     /**
-     * Sets a debug view of the resolve.
+     * Sets a debug view of the resolve: {@code 0} normal, {@code 1} point-light overlay, {@code 2} light received by a white surface, {@code 3}
+     * albedo, {@code 4} normals, {@code 5} ambient occlusion, {@code 6} emissive, {@code 7} lighting amount.
      *
-     * @param view {@code 0} normal, {@code 1} point-light overlay, {@code 2} light received by a white surface, {@code 3} albedo, {@code 4} normals,
-     *             {@code 5} ambient occlusion, {@code 6} emissive, {@code 7} lighting amount
+     * @param view the debug view
      */
     void setDebugView(int view) {
         this.debugView = view;
@@ -476,41 +461,30 @@ final class HdLighting implements AutoCloseable {
 
 
     /**
-     * Attaches the four deferred-only G-buffer targets (emissive, specular, normal, AO/depth/lighting) as color attachments {@code 2..5} of the bound
-     * scene framebuffer, recreating them when the size changes.
+     * Attaches the four deferred-only G-buffer targets (emissive, specular, normal, AO/depth/lighting) as colour targets {@code 2..5} of the scene
+     * target, recreating them when the size changes. The scene clears them with its other targets.
      *
-     * @param width  the framebuffer width
-     * @param height the framebuffer height
+     * @param target the scene target
+     * @param width  the target width
+     * @param height the target height
      */
-    void attachTargets(int width, int height) {
-        if (width != this.width || height != this.height || this.gbufferTextures[0] == 0) {
+    void attachTargets(@NotNull RenderTarget target, int width, int height) {
+        if (width != this.width || height != this.height || this.gbufferTextures[0] == null) {
             this.deleteTargets();
 
-            for (int target = 0; target < this.gbufferTextures.length; target++) {
-                this.gbufferTextures[target] = createTarget(width, height);
+            for (int gbufferTarget = 0; gbufferTarget < this.gbufferTextures.length; gbufferTarget++) {
+                this.gbufferTextures[gbufferTarget] = createTarget(this.device, width, height);
             }
 
-            this.litTexture    = createTarget(width, height);
-            this.brightTexture = createTarget(width, height);
-            this.blurTexture   = createTarget(width, height);
+            this.litTexture    = createTarget(this.device, width, height);
+            this.brightTexture = createTarget(this.device, width, height);
+            this.blurTexture   = createTarget(this.device, width, height);
             this.width         = width;
             this.height        = height;
         }
 
-        for (int target = 0; target < this.gbufferTextures.length; target++) {
-            glFramebufferTexture2D(GL_FRAMEBUFFER,
-                                   GL_COLOR_ATTACHMENT0 + EMISSIVE_ATTACHMENT + target,
-                                   GL_TEXTURE_2D,
-                                   this.gbufferTextures[target],
-                                   0);
-        }
-
-        GraphicsDevice.getCurrent().selectColorTargets(ATTACHMENT_COUNT);
-
-        float[] zero = {0, 0, 0, 0};
-
-        for (int target = EMISSIVE_ATTACHMENT; target < ATTACHMENT_COUNT; target++) {
-            glClearBufferfv(GL_COLOR, target, zero);
+        for (int gbufferTarget = 0; gbufferTarget < this.gbufferTextures.length; gbufferTarget++) {
+            target.setColorTarget(EMISSIVE_ATTACHMENT + gbufferTarget, this.gbufferTextures[gbufferTarget]);
         }
 
         this.lightCount = 0;
@@ -522,7 +496,7 @@ final class HdLighting implements AutoCloseable {
      * @param screenX   the light's horizontal screen position
      * @param screenY   the light's vertical screen position
      * @param radius    the radius in screen pixels
-     * @param color     the packed {@code 0xRRGGBB} color
+     * @param color     the packed {@code 0xRRGGBB} colour
      * @param intensity the intensity from {@code 0} through {@code 1}
      */
     void addLight(float screenX, float screenY, float radius, int color, float intensity) {
@@ -549,77 +523,80 @@ final class HdLighting implements AutoCloseable {
     /**
      * Resolves the G-buffer and writes the lit, bloomed scene into a target framebuffer.
      *
-     * @param colorTexture      the G-buffer color target
-     * @param effectTexture     the G-buffer effect target
-     * @param targetFramebuffer the framebuffer receiving the result at color attachments {@code 0} and {@code 1}
-     * @param viewWidth         the world viewport width, used for the scissor rectangle
-     * @param viewHeight        the world viewport height
-     * @param lightingScale     the screen pixels per HD pixel
+     * @param colorTexture  the G-buffer colour target
+     * @param effectTexture the G-buffer effect target
+     * @param target        the target receiving the result at colour targets {@code 0} and {@code 1}
+     * @param viewWidth     the world viewport width, used for the scissor rectangle
+     * @param viewHeight    the world viewport height
+     * @param lightingScale the screen pixels per HD pixel
      */
-    void resolve(int colorTexture, int effectTexture, int targetFramebuffer, int viewWidth, int viewHeight, float lightingScale) {
-        if (this.workFramebuffer == 0) {
-            this.workFramebuffer = glGenFramebuffers();
+    void resolve(@NotNull Texture colorTexture, @NotNull Texture effectTexture,
+                 @NotNull RenderTarget target, int viewWidth, int viewHeight,
+                 float lightingScale) {
+        RenderTarget work = this.workTarget;
+        Texture lit = this.litTexture;
+        Texture bright = this.brightTexture;
+        Texture blur = this.blurTexture;
+
+        if (lit == null || bright == null || blur == null) {
+            throw Exceptions.newIllegalStateException("The lighting resolves after its targets are attached.");
         }
 
-        glDisable(GL_BLEND);
-        glDisable(GL_SCISSOR_TEST);
-        glBindVertexArray(this.vertexArray);
-        glViewport(0, 0, this.width, this.height);
+        if (work == null) {
+            work            = this.device.createRenderTarget();
+            this.workTarget = work;
+        }
 
-        glBindFramebuffer(GL_FRAMEBUFFER, this.workFramebuffer);
-        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, this.litTexture, 0);
-        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT1, GL_TEXTURE_2D, this.brightTexture, 0);
-        GraphicsDevice.getCurrent().selectColorTargets(RESOLVE_TARGET_COUNT);
-        this.blitProgram.use();
-        glUniform1f(this.blitSpriteWidth, 1.0f / this.width);
-        glUniform2f(this.blitInverseResolution, 1.0f / this.width, 1.0f / this.height);
-        glUniform1f(this.blitLightingScale, lightingScale);
-        glUniform1i(this.blitDebugView, this.debugView);
+        this.blitSpriteWidth.set(1.0f / this.width);
+        this.blitInverseResolution.set(1.0f / this.width, 1.0f / this.height);
+        this.blitLightingScale.set(lightingScale);
+        this.blitDebugView.set(this.debugView);
 
         int tileVertices = this.uploadLightTiles();
 
-        glActiveTexture(GL_TEXTURE0 + LIGHT_BUFFER_UNIT);
-        glBindTexture(GL_TEXTURE_BUFFER, this.lightTexture);
+        work.setColorTarget(LIT_TARGET, lit);
+        work.setColorTarget(BRIGHT_TARGET, bright);
 
-        int[] inputs = {colorTexture, effectTexture,
-                        this.gbufferTextures[GBUFFER_EMISSIVE], this.gbufferTextures[GBUFFER_SPECULAR],
-                        this.gbufferTextures[GBUFFER_NORMAL], this.gbufferTextures[GBUFFER_AO_DEPTH]};
+        RenderPass pass = this.device.beginPass(work);
+        Texture[] inputs = {colorTexture, effectTexture,
+                            this.gbufferTextures[GBUFFER_EMISSIVE], this.gbufferTextures[GBUFFER_SPECULAR],
+                            this.gbufferTextures[GBUFFER_NORMAL], this.gbufferTextures[GBUFFER_AO_DEPTH]};
+
+        pass.setProgram(this.blitProgram);
+        pass.setTexture(LIGHT_BUFFER_UNIT, this.lightTexture);
 
         for (int unit = 0; unit < inputs.length; unit++) {
-            glActiveTexture(GL_TEXTURE0 + unit);
-            glBindTexture(GL_TEXTURE_2D, inputs[unit]);
+            pass.setTexture(unit, inputs[unit]);
         }
 
-        glBindVertexArray(this.tileVertexArray);
-        glDrawArrays(GL_TRIANGLES, 0, tileVertices);
-        glBindVertexArray(this.vertexArray);
-        glActiveTexture(GL_TEXTURE0 + LIGHT_BUFFER_UNIT);
-        glBindTexture(GL_TEXTURE_BUFFER, 0);
+        pass.draw(this.tileVertexBuffer, 0, tileVertices);
+        pass.end();
 
-        this.blurProgram.use();
-        glActiveTexture(GL_TEXTURE0);
-        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT1, GL_TEXTURE_2D, 0, 0);
-        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, this.blurTexture, 0);
-        GraphicsDevice.getCurrent().selectColorTargets(BLUR_TARGET_COUNT);
-        glBindTexture(GL_TEXTURE_2D, this.brightTexture);
-        glUniform2f(this.blurInverseResolution, 1.0f / this.width, 0);
-        glDrawArrays(GL_TRIANGLES, 0, GraphicsDevice.QUAD_VERTICES);
-        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, this.brightTexture, 0);
-        glBindTexture(GL_TEXTURE_2D, this.blurTexture);
-        glUniform2f(this.blurInverseResolution, 0, 1.0f / this.height);
-        glDrawArrays(GL_TRIANGLES, 0, GraphicsDevice.QUAD_VERTICES);
+        work.setColorTarget(BRIGHT_TARGET, null);
+        work.setColorTarget(LIT_TARGET, blur);
+        pass = this.device.beginPass(work);
+        pass.setProgram(this.blurProgram);
+        pass.setTexture(0, bright);
+        this.blurInverseResolution.set(1.0f / this.width, 0);
+        pass.draw(this.quadBuffer, 0, GraphicsDevice.QUAD_VERTICES);
+        pass.end();
 
-        glBindFramebuffer(GL_FRAMEBUFFER, targetFramebuffer);
-        glColorMaski(WorldRenderer.INDEX_TARGET, false, false, false, false);
-        glEnable(GL_SCISSOR_TEST);
-        glScissor(0, this.height - viewHeight, viewWidth, viewHeight);
-        this.bloomProgram.use();
-        glActiveTexture(GL_TEXTURE1);
-        glBindTexture(GL_TEXTURE_2D, this.litTexture);
-        glActiveTexture(GL_TEXTURE0);
-        glBindTexture(GL_TEXTURE_2D, this.brightTexture);
-        glDrawArrays(GL_TRIANGLES, 0, GraphicsDevice.QUAD_VERTICES);
-        glColorMaski(WorldRenderer.INDEX_TARGET, true, true, true, true);
+        work.setColorTarget(LIT_TARGET, bright);
+        pass = this.device.beginPass(work);
+        pass.setProgram(this.blurProgram);
+        pass.setTexture(0, blur);
+        this.blurInverseResolution.set(0, 1.0f / this.height);
+        pass.draw(this.quadBuffer, 0, GraphicsDevice.QUAD_VERTICES);
+        pass.end();
+
+        pass = this.device.beginPass(target);
+        pass.setColorMask(WorldRenderer.INDEX_TARGET, ColorMask.NONE);
+        pass.setScissor(0, 0, viewWidth, viewHeight);
+        pass.setProgram(this.bloomProgram);
+        pass.setTexture(1, lit);
+        pass.setTexture(0, bright);
+        pass.draw(this.quadBuffer, 0, GraphicsDevice.QUAD_VERTICES);
+        pass.end();
     }
 
     /**
@@ -631,8 +608,8 @@ final class HdLighting implements AutoCloseable {
         int columns = (this.width + TILE_SIZE - 1) / TILE_SIZE;
         int rows = (this.height + TILE_SIZE - 1) / TILE_SIZE;
         int tileCount = columns * rows;
-        // Each light visits only the tiles of its bounding square; the exact test is the one each tile made for every light, and the per-tile lists
-        // keep the lights in ascending order, so the buffer is the same.
+
+        // Each light visits the tiles of its bounding square; the per-tile lists keep the lights in ascending order.
         int[] counts = new int[tileCount + 1];
 
         for (int pass = 0; pass < LIGHT_TILE_PASSES; pass++) {
@@ -685,78 +662,79 @@ final class HdLighting implements AutoCloseable {
             }
         }
 
-        int texelFloats = counts[tileCount] * LIGHT_FLOATS;
-        FloatBuffer vertices = MemoryUtil.memAllocFloat(tileCount * GraphicsDevice.QUAD_VERTICES * TILE_VERTEX_FLOATS);
-        FloatBuffer texels = MemoryUtil.memAllocFloat(Math.max(TEXEL_FLOATS, texelFloats));
+        int texelFloats = Math.max(TEXEL_FLOATS, counts[tileCount] * LIGHT_FLOATS);
+        int vertexFloats = tileCount * GraphicsDevice.QUAD_VERTICES * TILE_VERTEX_FLOATS;
 
-        try {
-            for (int entry = 0; entry < counts[tileCount]; entry++) {
-                texels.put(this.lights, this.tileLightIndices[entry] * LIGHT_FLOATS, LIGHT_FLOATS);
-            }
-
-            while (texels.position() < TEXEL_FLOATS) {
-                texels.put(0);
-            }
-
-            texels.flip();
-            glBindBuffer(GL_TEXTURE_BUFFER, this.lightBuffer);
-            glBufferData(GL_TEXTURE_BUFFER, texels, GL_STREAM_DRAW);
-            glBindTexture(GL_TEXTURE_BUFFER, this.lightTexture);
-            glTexBuffer(GL_TEXTURE_BUFFER, GL_RGBA32F, this.lightBuffer);
-            glBindBuffer(GL_TEXTURE_BUFFER, 0);
-
-            for (int row = 0; row < rows; row++) {
-                for (int column = 0; column < columns; column++) {
-                    int tile = row * columns + column;
-                    // The range in texels (four floats each): the tile's first light and its light count.
-                    float offset = counts[tile] * LIGHT_FLOATS / (float) TEXEL_FLOATS;
-                    float count = counts[tile + 1] - counts[tile];
-                    float left = (float) column * TILE_SIZE / this.width;
-                    float right = Math.min(1.0f, (float) (column + 1) * TILE_SIZE / this.width);
-                    float bottom = (float) row * TILE_SIZE / this.height;
-                    float top = Math.min(1.0f, (float) (row + 1) * TILE_SIZE / this.height);
-
-                    putTileVertex(vertices, left, bottom, offset, count);
-                    putTileVertex(vertices, right, bottom, offset, count);
-                    putTileVertex(vertices, right, top, offset, count);
-                    putTileVertex(vertices, left, bottom, offset, count);
-                    putTileVertex(vertices, right, top, offset, count);
-                    putTileVertex(vertices, left, top, offset, count);
-                }
-            }
-
-            vertices.flip();
-            glBindBuffer(GL_ARRAY_BUFFER, this.tileVertexBuffer);
-            glBufferData(GL_ARRAY_BUFFER, vertices, GL_STREAM_DRAW);
-
-            return tileCount * GraphicsDevice.QUAD_VERTICES;
-        } finally {
-            IgnoreException.execute(
-                    () -> MemoryUtil.memFree(texels),
-                    () -> MemoryUtil.memFree(vertices)
-            );
+        if (this.lightTexels.capacity() < texelFloats * Float.BYTES) {
+            this.lightTexels = ByteBuffer.allocateDirect(texelFloats * Float.BYTES).order(ByteOrder.nativeOrder());
         }
+
+        if (this.tileVertices.capacity() < vertexFloats) {
+            this.tileVertices = ByteBuffer.allocateDirect(vertexFloats * Float.BYTES).order(ByteOrder.nativeOrder()).asFloatBuffer();
+        }
+
+        FloatBuffer texels = this.lightTexels.clear().limit(texelFloats * Float.BYTES).asFloatBuffer();
+        FloatBuffer vertices = this.tileVertices.clear();
+
+        for (int entry = 0; entry < counts[tileCount]; entry++) {
+            texels.put(this.lights, this.tileLightIndices[entry] * LIGHT_FLOATS, LIGHT_FLOATS);
+        }
+
+        while (texels.position() < TEXEL_FLOATS) {
+            texels.put(0);
+        }
+
+        this.lightTexture.write(this.lightTexels.position(0).limit(texelFloats * Float.BYTES));
+
+        for (int row = 0; row < rows; row++) {
+            for (int column = 0; column < columns; column++) {
+                int tile = row * columns + column;
+                // The range in texels (four floats each): the tile's first light and its light count.
+                float offset = counts[tile] * LIGHT_FLOATS / (float) TEXEL_FLOATS;
+                float count = counts[tile + 1] - counts[tile];
+                float left = (float) column * TILE_SIZE / this.width;
+                float right = Math.min(1.0f, (float) (column + 1) * TILE_SIZE / this.width);
+                float bottom = (float) row * TILE_SIZE / this.height;
+                float top = Math.min(1.0f, (float) (row + 1) * TILE_SIZE / this.height);
+
+                putTileVertex(vertices, left, bottom, offset, count);
+                putTileVertex(vertices, right, bottom, offset, count);
+                putTileVertex(vertices, right, top, offset, count);
+                putTileVertex(vertices, left, bottom, offset, count);
+                putTileVertex(vertices, right, top, offset, count);
+                putTileVertex(vertices, left, top, offset, count);
+            }
+        }
+
+        vertices.flip();
+        this.tileVertexBuffer.replace(vertices);
+
+        return tileCount * GraphicsDevice.QUAD_VERTICES;
     }
 
     private void deleteTargets() {
+        Texture blur = this.blurTexture;
+        Texture bright = this.brightTexture;
+        Texture lit = this.litTexture;
+
+        this.blurTexture   = null;
+        this.brightTexture = null;
+        this.litTexture    = null;
+
         IgnoreException.execute(
-                () -> glDeleteTextures(this.blurTexture),
-                () -> glDeleteTextures(this.brightTexture),
-                () -> glDeleteTextures(this.litTexture)
+                () -> closeTexture(blur),
+                () -> closeTexture(bright),
+                () -> closeTexture(lit)
         );
 
-        this.blurTexture   = 0;
-        this.brightTexture = 0;
-        this.litTexture    = 0;
-
         for (int target = this.gbufferTextures.length - 1; target >= 0; target--) {
-            int texture = this.gbufferTextures[target];
+            Texture texture = this.gbufferTextures[target];
+
+            this.gbufferTextures[target] = null;
 
             IgnoreException.execute(
-                    () -> glDeleteTextures(texture)
+                    () -> closeTexture(texture)
             );
-
-            this.gbufferTextures[target] = 0;
         }
     }
 
@@ -767,50 +745,50 @@ final class HdLighting implements AutoCloseable {
      * {@code try}-with-resources statement.
      *
      * @apiNote While this interface method is declared to throw {@code
-     * Exception}, implementers are <em>strongly</em> encouraged to
-     * declare concrete implementations of the {@code close} method to
-     * throw more specific exceptions, or to throw no exception at all
-     * if the close operation cannot fail.
+     *         Exception}, implementers are <em>strongly</em> encouraged to
+     *         declare concrete implementations of the {@code close} method to
+     *         throw more specific exceptions, or to throw no exception at all
+     *         if the close operation cannot fail.
      *
-     * <p>
-     * Cases where the close operation may fail require careful
-     * attention by implementers. It is strongly advised to relinquish
-     * the underlying resources and to internally <em>mark</em> the
-     * resource as closed, prior to throwing the exception. The {@code
-     * close} method is unlikely to be invoked more than once and so
-     * this ensures that the resources are released in a timely manner.
-     * Furthermore it reduces problems that could arise when the resource
-     * wraps, or is wrapped, by another resource.
+     *         <p>
+     *         Cases where the close operation may fail require careful
+     *         attention by implementers. It is strongly advised to relinquish
+     *         the underlying resources and to internally <em>mark</em> the
+     *         resource as closed, prior to throwing the exception. The {@code
+     *         close} method is unlikely to be invoked more than once and so
+     *         this ensures that the resources are released in a timely manner.
+     *         Furthermore it reduces problems that could arise when the resource
+     *         wraps, or is wrapped, by another resource.
      *
-     * <p>
-     * <em>Implementers of this interface are also strongly advised
-     * to not have the {@code close} method throw {@link
-     * InterruptedException}.</em>
+     *         <p>
+     *         <em>Implementers of this interface are also strongly advised
+     *         to not have the {@code close} method throw {@link
+     *         InterruptedException}.</em>
      *
-     * <p>
-     * This exception interacts with a thread's interrupted status,
-     * and runtime misbehavior is likely to occur if an {@code
-     * InterruptedException} is {@linkplain Throwable#addSuppressed
-     * suppressed}.
+     *         <p>
+     *         This exception interacts with a thread's interrupted status,
+     *         and runtime misbehavior is likely to occur if an {@code
+     *         InterruptedException} is {@linkplain Throwable#addSuppressed
+     *         suppressed}.
      *
-     * <p>
-     * More generally, if it would cause problems for an
-     * exception to be suppressed, the {@code AutoCloseable.close}
-     * method should not throw it.
+     *         <p>
+     *         More generally, if it would cause problems for an
+     *         exception to be suppressed, the {@code AutoCloseable.close}
+     *         method should not throw it.
      *
-     * <p>
-     * Note that unlike the {@link Closeable#close close}
-     * method of {@link Closeable}, this {@code close} method
-     * is <em>not</em> required to be idempotent.  In other words,
-     * calling this {@code close} method more than once may have some
-     * visible side effect, unlike {@code Closeable.close} which is
-     * required to have no effect if called more than once.
+     *         <p>
+     *         Note that unlike the {@link Closeable#close close}
+     *         method of {@link Closeable}, this {@code close} method
+     *         is <em>not</em> required to be idempotent.  In other words,
+     *         calling this {@code close} method more than once may have some
+     *         visible side effect, unlike {@code Closeable.close} which is
+     *         required to have no effect if called more than once.
      *
-     * <p>
-     * However, implementers of this interface are strongly encouraged
-     * to make their {@code close} methods idempotent.
-     * @implSpec Releases the targets, buffers and programs in the reverse order of their creation. A failing constructor closes the lighting too; the objects
-     * of the steps after the failed one are not created then.
+     *         <p>
+     *         However, implementers of this interface are strongly encouraged
+     *         to make their {@code close} methods idempotent.
+     * @implSpec Releases the targets, buffers and programs in the reverse order of their creation. A failing constructor closes the lighting too; the
+     *         objects of the steps after the failed one are not created then.
      */
     @Override
     public void close() {
@@ -821,14 +799,15 @@ final class HdLighting implements AutoCloseable {
         this.closed = true;
 
         IgnoreException.execute(
-                () -> glDeleteFramebuffers(this.workFramebuffer),
+                () -> {
+                    if (this.workTarget != null) {
+                        this.workTarget.close();
+                    }
+                },
                 this::deleteTargets,
-                () -> glDeleteTextures(this.lightTexture),
-                () -> glDeleteBuffers(this.lightBuffer),
-                () -> glDeleteBuffers(this.tileVertexBuffer),
-                () -> glDeleteVertexArrays(this.tileVertexArray),
-                () -> glDeleteBuffers(this.vertexBuffer),
-                () -> glDeleteVertexArrays(this.vertexArray),
+                () -> this.lightTexture.close(),
+                () -> this.tileVertexBuffer.close(),
+                () -> this.quadBuffer.close(),
                 () -> this.bloomProgram.close(),
                 () -> this.blurProgram.close(),
                 () -> this.blitProgram.close()

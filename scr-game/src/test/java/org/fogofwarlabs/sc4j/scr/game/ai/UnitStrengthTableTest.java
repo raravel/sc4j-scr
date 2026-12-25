@@ -3,6 +3,7 @@ package org.fogofwarlabs.sc4j.scr.game.ai;
 import org.fogofwarlabs.sc4j.scr.content.ScrUnitIds;
 import org.fogofwarlabs.sc4j.scr.core.test.ExternalInput;
 import org.fogofwarlabs.sc4j.scr.core.test.RequiresInstallation;
+import org.fogofwarlabs.sc4j.scr.core.test.TestWorkUtils;
 import org.fogofwarlabs.sc4j.scr.data.format.dat.UnitsDat;
 import org.fogofwarlabs.sc4j.scr.game.state.GameData;
 import org.fogofwarlabs.sc4j.scr.game.test.UnitTestUtils;
@@ -28,8 +29,8 @@ import java.util.HexFormat;
  * Checks strength tables, health scaling and excluded unit types.
  * <p>
  * The layout of the strength tables is the contract: the ground table follows the air table, and computer players read the air strength of the unit
- * type after the last unit type from the first ground strength, a value that replays and LAN games reproduce only with the same layout. The captured
- * cases write their units by unit record offset, because the captures hold the unit records in the game's record layout.
+ * type after the last unit type from the first ground strength. The captured cases write their units by unit record offset, the record layout of
+ * the captures.
  */
 @RequiresInstallation
 final class UnitStrengthTableTest {
@@ -72,7 +73,7 @@ final class UnitStrengthTableTest {
 
     @BeforeAll
     static void loadGameData() throws IOException {
-        gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath());
+        gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute());
     }
 
     @AfterAll

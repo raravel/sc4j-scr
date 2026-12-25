@@ -9,7 +9,7 @@ import org.junit.jupiter.api.Test;
  */
 final class PortraitStaticTest {
     /**
-     * The shift of a gray into the {@code 0xRRGGBB00} part of a packed {@code 0xRRGGBBAA} color.
+     * The shift of a gray into the {@code 0xRRGGBB00} part of a packed {@code 0xRRGGBBAA} colour.
      */
     private static final int COLOR_SHIFT = 8;
     private static final int OPAQUE_ALPHA = 0xFF;
@@ -27,7 +27,7 @@ final class PortraitStaticTest {
      */
     private static final int REMAINING_TICKS = 5;
     /**
-     * The level at which the static is clear and no longer drawn.
+     * The level at which the static is clear and not drawn.
      */
     private static final int CLEAR_LEVEL = 80;
 

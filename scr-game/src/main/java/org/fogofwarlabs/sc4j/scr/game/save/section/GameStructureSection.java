@@ -6,6 +6,7 @@ import org.fogofwarlabs.sc4j.scr.game.save.SaveGameContext;
 import org.fogofwarlabs.sc4j.scr.game.save.SaveSection;
 import org.fogofwarlabs.sc4j.scr.game.state.Game;
 import org.fogofwarlabs.sc4j.scr.game.state.GameContext;
+import org.fogofwarlabs.sc4j.scr.game.trigger.ScrTriggerContext;
 import org.fogofwarlabs.sc4j.scr.game.trigger.eud.GameStructureView;
 import org.jetbrains.annotations.NotNull;
 
@@ -15,19 +16,21 @@ import java.nio.ByteOrder;
 /**
  * Writes and restores the game context through {@link GameStructureView}.
  * <p>
- * The writer updates elapsed seconds using the frame duration and {@link GameContext#getElapsedSecondsBase()}.
- * A restore writes the saved bytes through their owners and establishes the saved elapsed-time base.
+ * The writer updates elapsed seconds using the frame duration and {@link GameContext#getElapsedSecondsBase()}. A restore writes the saved bytes
+ * through their owners and establishes the saved elapsed-time base. It writes each bound of a trigger location whole
+ * ({@link ScrTriggerContext#writeLocationBound}); the region listeners hear one change for each changed bound.
  */
 public final class GameStructureSection implements SaveSection {
     /**
-     * The elapsed seconds DWORD.
+     * The offset of the elapsed seconds DWORD in the game structure.
      */
     private static final int ELAPSED_SECONDS = 0x150;
     private static final int MILLISECONDS_PER_SECOND = 1000;
     private static final int BYTE_MASK = 0xFF;
 
     /**
-     * Stores a saved game structure into the started game through its owners.
+     * Stores a saved game structure into the started game through its owners: the bounds of the trigger locations as whole DWORDs, every other
+     * byte on its own.
      *
      * @param context   the started game
      * @param structure the game structure bytes
@@ -35,13 +38,23 @@ public final class GameStructureSection implements SaveSection {
     public static void restore(@NotNull SaveGameContext context, byte @NotNull [] structure) {
         Game game = context.getGame();
         ByteBuffer fields = ByteBuffer.wrap(structure).order(ByteOrder.LITTLE_ENDIAN);
+        ScrTriggerContext triggers = game.getTriggerContext();
 
         game.getGameContext().markContextSnapshotsTaken();
 
-        GameStructureView view = new GameStructureView(game, game.getTriggerContext());
+        GameStructureView view = new GameStructureView(game, triggers);
+        int offset = 0;
 
-        for (int offset = 0; offset < structure.length; offset++) {
-            view.writeContextByte(offset, structure[offset] & BYTE_MASK);
+        while (offset < structure.length) {
+            if (triggers != null && ScrTriggerContext.isLocationBoundOffset(offset)) {
+                triggers.writeLocationBound(offset, fields.getInt(offset));
+
+                offset += Integer.BYTES;
+            } else {
+                view.writeContextByte(offset, structure[offset] & BYTE_MASK);
+
+                offset++;
+            }
         }
 
         game.getGameContext().setElapsedBase(fields.getInt(ELAPSED_SECONDS), fields.getInt(GameStructureView.FRAME_OFFSET));

@@ -3,6 +3,7 @@ package org.fogofwarlabs.sc4j.scr.game.session;
 import org.fogofwarlabs.sc4j.scr.content.ScrRaceIds;
 import org.fogofwarlabs.sc4j.scr.core.test.ExternalInput;
 import org.fogofwarlabs.sc4j.scr.core.test.RequiresInstallation;
+import org.fogofwarlabs.sc4j.scr.core.test.TestWorkUtils;
 import org.fogofwarlabs.sc4j.scr.data.format.chk.ChkFile;
 import org.fogofwarlabs.sc4j.scr.game.replay.ReplayRuntime;
 import org.fogofwarlabs.sc4j.scr.game.session.setup.MeleeGameSetup;
@@ -42,18 +43,18 @@ final class LiveGameNetworkPauseTest {
     void network_pause_holds_frames_until_resume_and_limits_pauses_per_player() throws IOException {
         byte[] mapData = LiveSessionScenario.readBottleneckScenario();
 
-        try (GameData gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath())) {
+        try (GameData gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute())) {
             LiveGame game = new LiveGame(MeleeGameSetup.createUseMapSettings(mapData, PLAYER_NAME, ScrRaceIds.TERRAN, 0, MATCHED_PROFILE_SPEED),
                                          GAME_SEED);
 
-            game.attachNetwork(new LiveSessionScenario.Loopback(), TURNS_IN_TRANSIT, true);
+            game.attachNetwork(new LiveSessionScenario.Loopback(), TURNS_IN_TRANSIT);
 
             ReplayRuntime live = ReplayRuntime.createLiveGame(game.getReplay(), ChkFile.parseTolerant(mapData), gameData,
                                                               game.getLocalPlayer(),
                                                               RunningGameScenario.VIEWPORT_WIDTH, RunningGameScenario.VIEWPORT_HEIGHT,
                                                               RunningGameScenario.INSTRUCTION_LIMIT);
 
-            live.start(0, 0);
+            live.start(0);
 
             Game state = live.getGame();
 
@@ -68,7 +69,7 @@ final class LiveGameNetworkPauseTest {
             game.requestPause();
             iteration = this.runUntilPaused(game, live, iteration, true);
 
-            List<PauseNotice> notices = game.takePauseNotices();
+            List<PauseNotice> notices = live.takePauseNotices();
 
             Assertions.assertEquals(1, notices.size());
             Assertions.assertTrue(notices.getFirst().isPaused());
@@ -84,12 +85,12 @@ final class LiveGameNetworkPauseTest {
             game.requestPause();
             iteration = LiveSessionScenario.runIterations(game, live, iteration, 5);
 
-            Assertions.assertTrue(game.takePauseNotices().isEmpty(), "a pause of a paused game does nothing");
+            Assertions.assertTrue(live.takePauseNotices().isEmpty(), "a pause of a paused game does nothing");
 
             game.requestResume();
             iteration = this.runUntilPaused(game, live, iteration, false);
 
-            Assertions.assertFalse(game.takePauseNotices().getFirst().isPaused());
+            Assertions.assertFalse(live.takePauseNotices().getFirst().isPaused());
 
             LiveSessionScenario.runIterations(game, live, iteration, 3);
 
@@ -115,6 +116,7 @@ final class LiveGameNetworkPauseTest {
         }
     }
 
+
     /**
      * Runs until the session reaches the requested pause state.
      *
@@ -130,7 +132,8 @@ final class LiveGameNetworkPauseTest {
         while (game.isPaused() != paused) {
             Assertions.assertTrue(iteration < first + MAXIMUM_WAIT_ITERATIONS, "the command arrives with its turn");
 
-            LiveSessionScenario.exchangeTurnAndStep(game, live, iteration++);
+            LiveSessionScenario.exchangeTurnAndStep(game, live);
+            iteration++;
         }
 
         return iteration;

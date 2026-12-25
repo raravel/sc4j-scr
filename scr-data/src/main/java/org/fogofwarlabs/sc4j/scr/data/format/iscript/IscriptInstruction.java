@@ -3,7 +3,7 @@ package org.fogofwarlabs.sc4j.scr.data.format.iscript;
 import org.jetbrains.annotations.NotNull;
 
 /**
- * Retains a decoded iscript opcode, its file offset and ordered operand values.
+ * Represents a decoded iscript instruction: its opcode, its file offset and its operand values in order.
  */
 public final class IscriptInstruction {
     private final int offset;

@@ -17,6 +17,7 @@ final class LobbyResolutionColorTest {
      * The network color id of pink.
      */
     private static final int PINK_COLOR_ID = 15;
+
     /**
      * The game seed of the resolution.
      */

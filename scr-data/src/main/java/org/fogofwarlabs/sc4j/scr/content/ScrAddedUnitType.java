@@ -42,6 +42,7 @@ public final class ScrAddedUnitType {
      * The last command card position.
      */
     public static final int LAST_BUTTON_POSITION = 9;
+
     /**
      * The wireframe or command icon frame of a type that shows its wireframe type's.
      */
@@ -83,8 +84,7 @@ public final class ScrAddedUnitType {
             /**
              * Creates a {@link Text} instance.
              *
-             * @param enabledText  the tooltip of the enabled button, in the format of an installed button string after its hotkey and button kind
-             *                     characters
+             * @param enabledText  the tooltip of the enabled button, in the format of an installed button string after its hotkey and button kind characters
              * @param disabledText the tooltip of the disabled button, or {@code null} for none (a disabled button then shows no tooltip)
              */
             public Text(@NotNull String enabledText, @Nullable String disabledText) {
@@ -229,6 +229,7 @@ public final class ScrAddedUnitType {
 
         private @NotNull UnitType requirementType;
         private @Nullable ScrRequirementScript requirementScript;
+
         private @NotNull UnitType buttonSetType;
         private @NotNull UnitType wireframeType;
         private @Nullable TrainButton trainButton;
@@ -246,7 +247,7 @@ public final class ScrAddedUnitType {
          * @param name     the name the interface shows for the type
          * @param baseType the native unit type whose values are copied
          * @param units    the installed {@code units.dat} table the values are read from
-         * @throws IllegalArgumentException if the base type is not a native unit type, is a building or has a subunit
+         * @throws IllegalArgumentException if the base type is not a native unit type, is not below {@link ScrUnitTypeView#FIRST_INFESTATION_TYPE} or has a subunit
          */
         public Builder(@NotNull UnitType type, @NotNull String name, @NotNull UnitType baseType, @NotNull DatTable units) {
             int baseId = ScrUnits.getNativeId(baseType);
@@ -265,11 +266,12 @@ public final class ScrAddedUnitType {
 
             this.requirementType   = baseType;
             this.requirementScript = null;
-            this.buttonSetType     = baseType;
-            this.wireframeType     = baseType;
-            this.trainButton       = null;
-            this.wireframe         = NO_INTERFACE_FRAME;
-            this.commandIcon       = NO_INTERFACE_FRAME;
+
+            this.buttonSetType = baseType;
+            this.wireframeType = baseType;
+            this.trainButton   = null;
+            this.wireframe     = NO_INTERFACE_FRAME;
+            this.commandIcon   = NO_INTERFACE_FRAME;
 
             this.values = new int[fields.size()];
             this.traits = new int[traitColumns.length];
@@ -375,8 +377,7 @@ public final class ScrAddedUnitType {
         /**
          * Sets the added wireframe the status panel shows for the added type instead of the wireframe type's.
          *
-         * @param wireframe the frame of an added wireframe ({@link ScrAddedGraphics#addWireframe}), or {@link #NO_INTERFACE_FRAME} for the
-         *                  wireframe type's
+         * @param wireframe the frame of an added wireframe ({@link ScrAddedGraphics#addWireframe}), or {@link #NO_INTERFACE_FRAME} for the wireframe type's
          * @return this instance for chaining
          * @throws IllegalArgumentException if the frame is neither an added frame nor {@link #NO_INTERFACE_FRAME}
          */
@@ -390,8 +391,7 @@ public final class ScrAddedUnitType {
          * Sets the added command icon the train button, the production queue and the observer production list show for the added type instead of
          * the wireframe type's.
          *
-         * @param commandIcon the frame of an added command icon ({@link ScrAddedGraphics#addCommandIcon}), or {@link #NO_INTERFACE_FRAME} for
-         *                    the wireframe type's
+         * @param commandIcon the frame of an added command icon ({@link ScrAddedGraphics#addCommandIcon}), or {@link #NO_INTERFACE_FRAME} for the wireframe type's
          * @return this instance for chaining
          * @throws IllegalArgumentException if the frame is neither an added frame nor {@link #NO_INTERFACE_FRAME}
          */
@@ -417,8 +417,7 @@ public final class ScrAddedUnitType {
          * Builds a {@link ScrAddedUnitType} instance with the current values.
          *
          * @return the built {@link ScrAddedUnitType} instance
-         * @throws IllegalStateException if the button is a {@link ProductionAction#BUILDING_MORPH} button and the type is no building morph
-         *                               result
+         * @throws IllegalStateException if the button is a {@link ProductionAction#BUILDING_MORPH} button and the type is no building morph result
          */
         public @NotNull ScrAddedUnitType build() {
             TrainButton button = this.trainButton;
@@ -457,6 +456,7 @@ public final class ScrAddedUnitType {
 
     private final @NotNull UnitType requirementType;
     private final @Nullable ScrRequirementScript requirementScript;
+
     private final @NotNull UnitType buttonSetType;
     private final @NotNull UnitType wireframeType;
     private final @Nullable TrainButton trainButton;
@@ -473,11 +473,12 @@ public final class ScrAddedUnitType {
 
         this.requirementType   = builder.requirementType;
         this.requirementScript = builder.requirementScript;
-        this.buttonSetType     = builder.buttonSetType;
-        this.wireframeType     = builder.wireframeType;
-        this.trainButton       = builder.trainButton;
-        this.wireframe         = builder.wireframe;
-        this.commandIcon       = builder.commandIcon;
+
+        this.buttonSetType = builder.buttonSetType;
+        this.wireframeType = builder.wireframeType;
+        this.trainButton   = builder.trainButton;
+        this.wireframe     = builder.wireframe;
+        this.commandIcon   = builder.commandIcon;
 
         this.values = builder.values.clone();
         this.traits = builder.traits.clone();

@@ -47,8 +47,10 @@ public final class MessagingDialog {
     private final @NotNull List<VisionDialog.Row> rows;
 
     private boolean open;
+
     private int pending;
     private int listIndex;
+
     private boolean alliesEnabled;
     private boolean observer;
 
@@ -58,9 +60,11 @@ public final class MessagingDialog {
     public MessagingDialog() {
         this.rows = new ArrayList<>();
 
-        this.open          = false;
-        this.pending       = 0;
-        this.listIndex     = 0;
+        this.open = false;
+
+        this.pending   = 0;
+        this.listIndex = 0;
+
         this.alliesEnabled = false;
         this.observer      = false;
     }

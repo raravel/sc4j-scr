@@ -3,6 +3,7 @@ package org.fogofwarlabs.sc4j.scr.game.trigger.eud;
 import org.fogofwarlabs.sc4j.scr.content.ScrRaceIds;
 import org.fogofwarlabs.sc4j.scr.core.test.ExternalInput;
 import org.fogofwarlabs.sc4j.scr.core.test.RequiresInstallation;
+import org.fogofwarlabs.sc4j.scr.core.test.TestWorkUtils;
 import org.fogofwarlabs.sc4j.scr.data.format.mpq.MpqArchive;
 import org.fogofwarlabs.sc4j.scr.data.format.replay.ReplayHeaderBuilder;
 import org.fogofwarlabs.sc4j.scr.game.frame.GameSpeed;
@@ -34,8 +35,8 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 
 /**
- * Checks that the triggers of a Use Map Settings network game recognize a typed chat answer by comparing the chat line memory with the sender's
- * name in the player table memory, for ASCII and Korean names, and that a wrong answer is not recognized.
+ * Verifies that Use Map Settings triggers recognize a chat answer by comparing the chat line memory with the sender's name in the player table
+ * memory.
  */
 @RequiresInstallation
 final class EudChatLineTest {
@@ -49,11 +50,11 @@ final class EudChatLineTest {
     private static final int MELEE_FORCE = 1;
 
     /**
-     * The classic address of the player table and the size of its records.
+     * The classic address of the player table.
      */
     private static final int PLAYER_TABLE = 0x57EEE0;
     /**
-     * The classic address of the message lines and the size of a line.
+     * The classic address of the message lines.
      */
     private static final int MESSAGE_LINES = 0x640B60;
     /**
@@ -68,7 +69,7 @@ final class EudChatLineTest {
     private static final int THIRD_MESSAGE_LINE = 1;
 
     /**
-     * The color code a chat line holds after the colon: the local player's own text and another player's text.
+     * The colour code a chat line holds after the colon: the local player's own text and another player's text.
      */
     private static final byte OWN_TEXT_CODE = 7;
     private static final byte OTHER_TEXT_CODE = 2;
@@ -155,7 +156,7 @@ final class EudChatLineTest {
      * @param line   the line index
      * @param sender the sender's slot
      * @param name   the sender's name bytes
-     * @param code   the color code after the colon
+     * @param code   the colour code after the colon
      * @param answer the answer bytes
      * @param unit   the unit type of the deaths
      * @return the trigger record
@@ -280,14 +281,14 @@ final class EudChatLineTest {
 
         Files.write(mapPath, mapData);
 
-        try (GameData gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath())) {
+        try (GameData gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute())) {
             LiveGame live = new LiveGame(createSetup(mapData, parts[0], parts[1]), SEED, LOCAL_SLOT);
             ReplayRuntime runtime = LiveMapGameScenario.startLive(gameData, live, mapPath);
             MessageLines lines = runtime.getGame().getInterfaceLink().getMessageLines();
 
             stepFrames(runtime, START_FRAMES);
-            // The local player's wrong answer, another player's received answer and the local player's answer, as the chat input and the network
-            // chat receiver write them.
+
+            // Writes the local player's wrong answer, another player's answer and the local player's answer.
             lines.writeChat(LOCAL_SLOT, wrong);
             stepFrames(runtime, MESSAGE_FRAMES);
             lines.writeChat(REMOTE_SLOT, answer);

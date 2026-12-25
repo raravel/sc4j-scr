@@ -57,7 +57,7 @@ public final class SaveFileReader {
     }
 
     /**
-     * @return the bytes after the next part's offset
+     * @return the number of bytes from the next part to the end of the file
      */
     public int getRemaining() {
         return this.data.length - this.position;
@@ -65,7 +65,7 @@ public final class SaveFileReader {
 
 
     /**
-     * Moves to a file offset, as the version 4 reader seeks to the trailer.
+     * Moves to a file offset, such as the trailer offset.
      *
      * @param position the file offset
      * @throws UncheckedIOException if the requested offset is outside the file

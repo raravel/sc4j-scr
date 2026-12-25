@@ -58,10 +58,10 @@ final class SampleDigesterTest {
         MessageDigest expected = MessageDigest.getInstance("SHA-256");
 
         expected.update("SCREC-STATE".getBytes(StandardCharsets.US_ASCII));
-        // Format 0.1, the random sample identifier (3), then its canonical VALUES payload (state, total, gate).
+        // Format 0.1, the random sample ID (3), then its canonical VALUES payload (state, total, gate).
         expected.update(HexFormat.of().parseHex("0000" + "0100" + "03000000" + "07000000" + "08000000" + "00000000"));
 
-        Assertions.assertEquals(3, SampleDefinitions.RANDOM.getIdentifier());
+        Assertions.assertEquals(3, SampleDefinitions.RANDOM.getId());
         Assertions.assertArrayEquals(expected.digest(), new SampleDigester().digest(SampleDefinitions.RANDOM, random));
     }
 }

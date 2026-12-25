@@ -21,11 +21,13 @@ public final class GlueLoadPopup extends GlueFramedPopup {
     private static final @NotNull Logger LOGGER = Logger.of(GlueLoadPopup.class);
 
     private static final @NotNull String DIALOG = "loadgame";
+    private static final @NotNull String LOAD_ERROR_KEY = "strERROR_LOADING_SAVE_FILE";
+
     private static final int LIST = 1;
     private static final int LOAD = -2;
     private static final int CANCEL = -3;
+
     private static final int FIRST_ROW = 0;
-    private static final @NotNull String LOAD_ERROR_KEY = "strERROR_LOADING_SAVE_FILE";
 
     /**
      * What the dialog loads from.
@@ -116,7 +118,9 @@ public final class GlueLoadPopup extends GlueFramedPopup {
 
         files.setItems(this.names);
         this.list = files;
+
         files.select(this.names.isEmpty() ? ListBox.NO_SELECTION : FIRST_ROW, files.getVisibleRows(glueContext.getCanvas()));
+
         requireBound(this.loadButton).setEnabled(!this.names.isEmpty());
     }
 
@@ -173,6 +177,7 @@ public final class GlueLoadPopup extends GlueFramedPopup {
         }
 
         LOGGER.info("LOAD DIALOG: " + file);
+
         this.finish();
         this.source.load(file);
         this.result.accept(true);

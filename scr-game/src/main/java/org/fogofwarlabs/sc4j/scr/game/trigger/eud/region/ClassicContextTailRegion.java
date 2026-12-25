@@ -8,13 +8,13 @@ import org.jetbrains.annotations.NotNull;
 
 /**
  * The game context tail: the bytes of the game context after the game-data block, served over the live context. The
- * context starts zeroed; in the tail only these bytes are written by the game itself:
+ * context starts zeroed. In the tail the game itself writes only these bytes:
  * <ul>
- *     <li>the twelve lobby color bytes ({@link GameContext#getContextLobbyColors()}): the lobby sets them, the game start
- *     resets them unless the custom colors stay, and replay loading resets them, so single player and replays show the
- *     reset value twelve times and a network game with custom colors the resolved lobby colors;</li>
- *     <li>the saved custom colors that a game save writes; no game is saved during a game here, so they keep their zero
- *     (or what EUD writes).</li>
+ *     <li>the twelve lobby colour bytes ({@link GameContext#getContextLobbyColors()}): the lobby sets them, the game start
+ *     resets them unless the custom colours stay, and replay loading resets them. Single-player games and replays show the
+ *     reset value twelve times, a network game with custom colours the resolved lobby colours;</li>
+ *     <li>the saved custom colours that saving a game writes. No game is saved during a game here, so they keep their zero
+ *     or what EUD writes.</li>
  * </ul>
  * Every other byte is the world's context storage ({@link GameContext#getContextStorage()}): zero at the start, it keeps
  * what EUD writes and what a saved game holds, in every game mode.
@@ -37,7 +37,7 @@ public final class ClassicContextTailRegion implements ClassicRegion {
      */
     static final int SIZE = GameContext.CONTEXT_SIZE - CONTEXT_OFFSET;
     /**
-     * The offset in the tail of the lobby color bytes.
+     * The offset in the tail of the lobby colour bytes.
      */
     private static final int LOBBY_COLORS = 0x2E;
 
@@ -52,7 +52,7 @@ public final class ClassicContextTailRegion implements ClassicRegion {
     /**
      * Creates a {@link ClassicContextTailRegion} instance.
      *
-     * @param world the world whose lobby color bytes the region serves
+     * @param world the game whose context tail the region serves
      */
     public ClassicContextTailRegion(@NotNull Game world) {
         this.lobbyColors = world.getGameContext().getContextLobbyColors();

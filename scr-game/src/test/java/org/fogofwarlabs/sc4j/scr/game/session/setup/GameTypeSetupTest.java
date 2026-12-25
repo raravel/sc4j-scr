@@ -4,6 +4,7 @@ import org.fogofwarlabs.sc4j.scr.content.ScrRaceIds;
 import org.fogofwarlabs.sc4j.scr.content.ScrUnitIds;
 import org.fogofwarlabs.sc4j.scr.core.test.ExternalInput;
 import org.fogofwarlabs.sc4j.scr.core.test.RequiresInstallation;
+import org.fogofwarlabs.sc4j.scr.core.test.TestWorkUtils;
 import org.fogofwarlabs.sc4j.scr.data.format.casc.CascStorage;
 import org.fogofwarlabs.sc4j.scr.data.format.chk.ChkFile;
 import org.fogofwarlabs.sc4j.scr.data.format.mpq.MpqArchive;
@@ -18,7 +19,7 @@ import org.fogofwarlabs.sc4j.scr.game.state.Game;
 import org.fogofwarlabs.sc4j.scr.game.state.GameData;
 import org.fogofwarlabs.sc4j.scr.game.state.VictoryCondition;
 import org.fogofwarlabs.sc4j.scr.game.test.RunningGameScenario;
-import org.fogofwarlabs.sc4j.scr.game.trigger.TriggerContext;
+import org.fogofwarlabs.sc4j.scr.game.trigger.ScrTriggerContext;
 import org.fogofwarlabs.sc4j.scr.game.trigger.TriggerRecordCodec;
 import org.fogofwarlabs.sc4j.scr.game.unit.Unit;
 import org.fogofwarlabs.sc4j.scr.game.unit.UnitPool;
@@ -36,11 +37,8 @@ import java.util.Arrays;
 final class GameTypeSetupTest {
     private static final int FRAMES = 30;
     private static final int SEED = 0x1234;
+
     private static final int DEPARTURE_REASON = 1;
-    /**
-     * The flag beacons of a game type that creates flags, one per race.
-     */
-    private static final int FLAG_BEACON_COUNT = 3;
     /**
      * The player type of a computer removed by its departure.
      */
@@ -50,9 +48,15 @@ final class GameTypeSetupTest {
      */
     private static final int DIE_ORDER = 0;
 
+    /**
+     * The flag beacons of a game type that creates flags, one per race.
+     */
+    private static final int FLAG_BEACON_COUNT = 3;
+
     private static final @NotNull String MAP = "(4)Lost Civilization.scm";
     private static final @NotNull String SCENARIO_FILE = "staredit\\scenario.chk";
     private static final @NotNull String PLAYER_NAME = "tester";
+
     private static final @NotNull String TEMPLATE_DIRECTORY = "locales/enUS/Assets/Templates/";
     private static final int TEMPLATE_OPTIONS = 0x41;
     private static final int HEADER_OPTIONS = 0x81;
@@ -105,12 +109,9 @@ final class GameTypeSetupTest {
     private static void runConfiguredFrames(@NotNull ReplayRuntime runtime) {
         Game state = runtime.getGame();
         int until = state.getCurrentFrame() + FRAMES;
-        int hostTicks = 0;
 
         while (state.getCurrentFrame() < until) {
-            hostTicks += GameSpeed.FASTEST_DURATION;
-
-            Assertions.assertTrue(runtime.step(GameSpeed.FASTEST_DURATION, hostTicks));
+            Assertions.assertTrue(runtime.step(GameSpeed.FASTEST_DURATION));
             Assertions.assertNull(runtime.getFailure());
         }
     }
@@ -160,12 +161,11 @@ final class GameTypeSetupTest {
     @Test
     void every_single_player_game_type_starts_runs_and_replays() throws IOException {
         Path mapPath = ExternalInput.INSTALLATION.resolveFile(ExternalInput.MAPS_FOLDER, MAP);
-
         byte[] mapData = MpqArchive.open(mapPath).readFile(SCENARIO_FILE);
         ChkFile map = ChkFile.parseTolerant(mapData);
 
-        try (GameData gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath());
-             CascStorage storage = CascStorage.open(ExternalInput.INSTALLATION.getPath())) {
+        try (GameData gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute());
+             CascStorage storage = CascStorage.open(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute())) {
             for (String name : TEMPLATES) {
                 GameTemplate template = readTemplate(storage, name);
                 LiveGame game = createGame(mapData, template);
@@ -179,7 +179,7 @@ final class GameTypeSetupTest {
                                                                   RunningGameScenario.VIEWPORT_WIDTH, RunningGameScenario.VIEWPORT_HEIGHT,
                                                                   RunningGameScenario.INSTRUCTION_LIMIT);
 
-                live.start(0, 0);
+                live.start(0);
 
                 Assertions.assertNull(live.getFailure(), name);
 
@@ -190,11 +190,9 @@ final class GameTypeSetupTest {
                 Assertions.assertNotNull(triggers, name);
 
                 int records = gameData.readInstalledFile(triggers).length / TriggerRecordCodec.RECORD_SIZE;
-
-                TriggerContext liveTriggers = state.getTriggerContext();
+                ScrTriggerContext liveTriggers = state.getTriggerContext();
 
                 Assertions.assertNotNull(liveTriggers);
-
                 Assertions.assertEquals(records, liveTriggers.getPlayerRecordCount(game.getLocalPlayer()), name + " registers " + triggers);
                 Assertions.assertEquals(victory.createsFlags() ? FLAG_BEACON_COUNT : 0, countFlagBeacons(state), name + " flag beacons");
 
@@ -204,14 +202,13 @@ final class GameTypeSetupTest {
                                                          RunningGameScenario.VIEWPORT_WIDTH, RunningGameScenario.VIEWPORT_HEIGHT,
                                                          RunningGameScenario.INSTRUCTION_LIMIT);
 
-                replay.start(0, 0);
+                replay.start(0);
 
                 Assertions.assertNull(replay.getFailure(), name + " replay");
 
-                TriggerContext replayTriggers = replay.getGame().getTriggerContext();
+                ScrTriggerContext replayTriggers = replay.getGame().getTriggerContext();
 
                 Assertions.assertNotNull(replayTriggers);
-
                 Assertions.assertEquals(records, replayTriggers.getPlayerRecordCount(game.getLocalPlayer()), name + " replay triggers");
             }
         }
@@ -221,12 +218,11 @@ final class GameTypeSetupTest {
     @Test
     void departure_kills_the_units_only_in_capture_the_flag_and_sudden_death() throws IOException {
         Path mapPath = ExternalInput.INSTALLATION.resolveFile(ExternalInput.MAPS_FOLDER, MAP);
-
         byte[] mapData = MpqArchive.open(mapPath).readFile(SCENARIO_FILE);
         ChkFile map = ChkFile.parseTolerant(mapData);
 
-        try (GameData gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath());
-             CascStorage storage = CascStorage.open(ExternalInput.INSTALLATION.getPath())) {
+        try (GameData gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute());
+             CascStorage storage = CascStorage.open(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute())) {
             for (String name : new String[]{"Melee(1).got", "Capture The Flag(1).got", "Sudden Death(1).got"}) {
                 GameTemplate template = readTemplate(storage, name);
                 LiveGame game = createGame(mapData, template);
@@ -235,7 +231,8 @@ final class GameTypeSetupTest {
                                                                   RunningGameScenario.VIEWPORT_WIDTH, RunningGameScenario.VIEWPORT_HEIGHT,
                                                                   RunningGameScenario.INSTRUCTION_LIMIT);
 
-                live.start(0, 0);
+                live.start(0);
+
                 runConfiguredFrames(live);
 
                 Game state = live.getGame();
@@ -266,7 +263,6 @@ final class GameTypeSetupTest {
                 Player departedPlayer = state.getPlayerTable().getPlayer(computer);
 
                 Assertions.assertNotNull(departedPlayer);
-
                 Assertions.assertEquals(REMOVED_COMPUTER_TYPE, departedPlayer.getType(), name + ": a removed computer becomes type 11");
 
                 if (template.getVictoryCondition().killsDepartingUnits()) {

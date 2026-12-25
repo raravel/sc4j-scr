@@ -35,10 +35,10 @@ public final class LocalCommandSink implements CommandSink {
     }
 
     /**
-     * Submits one command of a player: encodes it and queues it into the outgoing turn.
+     * Submits one command of a player.
      *
      * @param <C>     the command class
-     * @param player  the issuing player, the local player
+     * @param player  the issuing player
      * @param type    the command type
      * @param command the command
      * @throws IllegalArgumentException if the player is not the local player

@@ -2,24 +2,24 @@ package org.fogofwarlabs.sc4j.scr.client.glue.lobby;
 
 import org.fogofwarlabs.sc4j.base.exception.Exceptions;
 import org.fogofwarlabs.sc4j.base.log.Logger;
-import org.fogofwarlabs.sc4j.engine.net.beaconlink.*;
-import org.fogofwarlabs.sc4j.engine.net.beaconlink.community.ChatChannel;
-import org.fogofwarlabs.sc4j.engine.net.beaconlink.community.PlayerPresence;
-import org.fogofwarlabs.sc4j.engine.net.beaconlink.community.chat.ChannelChat;
-import org.fogofwarlabs.sc4j.engine.net.beaconlink.community.chat.ChatEntryKind;
-import org.fogofwarlabs.sc4j.engine.net.beaconlink.community.chat.CommunityText;
-import org.fogofwarlabs.sc4j.engine.net.lobby.MapFolders;
-import org.fogofwarlabs.sc4j.engine.resource.dialog.DialogControl;
-import org.fogofwarlabs.sc4j.engine.resource.dialog.DialogDefinition;
+import org.fogofwarlabs.sc4j.base.work.WorkScope;
+import org.fogofwarlabs.sc4j.beaconlink.api.*;
+import org.fogofwarlabs.sc4j.beaconlink.api.community.ChatChannel;
+import org.fogofwarlabs.sc4j.beaconlink.api.community.PlayerPresence;
+import org.fogofwarlabs.sc4j.beaconlink.chat.ChannelChat;
+import org.fogofwarlabs.sc4j.beaconlink.chat.ChatEntryKind;
+import org.fogofwarlabs.sc4j.beaconlink.chat.CommunityText;
+import org.fogofwarlabs.sc4j.engine.client.ui.definition.ControlDefinition;
+import org.fogofwarlabs.sc4j.engine.client.ui.definition.DialogDefinition;
+import org.fogofwarlabs.sc4j.engine.map.storage.MapFolders;
 import org.fogofwarlabs.sc4j.scr.client.glue.*;
-import org.fogofwarlabs.sc4j.scr.client.ui.dialog.ComboBox;
-import org.fogofwarlabs.sc4j.scr.client.ui.dialog.EditControl;
-import org.fogofwarlabs.sc4j.scr.client.ui.dialog.WebPanelStyleUtils;
-import org.fogofwarlabs.sc4j.scr.client.ui.dialog.WebScrollBar;
+import org.fogofwarlabs.sc4j.scr.client.ui.dialog.*;
 import org.fogofwarlabs.sc4j.scr.client.ui.text.GluText;
+import org.fogofwarlabs.sc4j.scr.data.resource.dialog.ScrControlKinds;
 import org.fogofwarlabs.sc4j.scr.data.resource.dialog.ScrControlType;
 import org.fogofwarlabs.sc4j.scr.data.resource.dialog.ScrDialogControlUtils;
-import org.fogofwarlabs.sc4j.scr.net.lan.LanClient;
+import org.fogofwarlabs.sc4j.scr.net.room.ScrRoomClient;
+import org.fogofwarlabs.sc4j.scr.net.room.ScrRoomClients;
 import org.fogofwarlabs.sc4j.scr.render.ui.TrueTypeText;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
@@ -31,7 +31,7 @@ import java.util.Locale;
 import java.util.Set;
 
 /**
- * Shows the Beacon.Link channel chat on the install's chat dialog ({@code gluBattlenetChat}): the channel's log with the input field under
+ * Shows the Beacon.Link channel chat on the installed chat dialog ({@code gluBattlenetChat}): the channel's log with the input field under
  * it (the pages' chat log), and the participants page at the right: this player's name and status (online or away), the Friends and Channel
  * tabs, the tab's list (the friends grouped online and offline, or the channel's members; each group folds open or shut at its label) with
  * each player's status, mod and latency, and the tab's button (Add Friend, Join Channel). The play menu holds Create, Join and the disabled
@@ -40,8 +40,8 @@ import java.util.Set;
  * menu whispers, adds or removes the friend and blocks or unblocks the player. Channels are shared by every mod.
  * <p>
  * The screen opens the network of the multiplayer screens (the room list, the lobby and the chat use the same one) and enters the chat once a
- * node registered the session; a failed connection shows the network's error box, which returns to the connection choice. The chat of the network stays
- * open while the player is in a room or a game, and the screen shows its recent log again on every visit.
+ * node registered the session; a failed connection shows the network's error box, which returns to the connection choice. The chat of the network
+ * stays open while the player is in a room or a game, and the screen shows its recent log again on every visit.
  */
 public final class ChannelChatScreen extends GlueScreen {
     /**
@@ -53,6 +53,7 @@ public final class ChannelChatScreen extends GlueScreen {
 
     private static final @NotNull String DIALOG = "gluBattlenetChat";
     private static final @NotNull String PALETTE_FOLDER = "glue/Battlenet";
+
     /**
      * The base name of the SC:R mod's default channels ({@code <base>-1}, {@code <base>-2}, ...).
      */
@@ -64,11 +65,13 @@ public final class ChannelChatScreen extends GlueScreen {
     private static final int BUTTON_PANEL = 3;
     private static final int CREATE = 12;
     private static final int JOIN = 13;
+
     /**
      * The play menu's third and fourth buttons, Ladder and Records, shown disabled: Beacon.Link has no ladder and keeps no records.
      */
     private static final int LADDER = 11;
     private static final int RECORDS = 10;
+
     /**
      * The button left of Leave (the news'), which the chat uses for Whisper.
      */
@@ -76,11 +79,14 @@ public final class ChannelChatScreen extends GlueScreen {
     private static final int LEAVE = 14;
     private static final int CHAT_PAGE = 15;
     private static final int USER_PAGE = 16;
+
     /**
      * The dialog's controls the chat does not use: the second play menu, the matchmaking menus and page and the advertisement.
      */
     private static final int @NotNull [] HIDDEN = {7, 8, 9, 17, 21, 22};
+
     private static final int CHAT_INPUT = 90;
+
     /**
      * The synthesized ids of the chat log's and the participants list's scroll bars ({@link WebScrollBar#createDefinition}), the status
      * drop-down and the tab's button.
@@ -89,6 +95,7 @@ public final class ChannelChatScreen extends GlueScreen {
     private static final int USER_SCROLL = 92;
     private static final int STATUS_CHOICE = 93;
     private static final int TAB_BUTTON = 94;
+
     /**
      * Slides the chat and play menus in from the left, the user menu from the right and the button holder from below, with no delay.
      */
@@ -125,16 +132,18 @@ public final class ChannelChatScreen extends GlueScreen {
     private static final int SIDE_COUNT = 2;
     private static final @NotNull String TAB_FORMAT = "%s (%d)";
     private static final @NotNull String PORTRAIT = "App.png";
+
     /**
      * The status drop-down's values.
      */
     private static final int AVAILABLE_VALUE = 0;
     private static final int AWAY_VALUE = 1;
+
     private static final int NO_MENU_ACTION = -1;
     private static final int OUTSIDE_LIST = -2;
 
     /**
-     * The install's texts: the tabs, the groups, the tabs' buttons and the away status.
+     * The installed texts: the tabs, the groups, the tabs' buttons and the away status.
      */
     private static final @NotNull String FRIENDS_TAB_KEY = "bnet_participantsPanel_friends";
     private static final @NotNull String CHANNEL_TAB_KEY = "bnet_participantsPanel_channel";
@@ -144,8 +153,9 @@ public final class ChannelChatScreen extends GlueScreen {
     private static final @NotNull String JOIN_CHANNEL_KEY = "bnet_participantsPanel_joinChannel";
     private static final @NotNull String AWAY_KEY = "bnet_participantsPanel_statusAway";
     private static final @NotNull String NETWORK_ERROR_KEY = "gameNETWORKERROR";
+
     /**
-     * The install's labels of the context menu's actions.
+     * The installed labels of the context menu's actions.
      */
     private static final @NotNull String WHISPER_ACTION_KEY = "bnet119_chatPanel_contextMenu_whisper";
     private static final @NotNull String ADD_FRIEND_ACTION_KEY = "bnet118_addFriendPopup_title";
@@ -166,6 +176,7 @@ public final class ChannelChatScreen extends GlueScreen {
     private static final int WHISPER_COLOR = 0xF85CF8FF;
     private static final int INFO_COLOR = 0xF2D008FF;
     private static final int ERROR_COLOR = 0xFF0000FF;
+
     /**
      * The member names' colors besides the page's name color: this player ({@code .playerName}) and friends ({@code .friendFollow}).
      */
@@ -229,7 +240,9 @@ public final class ChannelChatScreen extends GlueScreen {
 
     private final @NotNull LobbyChatLog chatLog;
     private final @NotNull WebRowList users;
+
     private @Nullable ChannelChat chat;
+
     private @Nullable EditControl chatInput;
     private @Nullable ComboBox status;
 
@@ -240,6 +253,7 @@ public final class ChannelChatScreen extends GlueScreen {
     private boolean channelExpanded;
     private boolean onlineExpanded;
     private boolean offlineExpanded;
+
     /**
      * Whether the network failed and its error box shows.
      */
@@ -261,9 +275,11 @@ public final class ChannelChatScreen extends GlueScreen {
     public ChannelChatScreen() {
         super(DIALOG, PALETTE_FOLDER, BACKGROUND);
 
-        this.chatLog   = LobbyChatLog.createChatPageLog(LobbyChatLog.Page.CHANNEL);
-        this.users     = new WebRowList(ParticipantRowsUtils.ROW_HEIGHT);
-        this.chat      = null;
+        this.chatLog = LobbyChatLog.createChatPageLog(LobbyChatLog.Page.CHANNEL);
+        this.users   = new WebRowList(ParticipantRowsUtils.ROW_HEIGHT);
+
+        this.chat = null;
+
         this.chatInput = null;
         this.status    = null;
 
@@ -271,7 +287,8 @@ public final class ChannelChatScreen extends GlueScreen {
         this.channelExpanded = true;
         this.onlineExpanded  = true;
         this.offlineExpanded = true;
-        this.failed          = false;
+
+        this.failed = false;
 
         this.menuRow     = null;
         this.menuActions = List.of();
@@ -295,31 +312,32 @@ public final class ChannelChatScreen extends GlueScreen {
     @Override
     protected @NotNull DialogDefinition loadDialog(@NotNull GlueContext glueContext) throws IOException {
         DialogDefinition file = super.loadDialog(glueContext);
-        DialogControl chatPage = ScrDialogControlUtils.findControl(file, CHAT_PAGE);
-        DialogControl userPage = ScrDialogControlUtils.findControl(file, USER_PAGE);
+        ControlDefinition chatPage = ScrDialogControlUtils.findControl(file, CHAT_PAGE);
+        ControlDefinition userPage = ScrDialogControlUtils.findControl(file, USER_PAGE);
 
         if (chatPage == null || userPage == null) {
             throw Exceptions.newIOException("{0} has no chat or user page.", DIALOG);
         }
 
-        List<DialogControl> controls = new ArrayList<>(file.getControls());
+        List<ControlDefinition> controls = new ArrayList<>(file.getControls());
 
         controls.add(LobbyChatLog.createFieldInputDefinition(LobbyChatLog.Page.CHANNEL, chatPage, CHAT_INPUT));
         controls.add(WebScrollBar.createDefinition(CHAT_SCROLL, chatPage));
         controls.add(WebScrollBar.createDefinition(USER_SCROLL, userPage));
-        controls.add(ScrDialogControlUtils.createControl(ScrControlType.COMBOBOX,
+        controls.add(ScrDialogControlUtils.createControl(ScrControlKinds.of(ScrControlType.COMBOBOX),
                                                          STATUS_CHOICE,
                                                          userPage.getX() + HEADER_LEFT, userPage.getY() + STATUS_TOP,
                                                          STATUS_WIDTH, STATUS_HEIGHT,
                                                          Set.of(VISIBLE_FLAG, TAB_STOP_FLAG, SMALL_TEXT_FLAG),
                                                          "",
                                                          List.of()));
-        controls.add(ScrDialogControlUtils.createControl(ScrControlType.FLCBTN,
+        controls.add(ScrDialogControlUtils.createControl(ScrControlKinds.of(ScrControlType.FLCBTN),
                                                          TAB_BUTTON,
                                                          userPage.getX() + PAGE_INSET,
                                                          userPage.getY() + userPage.getHeight() - PAGE_INSET / SIDE_COUNT - BUTTON_HEIGHT,
                                                          userPage.getWidth() - SIDE_COUNT * PAGE_INSET, BUTTON_HEIGHT,
-                                                         Set.of(VISIBLE_FLAG, TAB_STOP_FLAG, HOTKEY_FLAG, HORIZONTAL_CENTER_FLAG, VERTICAL_CENTER_FLAG,
+                                                         Set.of(VISIBLE_FLAG, TAB_STOP_FLAG, HOTKEY_FLAG,
+                                                                HORIZONTAL_CENTER_FLAG, VERTICAL_CENTER_FLAG,
                                                                 FRAMED_FLAG),
                                                          "",
                                                          List.of()));
@@ -365,11 +383,12 @@ public final class ChannelChatScreen extends GlueScreen {
         this.showTab(this.friendsShown);
         glueContext.setBeaconLinkSelected(true);
 
-        if (glueContext.getLanClient() == null) {
+        if (glueContext.getRoomClient() == null) {
             try {
+                WorkScope work = glueContext.getWork();
                 MapFolders mapFolders = glueContext.getFolders().getLanMapFolders();
 
-                glueContext.setLanClient(LanClient.open(glueContext.getPlayerName(), glueContext.getBeaconLink().open(), mapFolders));
+                glueContext.setRoomClient(ScrRoomClients.open(work, glueContext.getPlayerName(), glueContext.getBeaconLink().open(), mapFolders));
             } catch (IOException | IllegalArgumentException exception) {
                 LOGGER.warning("BEACON.LINK UNAVAILABLE: " + exception.getMessage());
                 this.fail(text.get(NETWORK_ERROR_KEY));
@@ -378,10 +397,10 @@ public final class ChannelChatScreen extends GlueScreen {
             }
         }
 
-        LanClient client = glueContext.getLanClient();
+        ScrRoomClient client = glueContext.getRoomClient();
 
         // Back from a game list join, a lobby or a game: the game's session is left (subtype 11) and its network thread stops.
-        if (client != null && client.getState() != LanClient.State.BROWSING) {
+        if (client != null && client.getState() != ScrRoomClient.State.BROWSING) {
             client.leave();
         }
 
@@ -396,13 +415,15 @@ public final class ChannelChatScreen extends GlueScreen {
      * @return the Beacon.Link session of the multiplayer screens' network, or {@code null} without one
      */
     private @Nullable BeaconLinkSession getSession() {
-        LanClient client = this.getContext().getLanClient();
+        ScrRoomClient client = this.getContext().getRoomClient();
 
         return client == null ? null : client.getNetwork().getBeaconLinkSession();
     }
 
     /**
      * Shows the network's error box once; closing it returns to the connection choice.
+     *
+     * @param message the error box's text
      */
     private void fail(@NotNull String message) {
         GlueContext glueContext = this.getContext();
@@ -413,32 +434,34 @@ public final class ChannelChatScreen extends GlueScreen {
 
         this.failed = true;
         this.showError(message, () -> {
-            glueContext.setLanClient(null);
+            glueContext.setRoomClient(null);
             this.leave(() -> glueContext.getNavigator().show(GlueNavigator.Destination.CONNECTION));
         });
     }
 
     /**
      * Enters a chat: the player shows available again and the screen's log takes the chat's entries.
+     *
+     * @param opened the opened chat
      */
     private void enter(@NotNull ChannelChat opened) {
         this.chat = opened;
         opened.showAvailable();
-        this.chatLog.listen(opened);
+        this.chatLog.listen(opened, this.getContext());
     }
 
     /**
      * Called by {@link #update} for screen-specific timers.
      * <p>
      * Polls the network, which hands the channel's lines, members and whispers to the chat. Before the chat opens, it waits for a node to
-     * register the session (after the first frame: the first call finds the account's player stamp, a proof of work once per account) and
-     * shows the network's failure; once it is open, the status drop-down follows this player's status.
+     * register the session (after the first frame) and shows the network's failure; once it is open, the status drop-down follows this
+     * player's status.
      *
      * @param time the time in milliseconds
      */
     @Override
     protected void onUpdate(long time) {
-        LanClient client = this.getContext().getLanClient();
+        ScrRoomClient client = this.getContext().getRoomClient();
 
         if (client == null) {
             return;
@@ -474,7 +497,7 @@ public final class ChannelChatScreen extends GlueScreen {
         LinkFailure failure = session.getFailure();
 
         if (failure != null) {
-            this.fail(getFailureText(failure).get(glueContext.getLocale()));
+            this.fail(failure.get(glueContext.getTextLocale()));
 
             return;
         }
@@ -490,7 +513,6 @@ public final class ChannelChatScreen extends GlueScreen {
         this.enter(opened);
     }
 
-
     private static boolean isRegistered(@NotNull BeaconLinkSession session) {
         for (LinkNode node : session.getNodes()) {
             if (node.getState() == LinkNodeState.REGISTERED) {
@@ -499,16 +521,6 @@ public final class ChannelChatScreen extends GlueScreen {
         }
 
         return false;
-    }
-
-    private static @NotNull OwnText getFailureText(@NotNull LinkFailure failure) {
-        return switch (failure) {
-            case NO_NODES_CONFIGURED -> OwnText.NO_NODES;
-            case NO_NODE_ANSWERED -> OwnText.NO_ANSWER;
-            case ALL_NODES_REFUSED, ROOM_REFUSED -> OwnText.REFUSED;
-            case TOO_MANY_CONNECTIONS -> OwnText.TOO_MANY_DEVICES;
-            case SIGNED_OUT -> OwnText.SIGNED_OUT;
-        };
     }
 
     /**
@@ -566,7 +578,7 @@ public final class ChannelChatScreen extends GlueScreen {
                 }
             }
             case LEAVE -> {
-                glueContext.setLanClient(null);
+                glueContext.setRoomClient(null);
                 this.leave(() -> glueContext.getNavigator().show(GlueNavigator.Destination.CONNECTION));
             }
             default -> {
@@ -589,6 +601,8 @@ public final class ChannelChatScreen extends GlueScreen {
 
     /**
      * Makes a player the input's whisper target and gives the input the focus; this player is never the target.
+     *
+     * @param player the player to whisper to
      */
     private void whisper(@NotNull PlayerPresence player) {
         ChannelChat current = this.chat;
@@ -742,7 +756,7 @@ public final class ChannelChatScreen extends GlueScreen {
             return true;
         }
 
-        DialogControl page = ScrDialogControlUtils.findControl(this.getDialog(), USER_PAGE);
+        ControlDefinition page = ScrDialogControlUtils.findControl(this.getDialog(), USER_PAGE);
 
         if (page == null) {
             return false;
@@ -789,10 +803,13 @@ public final class ChannelChatScreen extends GlueScreen {
     /**
      * Finds the row of the participants list under a point.
      *
+     * @param x    the interface x
+     * @param y    the interface y
+     * @param rows the rows of the shown tab
      * @return the row's index, {@link WebRowList#NO_SELECTION} under the list's last row, or {@link #OUTSIDE_LIST} outside the list
      */
     private int findListRow(float x, float y, @NotNull List<Row> rows) {
-        DialogControl page = ScrDialogControlUtils.findControl(this.getDialog(), USER_PAGE);
+        ControlDefinition page = ScrDialogControlUtils.findControl(this.getDialog(), USER_PAGE);
 
         if (page == null) {
             return OUTSIDE_LIST;
@@ -872,6 +889,9 @@ public final class ChannelChatScreen extends GlueScreen {
     /**
      * Runs an action of a player's context menu: makes the player the input's whisper target, adds or removes the friend, or blocks or
      * unblocks the player.
+     *
+     * @param row    the player's row
+     * @param action the action
      */
     private void runMenuAction(@NotNull Row row, @NotNull MenuAction action) {
         ChannelChat current = this.chat;
@@ -899,7 +919,7 @@ public final class ChannelChatScreen extends GlueScreen {
     }
 
     /**
-     * Called for every pointer move of the screen (after an open combo box or popup takes it).
+     * Called for every pointer move of the screen that no open popup or open combo box takes, while the screen takes input.
      * <p>
      * Drags the scroll bars or the chat selection and follows the hovered action of an open context menu.
      *
@@ -957,8 +977,8 @@ public final class ChannelChatScreen extends GlueScreen {
     protected boolean onWheel(float x, float y, boolean down) {
         float dialogX = x - this.getDialogLeft();
         float dialogY = y - this.getDialogTop();
-        DialogControl chatPage = ScrDialogControlUtils.findControl(this.getDialog(), CHAT_PAGE);
-        DialogControl userPage = ScrDialogControlUtils.findControl(this.getDialog(), USER_PAGE);
+        ControlDefinition chatPage = ScrDialogControlUtils.findControl(this.getDialog(), CHAT_PAGE);
+        ControlDefinition userPage = ScrDialogControlUtils.findControl(this.getDialog(), USER_PAGE);
 
         if (chatPage != null && GlueCanvas.contains(dialogX, dialogY,
                                                     chatPage.getX(), chatPage.getY(),
@@ -988,12 +1008,13 @@ public final class ChannelChatScreen extends GlueScreen {
      * @param control the control
      * @param left    its left edge in interface pixels
      * @param top     its top edge in interface pixels
-     * @throws IOException if an image cannot be read
+     * @throws IOException           if an image cannot be read
+     * @throws IllegalStateException if the screen is not open
      */
     @Override
-    protected void drawControl(@NotNull GlueCanvas canvas, @NotNull DialogControl control, float left, float top) throws IOException {
+    protected void drawControl(@NotNull GlueCanvas canvas, @NotNull ControlDefinition control, float left, float top) throws IOException {
         switch (control.getId()) {
-            case CHAT_PAGE -> this.chatLog.draw(canvas, left, top, control.getWidth(), control.getHeight());
+            case CHAT_PAGE -> this.chatLog.draw(canvas, left, top, control.getWidth(), control.getHeight(), this.getTooltip());
             case USER_PAGE -> this.drawUsers(canvas, control, left, top);
             default -> super.drawControl(canvas, control, left, top);
         }
@@ -1037,16 +1058,18 @@ public final class ChannelChatScreen extends GlueScreen {
     }
 
     /**
+     * @param page the user page
      * @return the width of both tabs: the page less its insets and the tabs' right padding
      */
-    private static float getTabWidth(@NotNull DialogControl page) {
+    private static float getTabWidth(@NotNull ControlDefinition page) {
         return page.getWidth() - SIDE_COUNT * PAGE_INSET - TAB_RIGHT_PADDING;
     }
 
     /**
+     * @param page the user page
      * @return the height of the participants list: from under the tabs to above the tab's button
      */
-    private static float getListHeight(@NotNull DialogControl page) {
+    private static float getListHeight(@NotNull ControlDefinition page) {
         return page.getHeight() - PAGE_INSET / SIDE_COUNT - BUTTON_HEIGHT - LIST_GAP - LIST_TOP;
     }
 
@@ -1054,9 +1077,13 @@ public final class ChannelChatScreen extends GlueScreen {
      * Draws the participants page: this player's portrait and names (the status drop-down draws as a control), the tabs with their counts and
      * the rows of the shown tab; while the chat is not open yet, the network's state in the list's place.
      *
+     * @param canvas the glue canvas
+     * @param page   the user page
+     * @param left   the page's left edge in interface pixels
+     * @param top    the page's top edge in interface pixels
      * @throws IOException if an image cannot be read
      */
-    private void drawUsers(@NotNull GlueCanvas canvas, @NotNull DialogControl page, float left, float top) throws IOException {
+    private void drawUsers(@NotNull GlueCanvas canvas, @NotNull ControlDefinition page, float left, float top) throws IOException {
         GlueContext glueContext = this.getContext();
         GluText text = glueContext.getGluText();
         ChannelChat current = this.chat;
@@ -1116,6 +1143,12 @@ public final class ChannelChatScreen extends GlueScreen {
      * Draws a row: a group's label, a channel member (one line: the name, the mod and the latency bars; this player white, friends yellow)
      * or a friend (the name and the tagged name, the status line with the mod, the latency bars).
      *
+     * @param canvas   the glue canvas
+     * @param row      the row
+     * @param selected whether the row is the selected one
+     * @param left     the row's left edge in interface pixels
+     * @param top      the row's top edge in interface pixels
+     * @param width    the row's width
      * @throws IOException if an image cannot be read
      */
     private void drawRow(@NotNull GlueCanvas canvas, @NotNull Row row, boolean selected, float left, float top, float width) throws IOException {
@@ -1153,7 +1186,13 @@ public final class ChannelChatScreen extends GlueScreen {
         if (row.group == Group.CHANNEL && presence != null) {
             int nameColor = current.isSelf(presence) ? SELF_COLOR : current.isFriend(presence) ? FRIEND_COLOR : ParticipantRowsUtils.TEXT_COLOR;
 
-            ParticipantRowsUtils.drawMember(canvas, left, top, width, selected, true, presence.getTaggedName(), "", nameColor, null, "", mod, playable,
+            ParticipantRowsUtils.drawMember(canvas,
+                                            left, top, width,
+                                            selected,
+                                            true,
+                                            presence.getTaggedName(), "", nameColor,
+                                            null, "",
+                                            mod, playable,
                                             bars);
 
             return;
@@ -1180,29 +1219,29 @@ public final class ChannelChatScreen extends GlueScreen {
      * @return the control's selected font slot
      */
     @Override
-    protected int getEditFontSlot(@NotNull GlueCanvas canvas, @NotNull DialogControl control) {
+    protected int getEditFontSlot(@NotNull GlueCanvas canvas, @NotNull ControlDefinition control) {
         return control.getId() == CHAT_INPUT ? LobbyChatLog.TEXT : super.getEditFontSlot(canvas, control);
     }
 
     /**
-     * Selects the chat message color for the chat input; other edit controls use the screen's color.
+     * Selects the chat input's look ({@link LobbyChatLog#INPUT_STYLE}) for the chat input; other edit controls use the screen's look.
      *
      * @param control an {@code EDITTEXT} control
-     * @return the packed color of its text, or {@code 0} for the dialog's color code {@code 2}
+     * @return the look of its text, {@link EditTextStyle#CLASSIC} for the dialog's color code {@code 2}
      */
     @Override
-    protected int getEditColor(@NotNull DialogControl control) {
-        return control.getId() == CHAT_INPUT ? LobbyChatLog.MESSAGE_COLOR : super.getEditColor(control);
+    protected @NotNull EditTextStyle getEditStyle(@NotNull ControlDefinition control) {
+        return control.getId() == CHAT_INPUT ? LobbyChatLog.INPUT_STYLE : super.getEditStyle(control);
     }
 
     /**
      * Shows the chat's channel or whisper target before the input's text.
      *
      * @param control an {@code EDITTEXT} control with {@link #FRAMED_FLAG}
-     * @return the text the field shows before its text, or an empty string for none
+     * @return the text the field shows before its text (the chat's channel or whisper target), or an empty string for none
      */
     @Override
-    protected @NotNull String getEditPrefix(@NotNull DialogControl control) {
+    protected @NotNull String getEditPrefix(@NotNull ControlDefinition control) {
         return control.getId() == CHAT_INPUT ? LobbyChatLog.getInputPrefix(this.chat) : super.getEditPrefix(control);
     }
 
@@ -1210,15 +1249,15 @@ public final class ChannelChatScreen extends GlueScreen {
      * Selects the chat's prefix color for the input's prefix.
      *
      * @param control an {@code EDITTEXT} control with {@link #FRAMED_FLAG}
-     * @return the packed color of the field's prefix
+     * @return the packed color of the field's prefix ({@link #getEditPrefix})
      */
     @Override
-    protected int getEditPrefixColor(@NotNull DialogControl control) {
+    protected int getEditPrefixColor(@NotNull ControlDefinition control) {
         return control.getId() == CHAT_INPUT ? LobbyChatLog.getInputPrefixColor(this.chat) : super.getEditPrefixColor(control);
     }
 
     /**
-     * Releases the videos and the popup.
+     * Closes the open popup and releases the screen's timers, text input and videos.
      * <p>
      * Detaches the screen's log from the chat first; the chat keeps listening and the player stays in the channel.
      */

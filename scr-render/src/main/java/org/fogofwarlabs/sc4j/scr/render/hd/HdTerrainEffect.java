@@ -2,23 +2,20 @@ package org.fogofwarlabs.sc4j.scr.render.hd;
 
 import org.fogofwarlabs.sc4j.base.exception.Exceptions;
 import org.fogofwarlabs.sc4j.base.exception.IgnoreException;
-import org.fogofwarlabs.sc4j.engine.client.render.GraphicsDevice;
-import org.fogofwarlabs.sc4j.engine.client.render.ShaderProgram;
+import org.fogofwarlabs.sc4j.engine.client.render.*;
 import org.fogofwarlabs.sc4j.scr.data.format.image.DdsFile;
 import org.fogofwarlabs.sc4j.scr.data.format.image.DdsGrpFile;
 import org.fogofwarlabs.sc4j.scr.data.format.terrain.TerrainTileset;
 import org.fogofwarlabs.sc4j.scr.render.WorldRenderer;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
-import org.lwjgl.system.MemoryUtil;
 
 import java.io.Closeable;
 import java.io.IOException;
 import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
 import java.nio.FloatBuffer;
-
-import static org.lwjgl.opengl.EXTTextureCompressionS3TC.GL_COMPRESSED_RGBA_S3TC_DXT1_EXT;
-import static org.lwjgl.opengl.GL33C.*;
+import java.util.Arrays;
 
 /**
  * Draws animated water or heat distortion over masked HD terrain tiles.
@@ -40,6 +37,7 @@ final class HdTerrainEffect implements AutoCloseable {
      * The heat-distortion map-coordinate scale.
      */
     private static final float HEAT_SCALE = 2;
+
     /**
      * The largest time step in milliseconds added per update.
      */
@@ -48,6 +46,8 @@ final class HdTerrainEffect implements AutoCloseable {
      * The foliage frames of one effect frame.
      */
     private static final long FOLIAGE_FRAMES_PER_EFFECT_FRAME = 2L;
+    private static final float MILLISECONDS_PER_SECOND = 1000.0f;
+
     /**
      * The width and height of clip space.
      */
@@ -57,7 +57,7 @@ final class HdTerrainEffect implements AutoCloseable {
      * The renderer name of the shader failure messages.
      */
     private static final @NotNull String SHADER_PROGRAM_NAME = "Terrain effect";
-    private static final float MILLISECONDS_PER_SECOND = 1000.0f;
+
     /**
      * The texture units of the samplers: the source, then the normal and detail arrays or the noise texture.
      */
@@ -65,6 +65,7 @@ final class HdTerrainEffect implements AutoCloseable {
     private static final int NORMAL_UNIT = 1;
     private static final int DETAIL_UNIT = 2;
     private static final int NOISE_UNIT = 1;
+
     /**
      * The vertex attributes: position, texture coordinates and the two map coordinates, two floats each.
      */
@@ -194,6 +195,7 @@ final class HdTerrainEffect implements AutoCloseable {
     /**
      * Creates an {@link HdTerrainEffect} instance for animated water.
      *
+     * @param device     the graphics device
      * @param masks      the tileset water-mask frames
      * @param normals    the first normal set ({@code water_normal_2})
      * @param details    the detail normal set ({@code water_normal_1})
@@ -201,63 +203,40 @@ final class HdTerrainEffect implements AutoCloseable {
      * @return the created {@link HdTerrainEffect} instance
      * @throws IOException if a frame is invalid
      */
-    static @NotNull HdTerrainEffect createWater(@NotNull DdsGrpFile masks,
+    static @NotNull HdTerrainEffect createWater(@NotNull GraphicsDevice device,
+                                                @NotNull DdsGrpFile masks,
                                                 @NotNull DdsGrpFile normals, @NotNull DdsGrpFile details,
                                                 boolean compressed) throws IOException {
-        return new HdTerrainEffect(masks, normals, details, null, compressed);
+        return new HdTerrainEffect(device, masks, normals, details, null, compressed);
     }
 
     /**
      * Creates an {@link HdTerrainEffect} instance for heat distortion.
      *
+     * @param device     the graphics device
      * @param masks      the tileset mask frames
      * @param noise      the {@code effect/noise.dds} texture
      * @param compressed whether S3TC textures can be uploaded compressed
      * @return the created {@link HdTerrainEffect} instance
      * @throws IOException if a frame is invalid
      */
-    static @NotNull HdTerrainEffect createHeatDistortion(@NotNull DdsGrpFile masks, @NotNull DdsFile noise, boolean compressed) throws IOException {
-        return new HdTerrainEffect(masks, null, null, noise, compressed);
+    static @NotNull HdTerrainEffect createHeatDistortion(@NotNull GraphicsDevice device,
+                                                         @NotNull DdsGrpFile masks,
+                                                         @NotNull DdsFile noise,
+                                                         boolean compressed) throws IOException {
+        return new HdTerrainEffect(device, masks, null, null, noise, compressed);
     }
 
-    private static int uploadArray(@NotNull DdsGrpFile frames, boolean compressed, int wrapMode) throws IOException {
+    private static @NotNull TextureArray uploadArray(@NotNull GraphicsDevice device, @NotNull DdsGrpFile frames,
+                                                     boolean compressed, @NotNull TextureWrap wrap) throws IOException {
         DdsFile firstFrame = frames.getFrame(0);
-        int texture = glGenTextures();
-
-        glBindTexture(GL_TEXTURE_2D_ARRAY, texture);
-        glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
-        glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-        glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_WRAP_S, wrapMode);
-        glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_WRAP_T, wrapMode);
-        glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MAX_LEVEL, 0);
-
         boolean compressedUpload = compressed && firstFrame.getFormat() == DdsFile.Format.DXT1;
         int frameCount = frames.getFrameCount();
+        TextureFormat format = compressedUpload ? TextureFormat.BC1 : TextureFormat.RGBA8;
+        TextureArray texture = device.createTextureArray(firstFrame.getWidth(), firstFrame.getHeight(), frameCount, format,
+                                                         TextureSampling.of(TextureFilter.LINEAR, TextureFilter.LINEAR, wrap));
 
-        if (compressedUpload) {
-            glCompressedTexImage3D(GL_TEXTURE_2D_ARRAY,
-                                   0,
-                                   GL_COMPRESSED_RGBA_S3TC_DXT1_EXT,
-                                   firstFrame.getWidth(),
-                                   firstFrame.getHeight(),
-                                   frameCount,
-                                   0,
-                                   firstFrame.getLevelSize(0) * frameCount,
-                                   0L);
-        } else {
-            glTexImage3D(GL_TEXTURE_2D_ARRAY,
-                         0,
-                         GL_RGBA8,
-                         firstFrame.getWidth(),
-                         firstFrame.getHeight(),
-                         frameCount,
-                         0,
-                         GL_RGBA,
-                         GL_UNSIGNED_BYTE,
-                         (ByteBuffer) null);
-        }
-
-        // A frame that cannot be uploaded deletes the texture array.
+        // A frame that cannot be uploaded closes the texture array.
         try {
             for (int frame = 0; frame < frameCount; frame++) {
                 DdsFile frameTexture = frames.getFrame(frame);
@@ -269,49 +248,17 @@ final class HdTerrainEffect implements AutoCloseable {
                 ByteBuffer upload;
 
                 if (compressedUpload) {
-                    upload = MemoryUtil.memAlloc(frameTexture.getLevelSize(0));
+                    upload = ByteBuffer.allocateDirect(frameTexture.getLevelSize(0));
                     frameTexture.copyLevel(0, upload);
-                } else {
-                    byte[] pixels = frameTexture.decodeRgba();
-
-                    upload = MemoryUtil.memAlloc(pixels.length);
-                    upload.put(pixels);
-                }
-
-                try {
                     upload.flip();
-                    glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
-
-                    if (compressedUpload) {
-                        glCompressedTexSubImage3D(GL_TEXTURE_2D_ARRAY,
-                                                  0,
-                                                  0,
-                                                  0,
-                                                  frame,
-                                                  firstFrame.getWidth(),
-                                                  firstFrame.getHeight(),
-                                                  1,
-                                                  GL_COMPRESSED_RGBA_S3TC_DXT1_EXT,
-                                                  upload);
-                    } else {
-                        glTexSubImage3D(GL_TEXTURE_2D_ARRAY,
-                                        0,
-                                        0,
-                                        0,
-                                        frame,
-                                        firstFrame.getWidth(),
-                                        firstFrame.getHeight(),
-                                        1,
-                                        GL_RGBA,
-                                        GL_UNSIGNED_BYTE,
-                                        upload);
-                    }
-                } finally {
-                    MemoryUtil.memFree(upload);
+                } else {
+                    upload = ByteBuffer.wrap(frameTexture.decodeRgba());
                 }
+
+                texture.writeLayer(frame, upload);
             }
         } catch (IOException | RuntimeException exception) {
-            glDeleteTextures(texture);
+            texture.close();
 
             throw exception;
         }
@@ -319,44 +266,32 @@ final class HdTerrainEffect implements AutoCloseable {
         return texture;
     }
 
-    private static int uploadTexture(@NotNull DdsFile texture) {
-        int name = glGenTextures();
+    private static @NotNull Texture uploadTexture(@NotNull GraphicsDevice device, @NotNull DdsFile texture) {
+        Texture uploaded = device.createTexture(texture.getWidth(), texture.getHeight(), TextureFormat.RGBA8,
+                                                TextureSampling.of(TextureFilter.LINEAR, TextureFilter.LINEAR, TextureWrap.REPEAT));
 
-        glBindTexture(GL_TEXTURE_2D, name);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_REPEAT);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, 0);
+        uploaded.write(0, 0, texture.getWidth(), texture.getHeight(), ByteBuffer.wrap(texture.decodeRgba()));
 
-        byte[] pixels = texture.decodeRgba();
-        ByteBuffer upload = MemoryUtil.memAlloc(pixels.length);
-
-        try {
-            upload.put(pixels).flip();
-            glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
-            glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, texture.getWidth(), texture.getHeight(), 0, GL_RGBA, GL_UNSIGNED_BYTE, upload);
-        } finally {
-            MemoryUtil.memFree(upload);
-        }
-
-        return name;
+        return uploaded;
     }
 
+
+    private final @NotNull GraphicsDevice device;
     private final boolean heat;
 
     private final @NotNull ShaderProgram program;
-    private final int dataUniform;
-    private final int framesUniform;
-    private final int inverseResolutionUniform;
-    private final int vertexArray;
-    private final int vertexBuffer;
-    private @Nullable FloatBuffer vertices;
+    private final @NotNull Vector4Uniform dataUniform;
+    private final @NotNull Vector4Uniform framesUniform;
+    private final @NotNull Vector2Uniform inverseResolutionUniform;
 
-    private final int maskTexture;
-    private final int normalTexture;
-    private final int detailTexture;
-    private final int noiseTexture;
+    private final @NotNull VertexBuffer vertexBuffer;
+    private @NotNull FloatBuffer vertices;
+
+    private final @NotNull TextureArray maskTexture;
+    private final @Nullable TextureArray normalTexture;
+    private final @Nullable TextureArray detailTexture;
+    private final @Nullable Texture noiseTexture;
+
     private final int normalFrames;
     private final int detailFrames;
 
@@ -366,52 +301,50 @@ final class HdTerrainEffect implements AutoCloseable {
     private float fade;
     private float time;
 
-    private int sourceTexture;
+    private @Nullable Texture sourceTexture;
     private int sourceWidth;
     private int sourceHeight;
 
     private boolean closed;
 
-    private HdTerrainEffect(@NotNull DdsGrpFile masks,
+    private HdTerrainEffect(@NotNull GraphicsDevice device,
+                            @NotNull DdsGrpFile masks,
                             @Nullable DdsGrpFile normals, @Nullable DdsGrpFile details,
                             @Nullable DdsFile noise,
                             boolean compressed) throws IOException {
-        this.heat = noise != null;
+        this.device = device;
+        this.heat   = noise != null;
 
         // A failing step closes the effect, which releases what the steps before it created.
         try {
-            this.program = GraphicsDevice.getCurrent().createShaderProgram(SHADER_PROGRAM_NAME, VERTEX_SHADER, this.heat ? HEAT_SHADER : WATER_SHADER);
-            this.program.use();
-            glUniform1i(this.program.getUniformLocation("spriteTex"), SOURCE_UNIT);
-            glUniform1i(this.program.getUniformLocation("normalTex"), NORMAL_UNIT);
-            glUniform1i(this.program.getUniformLocation("detailTex"), DETAIL_UNIT);
-            glUniform1i(this.program.getUniformLocation("sampleTex"), NOISE_UNIT);
-            this.dataUniform              = this.program.getUniformLocation("data");
-            this.framesUniform            = this.program.getUniformLocation("frames");
-            this.inverseResolutionUniform = this.program.getUniformLocation("invResolution");
-            this.vertexArray              = glGenVertexArrays();
-            this.vertexBuffer             = glGenBuffers();
-            this.vertices                 = MemoryUtil.memAllocFloat(GraphicsDevice.QUAD_VERTICES * VERTEX_FLOATS);
-            glBindVertexArray(this.vertexArray);
-            glBindBuffer(GL_ARRAY_BUFFER, this.vertexBuffer);
-            glBufferData(GL_ARRAY_BUFFER, (long) this.vertices.capacity() * Float.BYTES, GL_STREAM_DRAW);
+            ShaderSource source = new ShaderSource(ShaderLanguage.GLSL_330, VERTEX_SHADER, this.heat ? HEAT_SHADER : WATER_SHADER);
 
-            for (int attribute = 0; attribute < VERTEX_ATTRIBUTES; attribute++) {
-                glEnableVertexAttribArray(attribute);
-                glVertexAttribPointer(attribute,
-                                      VECTOR_COMPONENTS,
-                                      GL_FLOAT,
-                                      false,
-                                      VERTEX_FLOATS * Float.BYTES,
-                                      (long) attribute * VECTOR_COMPONENTS * Float.BYTES);
-            }
+            this.program = device.createShaderProgram(SHADER_PROGRAM_NAME, source);
+            this.program.getIntUniform("spriteTex").set(SOURCE_UNIT);
+            this.program.getIntUniform("normalTex").set(NORMAL_UNIT);
+            this.program.getIntUniform("detailTex").set(DETAIL_UNIT);
+            this.program.getIntUniform("sampleTex").set(NOISE_UNIT);
+            this.dataUniform              = this.program.getVector4Uniform("data");
+            this.framesUniform            = this.program.getVector4Uniform("frames");
+            this.inverseResolutionUniform = this.program.getVector2Uniform("invResolution");
 
-            this.maskTexture   = uploadArray(masks, compressed, GL_CLAMP_TO_EDGE);
-            this.normalTexture = normals != null ? uploadArray(normals, compressed, GL_REPEAT) : 0;
-            this.detailTexture = details != null ? uploadArray(details, compressed, GL_REPEAT) : 0;
-            this.noiseTexture  = noise != null ? uploadTexture(noise) : 0;
-            this.normalFrames  = normals != null ? normals.getFrameCount() : 1;
-            this.detailFrames  = details != null ? details.getFrameCount() : 1;
+            int[] components = new int[VERTEX_ATTRIBUTES];
+
+            Arrays.fill(components, VECTOR_COMPONENTS);
+
+            this.vertexBuffer = device.createVertexBuffer(VertexLayout.of(components), VertexBufferUsage.STREAM);
+            this.vertices     = ByteBuffer.allocateDirect(GraphicsDevice.QUAD_VERTICES * VERTEX_FLOATS * Float.BYTES)
+                                          .order(ByteOrder.nativeOrder())
+                                          .asFloatBuffer();
+            this.vertexBuffer.allocate(GraphicsDevice.QUAD_VERTICES);
+
+            this.maskTexture   = uploadArray(device, masks, compressed, TextureWrap.CLAMP);
+            this.normalTexture = normals != null ? uploadArray(device, normals, compressed, TextureWrap.REPEAT) : null;
+            this.detailTexture = details != null ? uploadArray(device, details, compressed, TextureWrap.REPEAT) : null;
+            this.noiseTexture  = noise != null ? uploadTexture(device, noise) : null;
+
+            this.normalFrames = normals != null ? normals.getFrameCount() : 1;
+            this.detailFrames = details != null ? details.getFrameCount() : 1;
 
             this.frame                   = 0;
             this.frameSwitchMilliseconds = 0L;
@@ -419,7 +352,7 @@ final class HdTerrainEffect implements AutoCloseable {
             this.fade                    = 0;
             this.time                    = 0;
 
-            this.sourceTexture = 0;
+            this.sourceTexture = null;
             this.sourceWidth   = 0;
             this.sourceHeight  = 0;
 
@@ -434,15 +367,15 @@ final class HdTerrainEffect implements AutoCloseable {
     /**
      * @return the texture array of the tile-mask frames, indexed by mask frame
      */
-    int getMaskTexture() {
+    @NotNull TextureArray getMaskTexture() {
         return this.maskTexture;
     }
 
 
     /**
-     * Advances the effect frame, fade and elapsed time from the presentation clock.
+     * Advances the effect frame, fade and elapsed time from the scene time.
      *
-     * @param nowMilliseconds the presentation clock in milliseconds
+     * @param nowMilliseconds the scene time of the client's frame in milliseconds
      */
     void update(long nowMilliseconds) {
         if (this.lastUpdateMilliseconds == 0) {
@@ -466,77 +399,56 @@ final class HdTerrainEffect implements AutoCloseable {
     }
 
     /**
-     * Draws the effect over the masked tiles into the bound scene framebuffer's color attachment {@code 0}.
+     * Draws the effect over the masked tiles into the scene target's colour target {@code 0}, within the world viewport.
      *
+     * @param target            the scene target
      * @param framebufferWidth  the framebuffer width
      * @param framebufferHeight the framebuffer height
      * @param viewWidth         the world viewport width
      * @param viewHeight        the world viewport height
      * @param cameraX           the world coordinate at the viewport's left edge
      * @param cameraY           the world coordinate at the viewport's top edge
-     * @param scale             the screen pixels per world pixel
-     * @param mapWidth          the map width in world pixels
-     * @param sourceAttachment  the attachment holding the terrain color and mask (the effect target)
+     * @param scale             the screen pixels per map pixel
+     * @param mapWidth          the map width in map pixels
+     * @param sourceTarget      the colour target holding the terrain colour and mask (the effect target)
      * @param deferred          whether the lit G-buffer targets are written too
      * @param tiles             per masked tile: left and top in framebuffer pixels (top-down) and the tile size
      * @param tileCount         the number of masked tiles
      */
-    void draw(int framebufferWidth, int framebufferHeight,
+    void draw(@NotNull RenderTarget target,
+              int framebufferWidth, int framebufferHeight,
               int viewWidth, int viewHeight,
               float cameraX, float cameraY, float scale, float mapWidth,
-              int sourceAttachment, boolean deferred,
+              int sourceTarget, boolean deferred,
               float @NotNull [] tiles, int tileCount) {
-        if (this.sourceTexture == 0 || this.sourceWidth != framebufferWidth || this.sourceHeight != framebufferHeight) {
-            if (this.sourceTexture == 0) {
-                this.sourceTexture = glGenTextures();
+        Texture source = this.sourceTexture;
+
+        if (source == null || this.sourceWidth != framebufferWidth || this.sourceHeight != framebufferHeight) {
+            if (source != null) {
+                source.close();
             }
 
-            glBindTexture(GL_TEXTURE_2D, this.sourceTexture);
-            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
-            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-            glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, framebufferWidth, framebufferHeight, 0, GL_RGBA, GL_UNSIGNED_BYTE, (ByteBuffer) null);
-
-            this.sourceWidth  = framebufferWidth;
-            this.sourceHeight = framebufferHeight;
+            source             = this.device.createTexture(framebufferWidth, framebufferHeight, TextureFormat.RGBA8, TextureSampling.LINEAR);
+            this.sourceTexture = source;
+            this.sourceWidth   = framebufferWidth;
+            this.sourceHeight  = framebufferHeight;
         }
 
-        glActiveTexture(GL_TEXTURE0 + SOURCE_UNIT);
-        glBindTexture(GL_TEXTURE_2D, this.sourceTexture);
-        glReadBuffer(sourceAttachment);
-        glCopyTexSubImage2D(GL_TEXTURE_2D, 0, 0, framebufferHeight - viewHeight, 0, framebufferHeight - viewHeight, viewWidth, viewHeight);
-
-        this.program.use();
-        glUniform4f(this.dataUniform, mapWidth > 0 ? cameraX / mapWidth : 0, this.fade, this.time, 0);
+        this.dataUniform.set(mapWidth > 0 ? cameraX / mapWidth : 0, this.fade, this.time, 0);
 
         if (this.heat) {
-            glUniform2f(this.inverseResolutionUniform, 1.0f / framebufferWidth, 1.0f / framebufferHeight);
-            glActiveTexture(GL_TEXTURE0 + NOISE_UNIT);
-            glBindTexture(GL_TEXTURE_2D, this.noiseTexture);
+            this.inverseResolutionUniform.set(1.0f / framebufferWidth, 1.0f / framebufferHeight);
         } else {
-            glUniform4f(this.framesUniform,
-                        this.frame % this.normalFrames,
-                        (this.frame + 1) % this.normalFrames,
-                        this.frame % this.detailFrames,
-                        (this.frame + 1) % this.detailFrames);
-            glActiveTexture(GL_TEXTURE0 + NORMAL_UNIT);
-            glBindTexture(GL_TEXTURE_2D_ARRAY, this.normalTexture);
-            glActiveTexture(GL_TEXTURE0 + DETAIL_UNIT);
-            glBindTexture(GL_TEXTURE_2D_ARRAY, this.detailTexture);
+            this.framesUniform.set(this.frame % this.normalFrames, (this.frame + 1) % this.normalFrames,
+                                   this.frame % this.detailFrames, (this.frame + 1) % this.detailFrames);
         }
-
-        glActiveTexture(GL_TEXTURE0);
 
         float mapScale = TerrainTileset.TILE_SIZE * (this.heat ? HEAT_SCALE : WATER_SCALE);
         int vertexFloatCount = tileCount * GraphicsDevice.QUAD_VERTICES * VERTEX_FLOATS;
 
         if (this.vertices.capacity() < vertexFloatCount) {
-            MemoryUtil.memFree(this.vertices);
-            this.vertices = MemoryUtil.memAllocFloat(vertexFloatCount);
-
-            glBindBuffer(GL_ARRAY_BUFFER, this.vertexBuffer);
-            glBufferData(GL_ARRAY_BUFFER, (long) vertexFloatCount * Float.BYTES, GL_STREAM_DRAW);
+            this.vertices = ByteBuffer.allocateDirect(vertexFloatCount * Float.BYTES).order(ByteOrder.nativeOrder()).asFloatBuffer();
+            this.vertexBuffer.allocate(tileCount * GraphicsDevice.QUAD_VERTICES);
         }
 
         this.vertices.clear();
@@ -570,31 +482,28 @@ final class HdTerrainEffect implements AutoCloseable {
         }
 
         this.vertices.flip();
-        glBindVertexArray(this.vertexArray);
-        glBindBuffer(GL_ARRAY_BUFFER, this.vertexBuffer);
-        glBufferSubData(GL_ARRAY_BUFFER, 0, this.vertices);
+        this.vertexBuffer.write(0, this.vertices);
 
-        if (deferred) {
-            glEnable(GL_BLEND);
-            glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
-        } else {
-            glDisable(GL_BLEND);
-        }
+        RenderPass pass = this.device.beginPass(target);
 
-        glColorMaski(WorldRenderer.COLOR_TARGET, true, true, true, true);
+        pass.copyToTexture(sourceTarget, 0, 0, source, 0, 0, viewWidth, viewHeight);
+        pass.setScissor(0, 0, viewWidth, viewHeight);
+        pass.setBlendMode(deferred ? BlendMode.ALPHA : BlendMode.REPLACE);
 
         for (int attachment = WorldRenderer.EFFECT_TARGET; attachment < HdLighting.ATTACHMENT_COUNT; attachment++) {
             boolean written = deferred && (attachment == HdLighting.SPECULAR_ATTACHMENT || attachment == HdLighting.NORMAL_ATTACHMENT ||
                                            this.heat && attachment == HdLighting.EMISSIVE_ATTACHMENT);
 
-            glColorMaski(attachment, written, written, written, written);
+            pass.setColorMask(attachment, written ? ColorMask.ALL : ColorMask.NONE);
         }
 
-        glDrawArrays(GL_TRIANGLES, 0, tileCount * GraphicsDevice.QUAD_VERTICES);
-
-        for (int attachment = WorldRenderer.EFFECT_TARGET; attachment < HdLighting.ATTACHMENT_COUNT; attachment++) {
-            glColorMaski(attachment, true, true, true, true);
-        }
+        pass.setProgram(this.program);
+        pass.setTexture(SOURCE_UNIT, source);
+        pass.setTexture(NOISE_UNIT, this.noiseTexture);
+        pass.setTexture(NORMAL_UNIT, this.normalTexture);
+        pass.setTexture(DETAIL_UNIT, this.detailTexture);
+        pass.draw(this.vertexBuffer, 0, tileCount * GraphicsDevice.QUAD_VERTICES);
+        pass.end();
     }
 
     private void putVertex(float positionX, float positionY, float textureX, float textureY, float mapX, float mapY) {
@@ -608,50 +517,50 @@ final class HdTerrainEffect implements AutoCloseable {
      * {@code try}-with-resources statement.
      *
      * @apiNote While this interface method is declared to throw {@code
-     * Exception}, implementers are <em>strongly</em> encouraged to
-     * declare concrete implementations of the {@code close} method to
-     * throw more specific exceptions, or to throw no exception at all
-     * if the close operation cannot fail.
+     *         Exception}, implementers are <em>strongly</em> encouraged to
+     *         declare concrete implementations of the {@code close} method to
+     *         throw more specific exceptions, or to throw no exception at all
+     *         if the close operation cannot fail.
      *
-     * <p>
-     * Cases where the close operation may fail require careful
-     * attention by implementers. It is strongly advised to relinquish
-     * the underlying resources and to internally <em>mark</em> the
-     * resource as closed, prior to throwing the exception. The {@code
-     * close} method is unlikely to be invoked more than once and so
-     * this ensures that the resources are released in a timely manner.
-     * Furthermore it reduces problems that could arise when the resource
-     * wraps, or is wrapped, by another resource.
+     *         <p>
+     *         Cases where the close operation may fail require careful
+     *         attention by implementers. It is strongly advised to relinquish
+     *         the underlying resources and to internally <em>mark</em> the
+     *         resource as closed, prior to throwing the exception. The {@code
+     *         close} method is unlikely to be invoked more than once and so
+     *         this ensures that the resources are released in a timely manner.
+     *         Furthermore it reduces problems that could arise when the resource
+     *         wraps, or is wrapped, by another resource.
      *
-     * <p>
-     * <em>Implementers of this interface are also strongly advised
-     * to not have the {@code close} method throw {@link
-     * InterruptedException}.</em>
+     *         <p>
+     *         <em>Implementers of this interface are also strongly advised
+     *         to not have the {@code close} method throw {@link
+     *         InterruptedException}.</em>
      *
-     * <p>
-     * This exception interacts with a thread's interrupted status,
-     * and runtime misbehavior is likely to occur if an {@code
-     * InterruptedException} is {@linkplain Throwable#addSuppressed
-     * suppressed}.
+     *         <p>
+     *         This exception interacts with a thread's interrupted status,
+     *         and runtime misbehavior is likely to occur if an {@code
+     *         InterruptedException} is {@linkplain Throwable#addSuppressed
+     *         suppressed}.
      *
-     * <p>
-     * More generally, if it would cause problems for an
-     * exception to be suppressed, the {@code AutoCloseable.close}
-     * method should not throw it.
+     *         <p>
+     *         More generally, if it would cause problems for an
+     *         exception to be suppressed, the {@code AutoCloseable.close}
+     *         method should not throw it.
      *
-     * <p>
-     * Note that unlike the {@link Closeable#close close}
-     * method of {@link Closeable}, this {@code close} method
-     * is <em>not</em> required to be idempotent.  In other words,
-     * calling this {@code close} method more than once may have some
-     * visible side effect, unlike {@code Closeable.close} which is
-     * required to have no effect if called more than once.
+     *         <p>
+     *         Note that unlike the {@link Closeable#close close}
+     *         method of {@link Closeable}, this {@code close} method
+     *         is <em>not</em> required to be idempotent.  In other words,
+     *         calling this {@code close} method more than once may have some
+     *         visible side effect, unlike {@code Closeable.close} which is
+     *         required to have no effect if called more than once.
      *
-     * <p>
-     * However, implementers of this interface are strongly encouraged
-     * to make their {@code close} methods idempotent.
-     * @implSpec Releases the textures, buffers and program in the reverse order of their creation. A failing constructor closes the effect too; the objects of
-     * the steps after the failed one are not created then.
+     *         <p>
+     *         However, implementers of this interface are strongly encouraged
+     *         to make their {@code close} methods idempotent.
+     * @implSpec Releases the textures, buffers and program in the reverse order of their creation. A failing constructor closes the effect too; the
+     *         objects of the steps after the failed one are not created then.
      */
     @Override
     public void close() {
@@ -662,14 +571,28 @@ final class HdTerrainEffect implements AutoCloseable {
         this.closed = true;
 
         IgnoreException.execute(
-                () -> glDeleteTextures(this.sourceTexture),
-                () -> glDeleteTextures(this.noiseTexture),
-                () -> glDeleteTextures(this.detailTexture),
-                () -> glDeleteTextures(this.normalTexture),
-                () -> glDeleteTextures(this.maskTexture),
-                () -> MemoryUtil.memFree(this.vertices),
-                () -> glDeleteBuffers(this.vertexBuffer),
-                () -> glDeleteVertexArrays(this.vertexArray),
+                () -> {
+                    if (this.sourceTexture != null) {
+                        this.sourceTexture.close();
+                    }
+                },
+                () -> {
+                    if (this.noiseTexture != null) {
+                        this.noiseTexture.close();
+                    }
+                },
+                () -> {
+                    if (this.detailTexture != null) {
+                        this.detailTexture.close();
+                    }
+                },
+                () -> {
+                    if (this.normalTexture != null) {
+                        this.normalTexture.close();
+                    }
+                },
+                () -> this.maskTexture.close(),
+                () -> this.vertexBuffer.close(),
                 () -> this.program.close()
         );
     }

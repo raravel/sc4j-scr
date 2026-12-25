@@ -1,11 +1,10 @@
 package org.fogofwarlabs.sc4j.scr.client;
 
 import org.fogofwarlabs.sc4j.base.log.Logger;
-import org.fogofwarlabs.sc4j.engine.client.dialog.TextEditOperation;
 import org.fogofwarlabs.sc4j.engine.client.input.Key;
 import org.fogofwarlabs.sc4j.engine.client.input.KeyModifier;
+import org.fogofwarlabs.sc4j.engine.client.ui.model.TextEditOperation;
 import org.fogofwarlabs.sc4j.scr.client.ui.command.CommandInput;
-import org.fogofwarlabs.sc4j.scr.client.ui.console.UiClockUtils;
 import org.fogofwarlabs.sc4j.scr.client.ui.input.GameAccelerators;
 import org.fogofwarlabs.sc4j.scr.client.ui.menu.GameMenu;
 import org.fogofwarlabs.sc4j.scr.game.frame.GameSpeed;
@@ -25,16 +24,16 @@ final class GameAcceleratorHandler {
     /**
      * Resolves the play accelerator that depends on the session: the speed increase opens the chat history in a network game.
      *
-     * @param identifier  the accelerator identifier
+     * @param id          the accelerator ID
      * @param multiplayer whether the session is a network game
-     * @return the identifier of the action the accelerator runs
+     * @return the ID of the action the accelerator runs
      */
-    private static int resolvePlayAction(int identifier, boolean multiplayer) {
-        if (identifier == GameAccelerators.INCREASE_SPEED_OR_CHAT_HISTORY) {
+    private static int resolvePlayAction(int id, boolean multiplayer) {
+        if (id == GameAccelerators.INCREASE_SPEED_OR_CHAT_HISTORY) {
             return multiplayer ? GameAccelerators.CHAT_HISTORY : GameAccelerators.INCREASE_SPEED;
         }
 
-        return identifier;
+        return id;
     }
 
     private final @NotNull Main main;
@@ -49,8 +48,7 @@ final class GameAcceleratorHandler {
     }
 
     /**
-     * @return popup mode while a game popup, the menus' popup over the game or a trigger pause is active, chat mode while the prompt is open,
-     * or play mode
+     * @return popup mode while a game popup, the menus' popup over the game or a trigger pause is active, chat mode while the prompt is open, or play mode
      */
     @NotNull GameAccelerators.Mode getMode() {
         ClientSession session = this.main.session;
@@ -64,6 +62,18 @@ final class GameAcceleratorHandler {
         }
 
         return GameAccelerators.Mode.PLAY;
+    }
+
+    /**
+     * Tells whether popup mode holds only because the triggers pause the game: no game popup, no menus' popup over the game and no open chat box.
+     *
+     * @return {@code true} if the triggers pause the game and nothing else takes the keys, {@code false} otherwise
+     */
+    boolean isTriggerPauseOnly() {
+        ClientSession session = this.main.session;
+
+        return session != null && session.isTriggerPaused() && !this.main.isGamePopupOpen() && !this.main.isGluePopupOverGame() &&
+               !this.main.gameClientState.getChatPrompt().isOpen();
     }
 
     /**
@@ -83,9 +93,9 @@ final class GameAcceleratorHandler {
         }
 
         if (mode == GameAccelerators.Mode.POPUP) {
-            this.runPopup(entry.getIdentifier());
+            this.runPopup(entry.getId());
         } else {
-            this.runPlay(entry.getIdentifier());
+            this.runPlay(entry.getId());
         }
 
         return true;
@@ -103,30 +113,31 @@ final class GameAcceleratorHandler {
         GameAccelerators.Entry entry = GameAccelerators.find(GameAccelerators.Mode.PLAY, key, modifiers, false);
         ClientSession session = this.main.session;
 
-        return entry != null && !GameAccelerators.isGameAction(resolvePlayAction(entry.getIdentifier(), session != null && session.isNetworkGame()));
+        return entry != null && !GameAccelerators.isGameAction(resolvePlayAction(entry.getId(), session != null && session.isNetworkGame()));
     }
 
     /**
-     * Runs actions available in popup mode; the edit-operation identifiers go to the focused edit of the open popup.
+     * Runs actions available in popup mode; the edit-operation IDs go to the focused edit of the open popup.
      *
-     * @param identifier the accelerator identifier
+     * @param id the accelerator ID
      */
-    private void runPopup(int identifier) {
-        if (identifier >= GameAccelerators.EDIT_SELECT_ALL && identifier <= GameAccelerators.EDIT_REDO) {
-            this.main.applyPopupEditOperation(TextEditOperation.values()[identifier - GameAccelerators.EDIT_SELECT_ALL]);
+    private void runPopup(int id) {
+        if (id >= GameAccelerators.EDIT_SELECT_ALL && id <= GameAccelerators.EDIT_REDO) {
+            this.main.applyPopupEditOperation(TextEditOperation.values()[id - GameAccelerators.EDIT_SELECT_ALL]);
 
             return;
         }
 
-        this.runAlways(identifier);
+        this.runAlways(id);
     }
 
     /**
-     * Runs always, menu and in-game actions in their wait and pause order.
+     * Runs a play accelerator: the actions of every mode, then the menu actions unless the network wait dialog is open, then the in-game
+     * actions unless the game is paused.
      *
-     * @param identifier the accelerator identifier
+     * @param id the accelerator ID
      */
-    private void runPlay(int identifier) {
+    private void runPlay(int id) {
         ClientSession session = this.main.session;
 
         if (session == null) {
@@ -134,7 +145,7 @@ final class GameAcceleratorHandler {
         }
 
         boolean multiplayer = session.isNetworkGame();
-        int action = resolvePlayAction(identifier, multiplayer);
+        int action = resolvePlayAction(id, multiplayer);
 
         this.runAlways(action);
 
@@ -157,16 +168,16 @@ final class GameAcceleratorHandler {
     }
 
     /**
-     * Runs the first switch of both handlers in every state. The frame and turn rate toggles of the tables run before any screen, in the client's key
-     * dispatch ({@link org.fogofwarlabs.sc4j.scr.client.ui.overlay.StatusOverlay#findToggle}).
+     * Runs the accelerators of every mode: the music, sound and graphics toggles, the chat history and the mouse confinement. The frame rate
+     * and turns per second displays toggle earlier, in the client's key dispatch.
      *
-     * @param identifier the accelerator identifier
+     * @param id the accelerator ID
      */
-    private void runAlways(int identifier) {
-        switch (identifier) {
+    private void runAlways(int id) {
+        switch (id) {
             case GameAccelerators.TOGGLE_MUSIC -> this.main.toggleMusicSetting();
             case GameAccelerators.TOGGLE_SOUND -> this.main.toggleSoundEffectsSetting();
-            case GameAccelerators.GRAPHICS -> this.main.cycleSceneQuality();
+            case GameAccelerators.GRAPHICS -> this.main.toggleGraphics();
             case GameAccelerators.CHAT_HISTORY -> this.main.openChatHistory();
             case GameAccelerators.MOUSE_CONFINE -> this.main.toggleMouseConfine();
             default -> {
@@ -175,12 +186,12 @@ final class GameAcceleratorHandler {
     }
 
     /**
-     * Runs the second switch of the play handler: dialogs and actions that do not change the game.
+     * Runs the play accelerators of the dialogs and the actions that do not change the game.
      *
-     * @param identifier the accelerator identifier
+     * @param id the accelerator ID
      */
-    private void runMenus(int identifier) {
-        switch (identifier) {
+    private void runMenus(int id) {
+        switch (id) {
             case GameAccelerators.EXIT_PROGRAM -> this.main.openGameMenuPage(GameMenu.Page.EXIT_PROGRAM);
             case GameAccelerators.QUIT_MISSION -> this.main.openGameMenuPage(GameMenu.Page.QUIT_MISSION);
             case GameAccelerators.OPTIONS -> this.main.openOptionsOverGame();
@@ -200,62 +211,62 @@ final class GameAcceleratorHandler {
     }
 
     /**
-     * Runs the third switch of the play handler unless the game is paused.
+     * Runs the play accelerators that act on the game: control groups, stored views, centering and speed changes.
      *
      * @param session     the running session
-     * @param identifier  the accelerator identifier
+     * @param id          the accelerator ID
      * @param multiplayer whether the session is a network game
      */
-    private void runInGame(@NotNull ClientSession session, int identifier, boolean multiplayer) {
-        if (GameAccelerators.isInGroupRange(identifier, GameAccelerators.GROUP_ADD)) {
-            this.pressControlGroupKey(GameAccelerators.getGroupDigit(identifier, GameAccelerators.GROUP_ADD), false, true, false);
+    private void runInGame(@NotNull ClientSession session, int id, boolean multiplayer) {
+        if (GameAccelerators.isInGroupRange(id, GameAccelerators.GROUP_ADD)) {
+            this.pressControlGroupKey(GameAccelerators.getGroupDigit(id, GameAccelerators.GROUP_ADD), false, true, false);
 
             return;
         }
 
-        if (GameAccelerators.isInGroupRange(identifier, GameAccelerators.GROUP_ASSIGN)) {
-            this.pressControlGroupKey(GameAccelerators.getGroupDigit(identifier, GameAccelerators.GROUP_ASSIGN), true, false, false);
+        if (GameAccelerators.isInGroupRange(id, GameAccelerators.GROUP_ASSIGN)) {
+            this.pressControlGroupKey(GameAccelerators.getGroupDigit(id, GameAccelerators.GROUP_ASSIGN), true, false, false);
 
             return;
         }
 
-        if (GameAccelerators.isInGroupRange(identifier, GameAccelerators.GROUP_CENTER)) {
-            this.pressControlGroupKey(GameAccelerators.getGroupDigit(identifier, GameAccelerators.GROUP_CENTER), false, false, true);
+        if (GameAccelerators.isInGroupRange(id, GameAccelerators.GROUP_CENTER)) {
+            this.pressControlGroupKey(GameAccelerators.getGroupDigit(id, GameAccelerators.GROUP_CENTER), false, false, true);
 
             return;
         }
 
-        if (identifier >= GameAccelerators.VIEW_STORE && identifier < GameAccelerators.VIEW_STORE + GameAccelerators.VIEW_SLOTS) {
-            this.main.storeView(identifier - GameAccelerators.VIEW_STORE);
+        if (id >= GameAccelerators.VIEW_STORE && id < GameAccelerators.VIEW_STORE + GameAccelerators.VIEW_SLOTS) {
+            this.main.storeView(id - GameAccelerators.VIEW_STORE);
 
             return;
         }
 
-        if (identifier >= GameAccelerators.VIEW_RECALL && identifier < GameAccelerators.VIEW_RECALL + GameAccelerators.VIEW_SLOTS) {
-            this.main.recallView(identifier - GameAccelerators.VIEW_RECALL);
+        if (id >= GameAccelerators.VIEW_RECALL && id < GameAccelerators.VIEW_RECALL + GameAccelerators.VIEW_SLOTS) {
+            this.main.recallView(id - GameAccelerators.VIEW_RECALL);
 
             return;
         }
 
-        switch (identifier) {
+        switch (id) {
             case GameAccelerators.CENTER_ON_UNIT -> {
                 if (this.main.worldInterface != null) {
                     this.main.worldInterface.centerOnActiveUnit();
                 }
             }
-            // Live speed changes are restricted to single player; replay keys press the viewer's Speed Up and Slow Down.
+            // Live speed changes work only outside network games; replay keys press the viewer's Speed Up and Slow Down.
             case GameAccelerators.INCREASE_SPEED -> {
                 if (!session.isLive()) {
                     session.increaseReplaySpeed();
-                } else if (!multiplayer && session.getGameSpeed() < GameSpeed.FASTEST) {
-                    session.requestGameSpeed(session.getGameSpeed() + 1);
+                } else if (!multiplayer && session.getGameSpeed() < GameSpeed.FASTEST && this.main.worldInterface != null) {
+                    this.main.worldInterface.submitGameSpeed(session.getGameSpeed() + 1);
                 }
             }
             case GameAccelerators.DECREASE_SPEED -> {
                 if (!session.isLive()) {
                     session.decreaseReplaySpeed();
-                } else if (!multiplayer && session.getGameSpeed() != SLOWEST_SPEED) {
-                    session.requestGameSpeed(session.getGameSpeed() - 1);
+                } else if (!multiplayer && session.getGameSpeed() != SLOWEST_SPEED && this.main.worldInterface != null) {
+                    this.main.worldInterface.submitGameSpeed(session.getGameSpeed() - 1);
                 }
             }
             default -> {
@@ -273,8 +284,7 @@ final class GameAcceleratorHandler {
      */
     private void pressControlGroupKey(int digit, boolean control, boolean shift, boolean alt) {
         if (this.main.isConsoleShown() && this.main.worldInterface != null) {
-            CommandInput.Result result = this.main.worldInterface.handleControlGroupKey(digit, control, shift, alt,
-                                                                                        UiClockUtils.getHostTimeMilliseconds());
+            CommandInput.Result result = this.main.worldInterface.handleControlGroupKey(digit, control, shift, alt, this.main.getSceneTime());
 
             LOGGER.debug("UI CONTROL GROUP: " + result);
         }

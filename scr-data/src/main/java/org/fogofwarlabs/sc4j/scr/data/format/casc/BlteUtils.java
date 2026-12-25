@@ -2,13 +2,12 @@ package org.fogofwarlabs.sc4j.scr.data.format.casc;
 
 import org.fogofwarlabs.sc4j.base.binary.BigEndianUtils;
 import org.fogofwarlabs.sc4j.base.exception.Exceptions;
+import org.fogofwarlabs.sc4j.base.work.ComputeLane;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
-import java.io.UncheckedIOException;
-import java.util.stream.IntStream;
 import java.util.zip.DataFormatException;
 import java.util.zip.Inflater;
 
@@ -19,10 +18,6 @@ import java.util.zip.Inflater;
  * The modes {@code E} (encrypted) and {@code F} (frame) are rejected.
  */
 public final class BlteUtils {
-    private static final int ARRAY_SIZE_MARGIN = 8;
-    private static final int CHUNK_MODE_SIZE = Byte.BYTES;
-    private static final int INFLATE_OVERFLOW_PROBE_SIZE = Byte.BYTES;
-
     private static final byte @NotNull [] MAGIC = {'B', 'L', 'T', 'E'};
     private static final int MAGIC_SIZE = MAGIC.length;
     private static final int HEADER_SIZE_FIELD_SIZE = 4;
@@ -36,6 +31,12 @@ public final class BlteUtils {
      * The offset of the decoded size inside a chunk info record; the compressed size is at offset {@code 0}.
      */
     private static final int CHUNK_DECODED_SIZE_OFFSET = 4;
+    private static final int CHUNK_MODE_SIZE = Byte.BYTES;
+
+    private static final byte MODE_UNCOMPRESSED = 'N';
+    private static final byte MODE_ZLIB = 'Z';
+
+    private static final int ARRAY_SIZE_MARGIN = 8;
     /**
      * The largest decoded size an array can hold on common JVMs.
      */
@@ -49,34 +50,34 @@ public final class BlteUtils {
 
     private static final int INFLATE_INITIAL_CAPACITY = 4096;
     private static final int INFLATE_BUFFER_SIZE = 8192;
-
-    private static final byte MODE_UNCOMPRESSED = 'N';
-    private static final byte MODE_ZLIB = 'Z';
+    private static final int INFLATE_OVERFLOW_PROBE_SIZE = Byte.BYTES;
 
     /**
      * Decodes the given BLTE container.
      *
      * @param blteData the BLTE container including the {@code BLTE} magic
+     * @param compute  the compute lane that inflates the chunks of a large container in parallel
      * @return the decoded content
      * @throws IOException if the container is malformed or holds an unsupported chunk mode
      */
-    public static byte @NotNull [] decode(byte @NotNull [] blteData) throws IOException {
-        return decode(blteData, 0, blteData.length);
+    public static byte @NotNull [] decode(byte @NotNull [] blteData, @NotNull ComputeLane compute) throws IOException {
+        return decode(blteData, 0, blteData.length, compute);
     }
 
     /**
      * Decodes a BLTE container stored inside a larger array, such as a CASC data file record after its local header. A
      * container with a chunk table is decoded straight into one array of its declared total size, without intermediate
-     * chunk copies.
+     * chunk copies. The chunks of a large container inflate in parallel on the compute lane, each into its own range of the content.
      *
-     * @param data   the array holding the container
-     * @param offset the first byte of the {@code BLTE} magic
-     * @param length the container length in bytes
+     * @param data    the array holding the container
+     * @param offset  the first byte of the {@code BLTE} magic
+     * @param length  the container length in bytes
+     * @param compute the compute lane that inflates the chunks of a large container in parallel
      * @return the decoded content
      * @throws IOException               if the container is malformed or holds an unsupported chunk mode
      * @throws IndexOutOfBoundsException if {@code offset} and {@code length} do not describe a range inside {@code data}
      */
-    public static byte @NotNull [] decode(byte @NotNull [] data, int offset, int length) throws IOException {
+    public static byte @NotNull [] decode(byte @NotNull [] data, int offset, int length, @NotNull ComputeLane compute) throws IOException {
         if (length < MAGIC_SIZE + HEADER_SIZE_FIELD_SIZE + CHUNK_MODE_SIZE) {
             throw Exceptions.newIOException("The BLTE container is too small: {0}", length);
         }
@@ -139,23 +140,12 @@ public final class BlteUtils {
         }
 
         if (chunkCount >= PARALLEL_MINIMUM_CHUNKS && decodedSize >= PARALLEL_MINIMUM_SIZE) {
-            // The chunks are independent streams writing disjoint ranges: a large file (an HD tileset or anim) inflates
-            // them on the common pool.
-            try {
-                IntStream.range(0, chunkCount).parallel().forEach(chunkIndex -> {
-                    try {
-                        decodeChunkInto(null,
-                                        data,
-                                        chunkTableOffset, chunkIndex,
-                                        chunkDataOffsets[chunkIndex],
-                                        decodedContent, decodedOffsets[chunkIndex]);
-                    } catch (IOException exception) {
-                        throw Exceptions.newUncheckedIOException(exception);
-                    }
-                });
-            } catch (UncheckedIOException exception) {
-                throw exception.getCause();
-            }
+            // The chunks are independent streams writing disjoint ranges; they inflate on the compute lane.
+            compute.forEachIndex(chunkCount, chunkIndex -> decodeChunkInto(null,
+                                                                           data,
+                                                                           chunkTableOffset, chunkIndex,
+                                                                           chunkDataOffsets[chunkIndex],
+                                                                           decodedContent, decodedOffsets[chunkIndex]));
 
             return decodedContent;
         }
@@ -305,6 +295,7 @@ public final class BlteUtils {
 
         return decodedChunk.toByteArray();
     }
+
 
     private BlteUtils() {
     }

@@ -1,12 +1,18 @@
 package org.fogofwarlabs.sc4j.scr.client.glue.lobby;
 
-import org.fogofwarlabs.sc4j.engine.net.beaconlink.*;
-import org.fogofwarlabs.sc4j.engine.net.beaconlink.community.ChatLineKind;
-import org.fogofwarlabs.sc4j.engine.net.beaconlink.community.PlayerPresence;
-import org.fogofwarlabs.sc4j.engine.net.beaconlink.community.PlayerStatus;
-import org.fogofwarlabs.sc4j.engine.net.beaconlink.community.RecordingCommunitySession;
-import org.fogofwarlabs.sc4j.engine.net.lobby.JoinRefusal;
-import org.fogofwarlabs.sc4j.engine.resource.dialog.DialogControl;
+import org.fogofwarlabs.sc4j.base.identity.SessionIdentity;
+import org.fogofwarlabs.sc4j.base.version.SemanticVersion;
+import org.fogofwarlabs.sc4j.beaconlink.api.LinkParticipant;
+import org.fogofwarlabs.sc4j.beaconlink.api.LinkPlayer;
+import org.fogofwarlabs.sc4j.beaconlink.api.community.ChatLineKind;
+import org.fogofwarlabs.sc4j.beaconlink.api.community.PlayerPresence;
+import org.fogofwarlabs.sc4j.beaconlink.api.community.PlayerStatus;
+import org.fogofwarlabs.sc4j.beaconlink.api.community.RecordingCommunitySession;
+import org.fogofwarlabs.sc4j.engine.client.ui.definition.ControlDefinition;
+import org.fogofwarlabs.sc4j.net.LatencyEstimate;
+import org.fogofwarlabs.sc4j.net.discovery.FoundRoom;
+import org.fogofwarlabs.sc4j.net.discovery.JoinRefusal;
+import org.fogofwarlabs.sc4j.net.discovery.RoomDescription;
 import org.fogofwarlabs.sc4j.scr.client.glue.GlueCanvas;
 import org.fogofwarlabs.sc4j.scr.client.glue.GlueNavigator;
 import org.fogofwarlabs.sc4j.scr.client.ui.dialog.ScrControl;
@@ -27,31 +33,41 @@ import java.util.Arrays;
 import java.util.List;
 
 /**
- * Checks that the Beacon.Link room list's search row starts under its title as the local network game list's list does, and that a double
+ * Verifies that the Beacon.Link room list's search row starts under its title as the local network game list's list does, and that a double
  * press on a room while the list slides away starts no join.
  */
 @RequiresInstallation
 final class RoomListScreenTest {
     private static final @NotNull String RENDER_SMOKE_PROPERTY = "sc4j.render.smoke";
     private static final @NotNull String RENDER_SMOKE_MESSAGE = "Pass -Psc4j.render.smoke=true to run the GPU check.";
+
+    private static final @NotNull String ENGINE_VERSION = "0.1";
+    /**
+     * The digest length of the advertised identities: SHA-256.
+     */
+    private static final int DIGEST_LENGTH = 32;
     /**
      * The key bytes of the players.
      */
     private static final int SELF_KEY = 1;
     private static final int KERRIGAN_KEY = 2;
     private static final int TASSADAR_KEY = 3;
+
     /**
      * The estimated round trip time to a host, in milliseconds.
      */
     private static final long FAIR_MILLISECONDS = 150;
     private static final int FASTEST_SPEED = 6;
     private static final int MAP_SIZE = 128;
+
     /**
      * The room list's title and search field, and how far the local network game list's list starts under the top of its title
      * ({@code gluJoin}: the title at {@code 60}, the list at {@code 92}).
      */
     private static final int TITLE = 103;
     private static final int SEARCH = 90;
+    private static final int LAN_LIST_UNDER_TITLE = 32;
+
     /**
      * The room list's Cancel (the dialog's control {@code 10}), and the middle of the first room row below the search field's bottom: the
      * page's inset ({@code 4}), the header ({@code 12}) and half a row ({@code 17}).
@@ -60,7 +76,7 @@ final class RoomListScreenTest {
     private static final float FIRST_ROW_BELOW_SEARCH = 24;
     private static final float ROW_INSET = 20;
     private static final float CENTER_DIVISOR = 2;
-    private static final int LAN_LIST_UNDER_TITLE = 32;
+
     /**
      * The channel's earlier lines, more than the chat under the rooms shows, so its log scrolls to the end above the input.
      */
@@ -83,13 +99,14 @@ final class RoomListScreenTest {
         return LinkParticipant.of(LinkPlayer.of(bytes), key);
     }
 
-    private static @NotNull FoundRoom createRoom(@NotNull LinkParticipant host, @NotNull String name, @NotNull String map, int players,
-                                                 int capacity, @NotNull ScrRoomData data, @Nullable JoinRefusal refusal,
-                                                 @NotNull LatencyEstimate latency) {
+    private static @NotNull FoundRoom<LinkParticipant> createRoom(@NotNull LinkParticipant host, @NotNull String name, @NotNull String map,
+                                                                  int players, int capacity, @NotNull ScrRoomData data,
+                                                                  @Nullable JoinRefusal refusal, @NotNull LatencyEstimate latency) {
         String version = refusal == null ? BeaconLinkGlueScenario.MOD_VERSION : "0.0.9";
+        SessionIdentity identity = SessionIdentity.of(ENGINE_VERSION, BeaconLinkGlueScenario.MOD_ID, SemanticVersion.parse(version),
+                                                      new byte[DIGEST_LENGTH], new byte[DIGEST_LENGTH]);
 
-        return new FoundRoom(host, 1, new RoomSettings(name, map, players, capacity, data.encode()), BeaconLinkGlueScenario.MOD_ID, version,
-                             null, refusal, latency);
+        return new FoundRoom<>(host, 1, new RoomDescription(name, map, players, capacity, data.encode()), identity, null, refusal, latency);
     }
 
     @TempDir
@@ -147,9 +164,9 @@ final class RoomListScreenTest {
         Assertions.assertNotNull(root);
 
         PlayerPresence kerrigan = createPlayer(KERRIGAN_KEY, "Kerrigan", PlayerStatus.IN_ROOM);
-        FoundRoom room = createRoom(createHost(TASSADAR_KEY), "2v2 team game", "Circuit Breakers", 3, 4,
-                                    new ScrRoomData(GameTemplate.TYPE_MELEE, 1, FASTEST_SPEED, MAP_SIZE, MAP_SIZE), null,
-                                    LatencyEstimate.of(FAIR_MILLISECONDS));
+        FoundRoom<LinkParticipant> room = createRoom(createHost(TASSADAR_KEY), "2v2 team game", "Circuit Breakers",
+                                                     3, 4, new ScrRoomData(GameTemplate.TYPE_MELEE, 1, FASTEST_SPEED, MAP_SIZE, MAP_SIZE),
+                                                     null, LatencyEstimate.of(FAIR_MILLISECONDS));
 
         try (BeaconLinkGlueScenario scenario = BeaconLinkGlueScenario.open(root.resolve("slide-join"), "enUS", SMALL_WIDTH, SMALL_HEIGHT,
                                                                            GlueCanvas.SD_PREFIX, this.createCommunity(kerrigan), List.of(room))) {
@@ -163,8 +180,8 @@ final class RoomListScreenTest {
             Assertions.assertNotNull(cancel);
             Assertions.assertNotNull(search);
 
-            DialogControl cancelDefinition = cancel.getDefinition();
-            DialogControl searchDefinition = search.getDefinition();
+            ControlDefinition cancelDefinition = cancel.getDefinition();
+            ControlDefinition searchDefinition = search.getDefinition();
 
             // Cancel slides the list away; a join of the session's recorded network would throw, as it carries no game.
             scenario.tap(cancelDefinition.getX() + cancelDefinition.getWidth() / CENTER_DIVISOR,

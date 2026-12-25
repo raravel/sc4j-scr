@@ -15,10 +15,10 @@ import java.nio.ByteOrder;
 import java.nio.ShortBuffer;
 
 /**
- * Defines the map tile identifier payload and its bulk memory sampling.
+ * Defines the map tile ID payload and its bulk memory sampling.
  */
 public final class TilesSampleDefinition extends SampleDefinition<TilesSample> {
-    private static final int SAMPLE_IDENTIFIER = 15;
+    private static final int SAMPLE_ID = 15;
 
     private static final int MAP_SIZE_OFFSET = 0xE4;
     private static final int MAP_HEIGHT_OFFSET = Short.BYTES;
@@ -76,7 +76,7 @@ public final class TilesSampleDefinition extends SampleDefinition<TilesSample> {
      * Creates a {@link TilesSampleDefinition} instance.
      */
     public TilesSampleDefinition() {
-        super(SAMPLE_IDENTIFIER, "tiles", TilesSample.class, SIZE_BYTES + MAXIMUM_TILE_COUNT * Short.BYTES);
+        super(SAMPLE_ID, "tiles", TilesSample.class, SIZE_BYTES + MAXIMUM_TILE_COUNT * Short.BYTES);
     }
 
 
@@ -111,7 +111,7 @@ public final class TilesSampleDefinition extends SampleDefinition<TilesSample> {
     /**
      * Creates a {@link Sampler} instance with session-owned capture buffers.
      * <p>
-     * Each sample reads the map width and height from the game context, then {@code width * height} tile identifier words
+     * Each sample reads the map width and height from the game context, then {@code width * height} tile ID words
      * from the start of the tile array that the executable's tile pointer addresses.
      *
      * @param context the capture session

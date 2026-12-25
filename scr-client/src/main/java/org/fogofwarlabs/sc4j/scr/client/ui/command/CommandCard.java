@@ -6,6 +6,10 @@ import org.fogofwarlabs.sc4j.scr.content.ScrAddedUnitTypes;
 import org.fogofwarlabs.sc4j.scr.content.ScrUnits;
 import org.fogofwarlabs.sc4j.scr.data.type.ScrOrderTypeView;
 import org.fogofwarlabs.sc4j.scr.data.type.ScrUnitTypeView;
+import org.fogofwarlabs.sc4j.scr.data.type.button.ButtonAction;
+import org.fogofwarlabs.sc4j.scr.data.type.button.ButtonCondition;
+import org.fogofwarlabs.sc4j.scr.data.type.button.ButtonDefinition;
+import org.fogofwarlabs.sc4j.scr.data.type.button.ButtonSetTable;
 import org.fogofwarlabs.sc4j.scr.data.type.constant.ButtonSetIds;
 import org.fogofwarlabs.sc4j.scr.data.type.constant.UnitGroupFlags;
 import org.fogofwarlabs.sc4j.scr.data.type.constant.UnitTypeFlags;
@@ -19,33 +23,40 @@ import org.jetbrains.annotations.Nullable;
 import java.util.*;
 
 /**
- * Models the nine command-card slots from the local selection and game state.
- * Replay or interface sets take priority over mixed-selection and active-unit sets. Conditions are walked in table order to fill each position;
- * icon changes cancel held slot presses. The model changes interface state only.
+ * Models the nine command card slots from the local selection and the game state.
+ * <p>
+ * A replay set or an interface set comes before a mixed-selection set and the active unit's set. The refresh tests the conditions in table order
+ * to fill each position, and an icon change cancels a held slot press. The model changes only local interface state.
  */
 public final class CommandCard {
     /**
      * The number of command card slots.
      */
     public static final int SLOT_COUNT = 9;
+    /**
+     * The number of slot columns: the slots fill the card row by row from the top left, three to a row.
+     */
+    public static final int COLUMNS = 3;
+    /**
+     * The number of slot rows.
+     */
+    public static final int ROWS = SLOT_COUNT / COLUMNS;
 
     /**
      * The slot state of an empty slot.
      */
     public static final int HIDDEN = 0;
-
     /**
      * The slot state of an enabled button.
      */
     public static final int ENABLED = 1;
-
     /**
      * The slot state of a disabled button.
      */
     public static final int DISABLED = 2;
-
     /**
-     * The slot state of a button whose condition reached state without an established domain meaning.
+     * The slot state of a button whose condition cannot be evaluated: {@link ButtonConditionEvaluator#evaluate} threw
+     * {@link UnsupportedOperationException}.
      */
     public static final int UNRESOLVED = 3;
 
@@ -67,6 +78,7 @@ public final class CommandCard {
     private static final int WORKER_SET = ButtonSetIds.MIXED_WORKERS;
     private static final int CLOAK_SET = ButtonSetIds.MIXED_CLOAKABLE_UNITS;
     private static final int BURROW_SET = ButtonSetIds.MIXED_BURROWABLE_UNITS;
+
     /**
      * The Stop icon: a main order highlighting it gives way to the subunit's order highlight.
      */
@@ -113,8 +125,10 @@ public final class CommandCard {
         return count == converted.length ? converted : Arrays.copyOf(converted, count);
     }
 
+
     private final @NotNull ScrGameView view;
     private final @NotNull ButtonConditionEvaluator conditions;
+
     /**
      * Converted host button arrays cached by source array identity, for the host table's revision {@link #hostRevision}.
      */
@@ -128,6 +142,7 @@ public final class CommandCard {
     private final @Nullable ButtonDefinition @NotNull [] slotButtons;
     private final int @NotNull [] slotStates;
     private final int @NotNull [] slotDisabledStrings;
+
     /**
      * The icon each slot showed after the last refresh, {@code -1} for a hidden slot.
      */
@@ -154,17 +169,17 @@ public final class CommandCard {
     public CommandCard(@NotNull ScrGameView view) {
         this.view       = view;
         this.conditions = new ButtonConditionEvaluator(view);
-        this.hostSets   = new IdentityHashMap<>();
 
-        this.hostRevision = 0;
-
+        this.hostSets        = new IdentityHashMap<>();
+        this.hostRevision    = 0;
         this.trainButtonSets = new HashMap<>();
 
         this.slotButtons         = new ButtonDefinition[SLOT_COUNT];
         this.slotStates          = new int[SLOT_COUNT];
         this.slotDisabledStrings = new int[SLOT_COUNT];
-        this.shownIcons          = new int[SLOT_COUNT];
-        this.pressCancellations  = new int[SLOT_COUNT];
+
+        this.shownIcons         = new int[SLOT_COUNT];
+        this.pressCancellations = new int[SLOT_COUNT];
 
         this.interfaceSet      = ButtonSetTable.NO_SET;
         this.mixedSelectionSet = ButtonSetTable.NO_SET;
@@ -205,7 +220,7 @@ public final class CommandCard {
     }
 
     /**
-     * Returns how often an icon change canceled a held slot press.
+     * Returns how often an icon change cancelled a held slot press.
      * A hotkey press remains active only while its slot keeps the same icon.
      *
      * @param slot the slot from {@code 0} through {@code 8}
@@ -255,7 +270,7 @@ public final class CommandCard {
      * Entries with no host array share the empty array. Rows whose condition or action cannot be resolved are skipped.
      *
      * @param set the button set from {@code 0} through {@code 249}
-     * @return the buttons; entries without buttons share one empty array, as their null pointers compare equal
+     * @return the buttons; entries without buttons share one empty array
      */
     private @NotNull ButtonDefinition @NotNull [] getButtons(int set) {
         HostButtonSets host = this.view.getGameContext().getHostButtonSets();
@@ -272,7 +287,7 @@ public final class CommandCard {
             return this.addTrainButtons(set, NO_BUTTONS);
         }
 
-        // A changed table drops the conversions of the arrays it no longer holds.
+        // A changed table drops the conversions of the arrays it does not hold.
         if (host.getRevision() != this.hostRevision) {
             this.hostRevision = host.getRevision();
             this.hostSets.keySet().removeIf(array -> !isHeld(host, array));
@@ -351,7 +366,7 @@ public final class CommandCard {
             int unitType = added.getId(type.getType());
             int index = 0;
 
-            // The button goes after every button up to its position, so the set's own buttons of the position stay ahead of it.
+            // The button goes after every button up to its position, the set's own buttons of the position included.
             while (index < merged.size() && merged.get(index).getPosition() <= button.getPosition()) {
                 index++;
             }
@@ -403,7 +418,7 @@ public final class CommandCard {
      * @param speedSetting  the game speed setting index for the replay conditions
      * @param replaySpeed   the replay speed multiplier for the replay conditions
      * @param placementMode whether building placement is active
-     * @param targetingMode whether a targeting mode is active (byte)
+     * @param targetingMode whether a targeting mode is active
      */
     public void update(@NotNull InterfaceSelection selection,
                        @NotNull Perspective perspective,
@@ -422,7 +437,7 @@ public final class CommandCard {
                 this.interfaceSet = ButtonSetTable.NO_SET;
             }
 
-            // A changed selection recomputes the card, which resets the shown set to 0xE4.
+            // A changed selection resets the shown set.
             this.displayedSet = ButtonSetTable.NO_SET;
         }
 
@@ -432,8 +447,7 @@ public final class CommandCard {
             this.changeButtons(requestedSet);
         }
 
-        // Entering placement sets button set 230 and targeting sets 229 whatever card was shown, including a
-        // Build submenu; leaving either mode returns to the unit's own set (228 = none chosen, 0xe4).
+        // Placement and targeting show their cancel sets over any card; leaving either mode clears the interface set.
         if (!replay && (placementMode || targetingMode) && selection.getCount() != 0) {
             this.interfaceSet = placementMode ? PLACEMENT_SET : TARGETING_SET;
         } else if (this.interfaceSet == PLACEMENT_SET || this.interfaceSet == TARGETING_SET) {
@@ -592,8 +606,8 @@ public final class CommandCard {
     }
 
     /**
-     * Walks conditions in table order and fills each matching button position.
-     * Unresolved conditions mark the slot unresolved; negative conditions select the disabled string.
+     * Tests the conditions in table order and fills each matching button position.
+     * A condition that cannot be evaluated marks the slot {@link #UNRESOLVED}; a disabled result selects the disabled string.
      *
      * @param selection the local selection
      * @param replay    whether the replay perspective is shown

@@ -5,7 +5,9 @@ import org.fogofwarlabs.sc4j.engine.client.input.KeyModifier;
 import org.fogofwarlabs.sc4j.scr.client.ui.text.GluText;
 import org.fogofwarlabs.sc4j.scr.core.test.ExternalInput;
 import org.fogofwarlabs.sc4j.scr.core.test.RequiresInstallation;
+import org.fogofwarlabs.sc4j.scr.core.test.TestWorkUtils;
 import org.fogofwarlabs.sc4j.scr.data.format.casc.CascStorage;
+import org.fogofwarlabs.sc4j.scr.data.resource.ScrResourceProvider;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 
@@ -57,7 +59,7 @@ final class ReplaySideBarTest {
     private static final int LINE_COUNT = 2;
     private static final int PRODUCTION_TOOLTIP_PARTS = 2;
     /**
-     * The packed {@code 0xRRGGBBAA} color of a tooltip hotkey: opaque white.
+     * The packed {@code 0xRRGGBBAA} colour of a tooltip hotkey: opaque white.
      */
     private static final int HOTKEY_COLOR = 0xFFFFFFFF;
 
@@ -96,7 +98,7 @@ final class ReplaySideBarTest {
     }
 
     /**
-     * A pane icon shows its pane with its color image and toggles it on a click released over the same icon.
+     * A pane icon shows its pane with its colour image and toggles it on a click released over the same icon.
      */
     @Test
     void release_over_pressed_icon_toggles_pane_or_opens_its_dialog() {
@@ -245,8 +247,9 @@ final class ReplaySideBarTest {
     @RequiresInstallation
     @Test
     void build_tooltip_should_use_installed_strings_and_hotkeys() throws IOException {
-        try (CascStorage storage = CascStorage.open(ExternalInput.INSTALLATION.getPath())) {
-            GluText text = GluText.load(storage, "koKR");
+        try (CascStorage storage = CascStorage.open(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute())) {
+            ScrResourceProvider resources = ScrResourceProvider.borrow(storage);
+            GluText text = GluText.load(resources, "koKR");
             List<ReplaySideBar.TooltipPart> map = ReplaySideBar.buildTooltip(ReplaySideBar.Button.MAP, text);
 
             Assertions.assertEquals("미니맵을 표시하거나 감춥니다.", map.get(0).getText());

@@ -44,10 +44,10 @@ public final class PcxSheetUtils {
     private static final int RUN_LENGTH_MASK = 0x3F;
 
     /**
-     * Creates a one-frame sprite sheet of a PCX picture.
+     * Creates a one-frame {@link SpriteSheet} instance of a PCX picture.
      *
      * @param contents the PCX file
-     * @return the sprite sheet
+     * @return the created {@link SpriteSheet} instance
      * @throws IOException if the file is not an {@code 8}-bit, single-plane run-length encoded picture or its data is malformed
      */
     public static @NotNull SpriteSheet createSheet(byte @NotNull [] contents) throws IOException {

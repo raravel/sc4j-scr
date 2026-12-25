@@ -2,6 +2,7 @@ package org.fogofwarlabs.sc4j.scr.game.terrain;
 
 import org.fogofwarlabs.sc4j.scr.core.test.ExternalInput;
 import org.fogofwarlabs.sc4j.scr.core.test.RequiresInstallation;
+import org.fogofwarlabs.sc4j.scr.core.test.TestWorkUtils;
 import org.fogofwarlabs.sc4j.scr.data.format.casc.CascStorage;
 import org.fogofwarlabs.sc4j.scr.data.format.terrain.TerrainTileset;
 import org.fogofwarlabs.sc4j.scr.game.test.GameTestResources;
@@ -159,7 +160,7 @@ final class RegionPathSearchTest {
         ByteBuffer fixture = ByteBuffer.wrap(expected).order(ByteOrder.LITTLE_ENDIAN);
         String[] replayFiles = {GameTestResources.REPLAY_ZVP_FIGHTING_SPIRIT, GameTestResources.REPLAY_PVP_FORTRESS};
 
-        try (CascStorage storage = CascStorage.open(ExternalInput.INSTALLATION.getPath())) {
+        try (CascStorage storage = CascStorage.open(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute())) {
             for (int mapIndex = 0; mapIndex < replayFiles.length; mapIndex++) {
                 ReplayMapScenario replayMap = ReplayMapScenario.load(storage, replayFiles[mapIndex]);
                 RegionPathSearch search = new RegionPathSearch(TerrainContours.create(replayMap.getMap(), replayMap.getTerrain()).getRegions());

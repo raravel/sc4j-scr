@@ -1,26 +1,32 @@
 package org.fogofwarlabs.sc4j.scr.client.loading;
 
-import org.fogofwarlabs.sc4j.catalog.ReleaseVersion;
+import org.fogofwarlabs.sc4j.base.version.Sc4jVersion;
+import org.fogofwarlabs.sc4j.catalog.ReleaseState;
+import org.fogofwarlabs.sc4j.catalog.ReleaseStatus;
 import org.fogofwarlabs.sc4j.engine.client.host.ClientHost;
 import org.fogofwarlabs.sc4j.engine.client.host.HostWindow;
 import org.fogofwarlabs.sc4j.engine.client.host.WindowSettings;
+import org.fogofwarlabs.sc4j.engine.client.lwjgl.LwjglPlatform;
+import org.fogofwarlabs.sc4j.engine.client.platform.ClientPlatform;
 import org.fogofwarlabs.sc4j.engine.client.scene.LoadingService;
+import org.fogofwarlabs.sc4j.engine.client.ui.UiLayerStack;
+import org.fogofwarlabs.sc4j.engine.client.video.VideoDecoder;
+import org.fogofwarlabs.sc4j.engine.content.registry.ContentDefinition;
 import org.fogofwarlabs.sc4j.scr.client.BeaconLinkAccess;
 import org.fogofwarlabs.sc4j.scr.client.ClientContext;
-import org.fogofwarlabs.sc4j.scr.client.ReleaseState;
-import org.fogofwarlabs.sc4j.scr.client.ReleaseStatus;
-import org.fogofwarlabs.sc4j.scr.client.configuration.InstallLayout;
+import org.fogofwarlabs.sc4j.scr.client.ScrInstallation;
+import org.fogofwarlabs.sc4j.scr.client.configuration.ClientLaunchScenario;
+import org.fogofwarlabs.sc4j.scr.client.extension.ScrTextPresenter;
 import org.fogofwarlabs.sc4j.scr.client.world.ScrGameView;
 import org.fogofwarlabs.sc4j.scr.client.world.WorldSceneExtraction;
 import org.fogofwarlabs.sc4j.scr.client.world.WorldSkin;
 import org.fogofwarlabs.sc4j.scr.content.ScrAddedGraphics;
 import org.fogofwarlabs.sc4j.scr.core.test.ExternalInput;
 import org.fogofwarlabs.sc4j.scr.core.test.RequiresInstallation;
+import org.fogofwarlabs.sc4j.scr.core.test.TestWorkUtils;
 import org.fogofwarlabs.sc4j.scr.data.format.dat.ImagesDat;
-import org.fogofwarlabs.sc4j.scr.data.resource.ScrResourceProvider;
 import org.fogofwarlabs.sc4j.scr.game.replay.ReplayRuntime;
 import org.fogofwarlabs.sc4j.scr.game.sprite.Sprite;
-import org.fogofwarlabs.sc4j.scr.game.sprite.script.load.ScrIscriptImporter;
 import org.fogofwarlabs.sc4j.scr.game.state.Game;
 import org.fogofwarlabs.sc4j.scr.game.state.GameData;
 import org.fogofwarlabs.sc4j.scr.game.terrain.GameMap;
@@ -33,6 +39,7 @@ import org.fogofwarlabs.sc4j.scr.render.WorldRenderer;
 import org.fogofwarlabs.sc4j.scr.render.hd.HdAnimations;
 import org.fogofwarlabs.sc4j.scr.render.hd.HdImageSet;
 import org.fogofwarlabs.sc4j.scr.render.hd.HdRenderAssets;
+import org.fogofwarlabs.sc4j.scr.render.hd.HdSceneRenderer;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 import org.junit.jupiter.api.Assertions;
@@ -46,9 +53,9 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Checks that the loading screen's tasks prepare the images a mod adds before a game, as they prepare the installed images: the client data loads
- * their SD frames and the HD image set uploads them and counts them in its progress, so that the game creates and first draws an added unit with no
- * frame file read and no texture upload, in the HD and the classic graphics.
+ * Checks that the loading screen's tasks prepare the images a mod adds before a game, as they prepare the installed images: the client data
+ * loads their SD frames and the HD image set uploads them and counts them in its progress; the game then creates and first draws an added unit
+ * with no frame file read and no texture upload, in HD and SD graphics.
  */
 @RequiresInstallation
 final class AddedImageLoadingTest {
@@ -62,6 +69,11 @@ final class AddedImageLoadingTest {
      * The render-thread time of one loading frame.
      */
     private static final long LOADING_BUDGET_NANOSECONDS = 16_000_000L;
+    /**
+     * The scene time of the drawn frame in milliseconds.
+     */
+    private static final long SCENE_TIME_MILLISECONDS = 1_000L;
+
     private static final @NotNull String RENDER_SMOKE_PROPERTY = "sc4j.render.smoke";
     private static final @NotNull String RENDER_SMOKE_MESSAGE = "Pass -Psc4j.render.smoke=true to run the GPU check.";
 
@@ -71,7 +83,7 @@ final class AddedImageLoadingTest {
         world.beginFrame(FRAME_SIZE, FRAME_SIZE, FRAME_SIZE, FRAME_SIZE, 0, 0, 1);
 
         try {
-            new WorldSceneExtraction().draw(scene, world, new ScrGameView(game), null, owner -> owner, warnings::add);
+            new WorldSceneExtraction().draw(scene, world, new ScrGameView(game), null, owner -> owner, null, warnings::add);
         } finally {
             scene.finishScene();
             world.endFrame();
@@ -104,27 +116,31 @@ final class AddedImageLoadingTest {
 
         Assertions.assertNotNull(root);
 
-        try (ClientHost host = ClientHost.initialize()) {
-            HostWindow window = host.createWindow(WindowSettings.builder(AddedImageLoadingTest.class.getSimpleName(), FRAME_SIZE, FRAME_SIZE).build());
+        ClientPlatform platform = new LwjglPlatform(VideoDecoder.NONE);
 
-            window.makeContextCurrent();
-            host.createCapabilities();
+        try (ClientHost host = platform.createHost();
+             ScrInstallation installation = ScrInstallation.open(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute())) {
+            HostWindow window = host.createWindow(WindowSettings.builder(AddedImageLoadingTest.class.getSimpleName(), FRAME_SIZE, FRAME_SIZE)
+                                                                .build());
 
-            try (ClientContext client = ClientContext.open(InstallLayout.of(root),
-                                                           ScrResourceProvider.open(ExternalInput.INSTALLATION.getPath(), ScrIscriptImporter::readLibrary),
-                                                           LOCALE, null, BeaconLinkAccess.NONE,
-                                                           ReleaseStatus.of(ReleaseVersion.CURRENT, ReleaseState.UNKNOWN, null))) {
-                // As at the client start: the image set's task is created before the game data registers the images a mod adds (a mod's content
-                // extension registers them while the client data task loads the game data) and runs after the client data task.
-                HdImageSet images = new HdImageSet(HdAnimations.load(client.getResources(), HdRenderAssets.Quality.HD2, null), false);
+            // Registers the added images as a mod's content extension does when the installation opens, before the client opens.
+            GameData gameData = installation.getGameData();
+            AddedGraphicsScenario added = AddedGraphicsScenario.register(gameData);
+            ScrAddedGraphics graphics = gameData.getAddedGraphics();
+
+            try (ClientContext client = ClientContext.open(platform, TestWorkUtils.getScope(), window.getGraphicsDevice(),
+                                                           ClientLaunchScenario.createLayout(root), installation, LOCALE,
+                                                           new UiLayerStack(), () -> null,
+                                                           null,
+                                                           BeaconLinkAccess.NONE, ScrTextPresenter.UNCHANGED,
+                                                           ReleaseStatus.of(Sc4jVersion.CURRENT, ReleaseState.UNKNOWN, null))) {
+                // As at the client start: the image set's task runs after the client data task.
+                HdImageSet images = new HdImageSet(client.getWork(), HdAnimations.load(client.getResources(), HdRenderAssets.Quality.HD2, null),
+                                                   false, window.getGraphicsDevice());
                 HdImageSetLoadTask imageTask = new HdImageSetLoadTask(images);
                 LoadingService loading = new LoadingService();
 
                 client.setHdImages(images);
-
-                GameData gameData = client.getGameData();
-                AddedGraphicsScenario added = AddedGraphicsScenario.register(gameData);
-                ScrAddedGraphics graphics = gameData.getAddedGraphics();
 
                 loading.enqueue(new ClientDataLoadTask(client));
                 loading.enqueue(imageTask);
@@ -141,18 +157,28 @@ final class AddedImageLoadingTest {
                 ReplayRuntime runtime = RunningGameScenario.start(gameData);
                 Game game = runtime.getGame();
                 GameMap map = game.getMap();
+                ContentDefinition content = gameData.getGameDefinition().getContentDefinition();
                 int[] tiles = new int[map.getWidth() * map.getHeight()];
 
                 for (int index = 0; index < tiles.length; index++) {
-                    tiles[index] = map.getTileIdentifier(index);
+                    tiles[index] = map.getTileId(index);
                 }
 
-                try (WorldRenderer world = new WorldRenderer()) {
+                try (WorldRenderer world = new WorldRenderer(window.getGraphicsDevice())) {
                     WorldSkin skin = new WorldSkin(HdRenderAssets.Quality.HD2);
 
                     try {
-                        world.loadMap(ScrResourceProvider.borrow(client.getStorage(), graphics), map.getTileset(), map.getWidth(), map.getHeight(), tiles);
-                        skin.openHdScene(world, client.getHdTilesetAssets(map.getTileset()), images, map, false, true);
+                        world.loadMap(client.getResources(), content, map.getTileset(), map.getWidth(), map.getHeight(), tiles);
+
+                        HdSceneRenderer scene = skin.openHdScene(world, client.getHdTilesetAssets(map.getTileset()), images,
+                                                                 new ScrGameView(game).createTileReader(), false, true);
+
+                        loading.enqueue(new HdTerrainLoadTask(skin, scene));
+
+                        while (loading.isLoading()) {
+                            loading.advance(LOADING_BUDGET_NANOSECONDS);
+                        }
+
                         world.setRenderScaleLimit(HdRenderAssets.Quality.HD2.getScale());
 
                         int fileReads = added.getFileReadCount();
@@ -171,14 +197,15 @@ final class AddedImageLoadingTest {
                             game.getLocalVision().acceptDialog(LocalVision.ALL_PLAYERS, true);
                         });
 
-                        Assertions.assertEquals(fileReads, added.getFileReadCount(), "The game creates the added images without reading their frames.");
+                        Assertions.assertEquals(fileReads, added.getFileReadCount(),
+                                                "The game creates the added images without reading their frames.");
 
-                        checkFirstFrame(world, skin.prepareHdScene(true, false), game, added, "HD2");
+                        checkFirstFrame(world, skin.prepareHdScene(true, false, SCENE_TIME_MILLISECONDS), game, added, "HD2");
+
                         Assertions.assertEquals(textureBytes, images.getTextureBytes(), "HD2: the first frame uploads no image.");
 
                         world.setRenderScaleLimit(1);
-                        checkFirstFrame(world, skin.prepareClassicScene(world, client.getStorage(), graphics, map.getTileset()), game, added,
-                                        "classic");
+                        checkFirstFrame(world, skin.prepareClassicScene(world, client.getResources(), map.getTileset()), game, added, "SD");
                     } finally {
                         skin.closeHdScene();
                         skin.closeClassicScene();

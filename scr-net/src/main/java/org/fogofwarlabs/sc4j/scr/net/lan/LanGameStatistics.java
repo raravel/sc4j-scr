@@ -8,15 +8,15 @@ import java.nio.CharBuffer;
 import java.nio.charset.StandardCharsets;
 
 /**
- * The game statistics of a LAN game: the game description that the provider session gives every joiner with the game
+ * Holds the game statistics of a LAN game: the game description that the provider session gives every joiner with the game
  * information, and that the game advertisement is built from ({@link LanGameAdvertisement}).
  * <p>
  * The statistics string holds lower case hexadecimal fields, each ended by a comma and left empty when it holds its
- * default: the saved game identifier, the map size (the width and the height in units of {@code 32} tiles, one digit each), the human
+ * default: the saved game ID, the map size (the width and the height in units of {@code 32} tiles, one digit each), the human
  * players with the maximum players (one digit each), the game speed, the map status, the game type, a zero byte, the
- * subtype, the network turn rate, the tileset and the replay flag. The host name and the map name follow, each ended by
+ * subtype, the turns per second, the tileset and the replay flag. The host name and the map name follow, each ended by
  * a carriage return. A further carriage return starts the slot count tail: the marker {@code feedda7a}, the observers
- * present with the observer limit (one digit each), the closed slots and the network turn rate.
+ * present with the observer limit (one digit each), the closed slots and the turns per second.
  */
 public final class LanGameStatistics {
     /**
@@ -177,15 +177,17 @@ public final class LanGameStatistics {
     }
 
     /**
-     * Creates a {@link LanGameStatistics} instance from a statistics string. A string whose head cannot be read has no
-     * statistics; without a slot count tail the observers present, the observer limit and the closed slots are {@code 0}.
+     * Creates a {@link LanGameStatistics} instance from a statistics string.
+     * <p>
+     * Without a slot count tail the observers present, the observer limit and the closed slots are {@code 0}.
      *
      * @param statistics the statistics string
      * @return the created {@link LanGameStatistics} instance, or {@code null} if a field is not hexadecimal or a name is too long or not ended
      */
     public static @Nullable LanGameStatistics parse(@NotNull String statistics) {
         FieldReader reader = new FieldReader(statistics.getBytes(StandardCharsets.UTF_8));
-        int saveGameIdentifier = reader.readField(0);
+
+        int saveGameId = reader.readField(0);
         int mapSize = reader.readField(DEFAULT_MAP_SIZE);
         int players = reader.readField(DEFAULT_PLAYERS);
         int speed = reader.readField(DEFAULT_SPEED) & BYTE_MASK;
@@ -199,6 +201,7 @@ public final class LanGameStatistics {
         int turnRate = reader.readField(0);
         int tileset = reader.readField(0) & WORD_MASK;
         boolean replay = (reader.readField(0) & BYTE_MASK) != 0;
+
         String hostName = reader.readName(HOST_NAME_LIMIT);
         String mapName = reader.readName(MAP_NAME_LIMIT);
 
@@ -224,7 +227,7 @@ public final class LanGameStatistics {
         int mapWidth = (mapSize >>> DIGIT_BITS & DIGIT_MASK) << MAP_SIZE_UNIT_SHIFT;
         int mapHeight = (mapSize & DIGIT_MASK) << MAP_SIZE_UNIT_SHIFT;
 
-        return new LanGameStatistics(saveGameIdentifier,
+        return new LanGameStatistics(saveGameId,
                                      mapWidth, mapHeight,
                                      players >>> DIGIT_BITS & DIGIT_MASK, players & DIGIT_MASK,
                                      speed, mapStatus,
@@ -258,7 +261,7 @@ public final class LanGameStatistics {
     }
 
 
-    private final int saveGameIdentifier;
+    private final int saveGameId;
 
     private final int mapWidth;
     private final int mapHeight;
@@ -284,28 +287,30 @@ public final class LanGameStatistics {
     private final int closedSlots;
 
     /**
-     * Creates a {@link LanGameStatistics} instance. The host name keeps at most {@code 24} and the map name at most
-     * {@code 31} UTF-8 bytes, and a carriage return inside a name becomes a line feed.
+     * Creates a {@link LanGameStatistics} instance.
+     * <p>
+     * The host name keeps at most {@code 24} and the map name at most {@code 31} UTF-8 bytes, and a carriage return inside a name becomes
+     * a line feed.
      *
-     * @param saveGameIdentifier the saved game identifier, {@code 0} for a new game
-     * @param mapWidth           the map width in tiles
-     * @param mapHeight          the map height in tiles
-     * @param humanPlayers       the human players in the lobby
-     * @param maximumPlayers     the maximum players
-     * @param speed              the game speed, {@code 0}..{@code 6}
-     * @param mapStatus          the map status
-     * @param gameType           the game type identifier
-     * @param subtype            the game type's subtype
-     * @param turnRate           the network turns per second
-     * @param tileset            the map's tileset
-     * @param replay             whether the game is a replay
-     * @param hostName           the host's name
-     * @param mapName            the map's scenario name
-     * @param observers          the observers present
-     * @param observerLimit      the observer limit
-     * @param closedSlots        the closed slots
+     * @param saveGameId     the saved game ID, {@code 0} for a new game
+     * @param mapWidth       the map width in tiles
+     * @param mapHeight      the map height in tiles
+     * @param humanPlayers   the human players in the lobby
+     * @param maximumPlayers the maximum players
+     * @param speed          the game speed, {@code 0}..{@code 6}
+     * @param mapStatus      the map status
+     * @param gameType       the game type ID
+     * @param subtype        the game type's subtype
+     * @param turnRate       the turns per second
+     * @param tileset        the map's tileset
+     * @param replay         {@code true} if the game is a replay
+     * @param hostName       the host's name
+     * @param mapName        the map's scenario name
+     * @param observers      the observers present
+     * @param observerLimit  the observer limit
+     * @param closedSlots    the closed slots
      */
-    public LanGameStatistics(int saveGameIdentifier,
+    public LanGameStatistics(int saveGameId,
                              int mapWidth, int mapHeight,
                              int humanPlayers, int maximumPlayers,
                              int speed, int mapStatus,
@@ -313,7 +318,7 @@ public final class LanGameStatistics {
                              int turnRate, int tileset, boolean replay,
                              @NotNull String hostName, @NotNull String mapName,
                              int observers, int observerLimit, int closedSlots) {
-        this.saveGameIdentifier = saveGameIdentifier;
+        this.saveGameId = saveGameId;
 
         this.mapWidth  = mapWidth;
         this.mapHeight = mapHeight;
@@ -340,10 +345,10 @@ public final class LanGameStatistics {
     }
 
     /**
-     * @return the saved game identifier, {@code 0} for a new game
+     * @return the saved game ID, {@code 0} for a new game
      */
     public int getSaveGameId() {
-        return this.saveGameIdentifier;
+        return this.saveGameId;
     }
 
     /**
@@ -389,7 +394,7 @@ public final class LanGameStatistics {
     }
 
     /**
-     * @return the game type identifier
+     * @return the game type ID
      */
     public int getGameType() {
         return this.gameType;
@@ -403,7 +408,7 @@ public final class LanGameStatistics {
     }
 
     /**
-     * @return the network turns per second
+     * @return the turns per second
      */
     public int getTurnRate() {
         return this.turnRate;
@@ -469,7 +474,7 @@ public final class LanGameStatistics {
      * @return the created {@link LanGameStatistics} instance
      */
     public @NotNull LanGameStatistics createWithSlotCounts(int humanPlayers, int observers, int observerLimit, int closedSlots) {
-        return new LanGameStatistics(this.saveGameIdentifier,
+        return new LanGameStatistics(this.saveGameId,
                                      this.mapWidth, this.mapHeight,
                                      humanPlayers, this.maximumPlayers,
                                      this.speed, this.mapStatus,
@@ -486,12 +491,13 @@ public final class LanGameStatistics {
      */
     public @NotNull String encode() {
         StringBuilder text = new StringBuilder();
+
         // Each low digit takes its whole byte: a value of 16 or more (a map height of 512 or more) spills into the high digit.
         int mapSize = (this.mapWidth >>> MAP_SIZE_UNIT_SHIFT & DIGIT_MASK) << DIGIT_BITS | this.mapHeight >>> MAP_SIZE_UNIT_SHIFT & BYTE_MASK;
         int players = this.humanPlayers << DIGIT_BITS & BYTE_MASK | this.maximumPlayers & BYTE_MASK;
         int observerCounts = this.observers << DIGIT_BITS & BYTE_MASK | this.observerLimit & BYTE_MASK;
 
-        appendField(text, this.saveGameIdentifier, 0);
+        appendField(text, this.saveGameId, 0);
         appendField(text, mapSize, DEFAULT_MAP_SIZE);
         appendField(text, players, DEFAULT_PLAYERS);
         appendField(text, this.speed & BYTE_MASK, DEFAULT_SPEED);
@@ -503,6 +509,7 @@ public final class LanGameStatistics {
         appendField(text, this.turnRate, 0);
         appendField(text, this.tileset & WORD_MASK, 0);
         appendField(text, this.replay ? 1 : 0, 0);
+
         text.append(this.hostName).append(LINE_END);
         text.append(this.mapName).append(LINE_END);
 

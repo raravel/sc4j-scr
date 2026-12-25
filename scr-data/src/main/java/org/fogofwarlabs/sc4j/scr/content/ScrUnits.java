@@ -1,7 +1,7 @@
 package org.fogofwarlabs.sc4j.scr.content;
 
 import org.fogofwarlabs.sc4j.base.exception.Exceptions;
-import org.fogofwarlabs.sc4j.engine.content.type.ContentType;
+import org.fogofwarlabs.sc4j.engine.content.type.TypeRegistry;
 import org.fogofwarlabs.sc4j.engine.content.type.UnitType;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
@@ -20,11 +20,12 @@ public final class ScrUnits {
      */
     public static final int COUNT = 228;
     /**
-     * The units.dat entry that names no unit type, stored as {@link ContentType#NO_INDEX} in the engine tables.
+     * The units.dat entry that names no unit type, stored as {@link TypeRegistry#NO_INDEX} in the engine reference columns.
      */
     public static final int NATIVE_NONE = 228;
 
     private static final @NotNull UnitType @NotNull [] TYPES = new UnitType[COUNT];
+    private static final @NotNull String @NotNull [] NAMES = new String[COUNT];
 
     /**
      * Terran Marine (units.dat entry {@code 0}).
@@ -991,16 +992,33 @@ public final class ScrUnits {
     }
 
     /**
+     * Returns the identity name of a units.dat entry: the name its content id is made from ({@link ScrContentIds#of}), such as
+     * {@code "Terran Marine"} of {@code scr:terran-marine}. It is not the name the interface shows.
+     *
+     * @param nativeId the units.dat entry, from {@code 0} to {@code COUNT - 1}
+     * @return the identity name
+     * @throws IllegalArgumentException if the entry is outside the table
+     */
+    public static @NotNull String getIdentityName(int nativeId) {
+        if (nativeId < 0 || nativeId >= COUNT) {
+            throw Exceptions.newIllegalArgumentException("Invalid units.dat entry: {0}", nativeId);
+        }
+
+        return NAMES[nativeId];
+    }
+
+    /**
      * @return every identity in units.dat order, as the mod registers them
      */
     public static @NotNull List<@NotNull UnitType> getTypes() {
         return TYPE_LIST;
     }
 
-    private static @NotNull UnitType create(int nativeId, @NotNull String debugName) {
-        UnitType type = new UnitType(debugName);
+    private static @NotNull UnitType create(int nativeId, @NotNull String identityName) {
+        UnitType type = new UnitType(ScrContentIds.of(identityName));
 
         TYPES[nativeId] = type;
+        NAMES[nativeId] = identityName;
 
         return type;
     }

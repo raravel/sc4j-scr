@@ -1,11 +1,10 @@
 package org.fogofwarlabs.sc4j.scr.game.movement;
 
-import org.fogofwarlabs.sc4j.engine.movement.MovementFlags;
 import org.fogofwarlabs.sc4j.scr.content.ScrOrderIds;
 import org.fogofwarlabs.sc4j.scr.content.ScrUnitIds;
-import org.fogofwarlabs.sc4j.scr.core.LcgRandom;
 import org.fogofwarlabs.sc4j.scr.core.test.ExternalInput;
 import org.fogofwarlabs.sc4j.scr.core.test.RequiresInstallation;
+import org.fogofwarlabs.sc4j.scr.core.test.TestWorkUtils;
 import org.fogofwarlabs.sc4j.scr.data.format.dat.DatSchema;
 import org.fogofwarlabs.sc4j.scr.data.format.dat.DatTable;
 import org.fogofwarlabs.sc4j.scr.data.format.dat.UnitsDat;
@@ -66,11 +65,12 @@ final class UnitMovementTest {
     private static final int LARGE_MAP_TILE_COUNT = LARGE_MAP_DIMENSION * LARGE_MAP_DIMENSION;
     private static final int WALKABLE_MAP_DIMENSION = 64;
     /**
-     * The pixel height of one sprite row.
+     * The height of one sprite row in map pixels.
      */
     private static final int SPRITE_ROW_HEIGHT = 32;
 
     private static final int UNIT_POSITION = 512;
+
     private static final int TRANSITION_LIMIT = 4;
     private static final int PATH_TRANSITION_LIMIT = 8;
     private static final int INSTRUCTION_LIMIT = 64;
@@ -102,6 +102,7 @@ final class UnitMovementTest {
      */
     private static final int RETAINED_USER_ACTION_FLAG = 0x80;
     private static final int RETAINED_PATH_FLAG = 0x80;
+
     /**
      * The movement destination, the path timer and the random source of the start-path case.
      */
@@ -154,6 +155,7 @@ final class UnitMovementTest {
 
     private static final int COLLISION_UNIT_COUNT = 2;
     private static final int BLOCKER_POOL_INDEX = 2;
+
     /**
      * The result an inert-state case starts with.
      */
@@ -167,7 +169,7 @@ final class UnitMovementTest {
 
     @BeforeAll
     static void loadGameData() throws IOException {
-        gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath());
+        gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute());
     }
 
     @AfterAll
@@ -180,15 +182,13 @@ final class UnitMovementTest {
 
     @Test
     void update_should_start_iscript_path_after_user_order_delay() {
-        Game game = Game.create(gameData, new GameMap(MAP_DIMENSION, MAP_DIMENSION, 0, new int[MAP_TILE_COUNT]),
-                                new LcgRandom(START_PATH_RANDOM_SEED));
+        Game game = Game.create(gameData, new GameMap(MAP_DIMENSION, MAP_DIMENSION, 0, new int[MAP_TILE_COUNT]), START_PATH_RANDOM_SEED);
 
         game.getPathSystem().setPathPool(new PathPool());
         game.getPathSystem().setUnitPath(new UnitPath());
 
-        Unit unit = UnitTestUtils.createUnit(1);
+        Unit unit = SpriteScenario.createUnitWithSprite(1, 0, UNIT_POSITION, UNIT_POSITION, 0);
 
-        unit.setSprite(SpriteScenario.createSprite(0, UNIT_POSITION, UNIT_POSITION, 0));
         unit.setMovementDestinationX(START_PATH_DESTINATION_X);
         unit.setMovementDestinationY(UNIT_POSITION);
         unit.setMovementState(MovementStates.START_PATH);
@@ -222,14 +222,13 @@ final class UnitMovementTest {
 
     @Test
     void update_should_cancel_changed_path_when_new_destination_is_already_reached() {
-        Game game = Game.create(gameData, new GameMap(MAP_DIMENSION, MAP_DIMENSION, 0, new int[MAP_TILE_COUNT]), new LcgRandom(0));
+        Game game = Game.create(gameData, new GameMap(MAP_DIMENSION, MAP_DIMENSION, 0, new int[MAP_TILE_COUNT]), 0);
 
         game.getPathSystem().setPathPool(new PathPool());
         game.getPathSystem().setUnitPath(new UnitPath());
 
-        Unit unit = UnitTestUtils.createUnit(1);
+        Unit unit = SpriteScenario.createUnitWithSprite(1, 0, UNIT_POSITION, UNIT_POSITION, 0);
 
-        unit.setSprite(SpriteScenario.createSprite(0, UNIT_POSITION, UNIT_POSITION, 0));
         unit.setPositionX(UNIT_POSITION);
         unit.setPositionY(UNIT_POSITION);
         unit.setDirectionTargetX(UNIT_POSITION);
@@ -259,7 +258,7 @@ final class UnitMovementTest {
     @Test
     void update_should_keep_collision_while_order_or_animation_prevents_unstacking() {
         for (int protectedStatus : new int[]{UnitStatusFlags.ORDER_NOT_INTERRUPTIBLE, UnitStatusFlags.ISCRIPT_NO_BREAK, 0}) {
-            Game game = Game.create(gameData, new GameMap(MAP_DIMENSION, MAP_DIMENSION, 0, new int[MAP_TILE_COUNT]), new LcgRandom(0));
+            Game game = Game.create(gameData, new GameMap(MAP_DIMENSION, MAP_DIMENSION, 0, new int[MAP_TILE_COUNT]), 0);
 
             game.getUnitSystem().initializeUnitPool(COLLISION_UNIT_COUNT);
             game.initializeUnitSpatialIndex();
@@ -272,7 +271,7 @@ final class UnitMovementTest {
 
             unit.setUnitId(ScrUnitIds.PROTOSS_PROBE);
             unit.setStatus(UnitStatusFlags.COMPLETED | UnitStatusFlags.GROUND_UNIT | protectedStatus);
-            unit.setMovementFlags(protectedStatus == 0 ? MovementFlags.STARTING_ATTACK : 0);
+            unit.setMovementFlags(protectedStatus == 0 ? FlingyMovementFlags.STARTING_ATTACK : 0);
             unit.setMovementState(MovementStates.CHECK_ILLEGAL);
             unit.setPathCollisionFlags(UnitInitializer.GROUND_ELEVATION_PATH_FLAG | UnitInitializer.ILLEGAL_POSITION_PATH_FLAG |
                                        UnitInitializer.STOPPED_MOVING_TO_LEGAL_PATH_FLAG);
@@ -282,14 +281,14 @@ final class UnitMovementTest {
             unit.setMovementDestinationY(UNIT_POSITION);
             unit.setDirectionTargetX(UNIT_POSITION);
             unit.setDirectionTargetY(UNIT_POSITION);
-            unit.setSprite(SpriteScenario.createSprite(0, UNIT_POSITION, UNIT_POSITION, 0));
+            unit.setSprite(SpriteScenario.createUnitSprite(game, 0, UNIT_POSITION, UNIT_POSITION, 0));
 
             Unit blocker = unitPool.getUnit(BLOCKER_POOL_INDEX);
 
             blocker.setUnitId(ScrUnitIds.PROTOSS_NEXUS);
             blocker.setStatus(UnitStatusFlags.COMPLETED | UnitStatusFlags.GROUNDED_BUILDING);
             blocker.setPathCollisionFlags(UnitInitializer.GROUND_ELEVATION_PATH_FLAG);
-            blocker.setSprite(SpriteScenario.createSprite(0, UNIT_POSITION, UNIT_POSITION, 0));
+            blocker.setSprite(SpriteScenario.createUnitSprite(game, 0, UNIT_POSITION, UNIT_POSITION, 0));
 
             UnitSpatialIndex spatialIndex = game.getUnitSystem().getUnitSpatialIndex();
 
@@ -317,14 +316,14 @@ final class UnitMovementTest {
         Assertions.assertEquals(STATIONARY_STATE_CAPTURE_HASH, MovementCheck.formatDigest(capture));
 
         ByteBuffer records = ByteBuffer.wrap(capture).order(ByteOrder.LITTLE_ENDIAN);
-        Game game = Game.create(gameData, new GameMap(MAP_DIMENSION, MAP_DIMENSION, 0, new int[MAP_TILE_COUNT]), new LcgRandom(0));
+        Game game = Game.create(gameData, new GameMap(MAP_DIMENSION, MAP_DIMENSION, 0, new int[MAP_TILE_COUNT]), 0);
 
         game.getUnitSystem().initializeUnitPool(1);
         game.initializeUnitSpatialIndex();
         game.getSpriteSystem().initializeSpritePool(STATIONARY_CASE_COUNT);
 
         for (int caseIndex = 0; caseIndex < STATIONARY_CASE_COUNT; caseIndex++) {
-            Unit unit = UnitTestUtils.createUnit(1);
+            Unit unit = UnitPoolScenario.createUnit(game, 1);
 
             for (int offset = 0; offset < MovementCheck.UNIT_CAPTURE_SIZE; offset++) {
                 UnitMemoryScenario.of(unit).writeMemoryByte(offset, records.get());
@@ -368,7 +367,6 @@ final class UnitMovementTest {
 
             UnitDiagnosticAssert.assertDomainEquals(expectedUnit, unit, "State9 unit case " + caseIndex);
             MovementCheck.assertState(expectedScratch, context);
-
             Assertions.assertEquals(expectedResult, context.getResult(), "State9 result case " + caseIndex);
         }
 
@@ -382,10 +380,10 @@ final class UnitMovementTest {
         Assertions.assertEquals(ARRIVAL_STATE_CAPTURE_HASH, MovementCheck.formatDigest(capture));
 
         ByteBuffer records = ByteBuffer.wrap(capture).order(ByteOrder.LITTLE_ENDIAN);
-        Game game = Game.create(gameData, new GameMap(1, 1, 0, new int[1]), new LcgRandom(0));
+        Game game = Game.create(gameData, new GameMap(1, 1, 0, new int[1]), 0);
 
         for (int caseIndex = 0; caseIndex < ARRIVAL_CASE_COUNT; caseIndex++) {
-            Unit unit = UnitTestUtils.createUnit(1);
+            Unit unit = UnitPoolScenario.createUnit(game, 1);
 
             for (int offset = 0; offset < MovementCheck.UNIT_CAPTURE_SIZE; offset++) {
                 UnitMemoryScenario.of(unit).writeMemoryByte(offset, records.get());
@@ -411,7 +409,6 @@ final class UnitMovementTest {
             Assertions.assertThrows(IllegalStateException.class, () -> game.getUnitMovement().update(context, unit, SINGLE_TRANSITION_LIMIT));
 
             UnitDiagnosticAssert.assertDomainEquals(expected, unit, "State11 unit case " + caseIndex);
-
             Assertions.assertEquals(-1, unit.getPathIndex());
             Assertions.assertEquals(records.getInt(), pool.getFirstFreeIndex(), "State11 free head case " + caseIndex);
             Assertions.assertEquals(records.getInt(), PathPoolAssert.readSourcePositionOrFreeLink(pool, 1));
@@ -428,14 +425,14 @@ final class UnitMovementTest {
         Assertions.assertEquals(MOTION_COMMIT_CAPTURE_HASH, MovementCheck.formatDigest(capture));
 
         ByteBuffer records = ByteBuffer.wrap(capture).order(ByteOrder.LITTLE_ENDIAN);
-        Game game = Game.create(gameData, new GameMap(MAP_DIMENSION, MAP_DIMENSION, 0, new int[MAP_TILE_COUNT]), new LcgRandom(0));
+        Game game = Game.create(gameData, new GameMap(MAP_DIMENSION, MAP_DIMENSION, 0, new int[MAP_TILE_COUNT]), 0);
 
         game.getUnitSystem().initializeUnitPool(1);
         game.initializeUnitSpatialIndex();
         game.getSpriteSystem().initializeSpritePool(COMMIT_CASE_COUNT);
 
         for (int caseIndex = 0; caseIndex < COMMIT_CASE_COUNT; caseIndex++) {
-            Unit unit = UnitTestUtils.createUnit(1);
+            Unit unit = UnitPoolScenario.createUnit(game, 1);
 
             for (int offset = 0; offset < MovementCheck.UNIT_CAPTURE_SIZE; offset++) {
                 UnitMemoryScenario.of(unit).writeMemoryByte(offset, records.get());
@@ -475,7 +472,6 @@ final class UnitMovementTest {
 
             UnitDiagnosticAssert.assertDomainEquals(expectedUnit, unit, "Commit unit case " + caseIndex);
             MovementCheck.assertState(expectedScratch, context);
-
             Assertions.assertEquals(expectedResult, context.getResult(), "Commit result case " + caseIndex);
         }
 
@@ -484,7 +480,7 @@ final class UnitMovementTest {
 
     @Test
     void matches_native_initial_movement_state_cases() throws NoSuchAlgorithmException {
-        Game game = Game.create(gameData, new GameMap(1, 1, 0, new int[1]), new LcgRandom(0));
+        Game game = Game.create(gameData, new GameMap(1, 1, 0, new int[1]), 0);
         MessageDigest digest = MessageDigest.getInstance(MovementCheck.DIGEST_ALGORITHM);
         byte[] contents = new byte[MovementCheck.UNIT_CAPTURE_SIZE];
         int count = 0;
@@ -516,13 +512,15 @@ final class UnitMovementTest {
                                     continue;
                                 }
 
-                                Unit unit = UnitTestUtils.createUnit(1);
+                                UnitPool unitPool = new UnitPool(1);
+                                Unit unit = unitPool.getUnit(1);
 
                                 for (int offset = 0; offset < contents.length; offset++) {
                                     UnitMemoryScenario.of(unit).writeMemoryByte(offset, FILL_BYTE);
                                 }
 
-                                Sprite sprite = SpriteScenario.createSprite(0, EDGE_POSITION_X, EDGE_POSITION_Y, elevation);
+                                SpritePool sprites = SpriteScenario.createBoundPool(unitPool, 1);
+                                Sprite sprite = SpriteScenario.createSprite(sprites, 0, EDGE_POSITION_X, EDGE_POSITION_Y, elevation);
 
                                 sprite.setFlags(hidden);
                                 unit.setSprite(sprite);
@@ -532,7 +530,7 @@ final class UnitMovementTest {
                                 UnitMemoryScenario.of(unit).writeMemoryWord(MOVEMENT_DESTINATION_Y_OFFSET, EDGE_POSITION_Y);
                                 UnitMemoryScenario.of(unit).writeMemoryInteger(MovementCheck.UNIT_STATUS_OFFSET, status);
                                 UnitMemoryScenario.of(unit).writeMemoryByte(MovementCheck.UNIT_PATH_COLLISION_FLAGS_OFFSET, retainedFlags);
-                                UnitMemoryScenario.of(unit).writeMemoryByte(MOVEMENT_FLAGS_OFFSET, MovementFlags.ORDERED);
+                                UnitMemoryScenario.of(unit).writeMemoryByte(MOVEMENT_FLAGS_OFFSET, FlingyMovementFlags.ORDERED);
                                 UnitMemoryScenario.of(unit).writeMemoryByte(PRIMARY_ORDER_OFFSET, ScrOrderIds.GUARD);
 
                                 game.getUnitMovement().initializeState(unit);
@@ -560,10 +558,9 @@ final class UnitMovementTest {
 
     @Test
     void update_should_dispatch_new_worker_then_throw_at_unsupported_unstacking() {
-        Game game = Game.create(gameData, new GameMap(1, 1, 0, new int[1]), new LcgRandom(0));
-        Unit unit = UnitTestUtils.createUnit(1);
+        Game game = Game.create(gameData, new GameMap(1, 1, 0, new int[1]), 0);
+        Unit unit = SpriteScenario.createUnitWithSprite(1, WORKER_SPRITE_TYPE, WORKER_POSITION, WORKER_POSITION, WORKER_ELEVATION);
 
-        unit.setSprite(SpriteScenario.createSprite(WORKER_SPRITE_TYPE, WORKER_POSITION, WORKER_POSITION, WORKER_ELEVATION));
         UnitMemoryScenario.of(unit).writeMemoryWord(UNIT_TYPE_OFFSET, ScrUnitIds.ZERG_DRONE);
         UnitMemoryScenario.of(unit).writeMemoryWord(MOVEMENT_DESTINATION_X_OFFSET, WORKER_POSITION);
         UnitMemoryScenario.of(unit).writeMemoryWord(MOVEMENT_DESTINATION_Y_OFFSET, WORKER_POSITION);
@@ -571,7 +568,7 @@ final class UnitMovementTest {
         UnitMemoryScenario.of(unit).writeMemoryWord(DIRECTION_TARGET_Y_OFFSET, WORKER_POSITION);
         UnitMemoryScenario.of(unit).writeMemoryWord(MovementCheck.UNIT_POSITION_X_OFFSET, WORKER_POSITION);
         UnitMemoryScenario.of(unit).writeMemoryWord(MovementCheck.UNIT_POSITION_Y_OFFSET, WORKER_POSITION);
-        UnitMemoryScenario.of(unit).writeMemoryByte(MOVEMENT_FLAGS_OFFSET, MovementFlags.ORDERED);
+        UnitMemoryScenario.of(unit).writeMemoryByte(MOVEMENT_FLAGS_OFFSET, FlingyMovementFlags.ORDERED);
         UnitMemoryScenario.of(unit).writeMemoryByte(PRIMARY_ORDER_OFFSET, ScrOrderIds.GUARD);
         UnitMemoryScenario.of(unit).writeMemoryInteger(MovementCheck.UNIT_STATUS_OFFSET,
                                                        UnitStatusFlags.COMPLETED | UnitStatusFlags.CAN_TURN | UnitStatusFlags.CAN_MOVE |
@@ -597,7 +594,7 @@ final class UnitMovementTest {
 
     @Test
     void update_should_keep_inert_states_and_return_zero_only_for_hidden_or_zero_source() {
-        Game game = Game.create(gameData, new GameMap(1, 1, 0, new int[1]), new LcgRandom(0));
+        Game game = Game.create(gameData, new GameMap(1, 1, 0, new int[1]), 0);
         Unit unit = UnitTestUtils.createUnit(1);
 
         for (int movementState : new int[]{MovementStates.LUMP, MovementStates.HIDDEN, MovementStates.FAKE_FLYER, 36, 255}) {
@@ -631,6 +628,7 @@ final class UnitMovementTest {
                                         .fieldU16x4("Unit Size Left", "Unit Size Up", "Unit Size Right", "Unit Size Down", UnitsDat.UNIT_COUNT)
                                         .parse(contents.array());
         UnitPool pool = new UnitPool(QUERY_UNIT_COUNT);
+        SpritePool sprites = SpriteScenario.createBoundPool(pool, QUERY_UNIT_COUNT);
         UnitSpatialIndex spatialIndex = new UnitSpatialIndex(pool);
 
         spatialIndex.initializeQueryBounds(UnitsDat.createTypeTable(units));
@@ -650,7 +648,8 @@ final class UnitMovementTest {
                                                         new int[]{ScrOrderIds.DIE,
                                                                   ScrOrderIds.WAIT_FOR_GAS,
                                                                   ScrOrderIds.RETURN_GAS}[unitIndex % 3]);
-            unit.setSprite(SpriteScenario.createSprite(0,
+            unit.setSprite(SpriteScenario.createSprite(sprites,
+                                                       0,
                                                        QUERY_GRID_ORIGIN + unitIndex % QUERY_GRID_COLUMNS * QUERY_GRID_SPACING,
                                                        QUERY_GRID_ORIGIN + unitIndex / QUERY_GRID_COLUMNS * QUERY_GRID_SPACING,
                                                        0));
@@ -710,7 +709,7 @@ final class UnitMovementTest {
     @Test
     void matches_native_clear_state_twelve_cases() throws Exception {
         GameMap map = WalkableTerrainScenario.createWalkableMap(WALKABLE_MAP_DIMENSION);
-        Game game = Game.create(gameData, map, new LcgRandom(0));
+        Game game = Game.create(gameData, map, 0);
 
         game.getUnitSystem().initializeUnitPool(1);
         game.initializeUnitSpatialIndex();
@@ -729,7 +728,7 @@ final class UnitMovementTest {
 
         Unit unit = unitPool.getUnit(1);
 
-        unit.setSprite(SpriteScenario.createSprite(0, UNIT_POSITION, CLEAR_STATE_POSITION_Y, 0));
+        unit.setSprite(SpriteScenario.createUnitSprite(game, 0, UNIT_POSITION, CLEAR_STATE_POSITION_Y, 0));
 
         byte[] capture = GameTestResources.readNativeCapture(GameTestResources.CAPTURE_CLEAR_STATE_TWELVE);
 
@@ -758,7 +757,7 @@ final class UnitMovementTest {
                             UnitMemoryScenario.of(unit).writeMemoryInteger(MovementCheck.UNIT_STATUS_OFFSET, status);
                             UnitMemoryScenario.of(unit).writeMemoryByte(MovementCheck.UNIT_PATH_COLLISION_FLAGS_OFFSET, retainedFlags);
                             UnitMemoryScenario.of(unit).writeMemoryByte(MOVEMENT_STATE_OFFSET, MovementStates.CHECK_ILLEGAL);
-                            UnitMemoryScenario.of(unit).writeMemoryByte(MOVEMENT_FLAGS_OFFSET, MovementFlags.ORDERED);
+                            UnitMemoryScenario.of(unit).writeMemoryByte(MOVEMENT_FLAGS_OFFSET, FlingyMovementFlags.ORDERED);
                             UnitMemoryScenario.of(unit).writeMemoryInteger(CURRENT_SPEED_OFFSET, currentSpeed);
 
                             for (int offset : new int[]{MOVEMENT_DESTINATION_X_OFFSET, MOVEMENT_WAYPOINT_X_OFFSET, DIRECTION_TARGET_X_OFFSET,
@@ -770,7 +769,7 @@ final class UnitMovementTest {
                             UnitMovement.Context context = new UnitMovement.Context(pulse, 0);
 
                             // Bind the sprite after the raw memory writes, which replace the resolved sprite reference.
-                            unit.setSprite(SpriteScenario.createSprite(0, UNIT_POSITION, CLEAR_STATE_POSITION_Y, 0));
+                            unit.setSprite(SpriteScenario.createUnitSprite(game, 0, UNIT_POSITION, CLEAR_STATE_POSITION_Y, 0));
 
                             for (int invocation = 0; invocation < CLEAR_STATE_INVOCATION_COUNT; invocation++) {
                                 game.getUnitMovement().update(context, unit, TRANSITION_LIMIT);
@@ -778,7 +777,6 @@ final class UnitMovementTest {
                                 expected.get(expectedUnit);
 
                                 UnitDiagnosticAssert.assertDomainEquals(expectedUnit, unit, "State twelve invocation " + invocation);
-
                                 Assertions.assertEquals(MovementStates.DORMANT, unit.getMovementState());
                                 Assertions.assertEquals(expected.getInt(), context.getResult());
                             }
@@ -800,7 +798,7 @@ final class UnitMovementTest {
 
         Assertions.assertEquals(135, count);
 
-        Game game = Game.create(gameData, new GameMap(LARGE_MAP_DIMENSION, LARGE_MAP_DIMENSION, 0, new int[LARGE_MAP_TILE_COUNT]), new LcgRandom(0));
+        Game game = Game.create(gameData, new GameMap(LARGE_MAP_DIMENSION, LARGE_MAP_DIMENSION, 0, new int[LARGE_MAP_TILE_COUNT]), 0);
 
         game.getUnitSystem().initializeUnitPool(UnitPool.CLASSIC_UNIT_CAPACITY);
         game.initializeUnitSpatialIndex();
@@ -817,7 +815,7 @@ final class UnitMovementTest {
         UnitMovement.Context context = new UnitMovement.Context(FIRST_UPDATE_SOURCE_BYTE, 0);
 
         for (int index = 0; index < count; index++) {
-            Unit unit = UnitTestUtils.createUnit(source.getInt());
+            Unit unit = UnitPoolScenario.createUnit(game, source.getInt());
 
             source.getInt();
             source.getInt();

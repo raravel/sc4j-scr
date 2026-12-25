@@ -24,6 +24,7 @@ final class SpriteEffectPoolTest {
      * The SHA-256 digest of the decompressed fog registration capture.
      */
     private static final @NotNull String FOG_REGISTRATION_CAPTURE_HASH = "7170313f6dd95212f5f8d5c2fd626243a7398cd738ffe63bac19b8a80b1a6f92";
+
     /**
      * The byte capacity of the written record buffer, enough for the record of the largest pool.
      */
@@ -36,6 +37,7 @@ final class SpriteEffectPoolTest {
      * The pool capacities of the capture cases.
      */
     private static final int @NotNull [] POOL_CAPACITIES = {1, 2, 3, 17, 500, 1000};
+
     /**
      * The number of initialization patterns of every pool capacity.
      */
@@ -68,6 +70,7 @@ final class SpriteEffectPoolTest {
      * The pool index of the first allocated effect.
      */
     private static final int STARTUP_POOL_INDEX = 0;
+
     /**
      * The DWORD fields of a record before the slots: capacity, pattern, step, allocated index and the four list ends.
      */
@@ -92,6 +95,7 @@ final class SpriteEffectPoolTest {
      * The value a record holds for a slot with a sprite.
      */
     private static final int SPRITE_VALUE = 0;
+
     /**
      * The byte capacity of the written fog registration record, the size of one captured record.
      */
@@ -124,6 +128,7 @@ final class SpriteEffectPoolTest {
      * The sprite type of the copied sprites, which the fog registration does not depend on.
      */
     private static final int COPIED_SPRITE_TYPE = 0;
+
     /**
      * The life of an allocated effect before its sprite is attached.
      */
@@ -140,6 +145,7 @@ final class SpriteEffectPoolTest {
      * The mask of the case index byte in the recorded metadata value.
      */
     private static final int BYTE_MASK = 0xFF;
+
     /**
      * The DWORD fields before the slots of a fog registration record.
      */

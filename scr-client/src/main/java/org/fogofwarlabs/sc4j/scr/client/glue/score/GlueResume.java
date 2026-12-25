@@ -2,6 +2,7 @@ package org.fogofwarlabs.sc4j.scr.client.glue.score;
 
 import org.fogofwarlabs.sc4j.scr.client.glue.GlueGameRequest;
 import org.fogofwarlabs.sc4j.scr.client.glue.GlueNavigator;
+import org.fogofwarlabs.sc4j.scr.client.glue.campaign.CampaignEpisodes;
 import org.fogofwarlabs.sc4j.scr.client.glue.lobby.FileBrowserScreen;
 import org.fogofwarlabs.sc4j.scr.client.glue.popup.GlueSavePopup;
 import org.jetbrains.annotations.NotNull;
@@ -17,6 +18,7 @@ public final class GlueResume {
      * The campaign mission of a continuation that is not a campaign mission.
      */
     private static final int NO_CAMPAIGN_MISSION = -1;
+
     /**
      * The saver of a continuation without a score screen: it writes nothing.
      */
@@ -38,8 +40,7 @@ public final class GlueResume {
          * <p>
          * This saver writes nothing and returns {@code false}.
          *
-         * @param name the name the dialog read from its name box: the bytes cut to a saved game name buffer,
-         *             without trailing spaces and without terminator
+         * @param name the name the dialog read from its name box: the bytes cut to a saved game name buffer, without trailing spaces and without terminator
          * @return {@code true} if the save was written or sent, {@code false} otherwise
          */
         @Override
@@ -91,8 +92,7 @@ public final class GlueResume {
          * <p>
          * A replay saver writes the game's replay into {@link #getDirectory()}.
          *
-         * @param name the name the dialog read from its name box: the bytes cut to a saved game name buffer,
-         *             without trailing spaces and without terminator
+         * @param name the name the dialog read from its name box: the bytes cut to a saved game name buffer, without trailing spaces and without terminator
          * @return {@code true} if the save was written or sent, {@code false} otherwise
          */
         @Override
@@ -136,9 +136,9 @@ public final class GlueResume {
         }
 
         GlueNavigator.Destination returnDestination = request.getReturnDestination();
-        GlueNavigator.Destination destination = request.getKind() != GlueGameRequest.Kind.NETWORK ? GlueNavigator.Destination.MAIN_MENU
-                                                                                                  : returnDestination != null ? returnDestination
-                                                                                                                              : GlueNavigator.Destination.GAME_LIST;
+        GlueNavigator.Destination destination = request.getKind() != GlueGameRequest.Kind.NETWORK
+                                                ? GlueNavigator.Destination.MAIN_MENU
+                                                : returnDestination != null ? returnDestination : GlueNavigator.Destination.GAME_LIST;
 
         return new GlueResume(destination, request.getPlayerName(), request.isExpansion(), NO_CAMPAIGN_MISSION, false, null);
     }
@@ -166,6 +166,8 @@ public final class GlueResume {
 
     private @Nullable GlueGameRequest nextScenario;
     private @Nullable String campaignScenario;
+    private CampaignEpisodes.@Nullable Entry chosenMission;
+
     private @Nullable ScoreScreen score;
     private @NotNull ReplaySaver replaySaver;
 
@@ -194,8 +196,10 @@ public final class GlueResume {
 
         this.nextScenario     = null;
         this.campaignScenario = null;
-        this.score            = null;
-        this.replaySaver      = NO_REPLAY;
+        this.chosenMission    = null;
+
+        this.score       = null;
+        this.replaySaver = NO_REPLAY;
     }
 
     /**
@@ -245,6 +249,13 @@ public final class GlueResume {
      */
     public @Nullable String getCampaignScenario() {
         return this.campaignScenario;
+    }
+
+    /**
+     * @return the campaign mission chosen in the game ({@link #withChosenMission}), whose ready room the glue opens, or {@code null}
+     */
+    public CampaignEpisodes.@Nullable Entry getChosenMission() {
+        return this.chosenMission;
     }
 
     /**
@@ -299,7 +310,20 @@ public final class GlueResume {
     }
 
     /**
-     * Shows the score screen first ({@link GlueScoreScreen}).
+     * Sets the campaign mission chosen in the game, whose ready room the glue opens instead of the screen the game returns to; the played game
+     * raises no campaign progress.
+     *
+     * @param mission the chosen mission entry, or {@code null} for none
+     * @return this instance for chaining
+     */
+    public @NotNull GlueResume withChosenMission(CampaignEpisodes.@Nullable Entry mission) {
+        this.chosenMission = mission;
+
+        return this;
+    }
+
+    /**
+     * Sets the score data shown first ({@link GlueScoreScreen}) and the saver of its Save Replay.
      *
      * @param scoreScreen the score data
      * @param saver       saves the game's replay for Save Replay

@@ -5,7 +5,7 @@ import org.fogofwarlabs.sc4j.scr.data.type.constant.UnitTypeFlags;
 import org.jetbrains.annotations.NotNull;
 
 /**
- * Defines the shared unit type bounds and the spellcaster test. The unit type sets are trait columns of the unit type view
+ * Defines the unit type bound of build queues and the spellcaster test. The unit type sets are trait columns of the unit type view
  * ({@link ScrUnitTypeView#getTraits(int)}).
  */
 public final class UnitTypeTraitsUtils {
@@ -27,7 +27,7 @@ public final class UnitTypeTraitsUtils {
     }
 
     /**
-     * Tests a spellcaster type that is not a hallucination.
+     * Tests whether a unit is a spellcaster that is not a hallucination.
      *
      * @param units the unit type table
      * @param unit  the unit

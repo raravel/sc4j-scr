@@ -9,7 +9,7 @@ import java.util.function.Function;
  * <p>
  * Each accessor reads one value of a column ({@link DatColumn}) that a loader supplies. A game's columns are its own DAT memory, held by its engine
  * content: values keep the width and sign of the column, and EUD writes to the columns are visible. An id outside a column goes to the loader's
- * {@link ColumnOverrunReader}; {@code sfxdata.dat} has no verified overrun layout, so that read throws {@link ArrayIndexOutOfBoundsException}. Reads
+ * {@link ColumnOverrunReader}; the {@code sfxdata.dat} schema has no memory layout, so that read throws {@link ArrayIndexOutOfBoundsException}. Reads
  * allocate nothing.
  */
 public final class ScrSoundTypeView {
@@ -77,62 +77,62 @@ public final class ScrSoundTypeView {
     }
 
     /**
-     * @param soundIdentifier the sfxdata.dat entry
+     * @param soundId the sfxdata.dat entry
      * @return the sfxdata.tbl string of the sound file
      */
-    public int getFile(int soundIdentifier) {
+    public int getFile(int soundId) {
         DatColumn values = this.file;
 
-        return soundIdentifier >= 0 && soundIdentifier < values.getLength()
-               ? values.get(soundIdentifier)
-               : this.overrunReader.read(Column.FILE, soundIdentifier);
+        return soundId >= 0 && soundId < values.getLength()
+               ? values.get(soundId)
+               : this.overrunReader.read(Column.FILE, soundId);
     }
 
     /**
-     * @param soundIdentifier the sfxdata.dat entry
+     * @param soundId the sfxdata.dat entry
      * @return the playback priority
      */
-    public int getPriority(int soundIdentifier) {
+    public int getPriority(int soundId) {
         DatColumn values = this.priority;
 
-        return soundIdentifier >= 0 && soundIdentifier < values.getLength()
-               ? values.get(soundIdentifier)
-               : this.overrunReader.read(Column.PRIORITY, soundIdentifier);
+        return soundId >= 0 && soundId < values.getLength()
+               ? values.get(soundId)
+               : this.overrunReader.read(Column.PRIORITY, soundId);
     }
 
     /**
-     * @param soundIdentifier the sfxdata.dat entry
+     * @param soundId the sfxdata.dat entry
      * @return the playback flags
      */
-    public int getFlags(int soundIdentifier) {
+    public int getFlags(int soundId) {
         DatColumn values = this.flags;
 
-        return soundIdentifier >= 0 && soundIdentifier < values.getLength()
-               ? values.get(soundIdentifier)
-               : this.overrunReader.read(Column.FLAGS, soundIdentifier);
+        return soundId >= 0 && soundId < values.getLength()
+               ? values.get(soundId)
+               : this.overrunReader.read(Column.FLAGS, soundId);
     }
 
     /**
-     * @param soundIdentifier the sfxdata.dat entry
+     * @param soundId the sfxdata.dat entry
      * @return the signed portrait talking duration
      */
-    public int getPortraitDuration(int soundIdentifier) {
+    public int getPortraitDuration(int soundId) {
         DatColumn values = this.portraitDuration;
 
-        return soundIdentifier >= 0 && soundIdentifier < values.getLength()
-               ? values.get(soundIdentifier)
-               : this.overrunReader.read(Column.PORTRAIT_DURATION, soundIdentifier);
+        return soundId >= 0 && soundId < values.getLength()
+               ? values.get(soundId)
+               : this.overrunReader.read(Column.PORTRAIT_DURATION, soundId);
     }
 
     /**
-     * @param soundIdentifier the sfxdata.dat entry
+     * @param soundId the sfxdata.dat entry
      * @return the signed minimum volume
      */
-    public int getVolume(int soundIdentifier) {
+    public int getVolume(int soundId) {
         DatColumn values = this.volume;
 
-        return soundIdentifier >= 0 && soundIdentifier < values.getLength()
-               ? values.get(soundIdentifier)
-               : this.overrunReader.read(Column.VOLUME, soundIdentifier);
+        return soundId >= 0 && soundId < values.getLength()
+               ? values.get(soundId)
+               : this.overrunReader.read(Column.VOLUME, soundId);
     }
 }

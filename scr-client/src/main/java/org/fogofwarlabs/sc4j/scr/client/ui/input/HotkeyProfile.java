@@ -2,6 +2,8 @@ package org.fogofwarlabs.sc4j.scr.client.ui.input;
 
 import org.fogofwarlabs.sc4j.scr.client.ui.text.StatText;
 import org.fogofwarlabs.sc4j.scr.client.world.ScrGameView;
+import org.fogofwarlabs.sc4j.scr.content.ScrAddedUnitType;
+import org.fogofwarlabs.sc4j.scr.data.type.button.ButtonDefinition;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
@@ -33,17 +35,19 @@ public final class HotkeyProfile {
     public static final int HOTKEYS_DISABLED_FLAG = 1;
 
     /**
-     * The highlight color code of the appended key (yellow).
+     * The highlight colour code of the appended key (yellow).
      */
     private static final char HIGHLIGHT_CODE = 0x03;
     /**
-     * The code that restores the default color.
+     * The code that restores the default colour.
      */
     private static final char RESTORE_CODE = 0x01;
+
     /**
      * The diagnostic text of a string without a name ({@code %d} the id).
      */
     private static final @NotNull String TOO_SHORT_FORMAT = "## STR %d TOO SHORT (CHotkeyProfile::GetHotkeyNameText)";
+
     private static final int FIRST_COLOR_RANGE_START = 0x01;
     private static final int FIRST_COLOR_RANGE_END = 0x08;
     private static final int SECOND_COLOR_RANGE_START = 0x0E;
@@ -65,7 +69,7 @@ public final class HotkeyProfile {
     }
 
     /**
-     * Replaces the button key, keeps its type byte, strips body color codes and appends the highlighted key label.
+     * Replaces the button key, keeps its type byte, strips body colour codes and appends the highlighted key label.
      *
      * @param value the plain button string
      * @param key   the replacement key code point
@@ -92,10 +96,10 @@ public final class HotkeyProfile {
     }
 
     /**
-     * Removes the four color-code ranges while preserving tabs, line breaks and other control characters.
+     * Removes the four colour-code ranges while preserving tabs, line breaks and other control characters.
      *
      * @param body the string body
-     * @return the body without color codes
+     * @return the body without colour codes
      */
     static @NotNull String stripColorCodes(@NotNull String body) {
         StringBuilder result = new StringBuilder(body.length());
@@ -114,6 +118,7 @@ public final class HotkeyProfile {
 
         return result.toString();
     }
+
 
     private final @NotNull StatText text;
     private final @NotNull Map<Integer, Integer> keys;
@@ -136,8 +141,8 @@ public final class HotkeyProfile {
         }
 
         for (int index = 0; index < HotkeyBindingsUtils.COUNT; index++) {
-            int identifier = HotkeyBindingsUtils.getIdentifier(index);
-            String value = text.getString(identifier);
+            int id = HotkeyBindingsUtils.getId(index);
+            String value = text.getString(id);
 
             if (value.isEmpty()) {
                 continue;
@@ -146,7 +151,7 @@ public final class HotkeyProfile {
             int key = value.codePointAt(0);
 
             if (key != HotkeyBindingsUtils.REPLACEMENT_CHARACTER) {
-                this.keys.put(identifier, key);
+                this.keys.put(id, key);
             }
         }
 
@@ -160,20 +165,20 @@ public final class HotkeyProfile {
     }
 
     /**
-     * Gets the installed button string for the identifier.
+     * Returns the installed button string of an id.
      *
-     * @param identifier the one-based {@code stat_txt} id
+     * @param id the one-based {@code stat_txt} id
      * @return the plain string, or the profile entry's transformed string
      */
-    public @NotNull String getString(int identifier) {
-        Integer key = this.keys.get(identifier);
-        String value = this.text.getString(identifier);
+    public @NotNull String getString(int id) {
+        Integer key = this.keys.get(id);
+        String value = this.text.getString(id);
 
         if (key == null) {
             return value;
         }
 
-        return this.strings.computeIfAbsent(identifier, ignored -> transform(value, key));
+        return this.strings.computeIfAbsent(id, ignored -> transform(value, key));
     }
 
     /**
@@ -181,60 +186,62 @@ public final class HotkeyProfile {
      * Once the game's EUD emulation has committed a {@code stat_txt} table, the game uses the profile {@link #NO_HOTKEYS}: every id
      * is the plain string as the game reads it ({@link StatText#getString(ScrGameView, int)}).
      *
-     * @param view       the game view, or {@code null} outside a game
-     * @param identifier the one-based {@code stat_txt} id
+     * @param view the game view, or {@code null} outside a game
+     * @param id   the one-based {@code stat_txt} id
      * @return the plain string, or the profile entry's transformed string
      */
-    public @NotNull String getString(@Nullable ScrGameView view, int identifier) {
+    public @NotNull String getString(@Nullable ScrGameView view, int id) {
         if (view == null || !view.getGameContext().hasStatTextTable()) {
-            return this.getString(identifier);
+            return this.getString(id);
         }
 
-        return this.text.getString(view, identifier);
+        return this.text.getString(view, id);
     }
 
     /**
-     * @param identifier the one-based {@code stat_txt} id
-     * @return the hotkey of the button string (its first character), or {@code 0} for an empty string
+     * Returns the enabled button string a shown button uses (hotkey, button kind, text): of a button a mod adds, its text in the language of
+     * the {@code stat_txt} strings ({@link ScrAddedUnitType.TrainButton#getText(String)}); of a button of a changed table, its own text; else the
+     * string of its enabled {@code stat_txt} id ({@link #getString(ScrGameView, int)}).
+     *
+     * @param view   the game view, or {@code null} outside a game
+     * @param button the button
+     * @return the button string
      */
-    public char getHotkey(int identifier) {
-        return this.getHotkey(null, identifier);
-    }
+    public @NotNull String getButtonString(@Nullable ScrGameView view, @NotNull ButtonDefinition button) {
+        ScrAddedUnitType.TrainButton added = button.getAddedButton();
 
-    /**
-     * @param view       the game view, or {@code null} outside a game
-     * @param identifier the one-based {@code stat_txt} id
-     * @return the hotkey of the game's button string (its first character), or {@code 0} for an empty string
-     */
-    public char getHotkey(@Nullable ScrGameView view, int identifier) {
-        String value = this.getString(view, identifier);
+        if (added != null) {
+            return String.valueOf(added.getHotkey()) + ButtonDefinition.UNIT_PRODUCTION_KIND + added.getText(this.text.getLocale()).getEnabledText();
+        }
 
-        return value.isEmpty() ? 0 : value.charAt(0);
+        String enabledText = button.getEnabledText();
+
+        return enabledText != null ? enabledText : this.getString(view, button.getEnabledString());
     }
 
     /**
      * Returns the key of an id's entry.
      *
-     * @param identifier the one-based {@code stat_txt} id
+     * @param id the one-based {@code stat_txt} id
      * @return the entry's key code point, or {@code 0} when the profile has no entry for the id
      */
-    public int getKey(int identifier) {
-        return this.keys.getOrDefault(identifier, 0);
+    public int getKey(int id) {
+        return this.keys.getOrDefault(id, 0);
     }
 
     /**
-     * Gets the button name without its first code point, type byte or color codes.
+     * Returns the button name without its first code point, type byte or colour codes.
      * Returns the stored diagnostic text when the string is too short to contain that prefix.
      *
-     * @param identifier the one-based {@code stat_txt} id
+     * @param id the one-based {@code stat_txt} id
      * @return the button name
      */
-    public @NotNull String getNameText(int identifier) {
-        String value = this.text.getString(identifier);
+    public @NotNull String getNameText(int id) {
+        String value = this.text.getString(id);
         int prefix = value.isEmpty() ? 0 : Character.charCount(value.codePointAt(0)) + 1;
 
         if (value.isEmpty() || value.length() < prefix) {
-            return String.format(Locale.ROOT, TOO_SHORT_FORMAT, identifier);
+            return String.format(Locale.ROOT, TOO_SHORT_FORMAT, id);
         }
 
         return stripColorCodes(value.substring(prefix));

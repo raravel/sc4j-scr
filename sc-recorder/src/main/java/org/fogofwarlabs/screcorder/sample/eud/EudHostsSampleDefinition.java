@@ -19,7 +19,7 @@ import java.util.List;
  * Defines region host values and the first {@code 64} host bytes of flags {@code 0x02} regions.
  */
 public final class EudHostsSampleDefinition extends SampleDefinition<EudHostsSample> {
-    private static final int SAMPLE_IDENTIFIER = 11;
+    private static final int SAMPLE_ID = 11;
 
     private static final int REGION_PREFIX_BYTES = 29;
     private static final int HOST_HEAD_BYTES = 64;
@@ -162,7 +162,7 @@ public final class EudHostsSampleDefinition extends SampleDefinition<EudHostsSam
      * Creates a {@link EudHostsSampleDefinition} instance.
      */
     public EudHostsSampleDefinition() {
-        super(SAMPLE_IDENTIFIER, "eud-hosts", EudHostsSample.class, MAXIMUM_PAYLOAD_BYTES);
+        super(SAMPLE_ID, "eud-hosts", EudHostsSample.class, MAXIMUM_PAYLOAD_BYTES);
     }
 
 

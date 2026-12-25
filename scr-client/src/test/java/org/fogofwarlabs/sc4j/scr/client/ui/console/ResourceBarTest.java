@@ -31,15 +31,15 @@ final class ResourceBarTest {
     private static final int MINERALS_WITH_ALL_BITS = -1;
     private static final int GAS_WITH_SIGN_BIT = Integer.MIN_VALUE;
     /**
-     * The shown minerals one tick after {@link #MINERALS} became the target of a count of {@code 0}: {@code 50 / 16 + 1}.
+     * The shown minerals one interface tick after {@link #MINERALS} became the target of a count of {@code 0}: {@code 50 / 16 + 1}.
      */
     private static final int MINERALS_AFTER_ONE_TICK = 4;
     /**
-     * Enough ticks to count from {@code 0} to any 32-bit target.
+     * Enough interface ticks to count from {@code 0} to any 32-bit target.
      */
     private static final int COUNTING_TICKS = 1000;
     /**
-     * The ticks counted before the shown player changes.
+     * The interface ticks counted before the shown player changes.
      */
     private static final int TICKS_BEFORE_PLAYER_CHANGE = 3;
 
@@ -73,7 +73,7 @@ final class ResourceBarTest {
      *
      * @param counters the counters
      * @param icon     the {@code icons} frame
-     * @return the counter's text with color codes
+     * @return the counter's text with colour codes
      */
     private static @NotNull String getText(@NotNull List<ResourceBar.Counter> counters, int icon) {
         for (ResourceBar.Counter counter : counters) {
@@ -101,7 +101,6 @@ final class ResourceBarTest {
 
         return new ResourceBar().update(new ScrGameView(game), ResourceGameScenario.PLAYER, TERRAN);
     }
-
 
     @Test
     void update_should_count_minerals_from_zero_after_the_bar_is_created() {
@@ -136,7 +135,8 @@ final class ResourceBarTest {
 
     @Test
     void tick_should_show_resources_with_the_sign_bit_as_negative_counts() {
-        Game game = ResourceGameScenario.createGame(PlayerProgressTestUtils.createUnitAccounting(), TERRAN, MINERALS_WITH_ALL_BITS, GAS_WITH_SIGN_BIT);
+        Game game = ResourceGameScenario.createGame(PlayerProgressTestUtils.createUnitAccounting(), TERRAN, MINERALS_WITH_ALL_BITS,
+                                                    GAS_WITH_SIGN_BIT);
         ResourceBar bar = new ResourceBar();
 
         bar.update(new ScrGameView(game), ResourceGameScenario.PLAYER, TERRAN);

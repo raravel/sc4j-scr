@@ -2,6 +2,7 @@ package org.fogofwarlabs.sc4j.scr.data.format.casc;
 
 import org.fogofwarlabs.sc4j.scr.core.test.ExternalInput;
 import org.fogofwarlabs.sc4j.scr.core.test.RequiresInstallation;
+import org.fogofwarlabs.sc4j.scr.core.test.TestWorkUtils;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 
@@ -61,7 +62,7 @@ final class GameLocaleUtilsTest {
     void select_should_return_requested_installed_locale_and_fall_back_to_installed_one() throws IOException {
         Path directory = ExternalInput.INSTALLATION.getPath();
 
-        try (CascStorage storage = CascStorage.open(directory)) {
+        try (CascStorage storage = CascStorage.open(directory, TestWorkUtils.getCompute())) {
             Set<String> available = GameLocaleUtils.getAvailableLocales(storage);
 
             Assertions.assertTrue(available.contains("enUS"), "Available: " + available);

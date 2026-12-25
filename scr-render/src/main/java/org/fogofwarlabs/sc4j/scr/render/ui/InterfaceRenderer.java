@@ -1,5 +1,6 @@
 package org.fogofwarlabs.sc4j.scr.render.ui;
 
+import org.fogofwarlabs.sc4j.base.exception.Exceptions;
 import org.fogofwarlabs.sc4j.engine.client.render.*;
 import org.fogofwarlabs.sc4j.engine.client.text.TextStyle;
 import org.jetbrains.annotations.NotNull;
@@ -8,23 +9,34 @@ import org.jetbrains.annotations.Nullable;
 import java.nio.ByteBuffer;
 
 /**
- * Draws RGBA images, solid rectangles and shared game-font text on an OpenGL 3.3 context: the engine canvas of the current graphics device
- * ({@link GraphicsDevice#createCanvas}), which it draws through, with the developer text in the client's interface fonts. Coordinates use a
- * top-left framebuffer origin and colors use packed {@code 0xRRGGBBAA}. Draw after the world renderer has ended its frame.
+ * Draws RGBA images, solid rectangles and text in the shared interface fonts on a window's graphics device through the device's engine canvas
+ * ({@link GraphicsDevice#createCanvas}).
+ * <p>
+ * Coordinates use a top-left framebuffer origin and colours use packed {@code 0xRRGGBBAA}. Drawing follows the end of the world renderer's frame.
  */
-public final class InterfaceRenderer implements GpuCanvas {
-    private final @NotNull GpuCanvas canvas;
+public final class InterfaceRenderer implements DeviceCanvas {
+    private final @NotNull GraphicsDevice device;
+    private final @NotNull DeviceCanvas canvas;
 
     private @Nullable InterfaceFonts textFonts;
 
     /**
-     * Creates an {@link InterfaceRenderer} instance on the current OpenGL 3.3 context. Its developer text uses the client's game fonts once shared
-     * ({@link #setTextFonts}).
+     * Creates an {@link InterfaceRenderer} instance on a graphics device. Text is drawn once fonts are shared ({@link #setTextFonts}).
+     *
+     * @param device the graphics device of the window
      */
-    public InterfaceRenderer() {
-        this.canvas = GraphicsDevice.getCurrent().createCanvas(GlyphAtlas.PAGE_SIZE);
+    public InterfaceRenderer(@NotNull GraphicsDevice device) {
+        this.device = device;
+        this.canvas = device.createCanvas();
 
         this.textFonts = null;
+    }
+
+    /**
+     * @return the graphics device the renderer draws on
+     */
+    public @NotNull GraphicsDevice getDevice() {
+        return this.device;
     }
 
     /**
@@ -44,8 +56,8 @@ public final class InterfaceRenderer implements GpuCanvas {
     }
 
     /**
-     * Sets the interface font slots of the screen ({@link InterfaceFonts}) that {@link #drawText} shares, so the developer text uses the same fonts,
-     * locale and text mode as the in-game text. Without it the developer text is not drawn.
+     * Sets the shared interface font slots ({@link InterfaceFonts}) that {@link #measureText} and {@link #drawText} use. Without them no text is
+     * drawn.
      *
      * @param fonts the shared fonts (owned by the caller)
      */
@@ -54,7 +66,7 @@ public final class InterfaceRenderer implements GpuCanvas {
     }
 
     /**
-     * Stops sharing a font set (its owner is closing it); {@link #drawText} draws nothing until another set is shared.
+     * Stops using a shared font set; {@link #drawText} draws nothing until another set is shared.
      *
      * @param fonts the shared fonts
      */
@@ -66,53 +78,34 @@ public final class InterfaceRenderer implements GpuCanvas {
 
 
     /**
-     * Creates an empty one-byte signed distance field page of a glyph atlas, sampled linearly.
-     *
-     * @param width  the width in texels
-     * @param height the height in texels
-     * @return the texture name
-     */
-    @Override
-    public int createSdfTexture(int width, int height) {
-        return this.canvas.createSdfTexture(width, height);
-    }
-
-    /**
-     * Replaces a rectangle of a distance field page.
-     *
-     * @param texture the page texture
-     * @param x       the left texel
-     * @param y       the top texel
-     * @param width   the width in texels
-     * @param height  the height in texels
-     * @param texels  the row-major texels
-     */
-    @Override
-    public void updateSdfTexture(int texture, int x, int y, int width, int height, @NotNull ByteBuffer texels) {
-        this.canvas.updateSdfTexture(texture, x, y, width, height, texels);
-    }
-
-    /**
-     * Uploads an RGBA image.
+     * Uploads an RGBA image, sampled linearly when minified and by nearest texel when magnified.
      *
      * @param width      the image width
      * @param height     the image height
      * @param rgbaPixels the row-major RGBA bytes, top row first
-     * @return the texture name
+     * @return the created {@link Texture} instance, closed by the caller
      * @throws IllegalArgumentException if a dimension is not positive or the pixel array does not match the dimensions
      */
-    @Override
-    public int createTexture(int width, int height, byte @NotNull [] rgbaPixels) {
-        return this.canvas.createTexture(width, height, rgbaPixels);
+    public @NotNull Texture createTexture(int width, int height, byte @NotNull [] rgbaPixels) {
+        if (width <= 0 || height <= 0 || rgbaPixels.length != TextureFormat.RGBA8.getDataSize(width, height)) {
+            throw Exceptions.newIllegalArgumentException("RGBA pixels do not match {0} by {1}.", width, height);
+        }
+
+        ByteBuffer texels = ByteBuffer.allocateDirect(rgbaPixels.length);
+        Texture texture = this.device.createTexture(width, height, TextureFormat.RGBA8, TextureSampling.PICTURE);
+
+        texels.put(0, rgbaPixels);
+        texture.write(0, 0, width, height, texels);
+
+        return texture;
     }
 
     /**
-     * Uploads an image as a texture of this canvas.
+     * Uploads an image as an {@link TextureFormat#RGBA8} texture of the canvas's device, sampled as {@link TextureSampling#PICTURE}.
      *
      * @param width  the image width in pixels
      * @param height the image height in pixels
-     * @param colors the row-major pixels, top row first, packed {@code 0xAARRGGBB} with straight alpha as the resource model
-     *               stores them
+     * @param colors the row-major pixels, top row first, packed {@code 0xAARRGGBB} with straight alpha
      * @return the created {@link Texture} instance, closed by the caller
      * @throws IllegalArgumentException if a dimension is not positive or the pixels do not match the dimensions
      */
@@ -122,56 +115,20 @@ public final class InterfaceRenderer implements GpuCanvas {
     }
 
     /**
-     * Creates an empty RGBA texture for {@link #updateTexture}.
+     * Creates an empty RGBA texture whose texels are replaced from packed {@code 0xRRGGBBAA} ints ({@link Texture#writePixels},
+     * {@link Texture#writeRows}).
      *
      * @param width               the texture width
      * @param height              the texture height
      * @param linearMagnification whether magnification filters linearly (minification always does)
-     * @return the texture name
+     * @return the created {@link Texture} instance, closed by the caller
      * @throws IllegalArgumentException if the size is not positive
      */
-    @Override
-    public int createDynamicTexture(int width, int height, boolean linearMagnification) {
-        return this.canvas.createDynamicTexture(width, height, linearMagnification);
-    }
+    public @NotNull Texture createDynamicTexture(int width, int height, boolean linearMagnification) {
+        TextureFilter magnification = linearMagnification ? TextureFilter.LINEAR : TextureFilter.NEAREST;
 
-    /**
-     * Replaces the texels of a texture created by {@link #createDynamicTexture} from packed {@code 0xRRGGBBAA} ints, uploaded without a byte
-     * conversion.
-     *
-     * @param texture the texture name
-     * @param width   the texture width
-     * @param height  the texture height
-     * @param pixels  the row-major texels, top row first, {@code width * height} of them
-     */
-    @Override
-    public void updateTexture(int texture, int width, int height, int @NotNull [] pixels) {
-        this.canvas.updateTexture(texture, width, height, pixels);
-    }
-
-    /**
-     * Replaces rows of a texture created by {@link #createDynamicTexture} from packed {@code 0xRRGGBBAA} ints.
-     *
-     * @param texture the texture name
-     * @param width   the texture width
-     * @param top     the first row to replace
-     * @param bottom  the last row to replace
-     * @param pixels  the whole texture's row-major texels, top row first
-     * @throws IllegalArgumentException if the texels do not cover the rows
-     */
-    @Override
-    public void updateTextureRows(int texture, int width, int top, int bottom, int @NotNull [] pixels) {
-        this.canvas.updateTextureRows(texture, width, top, bottom, pixels);
-    }
-
-    /**
-     * Deletes a texture created by {@link #createTexture}.
-     *
-     * @param texture the texture name
-     */
-    @Override
-    public void deleteTexture(int texture) {
-        this.canvas.deleteTexture(texture);
+        return this.device.createTexture(width, height, TextureFormat.RGBA8,
+                                         TextureSampling.of(TextureFilter.LINEAR, magnification, TextureWrap.CLAMP));
     }
 
     /**
@@ -186,28 +143,66 @@ public final class InterfaceRenderer implements GpuCanvas {
     }
 
     /**
-     * Begins interface drawing into a framebuffer whose pixel grid differs from the drawing coordinates: callers keep drawing in coordinates of
-     * {@code coordinateWidth} by {@code coordinateHeight} (the window), which map onto the whole viewport (for example a low resolution target that
-     * is scaled up to the window afterwards).
+     * Begins drawing over the whole window as {@link #begin(int, int)} does, limited to a clip rectangle for the whole drawing.
+     * {@link #setClip} limits the drawing within that rectangle, and a lifted clip returns to it. No clip set before the drawing applies.
      *
-     * @param framebuffer      the framebuffer, {@code 0} for the window
-     * @param viewportWidth    the framebuffer width in pixels
-     * @param viewportHeight   the framebuffer height in pixels
-     * @param coordinateWidth  the drawing coordinates' width
-     * @param coordinateHeight the drawing coordinates' height
-     * @throws IllegalStateException if the renderer is closed
+     * @param width      the window framebuffer width in pixels
+     * @param height     the window framebuffer height in pixels
+     * @param clipX      the left coordinate of the drawing's clip
+     * @param clipY      the top coordinate of the drawing's clip
+     * @param clipWidth  the width of the drawing's clip, a negative width counting as none
+     * @param clipHeight the height of the drawing's clip, a negative height counting as none
+     * @throws UnsupportedOperationException if the device's canvas does not limit a whole drawing to a clip
      */
     @Override
-    public void begin(int framebuffer, int viewportWidth, int viewportHeight, int coordinateWidth, int coordinateHeight) {
-        this.canvas.begin(framebuffer, viewportWidth, viewportHeight, coordinateWidth, coordinateHeight);
+    public void begin(int width, int height, int clipX, int clipY, int clipWidth, int clipHeight) {
+        this.canvas.begin(width, height, clipX, clipY, clipWidth, clipHeight);
     }
 
     /**
-     * Sets the rectangle the following drawing is limited to, or lifts the limit.
+     * Begins drawing into colour target {@code 0} of a render target; drawing coordinates of {@code coordinateWidth} by
+     * {@code coordinateHeight} map onto the whole target.
+     *
+     * @param target           the target, of the canvas's device
+     * @param coordinateWidth  the drawing coordinates' width
+     * @param coordinateHeight the drawing coordinates' height
+     * @throws UnsupportedOperationException if the canvas draws into no render target
+     * @throws IllegalArgumentException      if the target belongs to another device or has no colour target {@code 0}
+     * @throws IllegalStateException         if the renderer is closed
+     */
+    @Override
+    public void begin(@NotNull RenderTarget target, int coordinateWidth, int coordinateHeight) {
+        this.canvas.begin(target, coordinateWidth, coordinateHeight);
+    }
+
+    /**
+     * Begins drawing into a render target as {@link #begin(RenderTarget, int, int)} does, limited to a clip rectangle for the whole drawing.
+     * {@link #setClip} limits the drawing within that rectangle, and a lifted clip returns to it. No clip set before the drawing applies.
+     *
+     * @param target           the target, of the canvas's device
+     * @param coordinateWidth  the drawing coordinates' width
+     * @param coordinateHeight the drawing coordinates' height
+     * @param clipX            the left coordinate of the drawing's clip
+     * @param clipY            the top coordinate of the drawing's clip
+     * @param clipWidth        the width of the drawing's clip, a negative width counting as none
+     * @param clipHeight       the height of the drawing's clip, a negative height counting as none
+     * @throws UnsupportedOperationException if the canvas draws into no render target
+     * @throws IllegalArgumentException      if the target belongs to another device or has no colour target {@code 0}
+     * @throws IllegalStateException         if the renderer is closed
+     */
+    @Override
+    public void begin(@NotNull RenderTarget target, int coordinateWidth, int coordinateHeight, int clipX, int clipY, int clipWidth, int clipHeight) {
+        this.canvas.begin(target, coordinateWidth, coordinateHeight, clipX, clipY, clipWidth, clipHeight);
+    }
+
+    /**
+     * Sets the rectangle the following drawing is limited to, or lifts the limit. Within a drawing begun with a clip of its own
+     * ({@link #begin(int, int, int, int, int, int)}, {@link #begin(RenderTarget, int, int, int, int, int, int)}) the rectangle is limited to that
+     * clip, and lifting the limit returns to it.
      *
      * @param x      the left coordinate
      * @param y      the top coordinate
-     * @param width  the width, or a negative value to draw over the whole target again
+     * @param width  the width, or a negative value to lift the limit
      * @param height the height
      */
     @Override
@@ -218,43 +213,7 @@ public final class InterfaceRenderer implements GpuCanvas {
     /**
      * Draws a whole texture into a rectangle.
      *
-     * @param texture the texture name
-     * @param x       the left coordinate
-     * @param y       the top coordinate
-     * @param width   the drawn width
-     * @param height  the drawn height
-     * @param color   the packed color multiplied with the texture
-     */
-    @Override
-    public void drawTexture(int texture, float x, float y, float width, float height, int color) {
-        this.canvas.drawTexture(texture, x, y, width, height, color);
-    }
-
-    /**
-     * Draws part of a texture into a rectangle.
-     *
-     * @param texture the texture name
-     * @param x       the left coordinate
-     * @param y       the top coordinate
-     * @param width   the drawn width
-     * @param height  the drawn height
-     * @param left    the left texture coordinate
-     * @param top     the top texture coordinate
-     * @param right   the right texture coordinate
-     * @param bottom  the bottom texture coordinate
-     * @param color   the packed color multiplied with the texture
-     */
-    @Override
-    public void drawTexture(int texture, float x, float y, float width, float height,
-                            float left, float top, float right, float bottom,
-                            int color) {
-        this.canvas.drawTexture(texture, x, y, width, height, left, top, right, bottom, color);
-    }
-
-    /**
-     * Draws a whole texture into a rectangle.
-     *
-     * @param texture the texture of this canvas
+     * @param texture the texture, of the canvas's device
      * @param x       the left coordinate
      * @param y       the top coordinate
      * @param width   the drawn width
@@ -269,7 +228,7 @@ public final class InterfaceRenderer implements GpuCanvas {
     /**
      * Draws part of a texture into a rectangle.
      *
-     * @param texture the texture of this canvas
+     * @param texture the texture, of the canvas's device
      * @param x       the left coordinate
      * @param y       the top coordinate
      * @param width   the drawn width
@@ -288,28 +247,43 @@ public final class InterfaceRenderer implements GpuCanvas {
     }
 
     /**
-     * Draws part of a distance field page as a glyph through the distance-field shader.
+     * Draws part of a one-byte signed distance field page ({@link TextureFormat#R8}) as a glyph filled with the colour, with an optional drop
+     * shadow. The field value {@value #DISTANCE_FIELD_EDGE} is the outline, smoothed over the texels around it.
+     * <p>
+     * This renderer draws through the device's canvas.
      *
-     * @param texture      the page texture
+     * @param page         the page texture, of the canvas's device
      * @param x            the left coordinate
      * @param y            the top coordinate
      * @param width        the drawn width
      * @param height       the drawn height
-     * @param left         the left texture coordinate
+     * @param left         the left texture coordinate, {@code 0} to {@code 1}
      * @param top          the top texture coordinate
      * @param right        the right texture coordinate
      * @param bottom       the bottom texture coordinate
-     * @param color        the packed glyph color
+     * @param color        the packed glyph colour
      * @param shadowOffset the drop shadow offset in texels right and down, or {@code 0}
      * @param shadowPower  the drop shadow weight, or {@code 0} for none
      */
     @Override
-    public void drawSdfTexture(int texture,
-                               float x, float y, float width, float height,
-                               float left, float top, float right, float bottom,
-                               int color,
-                               float shadowOffset, float shadowPower) {
-        this.canvas.drawSdfTexture(texture, x, y, width, height, left, top, right, bottom, color, shadowOffset, shadowPower);
+    public void drawDistanceField(@NotNull Texture page,
+                                  float x, float y, float width, float height,
+                                  float left, float top, float right, float bottom,
+                                  int color,
+                                  float shadowOffset, float shadowPower) {
+        this.canvas.drawDistanceField(page, x, y, width, height, left, top, right, bottom, color, shadowOffset, shadowPower);
+    }
+
+    /**
+     * Sets how the following drawing combines with what is drawn below, until the drawing ends; every drawing starts with
+     * {@link BlendMode#ALPHA_COVERAGE}.
+     *
+     * @param mode the blend mode
+     * @throws UnsupportedOperationException if the canvas does not blend in that mode
+     */
+    @Override
+    public void setBlendMode(@NotNull BlendMode mode) {
+        this.canvas.setBlendMode(mode);
     }
 
     /**
@@ -357,8 +331,9 @@ public final class InterfaceRenderer implements GpuCanvas {
     }
 
     /**
-     * Fills a convex quadrilateral, for example the screen outline of a diamond cell or of a footprint: an axis-aligned rectangle as
-     * {@link #fillRectangle}, other outlines as two triangles of the engine canvas.
+     * Fills a convex quadrilateral.
+     * <p>
+     * An axis-aligned rectangle fills as {@link #fillRectangle}. This renderer fills through the device's canvas.
      *
      * @param corners the x and y of the four corners in order around the outline, {@value QuadrilateralUtils#CORNER_VALUES} values
      * @param color   the packed colour
@@ -399,16 +374,16 @@ public final class InterfaceRenderer implements GpuCanvas {
     }
 
     /**
-     * Draws a single line of text with its top at the given coordinate in the shared interface font: {@code font10} (the game dialog font, slot
-     * {@link InterfaceFonts#NORMAL}) through {@link InterfaceFont}, whose glyphs are the {@code .fnt} bitmaps or the TrueType chain of the locale as
-     * for the in-game text, scaled so that its text height is the requested height. The developer screens (debug panel, overlay labels, command
-     * results) use it.
+     * Draws a single line of text with its top at the given coordinate in the shared {@code font10} (slot {@link InterfaceFonts#NORMAL}), scaled to
+     * the requested text height.
+     * <p>
+     * The glyphs are the {@code .fnt} bitmaps or the TrueType chain of the locale, as for the in-game text.
      *
      * @param text   the text
      * @param x      the left coordinate
      * @param y      the top coordinate
      * @param height the text height in pixels
-     * @param color  the packed color
+     * @param color  the packed {@code 0xRRGGBBAA} colour
      * @return the pen position after the text
      */
     public float drawText(@NotNull String text, float x, float y, float height, int color) {
@@ -426,7 +401,7 @@ public final class InterfaceRenderer implements GpuCanvas {
 
 
     /**
-     * Disposes resources: releases the GPU programs, buffers and textures and the staging memory. Closing again does nothing.
+     * Disposes resources: releases the canvas's own programs, buffers and textures. Closing again does nothing.
      */
     @Override
     public void close() {

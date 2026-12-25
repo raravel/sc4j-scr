@@ -1,7 +1,7 @@
 package org.fogofwarlabs.sc4j.scr.eud.runner;
 
 import org.fogofwarlabs.sc4j.base.json.JsonReader;
-import org.fogofwarlabs.sc4j.engine.spatial.SearchCounter;
+import org.fogofwarlabs.sc4j.scr.game.unit.finder.SearchCounter;
 import org.fogofwarlabs.sc4j.scr.data.format.chk.ChkFile;
 import org.fogofwarlabs.sc4j.scr.data.type.constant.ButtonSetIds;
 import org.fogofwarlabs.sc4j.scr.game.frame.GameSpeed;
@@ -107,7 +107,7 @@ final class LiveMapSession {
 
         runtime.setSourceFile(GameSourceFile.read(mapPath));
         live.startSession(runtime.getGame(), runtime.getFrameTiming());
-        runtime.start(0, 0);
+        runtime.start(0);
 
         if (runtime.getFailure() != null) {
             throw new IllegalStateException("The game failed at startup.", runtime.getFailure());
@@ -176,7 +176,7 @@ final class LiveMapSession {
         }
 
         this.runtime.getGame().getInterfaceLink().getMessageLines().expire(frame * GameSpeed.FASTEST_DURATION);
-        this.runtime.step(GameSpeed.FASTEST_DURATION, frame * GameSpeed.FASTEST_DURATION);
+        this.runtime.step(GameSpeed.FASTEST_DURATION);
         this.live.updateOutcome(this.runtime.getGame());
 
         return true;

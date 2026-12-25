@@ -17,6 +17,7 @@ public final class LegacyTextUtils {
     private static final @NotNull Charset WESTERN = Charset.forName("windows-1252");
 
     private static final int BYTE_MASK = 0xFF;
+
     private static final int FIRST_CONTROL_BYTE = 0x01;
     private static final int LAST_CONTROL_BYTE = 0x1F;
     private static final int FIRST_NON_ASCII_BYTE = 0x80;
@@ -24,6 +25,7 @@ public final class LegacyTextUtils {
      * The Windows-1252 apostrophe, counted apart from the other bytes.
      */
     private static final int APOSTROPHE = 0x92;
+
     private static final int FIRST_LEAD_BYTE = 0x81;
     private static final int LAST_LEAD_BYTE = 0xFE;
     private static final int FIRST_TRAIL_BYTE = 0x41;
@@ -81,13 +83,8 @@ public final class LegacyTextUtils {
      * @return {@code true} if the bytes are valid UTF-8, {@code false} otherwise
      */
     static boolean isUtf8(byte @NotNull [] data, int offset, int length) {
-        try {
-            createStrictDecoder(StandardCharsets.UTF_8).decode(ByteBuffer.wrap(data, offset, length));
-
-            return true;
-        } catch (CharacterCodingException exception) {
-            return false;
-        }
+        // A UTF-8 byte decodes to at most one character.
+        return countDecoded(createStrictDecoder(StandardCharsets.UTF_8), data, offset, length, CharBuffer.allocate(length)) >= 0;
     }
 
     /**
@@ -103,6 +100,7 @@ public final class LegacyTextUtils {
         int apostrophes = 0;
         int asciiApostrophes = 0;
         CharsetDecoder decoder = createStrictDecoder(KOREAN);
+        CharBuffer pair = CharBuffer.allocate(PAIR_SIZE);
 
         for (int index = offset; index < offset + length; index++) {
             int value = data[index] & BYTE_MASK;
@@ -138,13 +136,7 @@ public final class LegacyTextUtils {
                 return false;
             }
 
-            try {
-                CharBuffer pair = decoder.decode(ByteBuffer.wrap(data, index, PAIR_SIZE));
-
-                if (pair.length() != 1) {
-                    return false;
-                }
-            } catch (CharacterCodingException exception) {
+            if (countDecoded(decoder, data, index, PAIR_SIZE, pair) != 1) {
                 return false;
             }
 
@@ -152,6 +144,29 @@ public final class LegacyTextUtils {
         }
 
         return characters != apostrophes || apostrophes != asciiApostrophes;
+    }
+
+    /**
+     * Decodes bytes with a decoder as {@link CharsetDecoder#decode(ByteBuffer)} does, without throwing on malformed or unmappable input.
+     *
+     * @param decoder the decoder, reset first
+     * @param data    the source bytes
+     * @param offset  the first byte
+     * @param length  the number of bytes
+     * @param output  the buffer of the decoded characters, cleared first and large enough for them
+     * @return the number of decoded characters, or {@code -1} if the bytes do not decode
+     */
+    private static int countDecoded(@NotNull CharsetDecoder decoder, byte @NotNull [] data, int offset, int length, @NotNull CharBuffer output) {
+        output.clear();
+        decoder.reset();
+
+        CoderResult result = decoder.decode(ByteBuffer.wrap(data, offset, length), output, true);
+
+        if (result.isUnderflow()) {
+            result = decoder.flush(output);
+        }
+
+        return result.isUnderflow() ? output.position() : -1;
     }
 
     private static @NotNull CharsetDecoder createStrictDecoder(@NotNull Charset charset) {

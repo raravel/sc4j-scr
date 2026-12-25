@@ -25,7 +25,7 @@ final class ApmTrackerTest {
     private static final float MINIMUM_WARM_UP = 0.01f;
     private static final float WARM_UP_SCALE = 0.75f;
     /**
-     * The length of the player slot table: one entry per BYTE player id.
+     * The length of the player slot table: one entry per BYTE command player id.
      */
     private static final int PLAYER_ID_COUNT = 256;
     private static final int PLAYER_SLOT = 1;

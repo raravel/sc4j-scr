@@ -18,8 +18,7 @@ import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 
 /**
- * Checks the engine motion algorithm ({@link FlingyMotionUtils}) on SC:R units over their {@code flingy.dat} values ({@link ScrFlingyProperties}):
- * the facing and motion updates against native captures, and the stopping distance arithmetic.
+ * Checks the facing and motion updates and the stopping distance of {@link FlingyMotionUtils} on SC:R units with {@link ScrFlingyProperties}.
  */
 final class FlingyMotionTest {
     /**
@@ -71,6 +70,17 @@ final class FlingyMotionTest {
         DatTable flingy = new DatSchema().fieldU32("Top Speed", 1).fieldU16("Acceleration", 1).fieldU32("Halt Distance", 1).parse(table.array());
 
         return new ScrFlingyProperties(FlingyDat.createTypeTable(flingy), null);
+    }
+
+    private static int calculateStoppingDistance(@NotNull ScrFlingyProperties flingyTypes, int movementControl, int speed, int acceleration) {
+        Unit unit = UnitTestUtils.createUnit(1);
+
+        unit.setFlingyType(0);
+        unit.setMovementControl(movementControl);
+        unit.setNextSpeed(speed);
+        unit.setAcceleration(acceleration);
+
+        return FlingyMotionUtils.calculateStoppingDistance(flingyTypes, unit);
     }
 
 
@@ -153,16 +163,5 @@ final class FlingyMotionTest {
         Assertions.assertEquals(SLOW_HALT_DISTANCE, calculateStoppingDistance(flingyTypes, flingyControl, SLOW_SPEED, ACCELERATION));
         Assertions.assertEquals(SLOW_HALT_DISTANCE, calculateStoppingDistance(flingyTypes, flingyControl, -SLOW_SPEED, ACCELERATION));
         Assertions.assertEquals(OVERFLOWING_HALT_DISTANCE, calculateStoppingDistance(flingyTypes, flingyControl, OVERFLOWING_SPEED, 1));
-    }
-
-    private static int calculateStoppingDistance(@NotNull ScrFlingyProperties flingyTypes, int movementControl, int speed, int acceleration) {
-        Unit unit = UnitTestUtils.createUnit(1);
-
-        unit.setFlingyType(0);
-        unit.setMovementControl(movementControl);
-        unit.setNextSpeed(speed);
-        unit.setAcceleration(acceleration);
-
-        return FlingyMotionUtils.calculateStoppingDistance(flingyTypes, unit);
     }
 }

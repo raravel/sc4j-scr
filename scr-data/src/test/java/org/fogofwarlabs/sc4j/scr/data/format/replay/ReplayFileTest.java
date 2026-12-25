@@ -14,6 +14,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.TreeMap;
 import java.util.stream.Collectors;
@@ -25,7 +26,7 @@ import java.util.zip.DeflaterOutputStream;
  * Tests replay decoding with synthetic containers and an optionally configured replay corpus.
  */
 final class ReplayFileTest {
-    private static final @NotNull String EXTENDED_REPLAY_IDENTIFIER = "seRS";
+    private static final @NotNull String EXTENDED_REPLAY_ID = "seRS";
     private static final int HEADER_SIZE = 0x279;
     private static final int ENGINE_OFFSET = 0;
     private static final int PLAYER_RECORD_COUNT = 12;
@@ -62,11 +63,13 @@ final class ReplayFileTest {
      * A name holding a color code and the first two UTF-8 bytes of a Hangul character, as the name section keeps them.
      */
     private static final byte @NotNull [] CONTROL_NAME = {'a', 0x03, 'b', (byte) 0xED, (byte) 0x95};
+
     private static final int WRITTEN_MAP_SIZE = 64;
     private static final int WRITTEN_PLAYER_TYPE = 2;
     private static final int WRITTEN_PLAYER_RACE = 1;
     private static final int WRITTEN_PLAYER_FORCE = 1;
     private static final int WRITTEN_BUILD = 13515;
+
     /**
      * The offset of the extension offset DWORD of a written replay, which follows the replay ID section.
      */
@@ -78,35 +81,38 @@ final class ReplayFileTest {
     private static final int MAP_SIZE = 64;
     private static final int MAP_WIDTH_OFFSET = 0x34;
     private static final int MAP_HEIGHT_OFFSET = 0x36;
+
     private static final int FIRST_SLOT = 0xFEDC1234;
-    private static final int FIRST_IDENTIFIER = 0x00000102;
+    private static final int FIRST_ID = 0x00000102;
     private static final int SECOND_SLOT = 0x80000000;
-    private static final int SECOND_IDENTIFIER = 0xFFFFFFFF;
+    private static final int SECOND_ID = 0xFFFFFFFF;
     private static final int THIRD_SLOT = 7;
-    private static final int THIRD_IDENTIFIER = 2;
+    private static final int THIRD_ID = 2;
     private static final byte FIRST_TYPE = 2;
     private static final byte FIRST_RACE = 1;
     private static final byte FIRST_TEAM = 3;
     private static final @NotNull String FIRST_NAME = "Player";
-    private static final @NotNull String REPLAY_IDENTIFIER = "reRS";
+
+    private static final @NotNull String REPLAY_ID = "reRS";
     private static final long CHECKSUM_COMPLEMENT = 0xFFFFFFFFL;
     /**
      * The prefix of a one-chunk section: the checksum, the chunk count and the chunk length.
      */
     private static final int SECTION_PREFIX_SIZE = 3 * Integer.BYTES;
     private static final int SECTION_CHUNK_COUNT = 1;
-    private static final int IDENTIFIER_SECTION_INDEX = 0;
+    private static final int ID_SECTION_INDEX = 0;
     private static final int HEADER_SECTION_INDEX = 1;
+
     /**
-     * The stored checksum of the {@code seRS} identifier section.
+     * The stored checksum of the {@code seRS} ID section.
      */
-    private static final int EXTENDED_IDENTIFIER_CHECKSUM = 0x93C219C2;
+    private static final int EXTENDED_ID_CHECKSUM = 0x93C219C2;
     /**
-     * The stored checksum of the {@code reRS} identifier section.
+     * The stored checksum of the {@code reRS} ID section.
      */
-    private static final int IDENTIFIER_CHECKSUM = 0x2B7E7EA7;
+    private static final int ID_CHECKSUM = 0x2B7E7EA7;
     /**
-     * The offset of the header section's checksum: after the one-chunk identifier section.
+     * The offset of the header section's checksum: after the one-chunk ID section.
      */
     private static final int HEADER_CHECKSUM_OFFSET = SECTION_PREFIX_SIZE + Integer.BYTES;
     /**
@@ -117,10 +123,12 @@ final class ReplayFileTest {
      * The offset of the first byte of a raw legacy header section.
      */
     private static final int LEGACY_HEADER_DATA_OFFSET = HEADER_CHECKSUM_OFFSET + SECTION_PREFIX_SIZE;
+
     /**
      * The header byte the payload test changes.
      */
     private static final int CHANGED_HEADER_BYTE = 0x98;
+
     /**
      * A header section one byte short of {@link #HEADER_SIZE} and the message that reports it.
      */
@@ -149,18 +157,18 @@ final class ReplayFileTest {
         header.put(ENGINE_OFFSET, (byte) 1);
         header.putShort(MAP_WIDTH_OFFSET, (short) MAP_SIZE);
         header.putShort(MAP_HEIGHT_OFFSET, (short) MAP_SIZE);
-        header.putInt(firstRecord, FIRST_SLOT).putInt(firstRecord + PLAYER_ID_OFFSET, FIRST_IDENTIFIER);
+        header.putInt(firstRecord, FIRST_SLOT).putInt(firstRecord + PLAYER_ID_OFFSET, FIRST_ID);
         header.put(firstRecord + PLAYER_TYPE_OFFSET, FIRST_TYPE)
               .put(firstRecord + PLAYER_RACE_OFFSET, FIRST_RACE)
               .put(firstRecord + PLAYER_TEAM_OFFSET, FIRST_TEAM);
         header.position(firstRecord + PLAYER_NAME_OFFSET).put(FIRST_NAME.getBytes(StandardCharsets.US_ASCII));
-        header.putInt(secondRecord, SECOND_SLOT).putInt(secondRecord + PLAYER_ID_OFFSET, SECOND_IDENTIFIER);
-        header.putInt(thirdRecord, THIRD_SLOT).putInt(thirdRecord + PLAYER_ID_OFFSET, THIRD_IDENTIFIER);
+        header.putInt(secondRecord, SECOND_SLOT).putInt(secondRecord + PLAYER_ID_OFFSET, SECOND_ID);
+        header.putInt(thirdRecord, THIRD_SLOT).putInt(thirdRecord + PLAYER_ID_OFFSET, THIRD_ID);
 
-        String replayIdentifierText = format == ReplayContainerFormat.MODERN_121 ? EXTENDED_REPLAY_IDENTIFIER : REPLAY_IDENTIFIER;
-        byte[] replayIdentifier = replayIdentifierText.getBytes(StandardCharsets.US_ASCII);
+        String replayIdText = format == ReplayContainerFormat.MODERN_121 ? EXTENDED_REPLAY_ID : REPLAY_ID;
+        byte[] replayId = replayIdText.getBytes(StandardCharsets.US_ASCII);
         byte[] commandSize = ByteBuffer.allocate(Integer.BYTES).order(ByteOrder.LITTLE_ENDIAN).putInt(commands.length).array();
-        byte[][] sections = {replayIdentifier, header.array(), commandSize, commands};
+        byte[][] sections = {replayId, header.array(), commandSize, commands};
         ByteArrayOutputStream replayData = new ByteArrayOutputStream();
 
         for (int sectionIndex = 0; sectionIndex < sections.length; sectionIndex++) {
@@ -184,10 +192,11 @@ final class ReplayFileTest {
             ByteBuffer prefix = ByteBuffer.allocate(SECTION_PREFIX_SIZE).order(ByteOrder.LITTLE_ENDIAN);
 
             prefix.putInt((int) (checksum.getValue() ^ CHECKSUM_COMPLEMENT)).putInt(SECTION_CHUNK_COUNT).putInt(encodedSection.length);
+
             replayData.write(prefix.array());
             replayData.write(encodedSection);
 
-            if (sectionIndex == IDENTIFIER_SECTION_INDEX && format == ReplayContainerFormat.MODERN_121) {
+            if (sectionIndex == ID_SECTION_INDEX && format == ReplayContainerFormat.MODERN_121) {
                 replayData.write(new byte[Integer.BYTES]);
             }
         }
@@ -222,7 +231,7 @@ final class ReplayFileTest {
     private static @NotNull List<Path> findReplayFiles() throws IOException {
         try (Stream<Path> walk = Files.walk(ExternalInput.REPLAYS.getPath())) {
             return walk.filter(Files::isRegularFile)
-                       .filter(path -> path.getFileName().toString().toLowerCase().endsWith(".rep"))
+                       .filter(path -> path.getFileName().toString().toLowerCase(Locale.ROOT).endsWith(".rep"))
                        .limit(getCorpusLimit())
                        .collect(Collectors.toList());
         }
@@ -243,9 +252,9 @@ final class ReplayFileTest {
     void parse_should_validate_checksums_of_raw_and_compressed_sections() throws IOException {
         for (ReplayContainerFormat format : ReplayContainerFormat.values()) {
             byte[] data = buildReplayData(format);
-            int expectedIdentifierChecksum = format == ReplayContainerFormat.MODERN_121 ? EXTENDED_IDENTIFIER_CHECKSUM : IDENTIFIER_CHECKSUM;
+            int expectedIdChecksum = format == ReplayContainerFormat.MODERN_121 ? EXTENDED_ID_CHECKSUM : ID_CHECKSUM;
 
-            Assertions.assertEquals(expectedIdentifierChecksum, ByteBuffer.wrap(data).order(ByteOrder.LITTLE_ENDIAN).getInt());
+            Assertions.assertEquals(expectedIdChecksum, ByteBuffer.wrap(data).order(ByteOrder.LITTLE_ENDIAN).getInt());
 
             ReplayFile replay = ReplayFile.parse(data);
 
@@ -259,17 +268,17 @@ final class ReplayFileTest {
     }
 
     @Test
-    void parse_should_keep_full_player_identifiers_without_low_byte_aliases() throws IOException {
+    void parse_should_keep_full_player_ids_without_low_byte_aliases() throws IOException {
         for (ReplayContainerFormat format : ReplayContainerFormat.values()) {
             ReplayHeader header = ReplayFile.parse(buildReplayData(format)).getHeader();
 
             Assertions.assertEquals(FIRST_SLOT, header.getPlayers().get(0).getSlotId());
-            Assertions.assertEquals(FIRST_IDENTIFIER, header.getPlayers().get(0).getId());
+            Assertions.assertEquals(FIRST_ID, header.getPlayers().get(0).getId());
             Assertions.assertEquals(SECOND_SLOT, header.getPlayers().get(1).getSlotId());
-            Assertions.assertEquals(SECOND_IDENTIFIER, header.getPlayers().get(1).getId());
+            Assertions.assertEquals(SECOND_ID, header.getPlayers().get(1).getId());
             Assertions.assertEquals(THIRD_SLOT, header.getPlayers().get(2).getSlotId());
-            Assertions.assertEquals(THIRD_IDENTIFIER, header.getPlayers().get(2).getId());
-            Assertions.assertSame(header.getPlayers().get(2), header.findPlayer(THIRD_IDENTIFIER));
+            Assertions.assertEquals(THIRD_ID, header.getPlayers().get(2).getId());
+            Assertions.assertSame(header.getPlayers().get(2), header.findPlayer(THIRD_ID));
             Assertions.assertEquals(FIRST_TYPE, header.getPlayers().get(0).getType());
             Assertions.assertEquals(FIRST_RACE, header.getPlayers().get(0).getRace());
             Assertions.assertEquals(FIRST_TEAM, header.getPlayers().get(0).getTeam());

@@ -3,6 +3,7 @@ package org.fogofwarlabs.sc4j.scr.net.lan;
 import org.fogofwarlabs.sc4j.scr.content.ScrRaceIds;
 import org.fogofwarlabs.sc4j.scr.core.test.ExternalInput;
 import org.fogofwarlabs.sc4j.scr.core.test.RequiresInstallation;
+import org.fogofwarlabs.sc4j.scr.core.test.TestWorkUtils;
 import org.fogofwarlabs.sc4j.scr.data.format.chk.ChkFile;
 import org.fogofwarlabs.sc4j.scr.data.format.mpq.MpqArchive;
 import org.fogofwarlabs.sc4j.scr.data.format.replay.ReplayFile;
@@ -17,6 +18,8 @@ import org.fogofwarlabs.sc4j.scr.game.session.SyncChecksumUtils;
 import org.fogofwarlabs.sc4j.scr.game.session.setup.MeleeGameSetup;
 import org.fogofwarlabs.sc4j.scr.game.state.Game;
 import org.fogofwarlabs.sc4j.scr.game.state.GameData;
+import org.fogofwarlabs.sc4j.scr.net.room.RoomGameOptions;
+import org.fogofwarlabs.sc4j.scr.net.room.ScrGameRoom;
 import org.jetbrains.annotations.NotNull;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
@@ -28,16 +31,12 @@ import java.util.Arrays;
 import java.util.List;
 
 /**
- * Exercises opt-in local cheats in a solo LAN game, multiplayer rejection and recorded cheat playback.
+ * Verifies that a local cheat applies on every client of a LAN game of one human and in its replay, and that another human keeps it refused.
  */
 @RequiresInstallation
 final class LanCheatGameTest {
     private static final int FRAMES = 200;
     private static final int CHEAT_FRAME = 60;
-    /**
-     * The Unix time of a typed line.
-     */
-    private static final int TYPED_TIME = 0x6543210F;
     private static final int NOT_APPLIED = -1;
     private static final int FRAME_MILLISECONDS = 42;
 
@@ -46,6 +45,10 @@ final class LanCheatGameTest {
 
     private static final @NotNull String CHEAT_CODE = "show me the money";
     private static final int CHEAT_MINERALS = 10_000;
+    /**
+     * The Unix time of a typed line.
+     */
+    private static final int TYPED_TIME = 0x6543210F;
 
     private static final int SOLO_PLAYERS = 1;
     private static final int TWO_PLAYERS = 2;
@@ -62,8 +65,6 @@ final class LanCheatGameTest {
     private static final int VIEWPORT_HEIGHT = 480;
     private static final int INSTRUCTION_LIMIT = 100_000;
     private static final int ITERATION_LIMIT = 300_000;
-
-    private static final int STATE_GAME = 9;
 
     private static final int TEXT_CHEAT = 1;
     private static final int TEXT_DISCARDED = 0;
@@ -88,7 +89,7 @@ final class LanCheatGameTest {
         byte[] mapFile = Files.readAllBytes(mapPath);
         byte[] mapData = MpqArchive.open(mapPath).readFile(SCENARIO);
         ChkFile scenario = ChkFile.parseTolerant(mapData);
-        LanGameOptions options = LanGameOptions.MELEE;
+        RoomGameOptions options = RoomGameOptions.MELEE;
         InMemoryLanScenario network = new InMemoryLanScenario(players);
         LanLobby.Setup setup = LanLobby.Setup.create(scenario, options,
                                                      "host",
@@ -128,7 +129,7 @@ final class LanCheatGameTest {
             for (LanLobby lobby : lan.lobbies) {
                 Assertions.assertNotNull(lobby);
 
-                if (lobby.getState() != STATE_GAME) {
+                if (lobby.getState() != ScrGameRoom.State.GAME) {
                     return false;
                 }
             }
@@ -136,7 +137,7 @@ final class LanCheatGameTest {
             return true;
         });
 
-        try (GameData data = GameData.loadFrom(ExternalInput.INSTALLATION.getPath())) {
+        try (GameData data = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute())) {
             List<LiveGame> games = new ArrayList<>();
             List<ReplayRuntime> runtimes = new ArrayList<>();
 
@@ -146,9 +147,9 @@ final class LanCheatGameTest {
                 Assertions.assertNotNull(lobby);
 
                 MeleeGameSetup gameSetup = lobby.createGameSetup(mapData, GameSpeed.FASTEST, true);
-                LiveGame live = new LiveGame(gameSetup, lobby.getSeed(), network.sessions[index].getLocalIdentifier());
+                LiveGame live = new LiveGame(gameSetup, lobby.getSeed(), network.sessions[index].getLocalId());
 
-                live.attachNetwork(new LanTurnTransport(network.sessions[index], network::deliver), TURNS_IN_TRANSIT, false);
+                live.attachNetwork(new LanTurnTransport(network.sessions[index], network::deliver), TURNS_IN_TRANSIT);
 
                 ReplayRuntime runtime = ReplayRuntime.createLiveGame(live.getReplay(), scenario,
                                                                      data,
@@ -158,7 +159,7 @@ final class LanCheatGameTest {
 
                 runtime.setSourceFile(GameSourceFile.create(mapPath, mapFile));
                 live.setSyncSource(runtime.getGame(), () -> 0);
-                runtime.start(0, network.now);
+                runtime.start(0);
 
                 Assertions.assertNull(runtime.getFailure());
 
@@ -226,7 +227,7 @@ final class LanCheatGameTest {
 
                     ReplayRuntime runtime = runtimes.get(index);
 
-                    runtime.step(FRAME_MILLISECONDS, network.now);
+                    runtime.step(FRAME_MILLISECONDS);
 
                     Assertions.assertNull(runtime.getFailure(), () -> "frame " + game.getCurrentFrame() + ": " + runtime.getFailure());
 
@@ -300,13 +301,12 @@ final class LanCheatGameTest {
                                                        VIEWPORT_WIDTH, VIEWPORT_HEIGHT,
                                                        INSTRUCTION_LIMIT);
 
-            playback.start(0, 0);
+            playback.start(0);
 
             Assertions.assertNull(playback.getFailure());
 
             for (int frame = 0; frame < FRAMES; frame++) {
-                Assertions.assertTrue(playback.step(FRAME_MILLISECONDS, frame * FRAME_MILLISECONDS),
-                                      () -> "replay frame failed: " + playback.getFailure());
+                Assertions.assertTrue(playback.step(FRAME_MILLISECONDS), () -> "replay frame failed: " + playback.getFailure());
             }
 
             Player expectedPlayer = firstGame.getPlayerTable().getPlayer(localPlayer);

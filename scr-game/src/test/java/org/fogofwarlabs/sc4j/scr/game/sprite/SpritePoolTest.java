@@ -22,10 +22,15 @@ final class SpritePoolTest {
      * The owner player of the relocated sprites.
      */
     private static final int OWNER = 0;
+
     /**
      * The capacity of a one-slot pool.
      */
     private static final int SINGLE_SLOT_CAPACITY = 1;
+    /**
+     * The generation a restore gives a slot.
+     */
+    private static final int RESTORED_GENERATION = 41;
     /**
      * The capacity of the allocation and relocation pools, which is also the allocated count of the full allocation pool.
      */
@@ -34,8 +39,9 @@ final class SpritePoolTest {
      * The capacity of the row attachment pool.
      */
     private static final int ROW_POOL_CAPACITY = 3;
+
     /**
-     * The largest unsigned word.
+     * The largest unsigned WORD.
      */
     private static final int UNSIGNED_WORD_MAXIMUM = 65535;
     /**
@@ -43,13 +49,14 @@ final class SpritePoolTest {
      */
     private static final int FAILED_SPRITE_TYPE = 130;
     /**
-     * The y coordinate stored into the sprite whose initialization fails: the word sign bit.
+     * The y coordinate stored into the sprite whose initialization fails: the WORD sign bit.
      */
     private static final int WORD_SIGN_BIT = 32768;
     /**
      * The owner stored into the sprite whose initialization fails: the largest unsigned byte.
      */
     private static final int UNSIGNED_BYTE_MAXIMUM = 255;
+
     /**
      * The pool index that a new pool hands out first.
      */
@@ -70,6 +77,7 @@ final class SpritePoolTest {
      * The row end, row link and free link index that marks no sprite.
      */
     private static final int NO_SPRITE_INDEX = -1;
+
     /**
      * The registration value of the first row member.
      */
@@ -82,6 +90,7 @@ final class SpritePoolTest {
      * The first row, which holds the sprites at y coordinate {@code 0}.
      */
     private static final int FIRST_ROW = 0;
+
     /**
      * The x coordinate of the relocated sprites, before and after relocation.
      */
@@ -130,8 +139,9 @@ final class SpritePoolTest {
      * The member position of the destination row tail.
      */
     private static final int LAST_MEMBER = 3;
+
     /**
-     * The images of the sprite whose word coordinates are relocated.
+     * The images of the sprite whose WORD coordinates are relocated.
      */
     private static final int IMAGE_COUNT = 3;
     /**
@@ -147,19 +157,19 @@ final class SpritePoolTest {
      */
     private static final int DIRECTIONAL_FRAMES_FLAG = 0x08;
     /**
-     * The x coordinate of the sprite whose word coordinates are relocated.
+     * The x coordinate of the sprite whose WORD coordinates are relocated.
      */
     private static final int WORD_TEST_X = 7;
     /**
-     * A relocation x coordinate whose low word is {@link #WORD_TEST_X}.
+     * A relocation x coordinate whose low WORD is {@link #WORD_TEST_X}.
      */
     private static final int WRAPPED_WORD_TEST_X = 65543;
     /**
-     * A relocation y coordinate whose low word is {@code 0}.
+     * A relocation y coordinate whose low WORD is {@code 0}.
      */
     private static final int WRAPPED_ZERO_Y = 65536;
     /**
-     * An int with every bit set, which a word coordinate stores as {@link #UNSIGNED_WORD_MAXIMUM}.
+     * An int with every bit set, which a WORD coordinate stores as {@link #UNSIGNED_WORD_MAXIMUM}.
      */
     private static final int ALL_BITS = -1;
     /**
@@ -167,13 +177,14 @@ final class SpritePoolTest {
      */
     private static final int MOVED_X = 8;
     /**
-     * The largest signed word, a y coordinate in a row past the map.
+     * The largest signed WORD, a y coordinate in a row past the map.
      */
     private static final int SIGNED_WORD_MAXIMUM = 32767;
     /**
      * The last row of a map {@link #MAP_HEIGHT} tiles high.
      */
     private static final int LAST_MAP_ROW = 127;
+
     /**
      * The x coordinate of the sprite before the out-of-range relocation.
      */
@@ -190,6 +201,15 @@ final class SpritePoolTest {
      * The map height of the out-of-range relocation, in tiles, which exceeds the row range.
      */
     private static final int OUT_OF_RANGE_MAP_HEIGHT = 300;
+
+    /**
+     * The classic address of the sprite table.
+     */
+    private static final int SPRITE_TABLE = 0x629D98;
+    /**
+     * The byte size of one classic sprite table entry.
+     */
+    private static final int SPRITE_ENTRY_SIZE = 36;
     /**
      * The offset of the next link after the previous link of a free entry.
      */
@@ -210,6 +230,7 @@ final class SpritePoolTest {
      * The entry before the free tail in the free list of a new classic sprite table pool.
      */
     private static final int FREE_TAIL_PREVIOUS_ENTRY = 2;
+
     /**
      * The capacity of the pool whose free list is expanded.
      */
@@ -219,10 +240,9 @@ final class SpritePoolTest {
      */
     private static final int EXPANSION_COUNT = 3;
     /**
-     * The classic address of the sprite table and the size of one sprite entry.
+     * The number of sprites that a classic chain of the whole WORD range adds to the classic sprite table, which grows the pool past it.
      */
-    private static final int SPRITE_TABLE = 0x629D98;
-    private static final int SPRITE_ENTRY_SIZE = 36;
+    private static final int WORD_RANGE_EXPANSION_COUNT = 65536;
 
     private static int getSpriteAddress(int poolIndex) {
         return SPRITE_TABLE + poolIndex * SPRITE_ENTRY_SIZE;
@@ -269,11 +289,8 @@ final class SpritePoolTest {
     }
 
     @Test
-    void allocate_should_stamp_each_allocation_with_the_next_generation() {
+    void allocate_should_advance_the_generation_of_the_allocated_slot() {
         SpritePool pool = new SpritePool(SINGLE_SLOT_CAPACITY);
-
-        Assertions.assertEquals(0, pool.getGeneration());
-
         Sprite sprite = pool.allocate();
 
         Assertions.assertNotNull(sprite);
@@ -284,11 +301,50 @@ final class SpritePoolTest {
         Assertions.assertEquals(1, pool.getGeneration(sprite.getPoolIndex()), "a freed slot keeps its generation");
         Assertions.assertSame(sprite, pool.allocate());
         Assertions.assertEquals(2, pool.getGeneration(sprite.getPoolIndex()));
-        Assertions.assertEquals(2, pool.getGeneration());
 
         pool.clear();
 
         Assertions.assertEquals(0, pool.getGeneration(sprite.getPoolIndex()));
+    }
+
+    @Test
+    void set_generation_should_continue_the_allocations_from_the_restored_generation() {
+        SpritePool pool = new SpritePool(SINGLE_SLOT_CAPACITY);
+        Sprite sprite = pool.allocate();
+
+        Assertions.assertNotNull(sprite);
+
+        pool.setGeneration(sprite.getPoolIndex(), RESTORED_GENERATION);
+
+        Assertions.assertEquals(RESTORED_GENERATION, pool.getGeneration(sprite.getPoolIndex()));
+        Assertions.assertTrue(pool.isAllocated(sprite.getPoolIndex()), "the slot stays allocated");
+
+        pool.recycleFailedInitialization(sprite);
+
+        Assertions.assertSame(sprite, pool.allocate());
+        Assertions.assertEquals(RESTORED_GENERATION + 1, pool.getGeneration(sprite.getPoolIndex()));
+    }
+
+    @Test
+    void allocate_should_hand_out_again_an_allocated_sprite_that_a_link_write_made_the_free_head() {
+        SpritePool pool = new SpritePool(POOL_CAPACITY);
+        Sprite first = pool.allocate();
+
+        Assertions.assertNotNull(first);
+
+        pool.setLink(SECOND_POOL_INDEX, true, first.getPoolIndex());
+
+        Sprite second = pool.allocate();
+
+        Assertions.assertNotNull(second);
+        Assertions.assertEquals(SECOND_POOL_INDEX, second.getPoolIndex());
+        Assertions.assertEquals(first.getPoolIndex(), pool.getFirstFreeIndex());
+
+        Assertions.assertSame(first, pool.allocate());
+        Assertions.assertTrue(pool.isAllocated(first.getPoolIndex()));
+        Assertions.assertEquals(2, pool.getGeneration(first.getPoolIndex()));
+        Assertions.assertEquals(2, pool.getAllocatedCount());
+        Assertions.assertEquals(NO_SPRITE_INDEX, pool.getFirstFreeIndex());
     }
 
     @Test
@@ -479,5 +535,35 @@ final class SpritePoolTest {
         Assertions.assertEquals(first, pool.getLink(first + EXPANSION_COUNT, false), "The last insertion follows the head.");
         Assertions.assertEquals(first + EXPANSION_COUNT, pool.getLink(first + EXPANSION_COUNT - 1, false));
         Assertions.assertEquals(first + 1, pool.getLastFreeIndex(), "The first insertion after the head is the tail.");
+    }
+
+    @Test
+    void expand_free_list_should_grow_the_pool_past_the_word_range() {
+        SpritePool pool = new SpritePool(ClassicSpriteTableRegion.ENTRY_COUNT);
+        int first = pool.expandFreeList(WORD_RANGE_EXPANSION_COUNT);
+        int last = first + WORD_RANGE_EXPANSION_COUNT;
+
+        Assertions.assertEquals(ClassicSpriteTableRegion.ENTRY_COUNT, first);
+        Assertions.assertEquals(last + 1, pool.getCapacity());
+        Assertions.assertEquals(ClassicSpriteTableRegion.ENTRY_COUNT, pool.getNativeCapacity());
+        Assertions.assertEquals(first, pool.getFirstFreeIndex());
+        Assertions.assertEquals(first + 1, pool.getLastFreeIndex());
+
+        Sprite head = pool.allocate();
+        Sprite highest = pool.allocate();
+
+        Assertions.assertNotNull(head);
+        Assertions.assertNotNull(highest);
+        Assertions.assertEquals(first, head.getPoolIndex());
+        Assertions.assertEquals(last, highest.getPoolIndex(), "The last insertion follows the head.");
+        Assertions.assertTrue(UNSIGNED_WORD_MAXIMUM < highest.getPoolIndex());
+
+        pool.register(highest, REGISTRATION_VALUE);
+        pool.attachToRow(highest, ATTACHMENT_ROW);
+
+        Assertions.assertEquals(highest.getPoolIndex(), pool.getFirstRowIndex(ATTACHMENT_ROW));
+        Assertions.assertEquals(ATTACHMENT_ROW, pool.getRowIndex(highest.getPoolIndex()));
+        Assertions.assertEquals(REGISTRATION_VALUE, pool.getRegistrationValue(highest.getPoolIndex()));
+        Assertions.assertEquals(NO_SPRITE_INDEX, pool.getRowIndex(last - 1), "An added sprite belongs to no row.");
     }
 }

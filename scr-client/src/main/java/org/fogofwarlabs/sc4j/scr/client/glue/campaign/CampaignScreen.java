@@ -25,6 +25,7 @@ public final class CampaignScreen extends GlueScreen {
     private static final int CANCEL = 9;
     private static final int PLAY_CUSTOM = 10;
     private static final int LOAD_REPLAY = 11;
+
     /**
      * Panels {@code 1} and {@code 3} slide in from the left and the right.
      */
@@ -64,7 +65,7 @@ public final class CampaignScreen extends GlueScreen {
      *
      * @param character the character profile
      * @param expansion whether the game was a Brood War game
-     * @param entry     the campaign cursor after the walk
+     * @param entry     the campaign entry whose mission was reached
      * @throws IOException if the ID file cannot be written
      */
     public static void advanceProgress(@NotNull CharacterFile character, boolean expansion, CampaignEpisodes.@NotNull Entry entry) throws IOException {
@@ -149,7 +150,8 @@ public final class CampaignScreen extends GlueScreen {
     }
 
     /**
-     * Draws the screen and its popup.
+     * Draws the screen, then the open combo box's list and the tooltip its controls asked for ({@link #getTooltip}); the glue draws an
+     * open popup over it.
      * <p>
      * Positions the frame halves at the window edges first.
      *

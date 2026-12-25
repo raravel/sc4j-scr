@@ -48,19 +48,19 @@ final class ComputerNeutralOrderTest {
     private static final int ENEMY_RELATION = 0;
     private static final int GUARD_KIND = 1;
 
-    private static @NotNull Unit findNeutral(@NotNull Game simulation, int unitTypeIdentifier) {
+    private static @NotNull Unit findNeutral(@NotNull Game simulation, int unitTypeId) {
         UnitPool pool = simulation.getUnitSystem().getUnitPool();
 
         Assertions.assertNotNull(pool);
 
         for (int index = 1; index <= pool.getCapacity(); index++) {
-            if (pool.isAllocated(index) && pool.getUnit(index).getUnitId() == unitTypeIdentifier &&
+            if (pool.isAllocated(index) && pool.getUnit(index).getUnitId() == unitTypeId &&
                 pool.getUnit(index).getOwnerIndex() == NEUTRAL_OWNER) {
                 return pool.getUnit(index);
             }
         }
 
-        return Assertions.fail("No unit of type " + unitTypeIdentifier + " owned by player 8");
+        return Assertions.fail("No unit of type " + unitTypeId + " owned by player 8");
     }
 
 
@@ -73,7 +73,7 @@ final class ComputerNeutralOrderTest {
             for (; frame < START_FRAMES; frame++) {
                 game.exchangeTurn(simulation.getCurrentFrame());
 
-                Assertions.assertTrue(live.step(GameSpeed.FASTEST_DURATION, frame * GameSpeed.FASTEST_DURATION));
+                Assertions.assertTrue(live.step(GameSpeed.FASTEST_DURATION));
             }
 
             Player neutralPlayerBeforeHit = simulation.getPlayerTable().getPlayer(NEUTRAL_OWNER);
@@ -98,22 +98,19 @@ final class ComputerNeutralOrderTest {
 
             Assertions.assertNotEquals(ENEMY_RELATION, relations.getAlliance(attacker, NEUTRAL_OWNER));
 
-            int unitTypeIdentifier = ScrUnitIds.PROTOSS_ZEALOT;
-
+            int unitTypeId = ScrUnitIds.PROTOSS_ZEALOT;
             int positionX = dragoon.getPositionX();
             int positionY = dragoon.getPositionY() - ZEALOT_DISTANCE;
+            Unit zealot = CampaignMissionScenario.createUnit(simulation, unitTypeId, positionX, positionY, attacker);
 
-            Unit zealot = CampaignMissionScenario.createUnit(simulation, unitTypeIdentifier, positionX, positionY, attacker);
-
-            simulation.getOrders().issue(zealot, ScrOrderIds.ATTACK_UNIT, dragoon, 0, 0, ScrUnitIds.NONE, false,
-                                         RunningGameScenario.INSTRUCTION_LIMIT);
+            simulation.getOrders().issue(zealot, ScrOrderIds.ATTACK_UNIT, dragoon, 0, 0, ScrUnitIds.NONE, false, RunningGameScenario.INSTRUCTION_LIMIT);
 
             boolean switched = false;
 
             for (; frame < SWITCH_FRAME_LIMIT && !switched; frame++) {
                 game.exchangeTurn(simulation.getCurrentFrame());
 
-                Assertions.assertTrue(live.step(GameSpeed.FASTEST_DURATION, frame * GameSpeed.FASTEST_DURATION));
+                Assertions.assertTrue(live.step(GameSpeed.FASTEST_DURATION));
 
                 Player playerAfterStep = simulation.getPlayerTable().getPlayer(NEUTRAL_OWNER);
 

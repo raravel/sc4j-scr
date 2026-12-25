@@ -13,62 +13,50 @@ public final class TriggerModifiers {
      * The value is at least the amount.
      */
     public static final int AT_LEAST = 0;
-
     /**
      * The value is at most the amount.
      */
     public static final int AT_MOST = 1;
-
     /**
      * The switch of a Switch condition is set.
      */
     public static final int SWITCH_IS_SET = 2;
-
     /**
      * The switch of a Switch condition is cleared.
      */
     public static final int SWITCH_IS_CLEARED = 3;
-
     /**
      * A switch or state is set.
      */
     public static final int SET = 4;
-
     /**
      * A switch or state is cleared.
      */
     public static final int CLEAR = 5;
-
     /**
      * A switch or state is toggled.
      */
     public static final int TOGGLE = 6;
-
     /**
      * A value is set to the amount.
      */
     public static final int SET_TO = 7;
-
     /**
      * The amount is added to a value.
      */
     public static final int ADD = 8;
-
     /**
      * The amount is subtracted from a value.
      */
     public static final int SUBTRACT = 9;
-
     /**
      * The value equals the amount.
      */
     public static final int EXACTLY = 10;
-
     /**
      * A switch is randomized.
      */
     public static final int RANDOMIZE = 11;
-
     /**
      * The number of comparison and modifier values; higher values are invalid.
      */

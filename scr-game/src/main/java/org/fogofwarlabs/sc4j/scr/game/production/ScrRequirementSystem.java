@@ -1,11 +1,16 @@
 package org.fogofwarlabs.sc4j.scr.game.production;
 
 import org.fogofwarlabs.sc4j.base.exception.Exceptions;
-import org.fogofwarlabs.sc4j.engine.content.requirement.RequirementAction;
-import org.fogofwarlabs.sc4j.engine.content.requirement.RequirementResult;
-import org.fogofwarlabs.sc4j.engine.content.requirement.RequirementSystem;
 import org.fogofwarlabs.sc4j.engine.content.type.ContentType;
 import org.fogofwarlabs.sc4j.engine.player.Player;
+import org.fogofwarlabs.sc4j.engine.rules.requirement.RequirementAction;
+import org.fogofwarlabs.sc4j.engine.rules.requirement.RequirementResult;
+import org.fogofwarlabs.sc4j.engine.rules.requirement.RequirementSystem;
+import org.fogofwarlabs.sc4j.engine.state.StateHashContributor;
+import org.fogofwarlabs.sc4j.engine.state.snapshot.SnapshotContributor;
+import org.fogofwarlabs.sc4j.engine.state.snapshot.StateSnapshotBuffer;
+import org.fogofwarlabs.sc4j.engine.state.snapshot.StateSnapshotReader;
+import org.fogofwarlabs.sc4j.engine.state.snapshot.StateSnapshotWriter;
 import org.fogofwarlabs.sc4j.scr.content.*;
 import org.fogofwarlabs.sc4j.scr.data.type.RequirementIndexColumn;
 import org.fogofwarlabs.sc4j.scr.data.type.ScrUnitTypeView;
@@ -27,10 +32,13 @@ import org.fogofwarlabs.sc4j.scr.game.unit.UnitTypeTraitsUtils;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
+import java.io.IOException;
+import java.util.Arrays;
+
 /**
  * Interprets order, technology-use, research, upgrade and unit production requirements.
  * <p>
- * Scripts contain identifier entries terminated by {@code 0xFFFF}; the same word ends the script. Alternatives within a group are joined by
+ * Scripts contain ID entries terminated by {@code 0xFFFF}; the same word ends the script. Alternatives within a group are joined by
  * {@code 0xFF01}. Live DAT index columns locate the requirement words, including upgrade sections.
  * <p>
  * Tests return {@code 0} when accepted, a failure code otherwise, and may include {@link #DISABLED} for a visible disabled button. Production may
@@ -39,8 +47,10 @@ import org.jetbrains.annotations.Nullable;
  * <p>
  * This is the SC:R {@link RequirementSystem} of a game ({@link RequirementSystem#KEY}): the engine creates it with the game and it attaches to
  * the SC:R game system. {@link #check} runs the same native tests and returns their result as a shared {@link ScrRequirementResult}.
+ * <p>
+ * The state snapshot holds the game's requirement scripts ({@link #writeSnapshot}), with a mark in place of a script that no write changed.
  */
-public final class ScrRequirementSystem implements RequirementSystem {
+public final class ScrRequirementSystem implements RequirementSystem, SnapshotContributor {
     /**
      * The production result of a failure without a failure code: the add-on words {@code 0xFF04} and {@code 0xFF0C} after an {@code 0xFF02} type that
      * is not the producer's.
@@ -73,7 +83,7 @@ public final class ScrRequirementSystem implements RequirementSystem {
     public static final int BUILD = 4;
 
     /**
-     * The identifier limits of the production, order, technology and upgrade tests.
+     * The ID limits of the production, order, technology and upgrade tests.
      */
     private static final int BUILD_LIMIT = 0xE4;
     private static final int ORDER_LIMIT = 0xBD;
@@ -88,6 +98,10 @@ public final class ScrRequirementSystem implements RequirementSystem {
      * The value of a DAT index column entry the index builder has not written yet.
      */
     private static final int UNINDEXED = 0xFFFF;
+    /**
+     * The mask of a script word.
+     */
+    private static final int WORD_MASK = 0xFFFF;
     /**
      * The production queue slot after the current one that a full queue occupies, counted from the current slot.
      */
@@ -135,7 +149,7 @@ public final class ScrRequirementSystem implements RequirementSystem {
     private static final int FAILURE_RESEARCHED = 0xD;
     private static final int FAILURE_MAXIMUM_LEVEL = 0xE;
     /**
-     * The failure codes of an order, unit type, technology and upgrade identifier outside the test's limit.
+     * The failure codes of an order, unit type, technology and upgrade ID outside the test's limit.
      */
     private static final int FAILURE_INVALID_ORDER = 0xF;
     private static final int FAILURE_INVALID_UNIT_TYPE = 0x10;
@@ -155,7 +169,7 @@ public final class ScrRequirementSystem implements RequirementSystem {
      */
     private static final int FAILURE_HALLUCINATION = 0x16;
     /**
-     * The failure code of an identifier without a script entry, and of {@link RequirementOpcodes#UNAVAILABLE}.
+     * The failure code of an ID without a script entry, and of {@link RequirementOpcodes#UNAVAILABLE}.
      */
     private static final int FAILURE_NO_SCRIPT = 0x17;
     /**
@@ -328,6 +342,12 @@ public final class ScrRequirementSystem implements RequirementSystem {
             0xAA, 0xFF02, 0x40, 0xA7, 0xA5, 0xFFFF, 0xAB, 0xFF02, 0x40, 0x9B, 0xFFFF, 0xAC, 0xFF02, 0x40, 0xA0, 0xFFFF,
             0xFFFF
     };
+    /**
+     * The installed scripts, indexed as {@link #ORDERS} .. {@link #BUILD}: the words a game's script holds until a write changes it.
+     */
+    private static final int @NotNull [] @NotNull [] INSTALLED_SCRIPTS = {
+            ORDER_SCRIPT, TECHNOLOGY_SCRIPT, RESEARCH_SCRIPT, UPGRADE_SCRIPT, BUILD_SCRIPT
+    };
 
     /**
      * The first requirement word of each technology, upgrade and unit type in the installed scripts.
@@ -343,7 +363,13 @@ public final class ScrRequirementSystem implements RequirementSystem {
      * @return the order, technology-use, research, upgrade and production scripts, a WORD per element
      */
     public static int @NotNull [] @NotNull [] copyScripts() {
-        return new int[][]{ORDER_SCRIPT.clone(), TECHNOLOGY_SCRIPT.clone(), RESEARCH_SCRIPT.clone(), UPGRADE_SCRIPT.clone(), BUILD_SCRIPT.clone()};
+        int[][] scripts = new int[INSTALLED_SCRIPTS.length][];
+
+        for (int index = 0; index < scripts.length; index++) {
+            scripts[index] = INSTALLED_SCRIPTS[index].clone();
+        }
+
+        return scripts;
     }
 
     /**
@@ -378,7 +404,7 @@ public final class ScrRequirementSystem implements RequirementSystem {
 
     /**
      * @param result a test result
-     * @return the failure code after the test: the failure code, or {@code 0} when accepted or failed without a code
+     * @return the failure code of the result without the {@link #DISABLED} bit, or {@code 0} when accepted or failed without a code
      */
     public static int getFailureCode(int result) {
         int code = result & ~DISABLED;
@@ -441,9 +467,7 @@ public final class ScrRequirementSystem implements RequirementSystem {
     }
 
     /**
-     * Returns the Spider Mine count the Spider Mines word reads: the unit byte the unit union holds as the Spider Mine count of a Vulture. Its only
-     * script use is the Spider Mines entry ({@code 0xFF1B} before the Vulture types), so for any other type the result is a failure either way
-     * ({@code 8} here, {@code 0x19} from the type words); other types answer {@code 0}.
+     * Returns the Spider Mine count the Spider Mines word ({@code 0xFF1B}) reads: the Spider Mine count of a Vulture, {@code 0} for other types.
      *
      * @param units the unit type table
      * @param unit  the tested unit
@@ -460,21 +484,21 @@ public final class ScrRequirementSystem implements RequirementSystem {
     }
 
     /**
-     * Applies an index builder of the tests to an installed script: maps every identifier below the limit to the position after it.
+     * Applies an index builder of the tests to an installed script: maps every ID below the limit to the position after it.
      *
      * @param script the installed script
-     * @param limit  the test's identifier limit
-     * @return the first requirement word of each identifier, {@code 0} without an entry
+     * @param limit  the test's ID limit
+     * @return the first requirement word of each ID, {@code 0} without an entry
      */
     private static int @NotNull [] buildStarts(int @NotNull [] script, int limit) {
         int[] starts = new int[limit];
         int position = FIRST_ENTRY_POSITION;
 
         while (script[position] != RequirementOpcodes.END) {
-            int identifier = script[position];
+            int id = script[position];
 
-            if (identifier < limit) {
-                starts[identifier] = position + 1;
+            if (id < limit) {
+                starts[id] = position + 1;
             }
 
             while (script[position] != RequirementOpcodes.END) {
@@ -489,24 +513,24 @@ public final class ScrRequirementSystem implements RequirementSystem {
 
     /**
      * Reads a requirement index from the game's DAT column, building the whole column first when the entry is {@code 0xFFFF}: as the index builders
-     * at the start of the tests, each identifier of the live script gets the position after it, then every entry still {@code 0xFFFF} below the limit
-     * becomes {@code 0}. A map that rewrites a script before the first test is therefore indexed by its own layout.
+     * at the start of the tests, each ID of the live script gets the position after it, then every entry still {@code 0xFFFF} below the limit
+     * becomes {@code 0}.
      *
-     * @param column     the game's DAT index column
-     * @param script     the live script
-     * @param identifier the tested identifier
-     * @param limit      the test's identifier limit
-     * @return the first requirement word of the identifier, {@code 0} without an entry
-     * @throws UnsupportedOperationException if the script holds an identifier past the column
+     * @param column the game's DAT index column
+     * @param script the live script
+     * @param id     the tested ID
+     * @param limit  the test's ID limit
+     * @return the first requirement word of the ID, {@code 0} without an entry
+     * @throws UnsupportedOperationException if the script holds an ID past the column
      */
-    private static int readIndex(@NotNull RequirementIndexColumn column, int @NotNull [] script, int identifier, int limit) {
-        if (column.get(identifier) == UNINDEXED) {
+    private static int readIndex(@NotNull RequirementIndexColumn column, int @NotNull [] script, int id, int limit) {
+        if (column.get(id) == UNINDEXED) {
             int count = column.getCount();
             int position = FIRST_ENTRY_POSITION;
 
             while (script[position] != RequirementOpcodes.END) {
                 int entry = script[position];
-                // Only the upgrade builder skips identifiers from its limit: the level sections 0xFF20/0xFF21.
+                // Only the upgrade builder skips IDs from its limit: the level sections 0xFF20/0xFF21.
                 boolean skipped = limit == UPGRADE_LIMIT && entry >= limit;
 
                 if (!skipped && entry >= count) {
@@ -535,7 +559,7 @@ public final class ScrRequirementSystem implements RequirementSystem {
             }
         }
 
-        return column.get(identifier);
+        return column.get(id);
     }
 
 
@@ -547,7 +571,7 @@ public final class ScrRequirementSystem implements RequirementSystem {
      * @throws IllegalStateException if the game's requirement system is not the SC:R one
      */
     public static @NotNull ScrRequirementSystem of(org.fogofwarlabs.sc4j.engine.game.@NotNull Game game) {
-        if (!(game.getModSystem(RequirementSystem.KEY) instanceof ScrRequirementSystem requirements)) {
+        if (!(game.getSystem(RequirementSystem.KEY) instanceof ScrRequirementSystem requirements)) {
             throw Exceptions.newIllegalStateException("The game has no SC:R requirement system.");
         }
 
@@ -582,14 +606,12 @@ public final class ScrRequirementSystem implements RequirementSystem {
 
     /**
      * Resolves what this system uses from the game. Called once, after every system exists.
-     * <p>
-     * Binds the SC:R game system, whose units, players and tables the tests read.
      *
      * @param game the game
      */
     @Override
     public void attach(org.fogofwarlabs.sc4j.engine.game.@NotNull Game game) {
-        this.game = game.getModSystem(Game.SYSTEM_KEY);
+        this.game = game.getSystem(Game.SYSTEM_KEY);
     }
 
     /**
@@ -601,37 +623,110 @@ public final class ScrRequirementSystem implements RequirementSystem {
 
 
     /**
-     * Checks whether a player may do an action with a type.
+     * Tests whether this part can write its state concurrently with the other parts of its game that answer {@code true}
+     * ({@link StateSnapshotBuffer#capture}). Such a part's {@link #writeSnapshot} only reads, or changes only state that no other part's
+     * {@link #writeSnapshot}, {@link StateHashContributor#contributeStateHash} or getter reads, and writes the same values on any thread. It never
+     * runs while the game runs a tick or while the same part writes its state for another capture. A part made of other contributors answers for them
+     * too ({@link SnapshotContributor#isConcurrentCaptureReady}). A part that answers {@code false} is written alone, after every part before it and
+     * before every part after it, as a single writer writes it.
      * <p>
-     * Determinism contract: a check reads game state only and allocates nothing; it is called from the simulation in a fixed order.
+     * Writing reads only this part's own state.
      *
-     * @param action the action
-     * @param type   the type, of the content kind the action names
-     * @param player the player
-     * @param actor  the SC:R unit that would act
-     * @return the result; {@link RequirementResult#isMet()} if the player may do it
-     * @throws IllegalArgumentException if the actor is not an SC:R unit
-     * @implSpec Every SC:R test needs its actor, an SC:R unit, whose type the native tests read themselves. The action runs
-     * {@link #checkBuild}, {@link #checkUpgrade}, {@link #checkResearch}, {@link #checkTechnologyUse} or {@link #checkOrder} with
-     * the native entry of the type ({@link ScrNativeIds#toNative}) and the player slot index, and returns the shared
-     * {@link ScrRequirementResult} of its native result.
+     * @return {@code true}
      */
     @Override
-    public @NotNull RequirementResult check(@NotNull RequirementAction action, @NotNull ContentType type, @NotNull Player player,
-                                            org.fogofwarlabs.sc4j.engine.entity.@Nullable Unit actor) {
+    public boolean canCaptureConcurrently() {
+        return true;
+    }
+
+    /**
+     * Writes this part of the simulation state.
+     * <p>
+     * Writes for each requirement script of the game ({@link #getScripts()}) whether a write changed it from the installed script, then the words
+     * of a changed script. The scripts of the added unit types are not written.
+     *
+     * @param writer the writer of the snapshot
+     */
+    @Override
+    public void writeSnapshot(@NotNull StateSnapshotWriter writer) {
+        for (int index = 0; index < this.scripts.length; index++) {
+            int[] script = this.scripts[index];
+            boolean changed = !Arrays.equals(script, INSTALLED_SCRIPTS[index]);
+
+            writer.writeBoolean(changed);
+
+            if (changed) {
+                writer.writeInts(script);
+            }
+        }
+    }
+
+    /**
+     * Reads this part of the simulation state back, replacing the current values.
+     * <p>
+     * The scripts are read in place.
+     *
+     * @param reader the reader of the snapshot
+     * @throws IOException if the snapshot ends early or its values do not fit this part
+     */
+    @Override
+    public void readSnapshot(@NotNull StateSnapshotReader reader) throws IOException {
+        for (int index = 0; index < this.scripts.length; index++) {
+            int[] script = this.scripts[index];
+
+            if (reader.readBoolean()) {
+                reader.readInts(script);
+
+                for (int word : script) {
+                    if ((word & ~WORD_MASK) != 0) {
+                        throw Exceptions.newIOException("Invalid requirement script word {0} in the state snapshot.", word);
+                    }
+                }
+            } else {
+                System.arraycopy(INSTALLED_SCRIPTS[index], 0, script, 0, script.length);
+            }
+        }
+    }
+
+
+    /**
+     * Checks whether a player may do an action with a type.
+     *
+     * @param <T>    the identity type of the action's subject kind
+     * @param action the action
+     * @param type   the type
+     * @param player the player
+     * @param actor  the acting unit, which the requirement may test, or {@code null} without one
+     * @return the result, met ({@link RequirementResult#isMet()}) if the player may do the action
+     * @throws IllegalArgumentException if the actor is not an SC:R unit or the action is none of the five engine actions
+     * @implSpec Runs {@link #checkBuild}, {@link #checkUpgrade}, {@link #checkResearch}, {@link #checkTechnologyUse} or {@link #checkOrder} with the
+     *         native entry of the type ({@link ScrNativeIds#toNative}) and the player slot index, and returns the shared
+     *         {@link ScrRequirementResult} of its native result.
+     */
+    @Override
+    public <T extends ContentType> @NotNull RequirementResult check(@NotNull RequirementAction<T> action, @NotNull T type, @NotNull Player player,
+                                                                    org.fogofwarlabs.sc4j.engine.entity.@Nullable Unit actor) {
         if (!(actor instanceof Unit scrActor)) {
             throw Exceptions.newIllegalArgumentException("The SC:R requirement tests need an SC:R actor unit: {0}", actor);
         }
 
-        int nativeType = ScrNativeIds.toNative(type);
+        int nativeType = ScrNativeIds.toNative(this.requireGame().getEngineGame().getContent().getDefinition(), type);
         int owner = player.getIndex();
-        int result = switch (action) {
-            case BUILD_UNIT -> this.checkBuild(scrActor, nativeType, owner);
-            case RESEARCH_UPGRADE -> this.checkUpgrade(scrActor, nativeType, owner);
-            case RESEARCH_TECH -> this.checkResearch(scrActor, nativeType, owner);
-            case USE_TECH -> this.checkTechnologyUse(scrActor, nativeType, owner);
-            case ISSUE_ORDER -> this.checkOrder(scrActor, nativeType, owner);
-        };
+        int result;
+
+        if (action == RequirementAction.BUILD_UNIT) {
+            result = this.checkBuild(scrActor, nativeType, owner);
+        } else if (action == RequirementAction.RESEARCH_UPGRADE) {
+            result = this.checkUpgrade(scrActor, nativeType, owner);
+        } else if (action == RequirementAction.RESEARCH_TECH) {
+            result = this.checkResearch(scrActor, nativeType, owner);
+        } else if (action == RequirementAction.USE_TECH) {
+            result = this.checkTechnologyUse(scrActor, nativeType, owner);
+        } else if (action == RequirementAction.ISSUE_ORDER) {
+            result = this.checkOrder(scrActor, nativeType, owner);
+        } else {
+            throw Exceptions.newIllegalArgumentException("The SC:R requirement tests have no test of the action {0}.", action);
+        }
 
         return ScrRequirementResult.of(result);
     }
@@ -684,8 +779,7 @@ public final class ScrRequirementSystem implements RequirementSystem {
             return FAILURE_REQUIREMENT;
         }
 
-        if ((baseType == ScrUnitIds.PROTOSS_ARCHON || baseType == ScrUnitIds.PROTOSS_DARK_ARCHON) &&
-            primary == ScrOrderIds.COMPLETING_ARCHON_SUMMON) {
+        if ((baseType == ScrUnitIds.PROTOSS_ARCHON || baseType == ScrUnitIds.PROTOSS_DARK_ARCHON) && primary == ScrOrderIds.COMPLETING_ARCHON_SUMMON) {
             return FAILURE_REQUIREMENT;
         }
 
@@ -1153,16 +1247,16 @@ public final class ScrRequirementSystem implements RequirementSystem {
      * {@code beforeAlternative} are the flags that decide code {@code 8} for a group without a satisfied alternative: an {@code 0xFF02} type the
      * owner has completed clears it, a plain unit type word, {@code 0xFF1E} and {@code 0xFF24} restore the value saved at the last {@code 0xFF01}.
      *
-     * @param identifier the tested order, technology or upgrade
-     * @param owner      the commanding player
-     * @param unit       the tested unit
-     * @param script     the live script
-     * @param position   the first requirement word
+     * @param id       the tested order, technology or upgrade
+     * @param owner    the commanding player
+     * @param unit     the tested unit
+     * @param script   the live script
+     * @param position the first requirement word
      * @return {@code 0} when the requirement holds, otherwise the failure code
      * @throws UnsupportedOperationException if unit accounting or the player technology or upgrade state is missing, or a script word is unsupported
      * @throws NullPointerException          if the world was built without game data
      */
-    private int interpret(int identifier, int owner, @NotNull Unit unit, int @NotNull [] script, int position) {
+    private int interpret(int id, int owner, @NotNull Unit unit, int @NotNull [] script, int position) {
         UnitAccounting accounting = this.requireGame().getPlayerTable().getUnitAccounting();
 
         if (accounting == null) {
@@ -1248,8 +1342,8 @@ public final class ScrRequirementSystem implements RequirementSystem {
                     }
                     case RequirementOpcodes.RESEARCHED -> {
                         // Researched, a Lurker for Burrowing, or the requirement cheat counts; otherwise the word neither fails nor counts.
-                        boolean researched = identifier == ScrTechIds.BURROWING && this.requireGame().getBaseType(unit) == ScrUnitIds.ZERG_LURKER ||
-                                             this.requireGame().getPlayerTable().requirePlayerTechnology().isResearched(owner, identifier);
+                        boolean researched = id == ScrTechIds.BURROWING && this.requireGame().getBaseType(unit) == ScrUnitIds.ZERG_LURKER ||
+                                             this.requireGame().getPlayerTable().requirePlayerTechnology().isResearched(owner, id);
 
                         if (!researched && (this.requireGame().getCheatFlags() & GameCheats.MEDIEVAL_MAN) == 0) {
                             counted = false;
@@ -1344,7 +1438,7 @@ public final class ScrRequirementSystem implements RequirementSystem {
                     }
                     case RequirementOpcodes.UPGRADE_LEVEL -> {
                         // The upgrade level selects the section 0xFF20 (level 1) or 0xFF21 (level 2); level 0 stays on this word.
-                        int level = this.requireGame().getPlayerTable().requirePlayerUpgrades().getLevel(owner, identifier);
+                        int level = this.requireGame().getPlayerTable().requirePlayerUpgrades().getLevel(owner, id);
                         int marker = level == LEVEL_ONE
                                      ? RequirementOpcodes.LEVEL_ONE_SECTION
                                      : level == LEVEL_TWO ? RequirementOpcodes.LEVEL_TWO_SECTION : RequirementOpcodes.UPGRADE_LEVEL;

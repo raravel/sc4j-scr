@@ -10,11 +10,11 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 
 /**
- * Holds the definitions of records inside other regions that run on an execution ({@link RegionRecordRunnerUtils#executeDecoded}),
- * keyed by region and offset. A record's definition is a function of its 2400 bytes, so a run reuses the definition last
- * decoded at the same place and decodes again only the conditions, actions and owner selectors whose bytes changed since
- * (self-modifying triggers rewrite their own records). In a region that tracks its changes
- * ({@link ClassicRegion#getChangeCount()}), only the parts of a record that changed since its last check are read again.
+ * Holds the definitions of records inside other regions that run on an execution ({@link RegionRecordRunnerUtils#executeDecoded}), keyed by region
+ * and offset. A record's definition is a function of its 2400 bytes, so a run reuses the definition last decoded at the same place and decodes again
+ * only the conditions, actions and owner selectors whose bytes changed since (self-modifying triggers rewrite their own records). In a region that
+ * tracks its changes ({@link ClassicRegion#getChangeCount()}), only the parts of a record that changed since its last check are compared again, and
+ * only the fields whose bytes differ are copied.
  */
 final class DecodedRecordCache {
     /**
@@ -47,7 +47,7 @@ final class DecodedRecordCache {
         private boolean pendingOwners;
 
         /**
-         * The started bits of the record's actions ({@link RunningTrigger#collectStartedActions}).
+         * The started bits of the record's actions ({@link ScrRunningTrigger#collectStartedActions}).
          */
         long startedActions;
         /**
@@ -76,7 +76,7 @@ final class DecodedRecordCache {
             this.pendingActions    = 0;
             this.pendingOwners     = false;
 
-            this.startedActions = RunningTrigger.collectStartedActions(definition);
+            this.startedActions = ScrRunningTrigger.collectStartedActions(definition);
             this.readExecutionState();
 
             this.checkedChangeCount = -1;
@@ -110,8 +110,7 @@ final class DecodedRecordCache {
                 for (long changed = this.pendingActions; changed != 0; changed &= changed - 1) {
                     int index = Long.numberOfTrailingZeros(changed);
 
-                    actions[index] = TriggerRecordCodec.decodeAction(this.bytes,
-                                                                     TriggerRecordCodec.ACTIONS_OFFSET + index * TriggerRecordCodec.ACTION_SIZE);
+                    actions[index] = TriggerRecordCodec.decodeAction(this.bytes, TriggerRecordCodec.ACTIONS_OFFSET + index * TriggerRecordCodec.ACTION_SIZE);
                 }
             }
 
@@ -142,7 +141,7 @@ final class DecodedRecordCache {
                 int flags = this.bytes[TriggerRecordCodec.ACTIONS_OFFSET + index * TriggerRecordCodec.ACTION_SIZE +
                                        TriggerRecordCodec.ACTION_FLAGS_FIELD];
 
-                this.startedActions = RunningTrigger.updateStartedAction(this.startedActions, index, flags);
+                this.startedActions = ScrRunningTrigger.updateStartedAction(this.startedActions, index, flags);
             }
 
             this.pendingConditions |= changedConditions;
@@ -156,8 +155,7 @@ final class DecodedRecordCache {
          * Sets the definition of a run that wrote the record's {@link #bytes} and takes the execution state from them.
          *
          * @param definition     the definition
-         * @param changedActions bit {@code index} set for every action that may have been decoded again; the others are
-         *                       unchanged
+         * @param changedActions bit {@code index} set for every action that may have been decoded again; the others are unchanged
          */
         void update(@NotNull TriggerDefinition definition, long changedActions) {
             this.getDefinition();
@@ -168,7 +166,7 @@ final class DecodedRecordCache {
                 for (long changed = changedActions; changed != 0; changed &= changed - 1) {
                     int index = Long.numberOfTrailingZeros(changed);
 
-                    startedActions = RunningTrigger.updateStartedAction(startedActions, index, definition.getAction(index).getFlags());
+                    startedActions = ScrRunningTrigger.updateStartedAction(startedActions, index, definition.getAction(index).getFlags());
                 }
 
                 this.definition     = definition;
@@ -274,6 +272,7 @@ final class DecodedRecordCache {
 
     private final @NotNull Map<ClassicRegion, OffsetTable> byRegion;
     private int size;
+
     /**
      * The region of the last lookup and its table, tried before {@link #byRegion}.
      */
@@ -281,11 +280,12 @@ final class DecodedRecordCache {
     private @Nullable OffsetTable lastRecords;
 
     /**
-     * The bytes read from a region for a check against the last decode.
+     * The bytes read from a region for a decode or, in a region without plain bytes, for a check against the last decode.
      */
     private final byte @NotNull [] readBytes;
+
     /**
-     * The conditions, actions and owner selectors that {@link #markChanges} found changed.
+     * The conditions, actions and owner selectors that {@link #copyChanges} found changed.
      */
     private int changedConditions;
     private long changedActions;
@@ -296,12 +296,14 @@ final class DecodedRecordCache {
      */
     DecodedRecordCache() {
         // Regions compare by identity; the insertion order keeps a saved game's order of the tables.
-        this.byRegion    = new LinkedHashMap<>();
-        this.size        = 0;
+        this.byRegion = new LinkedHashMap<>();
+        this.size     = 0;
+
         this.lastRegion  = null;
         this.lastRecords = null;
 
-        this.readBytes         = new byte[TriggerRecordCodec.RECORD_SIZE];
+        this.readBytes = new byte[TriggerRecordCodec.RECORD_SIZE];
+
         this.changedConditions = 0;
         this.changedActions    = 0;
         this.changedOwners     = false;
@@ -346,8 +348,8 @@ final class DecodedRecordCache {
     }
 
     /**
-     * Brings the last decode of a record in a tracked region up to date, reading only the windows from the changes
-     * found since its last check.
+     * Brings the last decode of a record in a tracked region up to date, comparing only the windows from the changes found since its last check: in
+     * place with the array of a region with plain bytes ({@link ClassicRegion#getPlainBytes}), else with the window read from the region.
      *
      * @param region the region holding the record
      * @param offset the record offset
@@ -355,7 +357,9 @@ final class DecodedRecordCache {
      * @param cached the last decode of the record
      */
     private void readChanges(@NotNull ClassicRegion region, int offset, int change, @NotNull DecodedRecord cached) {
-        byte[] bytes = this.readBytes;
+        byte[] plainBytes = region.getPlainBytes();
+        byte[] source = plainBytes != null ? plainBytes : this.readBytes;
+        int sourceOffset = plainBytes != null ? offset : 0;
 
         this.changedConditions = 0;
         this.changedActions    = 0;
@@ -364,9 +368,11 @@ final class DecodedRecordCache {
         for (int start = change; start >= 0; ) {
             int end = Math.min(start + CHANGE_WINDOW, TriggerRecordCodec.RECORD_SIZE);
 
-            region.read(offset + start, bytes, start, end - start);
-            this.markChanges(cached.bytes, bytes, start, end);
-            System.arraycopy(bytes, start, cached.bytes, start, end - start);
+            if (plainBytes == null) {
+                region.read(offset + start, source, start, end - start);
+            }
+
+            this.copyChanges(cached.bytes, source, sourceOffset, start, end);
 
             if (end == TriggerRecordCodec.RECORD_SIZE) {
                 break;
@@ -419,8 +425,7 @@ final class DecodedRecordCache {
             this.changedActions    = 0;
             this.changedOwners     = false;
 
-            this.markChanges(cached.bytes, bytes, 0, TriggerRecordCodec.RECORD_SIZE);
-            System.arraycopy(bytes, 0, cached.bytes, 0, bytes.length);
+            this.copyChanges(cached.bytes, bytes, 0, 0, TriggerRecordCodec.RECORD_SIZE);
             cached.applyChanges(this.changedConditions, this.changedActions, this.changedOwners);
         }
 
@@ -431,44 +436,51 @@ final class DecodedRecordCache {
     }
 
     /**
-     * Marks the conditions, actions and owner selectors with a byte in a range that differs between two record images;
-     * the execution flags and the action cursor are not part of the definition.
+     * Copies the fields of a record range that differ between the record image of the last decode and the current record bytes into the
+     * image, marking the conditions, actions and owner selectors among them; the execution flags and the action cursor are copied but are
+     * not part of the definition.
      *
-     * @param previousBytes the record image of the last decode
-     * @param bytes         the current record image
-     * @param from          the first record offset compared
-     * @param to            the end of the compared range
+     * @param image        the record image of the last decode
+     * @param source       the array holding the current record bytes
+     * @param sourceOffset the index of the record in the source
+     * @param from         the first record offset compared
+     * @param to           the end of the compared range
      */
-    private void markChanges(byte @NotNull [] previousBytes, byte @NotNull [] bytes, int from, int to) {
+    private void copyChanges(byte @NotNull [] image, byte @NotNull [] source, int sourceOffset, int from, int to) {
         int position = from;
 
         while (position < to) {
-            int found = Arrays.mismatch(previousBytes, position, to, bytes, position, to);
+            int found = Arrays.mismatch(image, position, to, source, sourceOffset + position, sourceOffset + to);
 
             if (found < 0) {
                 break;
             }
 
             int changedOffset = position + found;
+            int fieldEnd;
 
             if (changedOffset < TriggerRecordCodec.ACTIONS_OFFSET) {
                 int index = changedOffset / TriggerRecordCodec.CONDITION_SIZE;
 
                 this.changedConditions |= 1 << index;
-                position = (index + 1) * TriggerRecordCodec.CONDITION_SIZE;
+                fieldEnd = (index + 1) * TriggerRecordCodec.CONDITION_SIZE;
             } else if (changedOffset < TriggerRecordCodec.FLAGS_OFFSET) {
                 int index = (changedOffset - TriggerRecordCodec.ACTIONS_OFFSET) / TriggerRecordCodec.ACTION_SIZE;
 
                 this.changedActions |= 1L << index;
-                position = TriggerRecordCodec.ACTIONS_OFFSET + (index + 1) * TriggerRecordCodec.ACTION_SIZE;
+                fieldEnd = TriggerRecordCodec.ACTIONS_OFFSET + (index + 1) * TriggerRecordCodec.ACTION_SIZE;
             } else if (changedOffset < TriggerRecordCodec.OWNERS_OFFSET) {
-                position = TriggerRecordCodec.OWNERS_OFFSET;
+                fieldEnd = TriggerRecordCodec.OWNERS_OFFSET;
             } else if (changedOffset < TriggerRecordCodec.ACTION_INDEX_OFFSET) {
                 this.changedOwners = true;
-                position           = TriggerRecordCodec.ACTION_INDEX_OFFSET;
+                fieldEnd           = TriggerRecordCodec.ACTION_INDEX_OFFSET;
             } else {
-                break;
+                fieldEnd = TriggerRecordCodec.RECORD_SIZE;
             }
+
+            position = Math.min(fieldEnd, to);
+
+            System.arraycopy(source, sourceOffset + changedOffset, image, changedOffset, position - changedOffset);
         }
     }
 }

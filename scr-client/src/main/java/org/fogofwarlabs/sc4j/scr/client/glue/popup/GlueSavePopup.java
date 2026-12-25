@@ -1,15 +1,15 @@
 package org.fogofwarlabs.sc4j.scr.client.glue.popup;
 
 import org.fogofwarlabs.sc4j.base.log.Logger;
-import org.fogofwarlabs.sc4j.base.text.AsciiCaseUtils;
-import org.fogofwarlabs.sc4j.base.text.TerminatedStringUtils;
 import org.fogofwarlabs.sc4j.scr.client.glue.GlueContext;
 import org.fogofwarlabs.sc4j.scr.client.glue.GlueMessagePopup;
 import org.fogofwarlabs.sc4j.scr.client.ui.dialog.EditControl;
 import org.fogofwarlabs.sc4j.scr.client.ui.dialog.InputMethod;
 import org.fogofwarlabs.sc4j.scr.client.ui.dialog.ListBox;
 import org.fogofwarlabs.sc4j.scr.client.ui.dialog.ScrControl;
+import org.fogofwarlabs.sc4j.scr.core.AsciiCaseUtils;
 import org.fogofwarlabs.sc4j.scr.core.FileNameUtils;
+import org.fogofwarlabs.sc4j.scr.core.TerminatedStringUtils;
 import org.fogofwarlabs.sc4j.scr.data.format.replay.ReplayFile;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
@@ -42,20 +42,22 @@ public final class GlueSavePopup extends GlueFramedPopup {
     private static final @NotNull Logger LOGGER = Logger.of(GlueSavePopup.class);
 
     private static final @NotNull String DIALOG = "savegame";
+
     private static final int LIST = 1;
     private static final int NAME = 2;
     private static final int DELETE = 3;
     private static final int TITLE = 4;
     private static final int SAVE = -2;
     private static final int CANCEL = -3;
+
     private static final int FIRST_ROW = 0;
+
     /**
      * The bytes from which the name box takes no typed character: the bytes a saved game name keeps.
      */
     private static final int TYPED_NAME_BYTES = ReplayFile.SAVED_GAME_NAME_SIZE - 1;
     /**
-     * The most bytes the edit control itself holds; as characters never outnumber bytes,
-     * the name box's own limit ({@link #isTypable}) stops typing first.
+     * The most bytes the edit control itself holds; the name box's own limit ({@link #isTypable}) stops typing first.
      */
     private static final int EDIT_CONTROL_BYTES = 0xFF;
     /**
@@ -66,16 +68,19 @@ public final class GlueSavePopup extends GlueFramedPopup {
      * The typed space that an empty name box refuses.
      */
     private static final @NotNull String TYPED_SPACE = " ";
+
     /**
-     * The maximum number of new game saves in one folder.
+     * The number of listed saved games at which a new saved game is refused.
      */
     private static final int MAXIMUM_SAVED_GAMES = 0x80;
     /**
      * The file name pattern that matches any name before the extension.
      */
     private static final @NotNull String ANY_NAME_PATTERN = "*";
+
     private static final @NotNull String EMPTY_NAME = "";
     private static final @NotNull String NO_REJECTED_CHARACTERS = "";
+
     private static final @NotNull String TITLE_KEY = "saveReplayDialogTitle";
     private static final @NotNull String CONFIRM_REPLACE_KEY = "strCONFIRM_REPLACE_s";
     private static final @NotNull String CONFIRM_DELETE_KEY = "strCONFIRM_DELETE_s";
@@ -105,8 +110,7 @@ public final class GlueSavePopup extends GlueFramedPopup {
         /**
          * Saves under a name: writes the replay into {@link #getDirectory()}, or sends the Save Game command whose execution writes the game.
          *
-         * @param name the name the dialog read from its name box: the bytes cut to a saved game name buffer,
-         *             without trailing spaces and without terminator
+         * @param name the name the dialog read from its name box: the bytes cut to a saved game name buffer, without trailing spaces and without terminator
          * @return {@code true} if the save was written or sent, {@code false} otherwise
          */
         boolean save(byte @NotNull [] name);
@@ -194,6 +198,7 @@ public final class GlueSavePopup extends GlueFramedPopup {
 
     private @Nullable ListBox list;
     private @NotNull List<String> names;
+
     /**
      * The characters the name box refuses: the localized {@link FileNameUtils#BAD_CHARACTERS_KEY} text.
      */
@@ -217,8 +222,9 @@ public final class GlueSavePopup extends GlueFramedPopup {
         this.target = target;
         this.result = result;
 
-        this.list     = null;
-        this.names    = List.of();
+        this.list  = null;
+        this.names = List.of();
+
         this.rejected = NO_REJECTED_CHARACTERS;
 
         this.saveButton   = null;
@@ -255,7 +261,9 @@ public final class GlueSavePopup extends GlueFramedPopup {
 
         files.setItems(this.names);
         this.list = files;
+
         this.setNameText(EMPTY_NAME);
+
         requireBound(this.saveButton).setEnabled(false);
         requireBound(this.deleteButton).setEnabled(false);
 
@@ -401,6 +409,7 @@ public final class GlueSavePopup extends GlueFramedPopup {
         }
 
         LOGGER.info("SAVE DIALOG: " + TerminatedStringUtils.readText(name));
+
         this.finish();
         this.result.accept(true);
     }
@@ -453,7 +462,7 @@ public final class GlueSavePopup extends GlueFramedPopup {
 
 
     /**
-     * Releases the videos and the popup.
+     * Closes the open popup and releases the screen's timers, text input and videos.
      * <p>
      * Text input ends after the inherited resources are released.
      */

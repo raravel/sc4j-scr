@@ -8,17 +8,18 @@ import java.io.IOException;
 import java.nio.ByteBuffer;
 
 /**
- * Tests the iscript header layout: the identifier table, the WORD type and the animation offsets after the eight-byte header start.
+ * Tests the iscript header layout: the ID table, the WORD type and the animation offsets after the eight-byte header start.
  */
 final class IscriptHeaderTest {
     private static final int PLAYFRAM = 0x00;
     private static final int END = 0x16;
+
     /**
-     * The identifier table offset of the small test scripts.
+     * The ID table offset of the small test scripts.
      */
     private static final int TABLE_OFFSET = 64;
     /**
-     * An identifier table offset beyond the {@code 16}-bit range.
+     * An ID table offset beyond the {@code 16}-bit range.
      */
     private static final int WIDE_TABLE_OFFSET = 65540;
     private static final int DEATH_BLOCK_OFFSET = 52;
@@ -40,7 +41,6 @@ final class IscriptHeaderTest {
     @Test
     void find_header_should_read_initial_and_death_animations_at_eight_byte_header_boundary() throws IOException {
         ByteBuffer data = createScript(TABLE_OFFSET);
-
         IscriptFile script = IscriptFile.parse(data.array());
         IscriptHeader header = script.findHeader(IscriptFileScenario.SCRIPT_ID);
 
@@ -92,7 +92,6 @@ final class IscriptHeaderTest {
         IscriptHeader header = script.findHeader(IscriptFileScenario.SCRIPT_ID);
 
         Assertions.assertNotNull(header);
-
         Assertions.assertEquals(0, header.getAnimationOffset(2));
         Assertions.assertEquals(DEATH_BLOCK_OFFSET, script.getAnimationOffset(IscriptFileScenario.SCRIPT_ID, 2));
         Assertions.assertEquals(IscriptFileScenario.INIT_BLOCK_OFFSET, script.getAnimationOffset(IscriptFileScenario.TABLE_TERMINATOR_ID, 0));

@@ -3,6 +3,7 @@ package org.fogofwarlabs.sc4j.scr.game.trigger;
 import org.fogofwarlabs.sc4j.scr.content.ScrUnitIds;
 import org.fogofwarlabs.sc4j.scr.core.test.ExternalInput;
 import org.fogofwarlabs.sc4j.scr.core.test.RequiresInstallation;
+import org.fogofwarlabs.sc4j.scr.core.test.TestWorkUtils;
 import org.fogofwarlabs.sc4j.scr.data.format.chk.ChkFile;
 import org.fogofwarlabs.sc4j.scr.data.format.replay.ReplayFile;
 import org.fogofwarlabs.sc4j.scr.data.format.terrain.TerrainTileset;
@@ -57,7 +58,7 @@ final class BuildingMoveTest {
      */
     private static final int CREEP_TILE_GROUP = 16;
     /**
-     * The tile group bits of a tile identifier.
+     * The tile group bits of a tile id.
      */
     private static final int TILE_GROUP_MASK = 0x7FF0;
 
@@ -76,7 +77,7 @@ final class BuildingMoveTest {
     void terran_building_move_relocates_occupied_footprint() throws Exception {
         ReplayFile replay = ReplayFile.parse(Files.readAllBytes(GameTestResources.getPath(GameTestResources.REPLAY_TVT_BAEKDUDAEGAN)));
 
-        try (GameData gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath())) {
+        try (GameData gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute())) {
             byte[] mapData = replay.getMapData();
 
             Assertions.assertNotNull(mapData);
@@ -85,15 +86,14 @@ final class BuildingMoveTest {
                                                       RunningGameScenario.VIEWPORT_WIDTH, RunningGameScenario.VIEWPORT_HEIGHT,
                                                       RunningGameScenario.INSTRUCTION_LIMIT);
 
-            runtime.start(0, 0);
+            runtime.start(0);
 
             Assertions.assertNull(runtime.getFailure());
 
             Game game = runtime.getGame();
-            int tick = 0;
 
             while (game.getCurrentFrame() < DEPOT_FRAME) {
-                Assertions.assertTrue(runtime.step(HOST_TICK_INTERVAL, tick += HOST_TICK_INTERVAL));
+                Assertions.assertTrue(runtime.step(HOST_TICK_INTERVAL));
             }
 
             UnitPool pool = game.getUnitSystem().getUnitPool();
@@ -131,7 +131,7 @@ final class BuildingMoveTest {
                     int snappedX = UnitBuildingMove.snapToTileGrid(x, halfWidth, game.getMap().getWidth() * TerrainTileset.TILE_SIZE);
                     int snappedY = UnitBuildingMove.snapToTileGrid(y, halfHeight, game.getMap().getHeight() * TerrainTileset.TILE_SIZE);
 
-                    if (game.getUnitPlacement().evaluateTriggerMove(depot.getOwnerIndex(), type,
+                    if (game.getUnitPlacement().evaluateTriggerSite(depot.getOwnerIndex(), type,
                                                                     snappedX / TerrainTileset.TILE_SIZE - halfWidth / TerrainTileset.TILE_SIZE,
                                                                     snappedY / TerrainTileset.TILE_SIZE -
                                                                     halfHeight / TerrainTileset.TILE_SIZE) == PlacementResult.VALID) {
@@ -145,7 +145,7 @@ final class BuildingMoveTest {
 
             Assertions.assertTrue(targetX >= 0, "An open site exists near the depot.");
             Assertions.assertEquals(PLACEMENT_BLOCKED_CODE,
-                                    game.getUnitPlacement().evaluateTriggerMove(depot.getOwnerIndex(), type,
+                                    game.getUnitPlacement().evaluateTriggerSite(depot.getOwnerIndex(), type,
                                                                                 previousX / TerrainTileset.TILE_SIZE -
                                                                                 halfWidth / TerrainTileset.TILE_SIZE,
                                                                                 previousY / TerrainTileset.TILE_SIZE -
@@ -176,7 +176,7 @@ final class BuildingMoveTest {
             int until = game.getCurrentFrame() + SETTLE_FRAMES;
 
             while (game.getCurrentFrame() < until) {
-                Assertions.assertTrue(runtime.step(HOST_TICK_INTERVAL, tick += HOST_TICK_INTERVAL));
+                Assertions.assertTrue(runtime.step(HOST_TICK_INTERVAL));
                 Assertions.assertNull(runtime.getFailure());
             }
         }
@@ -187,7 +187,7 @@ final class BuildingMoveTest {
     void zerg_building_move_fills_creep_and_refreshes_power_at_new_site() throws Exception {
         ReplayFile replay = ReplayFile.parse(Files.readAllBytes(GameTestResources.getPath(GameTestResources.REPLAY_ZVZ_HEARTBREAK_RIDGE)));
 
-        try (GameData gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath())) {
+        try (GameData gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute())) {
             byte[] mapData = replay.getMapData();
 
             Assertions.assertNotNull(mapData);
@@ -196,15 +196,14 @@ final class BuildingMoveTest {
                                                       RunningGameScenario.VIEWPORT_WIDTH, RunningGameScenario.VIEWPORT_HEIGHT,
                                                       RunningGameScenario.INSTRUCTION_LIMIT);
 
-            runtime.start(0, 0);
+            runtime.start(0);
 
             Assertions.assertNull(runtime.getFailure());
 
             Game game = runtime.getGame();
-            int tick = 0;
 
             while (game.getCurrentFrame() < SPAWNING_POOL_FRAME) {
-                Assertions.assertTrue(runtime.step(HOST_TICK_INTERVAL, tick += HOST_TICK_INTERVAL));
+                Assertions.assertTrue(runtime.step(HOST_TICK_INTERVAL));
             }
 
             UnitPool pool = game.getUnitSystem().getUnitPool();
@@ -242,8 +241,8 @@ final class BuildingMoveTest {
                     int snappedY = UnitBuildingMove.snapToTileGrid(y, halfHeight, game.getMap().getHeight() * TerrainTileset.TILE_SIZE);
                     int centerTile = (snappedY / TerrainTileset.TILE_SIZE) * mapWidth + snappedX / TerrainTileset.TILE_SIZE;
 
-                    if (!TerrainTileset.isCreepTile(game.getMap().getTileIdentifier(centerTile)) &&
-                        game.getUnitPlacement().evaluateTriggerMove(spawningPool.getOwnerIndex(), type,
+                    if (!TerrainTileset.isCreepTile(game.getMap().getTileId(centerTile)) &&
+                        game.getUnitPlacement().evaluateTriggerSite(spawningPool.getOwnerIndex(), type,
                                                                     snappedX / TerrainTileset.TILE_SIZE - halfWidth / TerrainTileset.TILE_SIZE,
                                                                     snappedY / TerrainTileset.TILE_SIZE -
                                                                     halfHeight / TerrainTileset.TILE_SIZE) == PlacementResult.VALID) {
@@ -261,14 +260,14 @@ final class BuildingMoveTest {
 
             int centerTile = (spawningPool.getPositionY() / TerrainTileset.TILE_SIZE) * mapWidth + spawningPool.getPositionX() / TerrainTileset.TILE_SIZE;
 
-            Assertions.assertEquals(CREEP_TILE_GROUP, game.getMap().getTileIdentifier(centerTile) & TILE_GROUP_MASK,
+            Assertions.assertEquals(CREEP_TILE_GROUP, game.getMap().getTileId(centerTile) & TILE_GROUP_MASK,
                                     "Moving the building fills creep under it.");
             Assertions.assertEquals(POWER_REFRESH_REQUESTED, game.getBuildingPowerRefresh(), "Moving the building requests the power refresh.");
 
             int until = game.getCurrentFrame() + SETTLE_FRAMES;
 
             while (game.getCurrentFrame() < until) {
-                Assertions.assertTrue(runtime.step(HOST_TICK_INTERVAL, tick += HOST_TICK_INTERVAL));
+                Assertions.assertTrue(runtime.step(HOST_TICK_INTERVAL));
                 Assertions.assertNull(runtime.getFailure());
             }
         }

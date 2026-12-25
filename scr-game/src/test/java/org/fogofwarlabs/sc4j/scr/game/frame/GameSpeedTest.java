@@ -1,6 +1,7 @@
 package org.fogofwarlabs.sc4j.scr.game.frame;
 
 import org.fogofwarlabs.sc4j.scr.game.test.GameTestResources;
+import org.fogofwarlabs.sc4j.scr.game.test.SystemSnapshotScenario;
 import org.jetbrains.annotations.NotNull;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
@@ -14,12 +15,13 @@ import java.util.Map;
 
 /**
  * Verifies the timing tables, the pristine replay timing, the rebuild that discards EUD duration writes, the turn-wait budget's schedule of
- * turn steps, the speed override of a game name, the overrides that throttle drawing and the lag limits.
+ * turn steps, the speed override of a game name, the overrides that throttle drawing, the lag limits and the state snapshot of the timing.
  */
 final class GameSpeedTest {
     private static final int CAPTURED_CASE_COUNT = 1024;
     private static final int CAPTURED_RECORD_INTEGER_COUNT = 14;
     private static final int BYTE_MASK = 0xFF;
+
     /**
      * The speed indices of Slower, Fast and Faster.
      */
@@ -40,6 +42,7 @@ final class GameSpeedTest {
      * The frame duration an EUD write stores in the speed table.
      */
     private static final int EUD_FRAME_DURATION = 10;
+
     /**
      * The multiplayer session BYTE of a network game.
      */
@@ -60,6 +63,11 @@ final class GameSpeedTest {
      * The turn-wait budget one game loop takes, and the budget the game start stores.
      */
     private static final int FRAME_BUDGET = 1000;
+    /**
+     * The budget after the scheduled loops: {@code 1000 - 10 * 1000 + 4 * 2976}.
+     */
+    private static final int BUDGET_AFTER_SCHEDULED_LOOPS = 2904;
+
     /**
      * The override selector of {@code #x3} and its frame duration in milliseconds.
      */
@@ -109,10 +117,6 @@ final class GameSpeedTest {
             Map.entry("x3", 0),
             Map.entry("", 0)
     );
-    /**
-     * The budget after the scheduled loops: {@code 1000 - 10 * 1000 + 4 * 2976}.
-     */
-    private static final int BUDGET_AFTER_SCHEDULED_LOOPS = 2904;
 
     @Test
     void matches_native_frame_timing_cases() throws IOException {
@@ -242,5 +246,31 @@ final class GameSpeedTest {
         for (int speedIndex = 0; speedIndex < GameSpeed.SPEED_COUNT; speedIndex++) {
             Assertions.assertEquals(LAG_LIMITS[speedIndex], GameSpeed.getLagLimit(speedIndex), "speed " + speedIndex);
         }
+    }
+
+    @Test
+    void read_snapshot_should_restore_the_configuration_the_duration_writes_and_the_turn_budget() throws IOException {
+        GameSpeed source = new GameSpeed(GameSpeed.FASTEST, 1, 0, 0);
+        GameSpeed target = GameSpeed.createPristineReplay();
+
+        source.startSession(MULTIPLAYER_SESSION, LOW_TURN_RATE, PROVIDER_TURNS_PER_SECOND);
+        source.setTableDuration(FAST_SPEED_INDEX, EUD_FRAME_DURATION);
+        source.takeFrameBudget();
+
+        SystemSnapshotScenario.copySnapshot(source, target);
+
+        Assertions.assertArrayEquals(SystemSnapshotScenario.captureSnapshot(source), SystemSnapshotScenario.captureSnapshot(target));
+        Assertions.assertEquals(GameSpeed.FASTEST, target.getSpeedIndex());
+        Assertions.assertEquals(EUD_FRAME_DURATION, target.getTableDuration(FAST_SPEED_INDEX));
+        Assertions.assertEquals(MULTIPLAYER_SESSION, target.getMultiplayerSession());
+        Assertions.assertEquals(LOW_TURN_RATE_TIMEOUT, target.getTimeouts()[GameSpeed.FASTEST]);
+        Assertions.assertEquals(0, target.getTurnBudget());
+    }
+
+    @Test
+    void read_snapshot_should_reject_the_snapshot_of_another_override() {
+        GameSpeed source = GameSpeed.createPristineReplay(THIRD_OVERRIDE_INDEX);
+
+        Assertions.assertThrows(IOException.class, () -> SystemSnapshotScenario.copySnapshot(source, GameSpeed.createPristineReplay()));
     }
 }

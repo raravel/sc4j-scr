@@ -3,6 +3,7 @@ package org.fogofwarlabs.sc4j.scr.game.ai;
 import org.fogofwarlabs.sc4j.scr.content.ScrUnitIds;
 import org.fogofwarlabs.sc4j.scr.core.test.ExternalInput;
 import org.fogofwarlabs.sc4j.scr.core.test.RequiresInstallation;
+import org.fogofwarlabs.sc4j.scr.core.test.TestWorkUtils;
 import org.fogofwarlabs.sc4j.scr.game.player.Player;
 import org.fogofwarlabs.sc4j.scr.game.replay.ReplayRuntime;
 import org.fogofwarlabs.sc4j.scr.game.state.Game;
@@ -64,7 +65,7 @@ final class ComputerDefenseTest {
 
     @BeforeAll
     static void startGame() throws IOException {
-        gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath());
+        gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute());
         runtime  = RunningGameScenario.start(gameData);
     }
 
@@ -92,7 +93,7 @@ final class ComputerDefenseTest {
 
             Unit marine = RunningGameScenario.createUnit(game, ScrUnitIds.TERRAN_MARINE, DEFENDER_POSITION_X, DEFENDER_POSITION_Y, COMPUTER);
 
-            ComputerUnitRecordScenario.ensureMilitaryRecord(marine);
+            ComputerUnitRecordScenario.ensureMilitaryRecord(game, marine);
 
             Unit attacker = RunningGameScenario.createUnit(game, ScrUnitIds.TERRAN_GHOST, ATTACKER_POSITION_X, DEFENDER_POSITION_Y, HUMAN);
 
@@ -134,7 +135,8 @@ final class ComputerDefenseTest {
 
             gateway.setStatus(gateway.getStatus() & ~UnitStatusFlags.COMPLETED);
 
-            ComputerUnitRecord record = new ComputerUnitRecord(ComputerUnitRecord.KIND_BUILDING, gateway.getIndex());
+            ComputerPlayerPhase phase = game.requireComputerPlayerPhase();
+            ComputerUnitRecord record = ComputerUnitRecordScenario.takeFreeRecord(phase, ComputerUnitRecord.KIND_BUILDING);
 
             record.town = town;
             gateway.setComputerRecord(record);

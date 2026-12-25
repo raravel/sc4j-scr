@@ -142,9 +142,8 @@ public final class GameRulesVersion {
     }
 
     /**
-     * Tells whether the NukeLaunch arrival tests the detonation signal in the arrival frame. SC:R sets the next state and
-     * falls through into the signal test in the same frame, so the Nuclear Missile dies on the frame its arrival script
-     * signals. Legacy replays test the signal only on the next frame.
+     * Tells whether the NukeLaunch arrival tests the detonation signal in the arrival frame, where the Nuclear Missile dies on the
+     * frame its arrival script signals. Legacy replays test the signal only on the next frame.
      *
      * @return {@code true} if the arrival frame already tests the detonation signal, {@code false} otherwise
      */

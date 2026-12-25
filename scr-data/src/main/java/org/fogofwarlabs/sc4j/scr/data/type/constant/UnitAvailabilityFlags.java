@@ -8,7 +8,7 @@ package org.fogofwarlabs.sc4j.scr.data.type.constant;
  */
 public final class UnitAvailabilityFlags {
     /**
-     * Availability flag {@code 0x1} (StarEdit's "Non-Neutral"): the Sync checks the visibility of the sprites of such
+     * Availability flag {@code 0x1} (StarEdit's "Non-Neutral"): the sync checksum checks the visibility of the sprites of such
      * non-building types.
      */
     public static final int NON_NEUTRAL = 0x1;

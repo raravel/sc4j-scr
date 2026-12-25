@@ -20,12 +20,10 @@ final class GameViewportTest {
     private static final int TALL_WINDOW_HEIGHT = 1000;
     private static final int WIDE_WINDOW_WIDTH = 1920;
     private static final int WIDE_WINDOW_HEIGHT = 1080;
-    private static final int MAP_SIZE = 128 * 32;
 
     private static final float SCALE_TOLERANCE = 1e-6f;
     private static final float FINE_TOLERANCE = 1e-4f;
     private static final float PIXEL_TOLERANCE = 1e-3f;
-    private static final float CAMERA_TOLERANCE = 1e-2f;
     private static final int ROUNDING_TOLERANCE = 1;
     private static final float HALF = 2f;
 
@@ -55,7 +53,6 @@ final class GameViewportTest {
         Assertions.assertEquals(bottom, clip.getBottom(), tolerance);
     }
 
-
     @Test
     void native_aspect_ratios_keep_native_geometry_without_view_extension() {
         int[][] sizes = {{1280, 800}, {1920, 1080}, {1280, 960}, {2560, 1080}};
@@ -68,7 +65,7 @@ final class GameViewportTest {
                 Assertions.assertEquals(0, viewport.getViewExtension(), label);
                 // 480 game rows in the window height.
                 Assertions.assertEquals(size[1] / NATIVE_ROWS, viewport.getNativeZoom(), SCALE_TOLERANCE, label);
-                // The play view ends 383 interface rows down, as viewH = 383 * height / 480.
+                // The play view ends 383 interface rows down: 383 * height / 480.
                 Assertions.assertEquals(PLAY_VIEW_ROWS * size[1] / NATIVE_ROWS, viewport.getPlayRows(), FINE_TOLERANCE, label);
                 // The edge rows equal the interface rows.
                 Assertions.assertEquals(0, viewport.toEdgeInterfaceY(0), FINE_TOLERANCE, label);
@@ -170,43 +167,18 @@ final class GameViewportTest {
     }
 
     @Test
-    void camera_limits_follow_game_view_at_any_zoom() {
-        int mapWidth = MAP_SIZE;
-        int mapHeight = MAP_SIZE;
-
+    void view_tiles_follow_the_window_at_any_zoom() {
         for (float zoom : new float[]{0.5f, 1.5f, 2.25f}) {
             GameViewport tall = createViewport(TALL_WINDOW_WIDTH, TALL_WINDOW_HEIGHT, true, true);
 
-            Assertions.assertEquals(0, tall.getMinimumCameraX(zoom), FINE_TOLERANCE);
-            Assertions.assertEquals(mapWidth - TALL_WINDOW_WIDTH / zoom, tall.getMaximumCameraX(zoom, mapWidth), PIXEL_TOLERANCE);
-            Assertions.assertEquals(mapHeight - tall.getPlayRows() / zoom, tall.getMaximumCameraY(zoom, mapHeight), PIXEL_TOLERANCE);
             Assertions.assertEquals(Math.round(TALL_WINDOW_WIDTH / zoom), tall.getViewTileWidth(zoom));
             Assertions.assertEquals(Math.round(TALL_WINDOW_HEIGHT / zoom), tall.getViewTileHeight(zoom));
-
-            GameViewport standardDefinitionViewport = createViewport(WIDE_WINDOW_WIDTH, WIDE_WINDOW_HEIGHT, false, true);
-
-            Assertions.assertEquals(-240 / zoom, standardDefinitionViewport.getMinimumCameraX(zoom), PIXEL_TOLERANCE);
-            Assertions.assertEquals(mapWidth - 1680 / zoom, standardDefinitionViewport.getMaximumCameraX(zoom, mapWidth), PIXEL_TOLERANCE);
         }
-
-        // A camera on the tall viewport reaches the map's top and stops at its bottom above the console.
-        GameViewport viewport = createViewport(TALL_WINDOW_WIDTH, TALL_WINDOW_HEIGHT, true, true);
-        ClientCamera camera = new ClientCamera(mapWidth, mapHeight);
-
-        camera.setViewport(viewport);
-        camera.setNativeZoom();
-        camera.pan(0, -1_000_000);
-
-        Assertions.assertEquals(0, camera.getY(), FINE_TOLERANCE);
-
-        camera.pan(0, 1_000_000);
-
-        Assertions.assertEquals(mapHeight, camera.screenToWorldY(viewport.getPlayRows()), CAMERA_TOLERANCE);
     }
 
     @Test
     void set_surface_should_fit_the_interface_to_the_framebuffer_at_one_pixel_per_unit() {
-        // At one pixel per logical unit the fit on the surface is the fit to the framebuffer, bit for bit: scale min(w / W, h / 480), centred
+        // At one pixel per logical unit the fit on the surface is the fit to the framebuffer, bit for bit: scale min(w / W, h / 480), centered
         // across, standing on the bottom edge.
         int[][] sizes = {{1280, 720}, {1600, 900}, {1280, 800}, {1001, 1400}, {1366, 2000}, {2560, 1080}, {640, 480}, {1920, 1080}};
 
@@ -339,6 +311,29 @@ final class GameViewportTest {
         viewport.setInterface(false, false, false);
 
         assertClip(0, 0, WIDE_WINDOW_WIDTH, WIDE_WINDOW_HEIGHT, viewport.getPlayClip(), PIXEL_TOLERANCE);
+    }
+
+    @Test
+    void full_height_view_keeps_the_game_columns_and_gives_the_play_view_every_row() {
+        // The 4:3 frame in a 1920x1080 window: the native scale shows 480 rows, 383 of them above the console.
+        GameViewport viewport = createViewport(WIDE_WINDOW_WIDTH, WIDE_WINDOW_HEIGHT, false, true);
+        float zoom = viewport.getNativeZoom();
+
+        Assertions.assertFalse(viewport.isFullHeightView());
+        Assertions.assertEquals(PLAY_VIEW_ROWS, viewport.getPlayMapRows(zoom));
+        Assertions.assertTrue(viewport.getViewInsetBottom(WIDE_WINDOW_HEIGHT) > 0, "the console covers the rows below the play view");
+
+        viewport.setInterface(false, true, true);
+
+        Assertions.assertTrue(viewport.isFullHeightView());
+        Assertions.assertEquals(viewport.getViewTileHeight(zoom), viewport.getPlayMapRows(zoom));
+        Assertions.assertEquals(0, viewport.getViewInsetBottom(WIDE_WINDOW_HEIGHT));
+        Assertions.assertEquals(240, viewport.getGameLeft(), PIXEL_TOLERANCE);
+        Assertions.assertEquals(1680, viewport.getGameRight(), PIXEL_TOLERANCE);
+
+        viewport.setInterface(false, false, false);
+
+        Assertions.assertTrue(viewport.isFullHeightView(), "without a console the play view is the whole window");
     }
 
     @Test

@@ -16,11 +16,13 @@ import java.util.function.Consumer;
  */
 public final class GlueMissionPopup extends GluePopup {
     private static final @NotNull String DIALOG = "gluHist";
+    private static final @NotNull String PANEL = "glue/campaign/pHist.pcx";
+
     private static final int OK = 1;
     private static final int CANCEL = 3;
     private static final int LIST = 6;
+
     private static final int FIRST_ROW = 0;
-    private static final @NotNull String PANEL = "glue/campaign/pHist.pcx";
 
     private final @NotNull List<CampaignEpisodes.Entry> entries;
     private final @NotNull Consumer<CampaignEpisodes.@Nullable Entry> result;
@@ -59,10 +61,11 @@ public final class GlueMissionPopup extends GluePopup {
         missions.setTransparent(true);
 
         for (CampaignEpisodes.Entry entry : this.entries) {
-            missions.addItem(glueContext.getMissionNames().getMissionName(entry.getIdentifier()), DialogPainter.CODE_BUTTON);
+            missions.addItem(glueContext.getMissionNames().getMissionName(entry.getId()), DialogPainter.CODE_BUTTON);
         }
 
         missions.select(this.entries.isEmpty() ? ListBox.NO_SELECTION : FIRST_ROW, missions.getVisibleRows(glueContext.getCanvas()));
+
         this.list = missions;
     }
 

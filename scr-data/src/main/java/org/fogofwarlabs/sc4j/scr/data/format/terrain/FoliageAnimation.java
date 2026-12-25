@@ -7,7 +7,7 @@ import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 
 /**
- * The frame extents of the SD foliage animation ({@code tileset/foliage.anim}), the only part foliage population reads.
+ * Represents the frame extents of the SD foliage anim ({@code tileset/foliage.anim}), the only part foliage population reads.
  * <p>
  * The header is {@code ANIM}, version {@code 0x104}, one layer named {@code diffuse} and the animation count WORD;
  * the entry offsets start at {@code 0x14C}. An entry holds its frame count WORD, a {@code -1} reference WORD and the
@@ -25,6 +25,7 @@ public final class FoliageAnimation {
     private static final int ANIMATION_COUNT_OFFSET = 10;
     private static final int LAYER_NAME_OFFSET = 12;
     private static final int LAYER_NAME_SUFFIX_OFFSET = 16;
+
     private static final int OFFSET_TABLE = 0x14C;
     private static final int OFFSET_SIZE = Integer.BYTES;
     private static final int MINIMUM_SIZE = 0x10E8;
@@ -33,6 +34,7 @@ public final class FoliageAnimation {
     private static final int ENTRY_SIZE = 24;
     private static final int ENTRY_REFERENCE_OFFSET = 2;
     private static final int ENTRY_FRAMES_OFFSET = 8;
+
     private static final int FRAME_SIZE = 16;
     private static final int FRAME_WIDTH_OFFSET = 8;
     private static final int FRAME_HEIGHT_OFFSET = 10;
@@ -56,7 +58,8 @@ public final class FoliageAnimation {
 
         ByteBuffer buffer = ByteBuffer.wrap(data).order(ByteOrder.LITTLE_ENDIAN);
 
-        if (buffer.getInt(0) != MAGIC_ANIM || buffer.getInt(VERSION_OFFSET) != VERSION || buffer.getShort(LAYER_COUNT_OFFSET) != SINGLE_LAYER_COUNT ||
+        if (buffer.getInt(0) != MAGIC_ANIM || buffer.getInt(VERSION_OFFSET) != VERSION ||
+            buffer.getShort(LAYER_COUNT_OFFSET) != SINGLE_LAYER_COUNT ||
             buffer.getInt(LAYER_NAME_OFFSET) != LAYER_NAME_DIFF || buffer.getInt(LAYER_NAME_SUFFIX_OFFSET) != LAYER_NAME_USE) {
             throw Exceptions.newUnsupportedOperationException("Only the established single-diffuse SD foliage animation is represented.");
         }

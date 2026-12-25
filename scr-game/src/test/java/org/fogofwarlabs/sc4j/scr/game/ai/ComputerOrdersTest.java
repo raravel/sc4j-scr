@@ -4,6 +4,7 @@ import org.fogofwarlabs.sc4j.scr.content.ScrOrderIds;
 import org.fogofwarlabs.sc4j.scr.content.ScrUnitIds;
 import org.fogofwarlabs.sc4j.scr.core.test.ExternalInput;
 import org.fogofwarlabs.sc4j.scr.core.test.RequiresInstallation;
+import org.fogofwarlabs.sc4j.scr.core.test.TestWorkUtils;
 import org.fogofwarlabs.sc4j.scr.data.format.terrain.TerrainTileset;
 import org.fogofwarlabs.sc4j.scr.game.NetworkReplayScenario;
 import org.fogofwarlabs.sc4j.scr.game.order.OrderPool.Order;
@@ -27,18 +28,19 @@ import java.nio.file.Path;
 import java.util.Map;
 
 /**
- * Checks computer orders in a running game: transport moves, unburrowing and building requests; the JunkYardDog wander order in a campaign
- * mission; and the repair choice of a recorded LAN game, which skips a building with full hit points and damaged shields.
+ * Checks computer transport moves, unburrowing, building requests, the JunkYardDog wander order and the repair choice of a recorded LAN game.
  */
 @RequiresInstallation
 final class ComputerOrdersTest {
     private static final int COMPUTER = 0;
     private static final int HUMAN = 1;
+
     private static final int DROPSHIP_POSITION_X = 3808;
     private static final int DROPSHIP_POSITION_Y = 2300;
     private static final int ZERGLING_POSITION_X = 3300;
     private static final int GATEWAY_POSITION_X = 3800;
     private static final int GROUND_POSITION_Y = 2700;
+
     private static final int UNKNOWN_REQUEST_KIND = 9;
     /**
      * The priority of the request of the unknown kind.
@@ -99,11 +101,11 @@ final class ComputerOrdersTest {
     private static final int WANDER_TIMER_SHIFT = 24;
 
     /**
-     * The recording client's player of the repair test, player 1 of a LAN game.
+     * The player slot of the machine that recorded the replay of the repair test, slot 1 of a LAN game.
      */
     private static final int REPAIR_LOCAL_PLAYER = 1;
     /**
-     * The last frame the recording of the repair test runs to.
+     * The last frame the replay of the repair test runs to.
      */
     private static final int REPAIR_LAST_FRAME = 3886;
     /**
@@ -125,7 +127,7 @@ final class ComputerOrdersTest {
 
     @BeforeAll
     static void startGame() throws IOException {
-        gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath());
+        gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute());
         runtime  = RunningGameScenario.start(gameData);
     }
 
@@ -178,6 +180,7 @@ final class ComputerOrdersTest {
             Unit zergling = RunningGameScenario.createUnit(game, ScrUnitIds.ZERG_ZERGLING, ZERGLING_POSITION_X, GROUND_POSITION_Y, HUMAN);
 
             Assertions.assertNull(zergling.getComputerRecord());
+
             zergling.setPrimaryOrder(ScrOrderIds.BURROWED);
 
             Assertions.assertDoesNotThrow(() -> game.getComputerOrders().unburrowToAttack(zergling, RunningGameScenario.INSTRUCTION_LIMIT));
@@ -198,7 +201,7 @@ final class ComputerOrdersTest {
 
             Unit gateway = RunningGameScenario.createUnit(game, ScrUnitIds.PROTOSS_GATEWAY, GATEWAY_POSITION_X, GROUND_POSITION_Y, COMPUTER);
 
-            gateway.setComputerRecord(new ComputerUnitRecord(ComputerUnitRecord.KIND_BUILDING, gateway.getIndex()));
+            gateway.setComputerRecord(ComputerUnitRecordScenario.takeFreeRecord(phase, ComputerUnitRecord.KIND_BUILDING));
 
             Player buildingPlayer = game.getPlayerTable().getPlayer(COMPUTER);
 
@@ -291,7 +294,7 @@ final class ComputerOrdersTest {
 
     @Test
     void computer_does_not_repair_building_with_full_hit_points_and_damaged_shields() throws IOException {
-        Path map = ExternalInput.INSTALLATION.resolveFile(ExternalInput.MAPS_FOLDER, ExternalInput.TEST_MAPS_FOLDER, "eud_com.scx");
+        Path map = GameTestResources.getPath(GameTestResources.MAP_EUD_COMPUTER);
 
         Map<Long, Integer> words = NetworkReplayScenario.collectResourceWords(ExternalInput.INSTALLATION.getPath(), map,
                                                                               GameTestResources.REPLAY_EUD_COMPUTER_SHIELD_REPAIR_DESYNC,

@@ -4,16 +4,18 @@ import org.fogofwarlabs.sc4j.scr.data.format.replay.ReplayCommand;
 import org.fogofwarlabs.sc4j.scr.data.format.replay.ReplayCommandIds;
 import org.fogofwarlabs.sc4j.scr.data.format.replay.ReplayFile;
 import org.fogofwarlabs.sc4j.scr.data.format.replay.ReplayWriter;
+import org.fogofwarlabs.sc4j.scr.game.test.SystemSnapshotScenario;
 import org.jetbrains.annotations.NotNull;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 
+import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 
 /**
- * Tests which commands the replay command buffer runs for frames that fit it, overflow it, and run in or after their loading call.
+ * Verifies which commands the {@link ReplayCommandBuffer} runs for frames that fit or overflow it, and its snapshot.
  */
 final class ReplayCommandBufferTest {
     private static final int EARLIER_FRAME = 1;
@@ -24,7 +26,7 @@ final class ReplayCommandBufferTest {
     private static final int OVERFLOW_ISSUER = 3;
 
     /**
-     * Six chat commands fill 492 of the 512 data bytes, so a third block of the frame grows the buffer at entry six.
+     * The chat commands that fill 492 of the 512 data bytes, and the chat commands of the third block that grows the buffer at entry six.
      */
     private static final int CHATS_BEFORE_GROWTH = 6;
     private static final int CHATS_IN_OVERFLOW = 3;
@@ -38,8 +40,9 @@ final class ReplayCommandBufferTest {
      * The command id of the Alliance command.
      */
     private static final int ALLIANCE_COMMAND = 0x0E;
+
     /**
-     * A select whose 88 handle bytes end at data byte 500 after five chat commands; its last 8 bytes lie at the growth entry's offset.
+     * The handles of a select whose 88 handle bytes end at data byte 500 after five chat commands, and the offset of the stale bytes in them.
      */
     private static final int COVERING_SELECT_HANDLES = 22;
     private static final int COVERING_SELECT_STALE_OFFSET = 81;
@@ -73,7 +76,7 @@ final class ReplayCommandBufferTest {
     }
 
     /**
-     * Loads and runs one frame: in its loading call, or after the call released the grown copy.
+     * Loads and runs one frame.
      *
      * @param buffer   the command buffer
      * @param deferred whether the frame runs after its loading call released the grown copy
@@ -92,6 +95,7 @@ final class ReplayCommandBufferTest {
 
         return run;
     }
+
 
     private static void assertCommand(int issuer, @NotNull ReplayCommand expected, @NotNull ReplayCommand actual) {
         Assertions.assertEquals(issuer, actual.getPlayerId());
@@ -202,5 +206,27 @@ final class ReplayCommandBufferTest {
         Assertions.assertEquals(OVERFLOW_ISSUER, alliance.getPlayerId());
         Assertions.assertEquals(ALLIANCE_COMMAND, alliance.getTypeId());
         Assertions.assertArrayEquals(Arrays.copyOfRange(stale, 1, 1 + ALLIANCE_PAYLOAD), alliance.getPayload());
+    }
+
+    @Test
+    void read_snapshot_should_restore_the_image_whose_stale_entries_a_deferred_frame_runs() throws IOException {
+        List<ReplayCommand> commands = new ArrayList<>();
+
+        addChats(commands, EARLIER_FRAME, RECORDED_ISSUER, CHATS_BEFORE_GROWTH);
+        commands.add(new ReplayCommand(EARLIER_FRAME, RECORDED_ISSUER, ReplayCommandIds.ALLIANCE, new byte[]{1, 2, 3, 4}));
+        addOverflowFrame(commands);
+
+        ReplayCommandBuffer source = createBuffer(commands);
+        ReplayCommandBuffer target = createBuffer(commands);
+
+        loadAndRun(source, false);
+
+        SystemSnapshotScenario.copySnapshot(source, target);
+
+        List<ReplayCommand> sourceRun = loadAndRun(source, true);
+        List<ReplayCommand> targetRun = loadAndRun(target, true);
+
+        Assertions.assertEquals(CHATS_BEFORE_GROWTH + 1, targetRun.size(), "The deferred frame runs the stale Alliance of the earlier frame.");
+        assertRecorded(sourceRun, targetRun);
     }
 }

@@ -1,7 +1,7 @@
 package org.fogofwarlabs.sc4j.scr.client;
 
 /**
- * Holds the fixed inputs of the seeded live client sessions that tests start, so that their games are deterministic.
+ * Holds the fixed inputs of the deterministic live client sessions that tests start.
  */
 public final class ClientSessionScenario {
     /**

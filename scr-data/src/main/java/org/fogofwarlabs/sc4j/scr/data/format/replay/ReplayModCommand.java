@@ -10,13 +10,12 @@ import java.util.Arrays;
 
 /**
  * Represents the SC4J mod command ({@link ReplayCommandIds#MOD_COMMAND}): data that the simulation plugins of a mod send through the command
- * stream. The payload is the data length BYTE followed by the data bytes; the data is at most {@link #MAXIMUM_DATA_LENGTH} bytes, so the whole
- * command (type byte, length byte and data) fits in one command block of a replay.
+ * stream. The payload is the data length BYTE followed by at most {@link #MAXIMUM_DATA_LENGTH} data bytes.
  */
 public final class ReplayModCommand {
     /**
-     * The largest data length: a replay command block holds less than {@code 255} bytes with the player byte of each command, so a command
-     * has at most {@code 253} bytes, its type byte and its length byte included.
+     * The largest data length: the whole command, its type and length bytes included, takes at most {@code 253} bytes of a replay
+     * command block.
      */
     public static final int MAXIMUM_DATA_LENGTH = 251;
     /**

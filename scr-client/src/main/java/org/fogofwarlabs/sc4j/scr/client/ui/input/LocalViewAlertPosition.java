@@ -1,6 +1,6 @@
 package org.fogofwarlabs.sc4j.scr.client.ui.input;
 
-import org.fogofwarlabs.sc4j.engine.client.world.ViewJumps;
+import org.fogofwarlabs.sc4j.engine.client.camera.ViewJumps;
 import org.fogofwarlabs.sc4j.scr.game.trigger.eud.region.LocalView;
 import org.jetbrains.annotations.NotNull;
 

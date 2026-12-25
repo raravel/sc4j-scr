@@ -1,31 +1,41 @@
 package org.fogofwarlabs.sc4j.scr.game.order;
 
+import org.fogofwarlabs.sc4j.engine.action.ActionRequest;
+import org.fogofwarlabs.sc4j.engine.action.ActionVerdict;
+import org.fogofwarlabs.sc4j.engine.action.GroupVerdicts;
+import org.fogofwarlabs.sc4j.engine.action.PlayerActions;
+import org.fogofwarlabs.sc4j.engine.content.type.OrderType;
+import org.fogofwarlabs.sc4j.engine.order.OrderResolver;
+import org.fogofwarlabs.sc4j.engine.order.OrderSystem;
+import org.fogofwarlabs.sc4j.engine.order.OrderTarget;
+import org.fogofwarlabs.sc4j.engine.state.snapshot.SnapshotContributor;
 import org.fogofwarlabs.sc4j.scr.content.ScrOrderIds;
+import org.fogofwarlabs.sc4j.scr.content.ScrOrders;
 import org.fogofwarlabs.sc4j.scr.content.ScrUnitIds;
-import org.fogofwarlabs.sc4j.scr.core.LcgRandom;
+import org.fogofwarlabs.sc4j.scr.content.ScrUnits;
 import org.fogofwarlabs.sc4j.scr.core.test.ExternalInput;
 import org.fogofwarlabs.sc4j.scr.core.test.RequiresInstallation;
+import org.fogofwarlabs.sc4j.scr.core.test.TestWorkUtils;
 import org.fogofwarlabs.sc4j.scr.data.format.dat.DatTable;
 import org.fogofwarlabs.sc4j.scr.data.format.dat.OrdersDat;
 import org.fogofwarlabs.sc4j.scr.data.type.ScrOrderTypeView;
+import org.fogofwarlabs.sc4j.scr.game.ability.TwoUnitGameScenario;
 import org.fogofwarlabs.sc4j.scr.game.order.OrderPool.Order;
 import org.fogofwarlabs.sc4j.scr.game.presentation.CommandErrorEvents;
 import org.fogofwarlabs.sc4j.scr.game.replay.ReplayRuntime;
 import org.fogofwarlabs.sc4j.scr.game.sprite.Sprite;
 import org.fogofwarlabs.sc4j.scr.game.sprite.SpriteImage;
-import org.fogofwarlabs.sc4j.scr.game.sprite.SpritePool;
 import org.fogofwarlabs.sc4j.scr.game.sprite.SpriteScenario;
 import org.fogofwarlabs.sc4j.scr.game.sprite.script.IscriptExecutor;
 import org.fogofwarlabs.sc4j.scr.game.state.Game;
 import org.fogofwarlabs.sc4j.scr.game.state.GameData;
+import org.fogofwarlabs.sc4j.scr.game.state.GameRulesVersion;
 import org.fogofwarlabs.sc4j.scr.game.terrain.GameMap;
+import org.fogofwarlabs.sc4j.scr.game.test.CombinedSnapshotPart;
 import org.fogofwarlabs.sc4j.scr.game.test.GameTestResources;
 import org.fogofwarlabs.sc4j.scr.game.test.RunningGameScenario;
-import org.fogofwarlabs.sc4j.scr.game.test.UnitTestUtils;
-import org.fogofwarlabs.sc4j.scr.game.unit.Unit;
-import org.fogofwarlabs.sc4j.scr.game.unit.UnitDiagnosticAssert;
-import org.fogofwarlabs.sc4j.scr.game.unit.UnitMemoryScenario;
-import org.fogofwarlabs.sc4j.scr.game.unit.UnitStatusFlags;
+import org.fogofwarlabs.sc4j.scr.game.test.SnapshotRoundTripScenario;
+import org.fogofwarlabs.sc4j.scr.game.unit.*;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 import org.junit.jupiter.api.AfterAll;
@@ -38,10 +48,10 @@ import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.Function;
 
 /**
- * Checks initial order assignment, subunit inheritance, queued target activation, the order pool capacity tests, and untargeted order activation
- * for living units and units whose death has been requested.
+ * Checks initial and queued order activation, the order pool capacity tests, order previews and checks, group orders and the order system snapshot.
  */
 @RequiresInstallation
 final class ScrOrderSystemTest {
@@ -92,7 +102,7 @@ final class ScrOrderSystemTest {
      */
     private static final int QUEUE_ORDER_CAPACITY = 16;
     /**
-     * The instruction budget of each animation script invocation in the games without a running scenario.
+     * The instruction budget of each iscript invocation in the games without a running scenario.
      */
     private static final int FIXTURE_INSTRUCTION_LIMIT = 512;
 
@@ -108,9 +118,11 @@ final class ScrOrderSystemTest {
      * The divisor of the order capacity that gives the free orders of a nearly full pool.
      */
     private static final int NEARLY_FULL_RESERVE_DIVISOR = 10;
+
     /**
-     * The {@code stat_txt} id of the exhausted-order-pool text.
+     * The {@code stat_txt} ids of the full-queue text and of the exhausted-order-pool text.
      */
+    private static final int TEXT_QUEUE_FULL = 0x367;
     private static final int TEXT_ORDER_POOL_FULL = 0x369;
 
     /**
@@ -177,17 +189,23 @@ final class ScrOrderSystemTest {
      */
     private static final int SECOND_TARGET_X = 60;
     private static final int SECOND_TARGET_Y = 90;
+
     /**
      * The position of the units of the untargeted order activation tests.
      */
     private static final int UNIT_POSITION_X = 3808;
     private static final int UNIT_POSITION_Y = 2480;
     /**
-     * The pool index of the ordered unit and of a capture's unit.
+     * The target point coordinate of the preview test, inside the map of the two-unit scenario.
+     */
+    private static final int PREVIEW_TARGET_COORDINATE = 500;
+
+    /**
+     * The pool slot of the ordered unit and of a capture's unit.
      */
     private static final int FIRST_UNIT_INDEX = 1;
     /**
-     * The pool index of the target unit and of a capture's subunit.
+     * The pool slot of the target unit and of a capture's subunit.
      */
     private static final int SECOND_UNIT_INDEX = 2;
 
@@ -225,7 +243,7 @@ final class ScrOrderSystemTest {
 
     @BeforeAll
     static void loadGameData() throws IOException {
-        gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath());
+        gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute());
         runtime  = RunningGameScenario.start(gameData);
     }
 
@@ -238,8 +256,9 @@ final class ScrOrderSystemTest {
         }
     }
 
+
     private static @NotNull Game createGame(int orderCapacity) {
-        Game game = Game.create(gameData, new GameMap(1, 1, 0, new int[1]), new LcgRandom(0));
+        Game game = Game.create(gameData, new GameMap(1, 1, 0, new int[1]), 0);
 
         game.initializeOrderPool(orderCapacity);
 
@@ -288,15 +307,10 @@ final class ScrOrderSystemTest {
         return sprite;
     }
 
-    private static @NotNull Unit createOrderUnit(int poolIndex) {
-        Unit unit = UnitTestUtils.createUnit(poolIndex);
-
+    private static @NotNull Unit prepareOrderUnit(@NotNull Game game, @NotNull Unit unit) {
         unit.setPrimaryOrder(ScrOrderIds.NOTHING);
 
-        Sprite sprite = new SpritePool(1).allocate();
-
-        Assertions.assertNotNull(sprite);
-
+        Sprite sprite = SpriteScenario.allocateSprite(game);
         SpriteImage image = SpriteScenario.createImage(0, 0, 0);
 
         image.setAnimationType(IscriptExecutor.ANIMATION_BUILT);
@@ -367,6 +381,27 @@ final class ScrOrderSystemTest {
         Assertions.assertEquals(0, unit.getOrderTargetY());
     }
 
+    /**
+     * Creates the snapshot part of every order of a game, followed by the order system.
+     *
+     * @param game the game
+     * @return the created snapshot part
+     */
+    private static @NotNull CombinedSnapshotPart createSnapshotPart(@NotNull Game game) {
+        OrderPool pool = game.getOrderPool();
+        List<SnapshotContributor> parts = new ArrayList<>();
+
+        Assertions.assertNotNull(pool);
+
+        for (int poolIndex = 0; poolIndex < pool.getCapacity(); poolIndex++) {
+            parts.add(pool.getOrder(poolIndex));
+        }
+
+        parts.add(ScrOrderSystem.of(game.getEngineGame()));
+
+        return new CombinedSnapshotPart(parts);
+    }
+
 
     @Test
     void matches_native_initial_order_cases() throws Exception {
@@ -381,11 +416,11 @@ final class ScrOrderSystemTest {
 
             for (int initialStatus : INITIAL_STATUSES) {
                 Game game = createGame(CAPTURE_ORDER_CAPACITY);
-                Unit unit = UnitTestUtils.createUnit(FIRST_UNIT_INDEX);
+                Unit unit = UnitPoolScenario.createUnit(game, FIRST_UNIT_INDEX);
 
                 writeCaptureMemory(unit, ScrUnitIds.TERRAN_MARINE, initialStatus);
 
-                Sprite sprite = attachCaptureSprite(unit, new SpritePool(1).allocate());
+                Sprite sprite = attachCaptureSprite(unit, SpriteScenario.allocateSprite(game));
 
                 game.getOrders().issueUntargeted(unit, orderId, FIXTURE_INSTRUCTION_LIMIT);
 
@@ -419,14 +454,14 @@ final class ScrOrderSystemTest {
                 }
 
                 Game game = createGame(CAPTURE_ORDER_CAPACITY);
-                Unit[] units = {UnitTestUtils.createUnit(FIRST_UNIT_INDEX), UnitTestUtils.createUnit(SECOND_UNIT_INDEX)};
-                SpritePool sprites = new SpritePool(units.length);
+                UnitPool unitPool = UnitPoolScenario.createPool(game, SECOND_UNIT_INDEX);
+                Unit[] units = {unitPool.getUnit(FIRST_UNIT_INDEX), unitPool.getUnit(SECOND_UNIT_INDEX)};
 
                 for (int unitIndex = 0; unitIndex < units.length; unitIndex++) {
                     Unit unit = units[unitIndex];
 
                     writeCaptureMemory(unit, unitTypes[unitIndex], READY_STATUS);
-                    attachCaptureSprite(unit, sprites.allocate());
+                    attachCaptureSprite(unit, SpriteScenario.allocateSprite(game));
                 }
 
                 units[0].setSubunit(units[1]);
@@ -463,8 +498,9 @@ final class ScrOrderSystemTest {
     void activate_next_should_refresh_queued_unit_target_and_recycle_order() {
         Game game = createGame(QUEUE_ORDER_CAPACITY);
         ScrOrderSystem assignment = game.getOrders();
-        Unit unit = createOrderUnit(FIRST_UNIT_INDEX);
-        Unit target = createOrderUnit(SECOND_UNIT_INDEX);
+        UnitPool units = UnitPoolScenario.createPool(game, SECOND_UNIT_INDEX);
+        Unit unit = prepareOrderUnit(game, units.getUnit(FIRST_UNIT_INDEX));
+        Unit target = prepareOrderUnit(game, units.getUnit(SECOND_UNIT_INDEX));
 
         Sprite horizontalSprite = target.getSpriteOrNull();
 
@@ -520,7 +556,7 @@ final class ScrOrderSystemTest {
     void repeated_runtime_order_replaces_pending_target_and_waits_for_script() {
         Game game = createGame(QUEUE_ORDER_CAPACITY);
         ScrOrderSystem assignment = game.getOrders();
-        Unit unit = createOrderUnit(FIRST_UNIT_INDEX);
+        Unit unit = prepareOrderUnit(game, UnitPoolScenario.createUnit(game, FIRST_UNIT_INDEX));
 
         unit.setStatus(UnitStatusFlags.ISCRIPT_NO_BREAK);
 
@@ -563,7 +599,7 @@ final class ScrOrderSystemTest {
     @Test
     void issue_should_replace_interruptible_queued_orders_and_activate_the_new_order() {
         Game game = createGame(QUEUE_ORDER_CAPACITY);
-        Unit unit = createOrderUnit(FIRST_UNIT_INDEX);
+        Unit unit = prepareOrderUnit(game, UnitPoolScenario.createUnit(game, FIRST_UNIT_INDEX));
 
         unit.setPrimaryOrder(ScrOrderIds.FOLLOW);
 
@@ -588,8 +624,9 @@ final class ScrOrderSystemTest {
     void issue_should_activate_the_pending_death_order_when_a_targeted_order_reaches_a_dying_unit() {
         Game game = createGame(QUEUE_ORDER_CAPACITY);
         ScrOrderSystem assignment = game.getOrders();
-        Unit unit = createOrderUnit(FIRST_UNIT_INDEX);
-        Unit target = createOrderUnit(SECOND_UNIT_INDEX);
+        UnitPool units = UnitPoolScenario.createPool(game, SECOND_UNIT_INDEX);
+        Unit unit = prepareOrderUnit(game, units.getUnit(FIRST_UNIT_INDEX));
+        Unit target = prepareOrderUnit(game, units.getUnit(SECOND_UNIT_INDEX));
 
         unit.setPrimaryOrder(ScrOrderIds.DIE);
 
@@ -614,7 +651,7 @@ final class ScrOrderSystemTest {
     void finish_order_should_complete_internal_queue_before_returning_to_idle() {
         Game game = createGame(QUEUE_ORDER_CAPACITY);
         ScrOrderSystem assignment = game.getOrders();
-        Unit unit = createOrderUnit(FIRST_UNIT_INDEX);
+        Unit unit = prepareOrderUnit(game, UnitPoolScenario.createUnit(game, FIRST_UNIT_INDEX));
 
         unit.setPrimaryOrder(ScrOrderIds.MOVE);
 
@@ -767,7 +804,7 @@ final class ScrOrderSystemTest {
 
                 Assertions.assertNull(marine.getLastOrder(), "A nearly full pool refuses the queued order.");
                 Assertions.assertEquals(errorCount + 1, errors.getCount());
-                Assertions.assertEquals(TEXT_ORDER_POOL_FULL, errors.get(errorCount).getTextIdentifier());
+                Assertions.assertEquals(TEXT_ORDER_POOL_FULL, errors.get(errorCount).getTextId());
             } finally {
                 for (Order order : filled) {
                     pool.remove(filler, order, orderTypes);
@@ -777,12 +814,134 @@ final class ScrOrderSystemTest {
     }
 
     @Test
+    void issue_should_only_check_a_preview_request_and_answer_a_full_queue() {
+        Game game = TwoUnitGameScenario.createGame(gameData, ScrUnitIds.ZERG_DEFILER, ScrUnitIds.ZERG_ZERGLING);
+        Unit defiler = game.getUnitSystem().requireUnitPool().getUnit(TwoUnitGameScenario.CASTER_INDEX);
+        OrderSystem orders = game.getEngineGame().getSystem(OrderSystem.KEY);
+        ActionRequest preview = ActionRequest.of(game.getEngineGame().getPlayer(TwoUnitGameScenario.PLAYER)).getPreview();
+        OrderType move = ScrOrders.get(ScrOrderIds.MOVE);
+        OrderTarget point = OrderTarget.ofPoint(PREVIEW_TARGET_COORDINATE, PREVIEW_TARGET_COORDINATE);
+
+        Assertions.assertSame(ActionVerdict.ALLOWED, orders.issue(preview, defiler, move, point, false));
+        Assertions.assertSame(ActionVerdict.ALLOWED, orders.issue(preview, defiler, move, point, true));
+        Assertions.assertEquals(ScrOrderIds.PLAYER_GUARD, defiler.getPrimaryOrder());
+        Assertions.assertNull(defiler.getFirstOrder());
+
+        defiler.setHighlightedOrderCount(GameRulesVersion.HIGHLIGHTED_ORDER_CAPACITY);
+
+        // A queued order replaces the orders of a unit in Player Guard, so a full queue does not refuse it.
+        Assertions.assertSame(ActionVerdict.ALLOWED, orders.issue(preview, defiler, move, point, true));
+
+        defiler.setPrimaryOrder(ScrOrderIds.MOVE);
+
+        Assertions.assertSame(ActionVerdict.QUEUE_FULL, orders.issue(preview, defiler, move, point, true));
+        Assertions.assertSame(ActionVerdict.ALLOWED, orders.issue(preview, defiler, move, point, false));
+        Assertions.assertNull(defiler.getFirstOrder());
+    }
+
+    @Test
+    void check_assignment_should_answer_a_full_queue_for_a_queued_order_that_would_be_appended() {
+        Game game = TwoUnitGameScenario.createGame(gameData, ScrUnitIds.ZERG_DEFILER, ScrUnitIds.ZERG_ZERGLING);
+        Unit defiler = game.getUnitSystem().requireUnitPool().getUnit(TwoUnitGameScenario.CASTER_INDEX);
+        OrderSystem orders = game.getEngineGame().getSystem(OrderSystem.KEY);
+        OrderType move = ScrOrders.get(ScrOrderIds.MOVE);
+        OrderTarget point = OrderTarget.ofPoint(PREVIEW_TARGET_COORDINATE, PREVIEW_TARGET_COORDINATE);
+
+        Assertions.assertSame(ActionVerdict.ALLOWED, orders.checkAssignment(defiler, move, point, true));
+
+        defiler.setHighlightedOrderCount(GameRulesVersion.HIGHLIGHTED_ORDER_CAPACITY);
+
+        // A queued order replaces the orders of a unit in Player Guard, so a full queue does not refuse it.
+        Assertions.assertSame(ActionVerdict.ALLOWED, orders.checkAssignment(defiler, move, point, true));
+
+        defiler.setPrimaryOrder(ScrOrderIds.MOVE);
+
+        Assertions.assertSame(ActionVerdict.QUEUE_FULL, orders.checkAssignment(defiler, move, point, true));
+        Assertions.assertSame(ActionVerdict.ALLOWED, orders.checkAssignment(defiler, move, point, false));
+        Assertions.assertEquals(ScrOrderIds.MOVE, defiler.getPrimaryOrder());
+        Assertions.assertNull(defiler.getFirstOrder());
+    }
+
+    @Test
+    void assign_order_should_append_a_queued_order_after_the_orders_of_the_unit_until_the_queue_is_full() throws IOException {
+        ReplayRuntime liveRuntime = startLiveGame();
+
+        RunningGameScenario.runInCommandDispatch(liveRuntime, () -> {
+            Game game = liveRuntime.getGame();
+            Unit marine = RunningGameScenario.createUnit(game, ScrUnitIds.TERRAN_MARINE, UNIT_POSITION_X, UNIT_POSITION_Y, RunningGameScenario.HUMAN);
+            PlayerActions actions = game.getEngineGame().getPlayerActions();
+            ActionRequest request = ActionRequest.of(game.getEngineGame().getPlayer(RunningGameScenario.HUMAN));
+            CommandErrorEvents errors = game.getInterfaceLink().getCommandErrorEvents();
+            OrderType move = ScrOrders.get(ScrOrderIds.MOVE);
+            OrderTarget point = OrderTarget.ofPoint(MOVE_TARGET_X, MOVE_TARGET_Y);
+            OrderTarget queuedPoint = OrderTarget.ofPoint(QUEUED_TARGET_X, MOVE_TARGET_Y);
+
+            Assertions.assertSame(ActionVerdict.ALLOWED, actions.assignOrder(request, marine, move, point));
+            Assertions.assertEquals(MOVE_ORDER, marine.getPrimaryOrder());
+            Assertions.assertNull(marine.getFirstOrder());
+
+            Assertions.assertSame(ActionVerdict.ALLOWED, actions.assignOrder(request, marine, move, queuedPoint, true));
+
+            Order queued = marine.getLastOrder();
+
+            Assertions.assertNotNull(queued);
+            Assertions.assertEquals(MOVE_ORDER, queued.getOrderId());
+            Assertions.assertEquals(QUEUED_TARGET_X, queued.getTargetX());
+            Assertions.assertEquals(MOVE_TARGET_Y, queued.getTargetY());
+            Assertions.assertEquals(MOVE_ORDER, marine.getPrimaryOrder());
+            Assertions.assertEquals(MOVE_TARGET_X, marine.getOrderTargetX(), "the current order stays");
+
+            marine.setHighlightedOrderCount(GameRulesVersion.HIGHLIGHTED_ORDER_CAPACITY);
+
+            int errorCount = errors.getCount();
+
+            // A preview answers what the execution gives and shows no text.
+            Assertions.assertSame(ActionVerdict.QUEUE_FULL, actions.assignOrder(request.getPreview(), marine, move, queuedPoint, true));
+            Assertions.assertSame(ActionVerdict.ALLOWED, actions.assignOrder(request.getPreview(), marine, move, queuedPoint, false));
+            Assertions.assertSame(queued, marine.getLastOrder());
+            Assertions.assertEquals(errorCount, errors.getCount());
+
+            Assertions.assertSame(ActionVerdict.QUEUE_FULL, actions.assignOrder(request, marine, move, queuedPoint, true));
+            Assertions.assertSame(queued, marine.getLastOrder());
+            Assertions.assertEquals(errorCount + 1, errors.getCount());
+            Assertions.assertEquals(TEXT_QUEUE_FULL, errors.get(errorCount).getTextId());
+        });
+    }
+
+    @Test
+    void issue_should_check_and_give_a_group_order_without_a_selection_command_as_an_order_on_its_own() throws IOException {
+        ReplayRuntime liveRuntime = startLiveGame();
+
+        RunningGameScenario.runInCommandDispatch(liveRuntime, () -> {
+            Game game = liveRuntime.getGame();
+            Unit marine = RunningGameScenario.createUnit(game, ScrUnitIds.TERRAN_MARINE, UNIT_POSITION_X, UNIT_POSITION_Y, RunningGameScenario.HUMAN);
+            PlayerActions actions = game.getEngineGame().getPlayerActions();
+            ActionRequest request = ActionRequest.of(game.getEngineGame().getPlayer(RunningGameScenario.HUMAN));
+            OrderTarget point = OrderTarget.ofPoint(MOVE_TARGET_X, MOVE_TARGET_Y);
+            List<Unit> units = List.of(marine);
+            GroupVerdicts verdicts = new GroupVerdicts();
+
+            // A group state of another class is not a selection command's: the order is checked and given at the requested point.
+            Assertions.assertSame(ActionVerdict.ALLOWED,
+                                  actions.issueGroupOrder(request, units, ScrOrders.get(ScrOrderIds.MOVE), point, false,
+                                                          OrderResolver.REQUESTED, new Object(), verdicts));
+            Assertions.assertEquals(MOVE_ORDER, marine.getPrimaryOrder());
+            Assertions.assertEquals(MOVE_TARGET_X, marine.getOrderTargetX());
+            Assertions.assertEquals(MOVE_TARGET_Y, marine.getOrderTargetY());
+            Assertions.assertEquals(0, marine.getUserActionFlags() & Unit.USER_ACTION_COMMANDED);
+
+            // The order rules refuse an order the explicit order command excludes.
+            Assertions.assertSame(ActionVerdict.UNSUPPORTED,
+                                  actions.issueGroupOrder(request, units, ScrOrders.get(ScrOrderIds.DIE), point, false, verdicts));
+            Assertions.assertEquals(MOVE_ORDER, marine.getPrimaryOrder());
+        });
+    }
+
+    @Test
     void issue_untargeted_should_activate_the_pending_death_order_when_the_unit_is_dying() throws IOException {
         ReplayRuntime liveRuntime = startLiveGame();
 
         RunningGameScenario.runInCommandDispatch(liveRuntime, () -> {
-            Assertions.assertNotNull(liveRuntime);
-
             Game game = liveRuntime.getGame();
             Unit unit = createDyingUnit(game);
             OrderPool pool = game.getOrderPool();
@@ -802,8 +961,6 @@ final class ScrOrderSystemTest {
         ReplayRuntime liveRuntime = startLiveGame();
 
         RunningGameScenario.runInCommandDispatch(liveRuntime, () -> {
-            Assertions.assertNotNull(liveRuntime);
-
             Game game = liveRuntime.getGame();
             Unit unit = createDyingUnit(game);
             OrderPool pool = game.getOrderPool();
@@ -819,12 +976,33 @@ final class ScrOrderSystemTest {
     }
 
     @Test
+    void assign_order_should_give_a_unit_type_operand_as_the_target_unit_type() throws IOException {
+        ReplayRuntime liveRuntime = startLiveGame();
+
+        RunningGameScenario.runInCommandDispatch(liveRuntime, () -> {
+            Game game = liveRuntime.getGame();
+            Unit unit = RunningGameScenario.createUnit(game, ScrUnitIds.TERRAN_MARINE, UNIT_POSITION_X, UNIT_POSITION_Y, RunningGameScenario.HUMAN);
+            OrderSystem orders = game.getEngineGame().getSystem(OrderSystem.KEY);
+            OrderTarget operandTarget = OrderTarget.of(UNIT_POSITION_X, UNIT_POSITION_Y, null, ScrUnits.TERRAN_BARRACKS);
+
+            orders.assignOrder(unit, ScrOrders.get(ScrOrderIds.MOVE), operandTarget);
+
+            Assertions.assertEquals(ScrOrderIds.MOVE, unit.getPrimaryOrder());
+            Assertions.assertEquals(ScrUnitIds.TERRAN_BARRACKS, unit.getOrderTargetUnitType());
+            Assertions.assertSame(ScrUnits.TERRAN_BARRACKS, orders.findOrderOperand(unit));
+
+            orders.assignOrder(unit, ScrOrders.get(ScrOrderIds.MOVE), OrderTarget.ofPoint(UNIT_POSITION_X, UNIT_POSITION_Y));
+
+            Assertions.assertEquals(NO_UNIT_TYPE, unit.getOrderTargetUnitType());
+            Assertions.assertNull(orders.findOrderOperand(unit));
+        });
+    }
+
+    @Test
     void issue_untargeted_should_activate_an_idle_order_for_a_living_unit() throws IOException {
         ReplayRuntime liveRuntime = startLiveGame();
 
         RunningGameScenario.runInCommandDispatch(liveRuntime, () -> {
-            Assertions.assertNotNull(liveRuntime);
-
             Game game = liveRuntime.getGame();
             Unit unit = RunningGameScenario.createUnit(game, ScrUnitIds.TERRAN_MARINE, UNIT_POSITION_X, UNIT_POSITION_Y, RunningGameScenario.HUMAN);
             OrderPool pool = game.getOrderPool();
@@ -846,5 +1024,15 @@ final class ScrOrderSystemTest {
             Assertions.assertEquals(0, unit.getOrderTargetX());
             Assertions.assertEquals(0, unit.getOrderTargetY());
         });
+    }
+
+    @Test
+    void read_snapshot_should_restore_equal_state_and_ticks() throws IOException {
+        Function<Game, CombinedSnapshotPart> part = ScrOrderSystemTest::createSnapshotPart;
+        GameData installedData = gameData;
+
+        Assertions.assertNotNull(installedData);
+
+        SnapshotRoundTripScenario.checkRoundTrip(installedData, part, SnapshotRoundTripScenario.copyFromLaterGame(installedData, part));
     }
 }

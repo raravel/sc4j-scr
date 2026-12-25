@@ -1,12 +1,12 @@
 package org.fogofwarlabs.sc4j.scr.game.ability;
 
 import org.fogofwarlabs.sc4j.base.exception.Exceptions;
-import org.fogofwarlabs.sc4j.engine.entity.column.ColumnKey;
-import org.fogofwarlabs.sc4j.engine.entity.column.ColumnReset;
-import org.fogofwarlabs.sc4j.engine.entity.column.IntColumn;
+import org.fogofwarlabs.sc4j.engine.column.ColumnKey;
+import org.fogofwarlabs.sc4j.engine.column.ColumnReset;
+import org.fogofwarlabs.sc4j.engine.column.IntColumn;
+import org.fogofwarlabs.sc4j.engine.movement.MovementSystem;
 import org.fogofwarlabs.sc4j.scr.content.ScrOrderIds;
 import org.fogofwarlabs.sc4j.scr.content.ScrUnitIds;
-import org.fogofwarlabs.sc4j.scr.data.format.terrain.TerrainTileset;
 import org.fogofwarlabs.sc4j.scr.data.type.ScrImageTypeView;
 import org.fogofwarlabs.sc4j.scr.data.type.ScrUnitTypeView;
 import org.fogofwarlabs.sc4j.scr.data.type.constant.SpriteIds;
@@ -15,10 +15,9 @@ import org.fogofwarlabs.sc4j.scr.game.creep.CreepField;
 import org.fogofwarlabs.sc4j.scr.game.movement.FlingyMotionUtils;
 import org.fogofwarlabs.sc4j.scr.game.movement.UnitSpeed;
 import org.fogofwarlabs.sc4j.scr.game.order.OrderPool;
-import org.fogofwarlabs.sc4j.scr.game.order.UnitSelection;
 import org.fogofwarlabs.sc4j.scr.game.path.PathPool;
+import org.fogofwarlabs.sc4j.scr.game.presentation.LocalInterfaceMode;
 import org.fogofwarlabs.sc4j.scr.game.presentation.NotificationEvents;
-import org.fogofwarlabs.sc4j.scr.game.production.UnitProduction;
 import org.fogofwarlabs.sc4j.scr.game.sprite.Sprite;
 import org.fogofwarlabs.sc4j.scr.game.sprite.SpriteEffect;
 import org.fogofwarlabs.sc4j.scr.game.sprite.SpriteImage;
@@ -36,7 +35,7 @@ import java.util.List;
  * Lifts Terran buildings off and lands them.
  * <p>
  * Lifting off vacates the footprint, abandons the add-on and turns the building into a flying, movable, turnable unit at the air elevation level.
- * Landing reserves the target footprint first, descends at {@link #LIFT_SPEED} ({@code 1} pixel per frame), then restores the grounded building
+ * Landing reserves the target footprint first, descends at {@link #LIFT_SPEED} ({@code 1} map pixel per frame), then restores the grounded building
  * state, kills units that cannot survive under it, and reconnects a neutral add-on at the landed position.
  * <p>
  * The landing byte of the native unit union is registered as a unit pool column ({@link #LANDING_COLUMNS}). The column
@@ -58,7 +57,7 @@ public final class UnitBuildingFlight {
     private static final int OVERLAY_VERTICAL_SHIFT = Short.SIZE;
 
     /**
-     * The height in pixels at which a lifted building flies above its ground position, and its shadow offset.
+     * The height in map pixels at which a lifted building flies above its ground position, and its shadow offset.
      */
     private static final int FLIGHT_HEIGHT = 42;
     /**
@@ -70,7 +69,7 @@ public final class UnitBuildingFlight {
      */
     private static final int LANDED_ELEVATION = 4;
     /**
-     * The top speed and speed of a lifting or landing building: {@code 1} pixel per frame ({@code 8} fraction bits).
+     * The top speed and speed of a lifting or landing building: {@code 1} map pixel per frame ({@code 8} fraction bits).
      */
     private static final int LIFT_SPEED = 256;
 
@@ -147,48 +146,18 @@ public final class UnitBuildingFlight {
     }
 
     /**
-     * Applies the lift-off command to the single selected building.
+     * Gives a building the lift-off of the lift-off command: BuildingLiftoff at the command position in place of its orders, then its unit type's
+     * return-to-idle order above the position, which replaces the queued orders of the same order. The lift-off command tests the building
+     * first.
      *
-     * @param owner            the command player
+     * @param building         the building
      * @param positionX        the unsigned horizontal command coordinate
      * @param positionY        the unsigned vertical command coordinate
      * @param instructionLimit the order activation budget
-     * @return {@code true} if the building accepted the command, {@code false} otherwise
-     * @throws UnsupportedOperationException if the selection storage is missing
      * @throws NullPointerException          if the world was built without game data
+     * @throws UnsupportedOperationException if the order pool is not initialized
      */
-    public boolean liftOff(int owner, int positionX, int positionY, int instructionLimit) {
-        if (positionX < 0 ||
-            positionY < 0 ||
-            positionX >= this.game.getMap().getWidth() * TerrainTileset.TILE_SIZE ||
-            positionY >= this.game.getMap().getHeight() * TerrainTileset.TILE_SIZE) {
-            return false;
-        }
-
-        UnitSelection selection = this.game.getSelection();
-
-        if (selection == null) {
-            throw Exceptions.newUnsupportedOperationException("Lift-off requires initialized selection storage.");
-        }
-
-        Unit building = selection.getSelectedUnit(owner, 0);
-
-        if (building == null || selection.getSelectedUnit(owner, 1) != null) {
-            return false;
-        }
-
-        if (building.isDestroyed()) {
-            return false;
-        }
-
-        if (UnitProduction.isBusy(building)) {
-            return false;
-        }
-
-        if (!this.game.getUnitOrderEligibility().canReceiveOrder(building, ScrOrderIds.BUILDING_LIFTOFF, owner)) {
-            return false;
-        }
-
+    public void liftOff(@NotNull Unit building, int positionX, int positionY, int instructionLimit) {
         this.game.getOrders().issue(building, ScrOrderIds.BUILDING_LIFTOFF, null, positionX, positionY, ScrUnitIds.NONE, false, instructionLimit);
         this.game.getOrders().queueReplacingSameOrders(
                 building,
@@ -197,8 +166,6 @@ public final class UnitBuildingFlight {
                 positionX, positionY - FLIGHT_HEIGHT,
                 ScrUnitIds.NONE
         );
-
-        return true;
     }
 
     /**
@@ -206,8 +173,7 @@ public final class UnitBuildingFlight {
      *
      * @param building         the building executing {@link ScrOrderIds#BUILDING_LIFTOFF}
      * @param instructionLimit the ownership, order and animation budget
-     * @throws UnsupportedOperationException if an Infested Command Center lifts off without the creep field or the unit spatial index is not
-     *                                       initialized
+     * @throws UnsupportedOperationException if an Infested Command Center lifts off without the creep field or the unit spatial index is not initialized
      * @throws IllegalStateException         if the building has no sprite
      * @throws NullPointerException          if the world was built without game data
      */
@@ -303,9 +269,7 @@ public final class UnitBuildingFlight {
             int positionX = sprite.getX();
             int positionY = sprite.getY() + sprite.getImages().getLast().getOffsetY() - (worker ? WORKER_FLIGHT_HEIGHT : FLIGHT_HEIGHT);
 
-            this.game.getEngineGame().getMovement().setDestination(building, positionX, positionY);
-            building.setDirectionTargetX(positionX);
-            building.setDirectionTargetY(positionY);
+            this.game.getUnitPointMovement().moveToPoint(building, positionX, positionY);
             building.setPrimaryOrderState(LIFT_STATE_STARTING);
         } else if (phase == LIFT_STATE_STARTING || phase == LIFT_STATE_RISING) {
             if (phase == LIFT_STATE_STARTING) {
@@ -328,7 +292,8 @@ public final class UnitBuildingFlight {
                 building.setPrimaryOrderState(LIFT_STATE_RISING);
             }
 
-            if (this.game.getEngineGame().getMovement().isAtDestination(building) && (building.getOrderSignal() & Unit.ORDER_SIGNAL_LIFT_DONE) != 0) {
+            if (this.game.getEngineGame().getSystem(MovementSystem.KEY).isAtDestination(building) &&
+                (building.getOrderSignal() & Unit.ORDER_SIGNAL_LIFT_DONE) != 0) {
                 building.setOrderSignal(building.getOrderSignal() & ~Unit.ORDER_SIGNAL_LIFT_DONE);
 
                 if ((units.getFlags(building.getUnitId()) & UnitTypeFlags.BUILDING) == 0) {
@@ -376,12 +341,10 @@ public final class UnitBuildingFlight {
         if (phase == LAND_STATE_START) {
             int destinationY = positionY - sprite.getImages().getLast().getOffsetY();
 
-            this.game.getEngineGame().getMovement().setDestination(building, positionX, destinationY);
-            building.setDirectionTargetX(positionX);
-            building.setDirectionTargetY(destinationY);
+            this.game.getUnitPointMovement().moveToPoint(building, positionX, destinationY);
             building.setPrimaryOrderState(LAND_STATE_APPROACHING);
         } else if (phase == LAND_STATE_APPROACHING) {
-            if (this.game.getEngineGame().getMovement().isAtDestination(building)) {
+            if (this.game.getEngineGame().getSystem(MovementSystem.KEY).isAtDestination(building)) {
                 if (!this.game.getUnitPlacement().canPlaceBuilding(building, building.getOwnerIndex(), type, positionX, positionY, true, false)) {
                     this.game.getInterfaceLink().getNotificationEvents().raise(NotificationEvents.Kind.LANDING_INTERRUPTED, building);
 
@@ -395,9 +358,7 @@ public final class UnitBuildingFlight {
                 } else {
                     this.game.getUnitPositioning().setFootprintOccupied(type, positionX, positionY, true);
                     building.setLanding(true);
-                    this.game.getEngineGame().getMovement().setDestination(building, positionX, positionY);
-                    building.setDirectionTargetX(positionX);
-                    building.setDirectionTargetY(positionY);
+                    this.game.getUnitPointMovement().moveToPoint(building, positionX, positionY);
 
                     SpriteImage shadow = sprite.getImages().getLast();
 
@@ -413,7 +374,8 @@ public final class UnitBuildingFlight {
                 }
             }
         } else if (phase == LAND_STATE_TURNING) {
-            if (building.getPositionX() == (short) building.getDirectionTargetX() && building.getPositionY() == (short) building.getDirectionTargetY() ||
+            if (building.getPositionX() == (short) building.getDirectionTargetX() &&
+                building.getPositionY() == (short) building.getDirectionTargetY() ||
                 isFacingDirectionTarget(building)) {
                 this.game.getIscriptExecutor().runSpriteAnimation(sprite, building, IscriptExecutor.ANIMATION_LANDING, 1, instructionLimit);
                 building.setPrimaryOrderState(LAND_STATE_DESCENDING);
@@ -421,14 +383,15 @@ public final class UnitBuildingFlight {
         }
 
         if (building.getPrimaryOrderState() == LAND_STATE_DESCENDING && (building.getOrderSignal() & Unit.ORDER_SIGNAL_LIFT_DONE) != 0 &&
-            this.game.getEngineGame().getMovement().isAtDestination(building)) {
+            this.game.getEngineGame().getSystem(MovementSystem.KEY).isAtDestination(building)) {
             this.land(building, units, sprite, positionX, positionY, instructionLimit);
         }
     }
 
     /**
      * Finishes a landing: the building becomes a grounded building at the site, raises landing dust, kills the units it buries, keeps or replaces its
-     * queued orders, lifts off again when a grounded unit still blocks it, and connects a neutral add-on.
+     * queued orders, lifts off again when a grounded unit still blocks it, and connects a neutral add-on. Then the local building placement is
+     * checked again ({@link LocalInterfaceMode#recheckPlacement}).
      *
      * @param building         the landing building
      * @param units            the unit type table
@@ -493,7 +456,7 @@ public final class UnitBuildingFlight {
         for (int index : covered) {
             Unit unit = this.game.getUnitSystem().requireUnitPool().getUnit(index);
 
-            if (unit == building || this.game.getEngineGame().getCombat().isEnemy(unit, building)) {
+            if (unit == building || this.game.getUnitTargeting().isEnemy(unit, building)) {
                 continue;
             }
 
@@ -541,6 +504,9 @@ public final class UnitBuildingFlight {
 
         this.game.getOrders().completeOrder(building, instructionLimit);
         this.game.getUnitAddons().findAndConnect(building, instructionLimit);
+
+        // A landed building cannot take the order of a local landing placement, so the placement is checked again.
+        this.game.getInterfaceLink().getLocalInterfaceMode().recheckPlacement();
     }
 
     /**
@@ -618,8 +584,7 @@ public final class UnitBuildingFlight {
      * Places a building in flight at once, as the in-transit unit property of the map loader and Create Unit with Properties (after the
      * {@link ScrOrderIds#BUILDING_LIFTOFF} eligibility test): the shadow image moves to the flight height, animation
      * {@link IscriptExecutor#ANIMATION_SPECIAL_STATE_1} runs, the unit leaves the unit finder and frees its footprint, becomes a turning and, unless
-     * it is a subunit, moving, non-grounded unit, rises to the air elevation level, becomes flying (both status writes end in the movement reset) and
-     * is registered again.
+     * it is a subunit, moving, non-grounded unit, rises to the air elevation level, becomes flying and is registered again.
      *
      * @param building         the flying-capable building
      * @param instructionLimit the animation budget

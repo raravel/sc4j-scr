@@ -4,6 +4,7 @@ import org.fogofwarlabs.sc4j.scr.content.ScrUnitIds;
 import org.fogofwarlabs.sc4j.scr.core.LcgRandom;
 import org.fogofwarlabs.sc4j.scr.core.test.ExternalInput;
 import org.fogofwarlabs.sc4j.scr.core.test.RequiresInstallation;
+import org.fogofwarlabs.sc4j.scr.core.test.TestWorkUtils;
 import org.fogofwarlabs.sc4j.scr.data.format.terrain.TerrainTileset;
 import org.fogofwarlabs.sc4j.scr.game.player.Player;
 import org.fogofwarlabs.sc4j.scr.game.player.PlayerTypes;
@@ -43,20 +44,20 @@ final class UnitPlacementTest {
      * The unit capacity of a game with a builder and a blocker.
      */
     private static final int BUILDER_AND_BLOCKER_CAPACITY = 2;
-    private static final int PROTOSS_RACE = 2;
 
     /**
      * The human player whose record and placements every case uses.
      */
     private static final int PLAYER = 0;
     /**
-     * The player identifier of the test player.
+     * The network player ID of the test player.
      */
     private static final int PLAYER_ID = 0;
     /**
      * The team of the test player.
      */
     private static final int TEAM = 0;
+    private static final int PROTOSS_RACE = 2;
     /**
      * The tile flag bits set while player {@link #PLAYER} does not see and has not explored the tile.
      */
@@ -64,7 +65,7 @@ final class UnitPlacementTest {
     private static final int PLAYER_NOT_EXPLORED = 0x100;
 
     /**
-     * The pool indexes of the builder, of the blocker and of the Command Center that places the add-on.
+     * The pool slots of the builder, of the blocker and of the Command Center that places the add-on.
      */
     private static final int BUILDER_POOL_INDEX = 1;
     private static final int BLOCKER_POOL_INDEX = 2;
@@ -173,7 +174,7 @@ final class UnitPlacementTest {
 
     @BeforeAll
     static void loadGameData() throws IOException {
-        gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath());
+        gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute());
     }
 
     @AfterAll
@@ -183,8 +184,9 @@ final class UnitPlacementTest {
         }
     }
 
+
     private static @NotNull Game createState(int @NotNull [] tileFlags) {
-        Game game = Game.create(gameData, new GameMap(MAP_DIMENSION, MAP_DIMENSION, TILESET, new int[MAP_TILE_COUNT], tileFlags), new LcgRandom(0));
+        Game game = Game.create(gameData, new GameMap(MAP_DIMENSION, MAP_DIMENSION, TILESET, new int[MAP_TILE_COUNT], tileFlags), 0);
 
         game.getUnitSystem().initializeUnitPool(UNIT_CAPACITY);
         game.initializeUnitSpatialIndex();
@@ -422,7 +424,7 @@ final class UnitPlacementTest {
 
         blocker.setUnitId(ScrUnitIds.PROTOSS_DARK_TEMPLAR);
         blocker.setStatus(UnitStatusFlags.COMPLETED | UnitStatusFlags.REQUIRES_DETECTOR);
-        blocker.setSprite(SpriteScenario.createSprite(0, BLOCKER_POSITION, BLOCKER_POSITION, 0));
+        blocker.setSprite(SpriteScenario.createUnitSprite(game, 0, BLOCKER_POSITION, BLOCKER_POSITION, 0));
 
         UnitSpatialIndex insertionIndex = game.getUnitSystem().getUnitSpatialIndex();
 
@@ -470,14 +472,13 @@ final class UnitPlacementTest {
         center.setUnitId(ScrUnitIds.TERRAN_COMMAND_CENTER);
         center.setOwnerIndex(PLAYER);
         center.setStatus(UnitStatusFlags.COMPLETED | UnitStatusFlags.GROUNDED_BUILDING);
-        center.setSprite(SpriteScenario.createSprite(0, COMMAND_CENTER_POSITION, COMMAND_CENTER_POSITION, 0));
+        center.setSprite(SpriteScenario.createUnitSprite(game, 0, COMMAND_CENTER_POSITION, COMMAND_CENTER_POSITION, 0));
 
         int comsat = ScrUnitIds.TERRAN_COMSAT_STATION;
         PlacementResult valid = game.getUnitPlacement().evaluateAddon(center, PLAYER, comsat, ADDON_TILE_X, ADDON_TILE_Y, false, false, false, null);
 
         Assertions.assertTrue(valid.isValid());
         Assertions.assertNotNull(valid.getParent());
-
         Assertions.assertNotNull(gameData);
 
         int offsetX = gameData.getUnits().get("Addon Horizontal", comsat - ScrUnitIds.TERRAN_COMMAND_CENTER) / TerrainTileset.TILE_SIZE;
@@ -603,7 +604,7 @@ final class UnitPlacementTest {
 
         Arrays.fill(flags, MapTileFlags.WALKABLE);
 
-        Game game = Game.create(gameData, new GameMap(MAP_DIMENSION, MAP_DIMENSION, TILESET, new int[MAP_TILE_COUNT], flags), new LcgRandom(0));
+        Game game = Game.create(gameData, new GameMap(MAP_DIMENSION, MAP_DIMENSION, TILESET, new int[MAP_TILE_COUNT], flags), 0);
 
         game.getUnitSystem().initializeUnitPool(BUILDER_AND_BLOCKER_CAPACITY);
         game.initializeUnitSpatialIndex();
@@ -621,7 +622,7 @@ final class UnitPlacementTest {
 
         blocker.setUnitId(ScrUnitIds.ZERG_DRONE);
         blocker.setStatus(UnitStatusFlags.COMPLETED | UnitStatusFlags.REQUIRES_DETECTOR);
-        blocker.setSprite(SpriteScenario.createSprite(0, PYLON_POSITION, PYLON_POSITION, 0));
+        blocker.setSprite(SpriteScenario.createUnitSprite(game, 0, PYLON_POSITION, PYLON_POSITION, 0));
 
         UnitSpatialIndex insertionIndex = game.getUnitSystem().getUnitSpatialIndex();
 

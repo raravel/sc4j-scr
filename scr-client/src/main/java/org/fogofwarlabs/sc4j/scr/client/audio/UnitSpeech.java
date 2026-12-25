@@ -33,7 +33,7 @@ public final class UnitSpeech {
     private static final int ATTACK_ALERT_COOLDOWN_TICKS = 100;
     private static final int MARK_RELOAD_TICKS = 1;
 
-    private static final int MAXIMUM_SOUND_TYPE_IDENTIFIER = 105;
+    private static final int MAXIMUM_SOUND_TYPE_ID = 105;
     private static final int MIDDLE_HEALTH_MINIMUM_PERCENT = 34;
     private static final int MIDDLE_HEALTH_MAXIMUM_PERCENT = 66;
     private static final int UNCLASSIFIED_SOUND_RACE = 4;
@@ -84,7 +84,7 @@ public final class UnitSpeech {
         void talk(@NotNull Unit unit, long durationMilliseconds);
 
         /**
-         * Receives the single-player critter effect callback.
+         * Explodes a critter after repeated selection clicks in a single-player game. The default does nothing.
          *
          * @param unit the critter
          */
@@ -133,13 +133,13 @@ public final class UnitSpeech {
     }
 
     /**
-     * @param unitTypeIdentifier the unit type
+     * @param unitTypeId the unit type
      * @return {@code true} if the unit type is one of the supported critters, {@code false} otherwise
      */
-    private static boolean isCritter(int unitTypeIdentifier) {
-        return unitTypeIdentifier == ScrUnitIds.CRITTER_RHYNADON ||
-               unitTypeIdentifier == ScrUnitIds.CRITTER_BENGALAAS ||
-               unitTypeIdentifier >= ScrUnitIds.CRITTER_SCANTID && unitTypeIdentifier <= ScrUnitIds.CRITTER_URSADON;
+    private static boolean isCritter(int unitTypeId) {
+        return unitTypeId == ScrUnitIds.CRITTER_RHYNADON ||
+               unitTypeId == ScrUnitIds.CRITTER_BENGALAAS ||
+               unitTypeId >= ScrUnitIds.CRITTER_SCANTID && unitTypeId <= ScrUnitIds.CRITTER_URSADON;
     }
 
     private static boolean isEligibleForResponse(@NotNull ScrUnitTypeView units, @NotNull Unit unit, int localPlayer) {
@@ -147,10 +147,10 @@ public final class UnitSpeech {
             return true;
         }
 
-        int unitTypeIdentifier = unit.getUnitId();
-        boolean resource = units.isMineralField(unitTypeIdentifier) || unitTypeIdentifier == ScrUnitIds.RESOURCE_VESPENE_GEYSER;
+        int unitTypeId = unit.getUnitId();
+        boolean resource = units.isMineralField(unitTypeId) || unitTypeId == ScrUnitIds.RESOURCE_VESPENE_GEYSER;
 
-        return unit.getOwnerIndex() == PlayerTable.NEUTRAL_PLAYER_ID && (resource || isCritter(unitTypeIdentifier));
+        return unit.getOwnerIndex() == PlayerTable.NEUTRAL_PLAYER_ID && (resource || isCritter(unitTypeId));
     }
 
 
@@ -162,7 +162,7 @@ public final class UnitSpeech {
     private @Nullable Unit guardUnit;
     private int guardCounter;
     private int clickCount;
-    private int lastSoundIdentifier;
+    private int lastSoundId;
 
     private int alertCooldown;
     /**
@@ -191,10 +191,10 @@ public final class UnitSpeech {
 
         this.lastTickMilliseconds = Long.MIN_VALUE;
 
-        this.guardUnit           = null;
-        this.guardCounter        = 0;
-        this.clickCount          = 0;
-        this.lastSoundIdentifier = 0;
+        this.guardUnit    = null;
+        this.guardCounter = 0;
+        this.clickCount   = 0;
+        this.lastSoundId  = 0;
 
         this.alertCooldown = 0;
         this.markCounter   = 0;
@@ -211,8 +211,8 @@ public final class UnitSpeech {
      * @param name a sound ID of {@code sfx.json}
      * @return the sound index, or {@code 0} when unknown
      */
-    public int getSoundIdentifier(@NotNull String name) {
-        return this.sounds.getSoundIdentifier(name);
+    public int getSoundId(@NotNull String name) {
+        return this.sounds.getSoundId(name);
     }
 
     /**
@@ -250,7 +250,7 @@ public final class UnitSpeech {
             this.alertCooldown--;
         }
 
-        // Attack-alert marks count down every second tick.
+        // Attack-alert marks count down every second interface tick.
         boolean due = this.markCounter == 0;
 
         this.markCounter--;
@@ -294,16 +294,13 @@ public final class UnitSpeech {
      * @param output       receives sound and portrait requests
      * @throws NullPointerException if the world was built without game data
      */
-    public void requestSelectionResponse(@NotNull ScrGameView view, @NotNull ScrPresentation presentation,
-                                         @Nullable Unit unit,
-                                         int localPlayer,
-                                         boolean replay, boolean singlePlayer,
-                                         @NotNull Output output) {
+    public void requestSelectionResponse(@NotNull ScrGameView view, @NotNull ScrPresentation presentation, @Nullable Unit unit, int localPlayer,
+                                         boolean replay, boolean singlePlayer, @NotNull Output output) {
         if (presentation.getInterfaceLink().getLocalInterface().getUnitSpeechMuted() != 0) {
             return;
         }
 
-        int savedLastSoundIdentifier = this.lastSoundIdentifier;
+        int savedLastSoundId = this.lastSoundId;
 
         if (unit == null || replay || !isEligibleForResponse(view.requireGameData().getUnitTypes(), unit, localPlayer)) {
             this.guardUnit  = null;
@@ -324,20 +321,20 @@ public final class UnitSpeech {
         }
 
         ScrUnitTypeView units = view.requireGameData().getUnitTypes();
-        int unitTypeIdentifier = unit.getUnitId();
-        boolean building = UnitQueries.isBuilding(units, unitTypeIdentifier);
+        int unitTypeId = unit.getUnitId();
+        boolean building = UnitQueries.isBuilding(units, unitTypeId);
         int sound;
 
         if (building && (unit.getStatus() & UnitStatusFlags.COMPLETED) != 0) {
-            sound = this.chooseBuildingResponseSoundIdentifier(view, presentation, unit);
+            sound = this.chooseBuildingResponseSoundId(view, presentation, unit);
         } else {
             int clicks = Math.max(0, this.clickCount - NORMAL_SELECTION_CLICKS);
 
             sound = UnitOrderEligibility.isDisabled(unit)
-                    ? this.getSoundIdentifier(BUTTON_SOUND)
-                    : this.chooseSelectionResponseSoundIdentifier(presentation.getRuntimeRandom(), units, unitTypeIdentifier, clicks);
+                    ? this.getSoundId(BUTTON_SOUND)
+                    : this.chooseSelectionResponseSoundId(presentation.getRuntimeRandom(), units, unitTypeId, clicks);
 
-            if (singlePlayer && isCritter(unitTypeIdentifier) && clicks >= CRITTER_EXPLOSION_CLICKS) {
+            if (singlePlayer && isCritter(unitTypeId) && clicks >= CRITTER_EXPLOSION_CLICKS) {
                 output.explodeCritter(unit);
             }
         }
@@ -351,7 +348,7 @@ public final class UnitSpeech {
 
         if (building) {
             if (!played) {
-                this.lastSoundIdentifier = savedLastSoundIdentifier;
+                this.lastSoundId = savedLastSoundId;
             }
 
             return;
@@ -364,7 +361,7 @@ public final class UnitSpeech {
         if (played) {
             this.clickCount++;
         } else {
-            this.lastSoundIdentifier = savedLastSoundIdentifier;
+            this.lastSoundId = savedLastSoundId;
         }
     }
 
@@ -391,18 +388,17 @@ public final class UnitSpeech {
             return;
         }
 
-        int savedLastSoundIdentifier = this.lastSoundIdentifier;
+        int savedLastSoundId = this.lastSoundId;
 
         ScrUnitTypeView units = view.requireGameData().getUnitTypes();
-        int unitTypeIdentifier = unit.getUnitId();
-        int start = unitTypeIdentifier <= MAXIMUM_SOUND_TYPE_IDENTIFIER ? units.getYesSoundStart(unitTypeIdentifier) : 0;
-        int sound = start != 0 ? this.chooseResponseSoundIdentifier(presentation.getRuntimeRandom(), start, units.getYesSoundEnd(unitTypeIdentifier))
-                               : 0;
+        int unitTypeId = unit.getUnitId();
+        int start = unitTypeId <= MAXIMUM_SOUND_TYPE_ID ? units.getYesSoundStart(unitTypeId) : 0;
+        int sound = start != 0 ? this.chooseResponseSoundId(presentation.getRuntimeRandom(), start, units.getYesSoundEnd(unitTypeId)) : 0;
 
         if (sound != 0 && output.play(sound, unit, this.settings.isUnitAcknowledgments())) {
             output.talk(unit, this.getTalkDurationMilliseconds(output, sound));
         } else {
-            this.lastSoundIdentifier = savedLastSoundIdentifier;
+            this.lastSoundId = savedLastSoundId;
         }
     }
 
@@ -417,8 +413,7 @@ public final class UnitSpeech {
         this.alertCooldown = ATTACK_ALERT_COOLDOWN_TICKS;
 
         boolean building = UnitQueries.isGroundedBuilding(unit);
-        int sound = this.getSoundIdentifier(building ? BUILDING_HELP_SOUND : ENEMY_NEAR_SOUND) +
-                    Math.clamp(race, ZERG_SOUND_RACE, PROTOSS_SOUND_RACE);
+        int sound = this.getSoundId(building ? BUILDING_HELP_SOUND : ENEMY_NEAR_SOUND) + Math.clamp(race, ZERG_SOUND_RACE, PROTOSS_SOUND_RACE);
 
         // The portrait request does not depend on whether the sound started.
         output.play(sound, unit, this.settings.isUnitSpeech());
@@ -434,54 +429,54 @@ public final class UnitSpeech {
      * @return the sound index, or {@code 0} for none
      * @throws NullPointerException if the world was built without game data
      */
-    private int chooseBuildingResponseSoundIdentifier(@NotNull ScrGameView view, @NotNull ScrPresentation presentation, @NotNull Unit unit) {
+    private int chooseBuildingResponseSoundId(@NotNull ScrGameView view, @NotNull ScrPresentation presentation, @NotNull Unit unit) {
         ScrUnitTypeView units = view.requireGameData().getUnitTypes();
-        int unitTypeIdentifier = unit.getUnitId();
-        boolean heavilyDamaged = UnitQueries.isHeavilyDamaged(units, unit);
-        int percent = UnitQueries.getHitPointPercent(units, unit);
-        int group = units.getGroupFlags(unitTypeIdentifier);
+        int unitTypeId = unit.getUnitId();
+        boolean heavilyDamaged = view.getUnitQueries().isHeavilyDamaged(unit);
+        int percent = view.getUnitQueries().getHitPointPercent(unit);
+        int group = units.getGroupFlags(unitTypeId);
 
         if (heavilyDamaged && (group & UnitGroupFlags.TERRAN) != 0) {
-            return this.getSoundIdentifier(LARGE_FIRE_SOUND);
+            return this.getSoundId(LARGE_FIRE_SOUND);
         }
 
         if (heavilyDamaged && (group & UnitGroupFlags.PROTOSS) != 0) {
-            return this.getSoundIdentifier(SMALL_FIRE_SOUND);
+            return this.getSoundId(SMALL_FIRE_SOUND);
         }
 
         if (percent >= MIDDLE_HEALTH_MINIMUM_PERCENT && percent <= MIDDLE_HEALTH_MAXIMUM_PERCENT &&
             (group & (UnitGroupFlags.TERRAN | UnitGroupFlags.PROTOSS)) != 0) {
-            return this.getSoundIdentifier(SMALL_FIRE_SOUND);
+            return this.getSoundId(SMALL_FIRE_SOUND);
         }
 
         if (UnitOrderEligibility.isDisabled(unit)) {
-            int race = (group & UnitGroupFlags.ZERG) != 0 ? ZERG_SOUND_RACE
-                                                          : (group & UnitGroupFlags.PROTOSS) != 0 ? PROTOSS_SOUND_RACE
-                                                                                                  : (group & UnitGroupFlags.TERRAN) != 0 ? TERRAN_SOUND_RACE : UNCLASSIFIED_SOUND_RACE;
+            int race = (group & UnitGroupFlags.ZERG) != 0
+                       ? ZERG_SOUND_RACE
+                       : (group & UnitGroupFlags.PROTOSS) != 0
+                         ? PROTOSS_SOUND_RACE
+                         : (group & UnitGroupFlags.TERRAN) != 0 ? TERRAN_SOUND_RACE : UNCLASSIFIED_SOUND_RACE;
 
-            return this.getSoundIdentifier(DISABLED_SOUND) + race;
+            return this.getSoundId(DISABLED_SOUND) + race;
         }
 
-        return this.chooseSelectionResponseSoundIdentifier(presentation.getRuntimeRandom(), units, unitTypeIdentifier, 0);
+        return this.chooseSelectionResponseSoundId(presentation.getRuntimeRandom(), units, unitTypeId, 0);
     }
 
     /**
      * Chooses an annoyed response or random selection response and updates repeated-click state.
      *
-     * @param runtimeRandom      the game's C runtime generator
-     * @param units              the unit type table
-     * @param unitTypeIdentifier the selected unit type
-     * @param clicks             the repeated clicks beyond the normal selection clicks
+     * @param runtimeRandom the game's C runtime generator
+     * @param units         the unit type table
+     * @param unitTypeId    the selected unit type
+     * @param clicks        the repeated clicks beyond the normal selection clicks
      * @return the sound index, or {@code 0} for none
      */
-    private int chooseSelectionResponseSoundIdentifier(@NotNull RuntimeRandom runtimeRandom,
-                                                       @NotNull ScrUnitTypeView units, int unitTypeIdentifier,
-                                                       int clicks) {
-        if (unitTypeIdentifier <= MAXIMUM_SOUND_TYPE_IDENTIFIER) {
-            int annoyedResponseStart = units.getAnnoyedSoundStart(unitTypeIdentifier);
+    private int chooseSelectionResponseSoundId(@NotNull RuntimeRandom runtimeRandom, @NotNull ScrUnitTypeView units, int unitTypeId, int clicks) {
+        if (unitTypeId <= MAXIMUM_SOUND_TYPE_ID) {
+            int annoyedResponseStart = units.getAnnoyedSoundStart(unitTypeId);
 
             if (annoyedResponseStart != 0) {
-                int count = units.getAnnoyedSoundEnd(unitTypeIdentifier) - annoyedResponseStart + 1;
+                int count = units.getAnnoyedSoundEnd(unitTypeId) - annoyedResponseStart + 1;
 
                 if (clicks > count) {
                     this.clickCount = 0;
@@ -491,12 +486,11 @@ public final class UnitSpeech {
             }
         }
 
-        if (!units.hasEntry(unitTypeIdentifier)) {
+        if (!units.hasEntry(unitTypeId)) {
             return 0;
         }
 
-        return this.chooseResponseSoundIdentifier(runtimeRandom,
-                                                  units.getWhatSoundStart(unitTypeIdentifier), units.getWhatSoundEnd(unitTypeIdentifier));
+        return this.chooseResponseSoundId(runtimeRandom, units.getWhatSoundStart(unitTypeId), units.getWhatSoundEnd(unitTypeId));
     }
 
     /**
@@ -508,9 +502,9 @@ public final class UnitSpeech {
      * @param end           the last sound index
      * @return the chosen sound index
      */
-    private int chooseResponseSoundIdentifier(@NotNull RuntimeRandom runtimeRandom, int start, int end) {
+    private int chooseResponseSoundId(@NotNull RuntimeRandom runtimeRandom, int start, int end) {
         if (start == end) {
-            this.lastSoundIdentifier = start;
+            this.lastSoundId = start;
 
             return start;
         }
@@ -518,7 +512,7 @@ public final class UnitSpeech {
         int randomValue = runtimeRandom.draw();
         int value = start + (randomValue >> SOUND_CHOICE_RANDOM_SHIFT) % (end - start + 1);
 
-        if (value == this.lastSoundIdentifier) {
+        if (value == this.lastSoundId) {
             value++;
 
             if (value > end) {
@@ -526,7 +520,7 @@ public final class UnitSpeech {
             }
         }
 
-        this.lastSoundIdentifier = value;
+        this.lastSoundId = value;
 
         return value;
     }

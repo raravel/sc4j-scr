@@ -12,7 +12,7 @@ import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 
 /**
- * Writes and restores nineteen DAT columns replaced by a map's UNIx, UPGx and TECx settings, in this order:
+ * Writes and restores nineteen DAT columns replaced by a map's {@code UNIx}, {@code UPGx} and {@code TECx} settings, in this order:
  * <ul>
  *     <li>units.dat (228 entries): hit points (DWORD), shield amount, armor (BYTE), build time, mineral cost, vespene
  *     cost and map string (WORDs);</li>
@@ -93,7 +93,7 @@ public final class MapSettingsSection implements SaveSection {
      *
      * @param context the saved game
      * @param output  the file output
-     * @throws NullPointerException if the world was built without game data
+     * @throws NullPointerException if the game was built without game data
      */
     @Override
     public void write(@NotNull SaveGameContext context, @NotNull SaveFileWriter output) {
@@ -122,7 +122,7 @@ public final class MapSettingsSection implements SaveSection {
      *
      * @param context the restored game
      * @param input   the file input
-     * @throws NullPointerException if the world was built without game data
+     * @throws NullPointerException if the game was built without game data
      */
     @Override
     public void read(@NotNull SaveGameContext context, @NotNull SaveFileReader input) {

@@ -1,34 +1,52 @@
 package org.fogofwarlabs.sc4j.scr.game.unit;
 
+import org.fogofwarlabs.sc4j.base.exception.Exceptions;
+import org.fogofwarlabs.sc4j.engine.content.type.TypeRegistry;
 import org.fogofwarlabs.sc4j.engine.player.Player;
+import org.fogofwarlabs.sc4j.scr.content.ScrNativeIds;
+import org.fogofwarlabs.sc4j.scr.content.ScrOrderIds;
 import org.fogofwarlabs.sc4j.scr.content.ScrUnitIds;
-import org.fogofwarlabs.sc4j.scr.content.ScrUnits;
-import org.fogofwarlabs.sc4j.scr.core.LcgRandom;
+import org.fogofwarlabs.sc4j.scr.core.test.ExternalInput;
+import org.fogofwarlabs.sc4j.scr.core.test.RequiresInstallation;
+import org.fogofwarlabs.sc4j.scr.core.test.TestWorkUtils;
+import org.fogofwarlabs.sc4j.scr.game.ai.ComputerUnitRecord;
+import org.fogofwarlabs.sc4j.scr.game.ai.ComputerUnitRecordScenario;
 import org.fogofwarlabs.sc4j.scr.game.movement.FlingyMotionUtils;
 import org.fogofwarlabs.sc4j.scr.game.state.Game;
+import org.fogofwarlabs.sc4j.scr.game.state.GameData;
 import org.fogofwarlabs.sc4j.scr.game.terrain.GameMap;
+import org.fogofwarlabs.sc4j.scr.game.test.RunningGameScenario;
 import org.fogofwarlabs.sc4j.scr.game.test.UnitTestUtils;
+import org.jetbrains.annotations.NotNull;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 
+import java.io.IOException;
 import java.util.Arrays;
 
 /**
- * Checks the engine fields of a unit, unit direction vectors, the rank increase byte and the narrowing, packing and reset ranges of the unit
- * fields.
+ * Verifies the fields of a unit: engine type and owner, order type, direction vectors, the rank increase byte, field narrowing and packing,
+ * reset ranges and computer record references.
+ * <p>
+ * The offsets are the classic unit memory layout that EUD triggers read and write, so the layout is a contract.
  */
 final class UnitTest {
     /**
-     * An owner BYTE past the players of a pool without game players.
+     * An owner byte past the players of a pool without game players.
      */
     private static final int OWNER_WITHOUT_PLAYER = 13;
     /**
-     * A coordinate past the signed WORD range of the native position.
+     * A coordinate past the signed WORD range of the position.
      */
     private static final int TRUNCATED_POSITION = 0x18000;
+    /**
+     * A unit type WORD past the {@code units.dat} entries.
+     */
+    private static final int UNIT_ID_OUTSIDE_UNITS_DAT = 0xF000;
+
     private static final int HIGHLIGHTED_ORDER_COUNT_OFFSET = 0xC8;
     /**
-     * The native byte offset of the rank increase, independent of its neighbors.
+     * The unit memory offset of the rank increase byte.
      */
     private static final int RANK_INCREASE_OFFSET = 0xD2;
     private static final int USER_ACTION_FLAGS_OFFSET = 0xD7;
@@ -37,7 +55,7 @@ final class UnitTest {
     private static final int CLOAK_COUNTER_OFFSET = 0xDA;
     private static final int PREVIOUS_VISIBLE_HIT_POINTS_OFFSET = 0xF2;
     /**
-     * The high BYTE of the first loaded unit handle, followed by the low BYTE of the second.
+     * The high byte of the first loaded unit handle, followed by the low byte of the second.
      */
     private static final int LOADED_HANDLE_BOUNDARY_OFFSET = 0xF5;
     private static final int RESOURCE_FIELDS_OFFSET = 0x128;
@@ -68,6 +86,7 @@ final class UnitTest {
     private static final int LOADED_HANDLE_COUNT = 8;
     private static final int RETAINED_HANDLE_INDEX = 3;
     private static final int LAST_LOADED_HANDLE_INDEX = 7;
+
     /**
      * The multiplier and addend of the distinct byte pattern written over the unit memory.
      */
@@ -76,8 +95,28 @@ final class UnitTest {
     private static final int FILL_BYTE = 0xA5;
     private static final int FILL_WORD = 0xA5A5;
 
+    /**
+     * The pool index of the military record of the computer record tests, and the reference of a unit to it: the kind in the high WORD and the
+     * one-based index in the low WORD.
+     */
+    private static final int MILITARY_RECORD_INDEX = 5;
+    private static final int MILITARY_RECORD_REFERENCE = 0x40006;
+
+    private static @NotNull Unit findUnitInGame(@NotNull Game game) {
+        UnitPool pool = game.getUnitSystem().requireUnitPool();
+
+        for (int index = 1; index <= pool.getCapacity(); index++) {
+            if (pool.isAllocated(index) && pool.getUnit(index).isInGame()) {
+                return pool.getUnit(index);
+            }
+        }
+
+        throw Exceptions.newAssertionError("No unit is in the game.");
+    }
+
+
     @Test
-    void native_setters_write_the_engine_type_owner_and_position() {
+    void native_setters_write_the_position_and_leave_the_engine_type_and_owner_to_the_lifecycle() {
         Unit unit = UnitTestUtils.createUnit(1);
 
         unit.setUnitId(ScrUnitIds.TERRAN_MARINE);
@@ -85,15 +124,34 @@ final class UnitTest {
         unit.setPositionX(TRUNCATED_POSITION);
         unit.setPositionY(-1);
 
-        Assertions.assertSame(ScrUnits.TERRAN_MARINE, unit.getType());
+        Assertions.assertEquals(ScrUnitIds.TERRAN_MARINE, unit.getUnitId());
+        Assertions.assertNull(unit.getType(), "A unit outside the engine unit lifecycle gets its engine type when it is announced.");
         Assertions.assertEquals(OWNER_WITHOUT_PLAYER, unit.getOwnerIndex());
         Assertions.assertNull(unit.getOwner());
         Assertions.assertEquals((short) TRUNCATED_POSITION, unit.getPositionX());
         Assertions.assertEquals(-1, unit.getPositionY());
+    }
 
-        unit.setUnitId(ScrUnits.COUNT);
+    @RequiresInstallation
+    @Test
+    void set_unit_id_should_move_a_unit_in_the_game_to_no_engine_type_for_a_value_outside_units_dat() throws IOException {
+        try (GameData data = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute())) {
+            Unit unit = findUnitInGame(RunningGameScenario.start(data).getGame());
+            int unitId = unit.getUnitId();
 
-        Assertions.assertNull(unit.getType());
+            Assertions.assertSame(ScrNativeIds.unitOf(unitId), unit.getType());
+
+            unit.setUnitId(UNIT_ID_OUTSIDE_UNITS_DAT);
+
+            Assertions.assertEquals(UNIT_ID_OUTSIDE_UNITS_DAT, unit.getUnitId());
+            Assertions.assertNull(unit.getType());
+            Assertions.assertEquals(TypeRegistry.NO_INDEX, unit.getTypeIndex());
+            Assertions.assertTrue(unit.isInGame());
+
+            unit.setUnitId(unitId);
+
+            Assertions.assertSame(ScrNativeIds.unitOf(unitId), unit.getType());
+        }
     }
 
     @Test
@@ -105,13 +163,32 @@ final class UnitTest {
         unit.setOwnerIndex(1);
         pool.setPlayers(players);
 
-        Assertions.assertSame(players[1], unit.getOwner());
+        Assertions.assertSame(players[1], pool.getPlayer(unit.getOwnerIndex()));
 
         unit.setOwnerIndex(0);
 
-        Assertions.assertSame(players[0], unit.getOwner());
+        Assertions.assertSame(players[0], pool.getPlayer(unit.getOwnerIndex()));
+        Assertions.assertNull(pool.getPlayer(OWNER_WITHOUT_PLAYER));
         Assertions.assertSame(unit, Unit.of(unit));
         Assertions.assertThrows(IllegalArgumentException.class, () -> Unit.of(new org.fogofwarlabs.sc4j.engine.entity.Unit(1)));
+    }
+
+    @Test
+    void order_type_follows_the_primary_order_column() {
+        UnitPool pool = new UnitPool(1);
+        Unit unit = pool.getUnit(1);
+
+        unit.setPrimaryOrder(ScrOrderIds.MOVE);
+
+        Assertions.assertSame(ScrNativeIds.orderOf(ScrOrderIds.MOVE), unit.getOrderType());
+
+        pool.getPrimaryOrders().set(unit.getIndex(), ScrOrderIds.STOP);
+
+        Assertions.assertSame(ScrNativeIds.orderOf(ScrOrderIds.STOP), unit.getOrderType());
+
+        pool.clear();
+
+        Assertions.assertSame(ScrNativeIds.orderOf(ScrOrderIds.DIE), unit.getOrderType());
     }
 
     @Test
@@ -198,10 +275,10 @@ final class UnitTest {
         Assertions.assertEquals(0, unit.getAcidSporeTimer(3));
         Assertions.assertEquals(5, unit.getAcidSporeTimer(4));
         Assertions.assertEquals(9, unit.getAcidSporeTimer(ACID_SPORE_TIMER_COUNT - 1));
-        Assertions.assertThrows(ArrayIndexOutOfBoundsException.class, () -> unit.getAcidSporeTimer(-1));
-        Assertions.assertThrows(ArrayIndexOutOfBoundsException.class, () -> unit.setAcidSporeTimer(-1, 4));
-        Assertions.assertThrows(ArrayIndexOutOfBoundsException.class, () -> unit.getAcidSporeTimer(ACID_SPORE_TIMER_COUNT));
-        Assertions.assertThrows(ArrayIndexOutOfBoundsException.class, () -> unit.setAcidSporeTimer(ACID_SPORE_TIMER_COUNT, 4));
+        Assertions.assertThrows(IndexOutOfBoundsException.class, () -> unit.getAcidSporeTimer(-1));
+        Assertions.assertThrows(IndexOutOfBoundsException.class, () -> unit.setAcidSporeTimer(-1, 4));
+        Assertions.assertThrows(IndexOutOfBoundsException.class, () -> unit.getAcidSporeTimer(ACID_SPORE_TIMER_COUNT));
+        Assertions.assertThrows(IndexOutOfBoundsException.class, () -> unit.setAcidSporeTimer(ACID_SPORE_TIMER_COUNT, 4));
         Assertions.assertEquals(9, unit.getAcidSporeCount());
 
         UnitMemoryScenario.of(unit).writeMemoryByte(ACID_SPORE_COUNT_OFFSET, 4);
@@ -264,8 +341,8 @@ final class UnitTest {
 
         Assertions.assertEquals(0x0045, unit.getLoadedUnitHandle(0));
         Assertions.assertEquals(0xAB00, unit.getLoadedUnitHandle(1));
-        Assertions.assertThrows(ArrayIndexOutOfBoundsException.class, () -> unit.getLoadedUnitHandle(-1));
-        Assertions.assertThrows(ArrayIndexOutOfBoundsException.class, () -> unit.setLoadedUnitHandle(LOADED_HANDLE_COUNT, 1));
+        Assertions.assertThrows(IndexOutOfBoundsException.class, () -> unit.getLoadedUnitHandle(-1));
+        Assertions.assertThrows(IndexOutOfBoundsException.class, () -> unit.setLoadedUnitHandle(LOADED_HANDLE_COUNT, 1));
 
         UnitMemoryScenario.of(unit).writeMemoryInteger(RESOURCE_AREA_INDEX_OFFSET, 0xAABBCCDD);
         unit.setResourceAreaIndex(0x123);
@@ -297,7 +374,7 @@ final class UnitTest {
         UnitStorageConstructor.clearBeforeInnerInitialization(unit);
 
         byte[] beforeFailure = UnitMemoryScenario.of(unit).exportMemoryBytes();
-        Game game = Game.create(null, new GameMap(1, 1, 0, new int[1]), new LcgRandom(0));
+        Game game = Game.create(null, new GameMap(1, 1, 0, new int[1]), 0);
         UnitInitializer initializer = game.getUnitInitializer();
 
         Assertions.assertThrows(UnsupportedOperationException.class, () -> initializer.initialize(unit, 0xFFFF, 0, 0, 0, 1));
@@ -321,6 +398,7 @@ final class UnitTest {
 
         unit.resetResourceAndLinkState();
         unit.resetStatusEffectsAndLoadedUnitExtensions();
+
         Arrays.fill(expected, RESOURCE_FIELDS_OFFSET, RESOURCE_FIELDS_END, (byte) 0);
 
         expected[RESOURCE_AREA_INDEX_OFFSET] = 0;
@@ -375,5 +453,42 @@ final class UnitTest {
 
         Assertions.assertEquals(7, unit.getRankIncrease());
         Assertions.assertEquals(7, NativeUnitFields.readByte(unit, RANK_INCREASE_OFFSET));
+    }
+
+    @Test
+    void set_computer_record_should_store_the_reference_of_a_record_of_the_bound_record_pools() {
+        UnitPool pool = new UnitPool(1);
+        ComputerUnitRecord record = new ComputerUnitRecord(ComputerUnitRecord.KIND_MILITARY, MILITARY_RECORD_INDEX);
+
+        pool.bindComputerRecords(ComputerUnitRecordScenario.createRecordPools(record));
+
+        Unit unit = pool.getUnit(1);
+
+        unit.setComputerRecord(record);
+
+        Assertions.assertSame(record, unit.getComputerRecord());
+        Assertions.assertEquals(MILITARY_RECORD_REFERENCE, pool.getComputerRecords().get(1));
+
+        unit.setComputerRecord(null);
+
+        Assertions.assertNull(unit.getComputerRecord());
+        Assertions.assertEquals(0, pool.getComputerRecords().get(1));
+    }
+
+    @Test
+    void set_computer_record_should_refuse_a_record_outside_the_bound_record_pools() {
+        UnitPool pool = new UnitPool(1);
+        ComputerUnitRecord record = new ComputerUnitRecord(ComputerUnitRecord.KIND_MILITARY, MILITARY_RECORD_INDEX);
+        ComputerUnitRecord other = new ComputerUnitRecord(ComputerUnitRecord.KIND_MILITARY, MILITARY_RECORD_INDEX);
+        ComputerUnitRecord missing = new ComputerUnitRecord(ComputerUnitRecord.KIND_BUILDING, MILITARY_RECORD_INDEX);
+        Unit unit = pool.getUnit(1);
+
+        Assertions.assertThrows(IllegalStateException.class, () -> unit.setComputerRecord(record), "the pool is not bound to record pools");
+
+        pool.bindComputerRecords(ComputerUnitRecordScenario.createRecordPools(record));
+
+        Assertions.assertThrows(IllegalArgumentException.class, () -> unit.setComputerRecord(other), "another record of the same kind and index");
+        Assertions.assertThrows(IllegalArgumentException.class, () -> unit.setComputerRecord(missing), "a kind and index the pools lack");
+        Assertions.assertNull(unit.getComputerRecord());
     }
 }

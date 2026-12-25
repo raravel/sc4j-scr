@@ -1,18 +1,21 @@
 package org.fogofwarlabs.sc4j.scr.game.sprite.script;
 
 import org.fogofwarlabs.sc4j.base.exception.Exceptions;
-import org.fogofwarlabs.sc4j.engine.animation.system.AnimationRunner;
-import org.fogofwarlabs.sc4j.engine.animation.system.AnimationState;
+import org.fogofwarlabs.sc4j.engine.animation.AnimationServices;
 import org.fogofwarlabs.sc4j.engine.animation.system.InstructionBudgetExhaustedException;
-import org.fogofwarlabs.sc4j.engine.movement.MovementFlags;
+import org.fogofwarlabs.sc4j.engine.animation.system.VisualState;
 import org.fogofwarlabs.sc4j.scr.content.ScrUnitIds;
 import org.fogofwarlabs.sc4j.scr.data.format.image.GrpFile;
 import org.fogofwarlabs.sc4j.scr.data.format.terrain.TerrainTileset;
 import org.fogofwarlabs.sc4j.scr.data.type.ScrImageTypeView;
 import org.fogofwarlabs.sc4j.scr.data.type.constant.ImageIds;
 import org.fogofwarlabs.sc4j.scr.data.type.constant.SpriteIds;
+import org.fogofwarlabs.sc4j.scr.game.ability.UnitHallucination;
+import org.fogofwarlabs.sc4j.scr.game.extension.ScrSimulationPlugins;
 import org.fogofwarlabs.sc4j.scr.game.frame.GameExecutionScope;
 import org.fogofwarlabs.sc4j.scr.game.movement.FlingyMotionUtils;
+import org.fogofwarlabs.sc4j.scr.game.movement.FlingyMovementFlags;
+import org.fogofwarlabs.sc4j.scr.game.presentation.UnitSounds;
 import org.fogofwarlabs.sc4j.scr.game.sprite.*;
 import org.fogofwarlabs.sc4j.scr.game.sprite.script.instruction.ScrImageTarget;
 import org.fogofwarlabs.sc4j.scr.game.sprite.script.instruction.ScrPreviewSupport;
@@ -20,7 +23,6 @@ import org.fogofwarlabs.sc4j.scr.game.state.Game;
 import org.fogofwarlabs.sc4j.scr.game.state.GameData;
 import org.fogofwarlabs.sc4j.scr.game.terrain.GameMap;
 import org.fogofwarlabs.sc4j.scr.game.unit.Unit;
-import org.fogofwarlabs.sc4j.scr.game.unit.UnitCreationContext;
 import org.fogofwarlabs.sc4j.scr.game.unit.UnitStatusFlags;
 import org.fogofwarlabs.sc4j.scr.game.visibility.LocalVision;
 import org.fogofwarlabs.sc4j.scr.game.visibility.SpriteVisibility;
@@ -32,12 +34,12 @@ import java.io.IOException;
 import java.util.Arrays;
 
 /**
- * Runs the iscript interpreter of sprite images: the per-frame image scripts, animation requests, image and sprite creation, the sprite effect
- * updates and the image replacements of units.
+ * Runs the iscript interpreter of sprite images: the iscript of every image each frame, animation requests, image and sprite creation, the sprite
+ * effect updates and the image replacements of units.
  * <p>
- * An image script is the game's iscript program ({@link GameData#getIscriptProgram}) of SC:R instructions, run by the engine
- * {@link AnimationRunner} of the image's pool on the pool's animation state. A nonzero wait decrements and returns on that invocation, also when it
- * becomes zero. Animation requests use the image request gate. The bounded image preview accepts only the checked operations.
+ * An image runs the game's iscript program ({@link GameData#getIscriptProgram}) of SC:R instructions on the engine animation contracts, run by
+ * the game's {@link IscriptRunner} on the visual state of the image's pool. A nonzero wait counts down by one and ends that invocation, also when
+ * it becomes zero. Animation requests pass the animation request gate. The bounded image preview runs only the checked operations.
  */
 public final class IscriptExecutor {
     /**
@@ -152,6 +154,7 @@ public final class IscriptExecutor {
      * The iscript {@code Enable} animation type.
      */
     public static final int ANIMATION_ENABLE = 27;
+
     /**
      * The {@code force} argument of an animation request ({@link #runSpriteAnimation}) that also runs while the sprite's nonbreaking flag is set.
      */
@@ -183,10 +186,6 @@ public final class IscriptExecutor {
      */
     private static final int INITIAL_EXECUTION_DEPTH = 8;
     /**
-     * The random source the animation runners are created with; the iscript instructions draw with their own native sources.
-     */
-    private static final int RUNNER_RANDOM_SOURCE = 3;
-    /**
      * The mask retaining an unsigned byte from interpreter operands and image state.
      */
     private static final int BYTE_MASK = 0xFF;
@@ -195,7 +194,7 @@ public final class IscriptExecutor {
      */
     private static final int PLACEMENT_BOX_CENTER_DIVISOR = 2;
     /**
-     * The ordinary image drawing-function identifier.
+     * The ordinary image drawing-function ID.
      */
     private static final int ORDINARY_IMAGE_MODIFIER = 0;
     /**
@@ -210,6 +209,10 @@ public final class IscriptExecutor {
      * The owner byte of the hidden startup sprite effect.
      */
     private static final int STARTUP_SPRITE_EFFECT_OWNER = 0;
+    /**
+     * The effect services of the iscript runners: none, the iscript instructions act on the game through the {@link ScrImageTarget}.
+     */
+    private static final @NotNull AnimationServices NO_SERVICES = new AnimationServices.Builder().build();
 
     /**
      * The shift from a heading byte to its frame direction.
@@ -284,7 +287,7 @@ public final class IscriptExecutor {
     private static final int EXPLORED_SPRITE_LIMIT = 481;
 
     /**
-     * The iscript identifier of the building warp texture.
+     * The iscript ID of the building warp texture.
      */
     private static final int WARP_TEXTURE_SCRIPT = 193;
     /**
@@ -399,17 +402,24 @@ public final class IscriptExecutor {
     private final @NotNull Game game;
     private final @NotNull ScrImageTarget target;
 
+    /**
+     * The iscript interpreter of the game's program, created at the first instruction run or when the game data holds another program.
+     */
+    private @Nullable IscriptRunner runner;
+
     private @NotNull IscriptExecution @NotNull [] executions;
     private int executionDepth;
 
     /**
-     * Creates a {@link IscriptExecutor} instance for one game.
+     * Creates an {@link IscriptExecutor} instance for one game.
      *
-     * @param game the game this system belongs to
+     * @param game the game whose images the executor runs
      */
     public IscriptExecutor(@NotNull Game game) {
         this.game   = game;
         this.target = new ScrImageTarget(game);
+
+        this.runner = null;
 
         this.executions     = new IscriptExecution[INITIAL_EXECUTION_DEPTH];
         this.executionDepth = 0;
@@ -501,20 +511,18 @@ public final class IscriptExecutor {
      * @param sprite the sprite the image belongs to
      * @param unit   the unit context, or {@code null} for unit-free animations
      * @return {@code true} if the image is still alive, {@code false} otherwise
-     * @throws IllegalStateException         if an instruction cannot be decoded or is unhandled, an opcode needs a missing unit context or target
-     *                                       sprite, the gas overlay offsets cannot be read, or an ended image has no owning pool
+     * @throws IllegalStateException         if an instruction cannot be decoded or run, or an ended image has no owning pool
      * @throws NullPointerException          if the world was built without game data
-     * @throws UnsupportedOperationException if an image creation opcode needs a bounded invocation, the opcode is {@code uflunstable}, or a
-     *                                       projectile trail selection lacks player upgrades
+     * @throws UnsupportedOperationException if an image creation opcode needs a bounded invocation, the opcode is {@code uflunstable} or player upgrades are missing
      */
     public boolean execute(@NotNull SpriteImage image, @NotNull Sprite sprite, @Nullable Unit unit) {
         return this.execute(null, image, sprite, unit);
     }
 
     /**
-     * Runs the image's script on the animation runner of its pool: counts a pending wait down, or executes instructions up to the next wait or end.
+     * Runs the image's script on the game's iscript runner: counts a pending wait down, or executes instructions up to the next wait or end.
      * <p>
-     * The image runs the game's iscript program; its pool is bound to the program first ({@link SpriteImagePool#bindIscript}). A bounded
+     * The image runs the game's iscript program on the visual state of its pool, and runs again if its last script ended. A bounded
      * invocation takes every instruction, a byte above the last opcode included, from its budget, stores the offset of each instruction before
      * it runs and runs only the opcodes that support it ({@link ScrPreviewSupport}); an unbounded invocation stores the offset only at a wait or
      * end. The image of this run is the current image of the game's {@link ScrImageTarget} while it runs.
@@ -524,37 +532,30 @@ public final class IscriptExecutor {
      * @param sprite  the sprite the image belongs to
      * @param unit    the unit context, or {@code null}
      * @return {@code true} if the image is still alive, {@code false} otherwise
-     * @throws IllegalStateException         if {@code preview} runs out of instructions, an instruction cannot be decoded or is unhandled, an opcode
-     *                                       needs a missing unit context or target sprite, the gas overlay offsets cannot be read, or an ended image
-     *                                       has no owning pool
+     * @throws IllegalStateException         if {@code preview} runs out of instructions, an instruction cannot be decoded or run, or an ended image has no owning pool
      * @throws NullPointerException          if the world was built without game data
-     * @throws UnsupportedOperationException if {@code preview} does not support an opcode, an image creation opcode runs without {@code preview}, the
-     *                                       opcode is {@code uflunstable}, or a projectile trail selection lacks player upgrades
+     * @throws UnsupportedOperationException if an opcode is not supported in this invocation, the opcode is {@code uflunstable} or player upgrades are missing
      */
     private boolean execute(@Nullable IscriptExecution preview, @NotNull SpriteImage image, @NotNull Sprite sprite, @Nullable Unit unit) {
-        SpriteImagePool pool = image.getPool();
-        AnimationRunner runner = this.getAnimationRunner(pool);
-        int index = image.getIndex();
+        VisualState visualState = image.getPool().getVisualState();
 
-        // A pending wait only counts down: the runner runs no instruction, so the image needs no program binding and no target.
-        if (runner.countDown(image)) {
+        // A pending wait only counts down: the runner runs no instruction, so the image needs no target.
+        if (visualState.countDown(image)) {
             return true;
         }
 
-        AnimationState animations = pool.getAnimationState();
         GameData gameData = this.game.requireGameData();
+        IscriptRunner running = this.getIscriptRunner(gameData);
 
-        pool.bindIscript(gameData.getIscriptProgram(), gameData.getIscriptOffsets());
-
-        // An image always runs its script; the engine running flag only marks the end of the last one.
-        if (!animations.isRunning(index)) {
-            animations.setRunning(index, true);
+        // An image always runs its script; the running flag only marks the end of the last one.
+        if (!visualState.isRunning(image)) {
+            visualState.setRunning(image, true);
         }
 
         this.target.enter(preview, image, sprite, unit);
 
         try {
-            return preview == null ? runner.update(image) : runner.update(image, preview.getBudget());
+            return preview == null ? running.update(visualState, image) : running.update(visualState, image, preview.getBudget());
         } catch (InstructionBudgetExhaustedException exception) {
             throw Exceptions.newIllegalStateException("Image preview instruction limit reached for image {0} at offset {1}",
                                                       image.getImageTypeId(),
@@ -565,28 +566,28 @@ public final class IscriptExecutor {
     }
 
     /**
-     * Returns the animation runner of an image pool, creating it with the game's target at the first use.
+     * Returns the iscript interpreter of the game's iscript program, creating it with the game's target at the first use or when the game data
+     * holds another program.
      *
-     * @param pool the image pool
-     * @return the runner of the pool's animation state
+     * @param gameData the game data of the game
+     * @return the interpreter
      */
-    private @NotNull AnimationRunner getAnimationRunner(@NotNull SpriteImagePool pool) {
-        AnimationRunner runner = pool.getAnimationRunner();
+    private @NotNull IscriptRunner getIscriptRunner(@NotNull GameData gameData) {
+        IscriptRunner created = this.runner;
 
-        if (runner == null) {
-            runner = new AnimationRunner(pool.getAnimationState(), this.target, this.target,
-                                         this.game.getRandom(), RUNNER_RANDOM_SOURCE, Integer.MAX_VALUE);
-            pool.setAnimationRunner(runner);
+        if (created == null || created.getProgram() != gameData.getIscriptProgram()) {
+            created     = new IscriptRunner(gameData.getIscriptProgram(), gameData.getIscriptOffsets(), gameData.getIscriptLibrary(), this.target,
+                                            NO_SERVICES, this.game.getRandom(), Integer.MAX_VALUE);
+            this.runner = created;
         }
 
-        return runner;
+        return created;
     }
 
     /**
-     * Invokes the checked image-only instruction subset for manual inspection.
+     * Runs one bounded invocation of an image's iscript without a unit context, for inspection outside the frame loop.
      * <p>
-     * This does not schedule a game frame. Unsupported operations and instruction-limit exhaustion stop at the offending offset; changes from
-     * preceding instructions remain available for inspection.
+     * An unsupported operation or a used-up limit stops at the failing offset; the changes of the instructions before it stay.
      *
      * @param image            the inspected image
      * @param sprite           the image's sprite
@@ -609,37 +610,33 @@ public final class IscriptExecutor {
     }
 
     /**
-     * Invokes an isolated sprite's image list in forward list order.
+     * Runs the images of a sprite in list order without a unit context, for inspection outside the frame loop.
      * <p>
-     * The next existing image is taken before each invocation. Newly created images run Init immediately but are not revisited during that traversal.
-     * This is a manual invocation boundary, not a world frame scheduler. The cloak and warp-in flash draw functions are updated before the script of
-     * their image runs.
+     * The next image is taken before each image runs. An image created during the pass runs its Init script at once and is not visited again in that
+     * pass. The cloak and warp-in flash draw functions are updated before the script of their image runs.
      *
      * @param sprite           the inspected sprite
      * @param instructionLimit the shared instruction limit, including nested image Init
      * @return {@code true} if the sprite retains an image, {@code false} otherwise
      * @throws IllegalArgumentException      if the limit is not positive
      * @throws UnsupportedOperationException if an image update or opcode is unsupported
-     * @throws IllegalStateException         if the limit runs out, instruction decoding fails or the sprite loses its last image without an owning
-     *                                       sprite pool
+     * @throws IllegalStateException         if the limit runs out, instruction decoding fails or the sprite loses its last image without an owning sprite pool
      */
     public boolean executeSpritePreview(@NotNull Sprite sprite, int instructionLimit) {
         return this.executeSpriteImages(sprite, null, instructionLimit);
     }
 
     /**
-     * Invokes the image updates and scripts of a sprite's images in list order.
+     * Runs the image updates and scripts of a sprite's images in list order, with the unit context the caller gives.
      * <p>
-     * The caller supplies the scheduling boundary and the current unit context. The next image is taken before each invocation, also when the current
-     * image ends.
+     * The next image is taken before each image runs, also when the current image ends.
      *
      * @param sprite           the allocated sprite
      * @param unit             the active unit context, or {@code null}
      * @param instructionLimit the shared limit for this invocation and nested Init calls
      * @return {@code true} if any image remains attached, {@code false} otherwise
      * @throws IllegalArgumentException if the limit is not positive
-     * @throws IllegalStateException    if the limit runs out, instruction decoding fails or the sprite loses its last image without an owning sprite
-     *                                  pool
+     * @throws IllegalStateException    if the limit runs out, instruction decoding fails or the sprite loses its last image without an owning sprite pool
      */
     public boolean executeSprite(@NotNull Sprite sprite, @Nullable Unit unit, int instructionLimit) {
         return this.executeSpriteImages(sprite, unit, instructionLimit);
@@ -683,7 +680,7 @@ public final class IscriptExecutor {
             int imageIndex = sprite.getImages().indexOf(image);
             SpriteImage nextImage = imageIndex + 1 < sprite.getImages().size() ? sprite.getImages().get(imageIndex + 1) : null;
 
-            // Update the cloak and warp-in draw functions here.
+            // Updates the cloak and warp-in flash draw functions before the image's script runs.
             if (image.getModifier() >= SpriteImage.MODIFIER_FIRST_CLOAK && image.getModifier() <= SpriteImage.MODIFIER_LAST_CLOAK) {
                 UnitCloaking.updateImageCloak(image, unit);
             }
@@ -700,7 +697,7 @@ public final class IscriptExecutor {
                     if ((modifierData & BYTE_MASK) < WARP_FLASH_LAST_DATA) {
                         image.setModifierData1(image.getModifierData1() + 1);
                     } else {
-                        this.runAnimation(preview, image, sprite, unit, image.getScriptIdentifier(), ANIMATION_DEATH);
+                        this.runAnimation(preview, image, sprite, unit, image.getScriptId(), ANIMATION_DEATH);
 
                         if (unit != null) {
                             unit.setOrderSignal(unit.getOrderSignal() | Unit.ORDER_SIGNAL_ACTION_DONE);
@@ -736,14 +733,13 @@ public final class IscriptExecutor {
     /**
      * Requests an animation on every image of a sprite, reading the next image after each call.
      * <p>
-     * After a call ends and recycles an image, dispatch continues over the free image list. Entries whose request gate ignores the animation are
-     * passed over; a request that would execute freed storage fails explicitly.
+     * After a call ends and recycles an image, the dispatch goes on over the free image list. Free images whose request gate ignores the animation
+     * are passed over; a request that would run on a free image throws.
      *
      * @param sprite           the allocated sprite
      * @param unit             the current unit context, or {@code null}
      * @param animationType    the requested animation byte
-     * @param force            nonzero to run the animation also while the sprite's nonbreaking flag ({@link Sprite#FLAG_ISCRIPT_NO_BREAK},
-     *                         {@code 0x80}) is set
+     * @param force            nonzero to run the animation also while the sprite's nonbreaking flag ({@link Sprite#FLAG_ISCRIPT_NO_BREAK}, {@code 0x80}) is set
      * @param instructionLimit the shared instruction limit including child Init calls
      * @throws IllegalArgumentException      if the limit is not positive
      * @throws UnsupportedOperationException if the request would run on a freed image
@@ -778,7 +774,7 @@ public final class IscriptExecutor {
                                     @Nullable SpriteImage image) {
         while (image != null) {
             if (force != 0 || (byte) sprite.getFlags() >= 0) {
-                this.runAnimation(preview, image, sprite, unit, image.getScriptIdentifier(), animationType);
+                this.runAnimation(preview, image, sprite, unit, image.getScriptId(), animationType);
             }
 
             int imageIndex = sprite.getImages().indexOf(image);
@@ -799,8 +795,7 @@ public final class IscriptExecutor {
      * @param sprite        the dispatching sprite
      * @param endedImage    the image the call ended and recycled
      * @param animationType the requested animation
-     * @param force         nonzero to run the animation also while the sprite's nonbreaking flag ({@link Sprite#FLAG_ISCRIPT_NO_BREAK}, {@code 0x80})
-     *                      is set
+     * @param force         nonzero to run the animation also while the sprite's nonbreaking flag ({@link Sprite#FLAG_ISCRIPT_NO_BREAK}, {@code 0x80}) is set
      * @throws IllegalStateException         if the image pool is missing or the ended image is still allocated
      * @throws UnsupportedOperationException if the request would run on a freed image
      */
@@ -860,14 +855,14 @@ public final class IscriptExecutor {
             this.runSpriteAnimation(sprite, unit, replacement, NOT_FORCED, instructionLimit);
         }
 
-        unit.setMovementFlags(unit.getMovementFlags() & ~MovementFlags.STARTING_ATTACK);
+        unit.setMovementFlags(unit.getMovementFlags() & ~FlingyMovementFlags.STARTING_ATTACK);
     }
 
     /**
-     * Runs the primary active sprite effect loop.
+     * Runs the active sprite effects of the sprite effect pool: updates the explored flags or the placement box of each sprite that is not
+     * hidden, runs the sprite's images and frees a sprite effect whose sprite has no image left.
      * <p>
-     * The next sprite effect and image are taken before each invocation. The caller supplies the scheduling boundary. The later timestamp and
-     * execution-scope paths and the secondary pool are excluded.
+     * The next sprite effect and image are taken before each one runs. The secondary sprite effects are left out ({@link #updateSpriteEffects}).
      *
      * @param instructionLimit the shared instruction bound for each sprite invocation
      * @throws IllegalArgumentException if the limit is not positive
@@ -916,16 +911,15 @@ public final class IscriptExecutor {
     }
 
     /**
-     * Runs the primary sprite effect loop, then updates the flash timers of the stationary fog sprites of the secondary list and retires those that
-     * became visible.
+     * Runs the primary sprite effect loop, then updates the flash timers of the stationary fog sprites of the secondary list (the game's local
+     * secondary sprite effect pool) and retires those that became visible.
      *
-     * @param secondaryPool    the separate pool of stationary fog sprites
      * @param instructionLimit the shared per-sprite instruction limit
-     * @throws UnsupportedOperationException if the execution scope is missing or inactive, or a retired fog sprite references an unrepresented row
+     * @throws UnsupportedOperationException if the execution scope is missing or inactive, the secondary sprite effect pool is not initialized, or a retired fog sprite references an unrepresented row
      * @throws NullPointerException          if the world was built without game data
      * @throws IllegalStateException         if a fog sprite that became visible cannot be retired from established image and sprite pools
      */
-    public void updateSpriteEffects(@NotNull SpriteEffectPool secondaryPool, int instructionLimit) {
+    public void updateSpriteEffects(int instructionLimit) {
         this.updatePrimarySpriteEffects(instructionLimit);
 
         GameExecutionScope executionScope = this.game.getExecutionScope();
@@ -936,6 +930,7 @@ public final class IscriptExecutor {
 
         executionScope.requireActiveScope();
 
+        SpriteEffectPool secondaryPool = this.game.getSpriteSystem().requireSecondarySpriteEffectPool();
         int poolIndex = secondaryPool.getFirstActiveIndex();
 
         while (poolIndex >= 0) {
@@ -984,13 +979,14 @@ public final class IscriptExecutor {
     }
 
     /**
-     * Allocates a standalone sprite effect with its sprite, preserving the failure-list insertion.
+     * Allocates a sprite effect and creates its sprite ({@link #createSprite}). When the sprite cannot be created, the sprite effect goes back to
+     * the free list ({@link SpriteEffectPool#finishInitialization}).
      *
      * @param spriteType       the {@code sprites.dat} index
-     * @param positionX        the requested X coordinate, truncated by the sprite constructor
-     * @param positionY        the requested Y coordinate, truncated by the sprite constructor
+     * @param positionX        the X coordinate, truncated to an unsigned WORD
+     * @param positionY        the Y coordinate, truncated to an unsigned WORD
      * @param owner            the owner byte
-     * @param instructionLimit the limit for the actual sprite Init invocation
+     * @param instructionLimit the instruction limit of the sprite's Init
      * @return the initialized sprite effect, or {@code null} on allocation or bounds failure
      * @throws IllegalArgumentException if the limit is not positive
      * @throws IllegalStateException    if the sprite effect pool is missing
@@ -1018,12 +1014,13 @@ public final class IscriptExecutor {
     }
 
     /**
-     * Creates the hidden startup sprite effect ({@link SpriteIds#CURSOR_MARKER}) after pool linking.
+     * Creates the hidden startup sprite effect ({@link SpriteIds#CURSOR_MARKER}) at {@code (0, 0)} and keeps it in the sprite system
+     * ({@link SpriteSystem#setStartupSpriteEffect}).
      * <p>
-     * The caller must establish fresh pools first. Failed startup allocation stops before publication instead of being treated as optional.
+     * Called once, after the sprite effect pool is established and before any sprite effect is allocated.
      *
-     * @param instructionLimit the limit for the actual sprite Init invocation
-     * @throws IllegalStateException if the storage is not fresh or the allocation fails
+     * @param instructionLimit the instruction limit of the sprite's Init
+     * @throws IllegalStateException if the sprite effect pool is missing or not empty, a startup sprite effect exists or the allocation fails
      */
     public void initializeSpriteEffects(int instructionLimit) {
         SpriteEffectPool pool = this.game.getSpriteSystem().getSpriteEffectPool();
@@ -1049,20 +1046,19 @@ public final class IscriptExecutor {
     /**
      * Allocates and initializes a sprite.
      * <p>
-     * Coordinates are stored decoded. Registration retains the storage key and DWORD value. Image Init executes before dimensions, registration and
-     * row insertion; unsupported Init effects remain explicit.
+     * A position outside the map or no free slot for the main image frees the slot again and returns {@code null}. The main image runs its Init
+     * script before the sprite takes the dimensions of its GRP, registers with the value {@code 0} and joins the row list of its position.
      *
      * @param spriteType       the {@code sprites.dat} index
-     * @param positionX        the unsigned WORD horizontal coordinate
-     * @param positionY        the unsigned WORD vertical coordinate
+     * @param positionX        the horizontal coordinate, truncated to an unsigned WORD
+     * @param positionY        the vertical coordinate, truncated to an unsigned WORD
      * @param owner            the owner byte
      * @param unit             the active unit context, or {@code null}
      * @param instructionLimit the shared limit for image Init
      * @return the initialized sprite, or {@code null} on allocation or bounds failure
      * @throws IllegalArgumentException if the limit is not positive
      * @throws NullPointerException     if the world was built without game data
-     * @throws IllegalStateException    if the sprite pool is missing, sprite initialization leaves no graphics or the sprite row lies outside the row
-     *                                  lists
+     * @throws IllegalStateException    if the sprite pool is missing, sprite initialization leaves no graphics or the sprite row lies outside the row lists
      */
     public @Nullable Sprite createSprite(int spriteType, int positionX, int positionY, int owner, @Nullable Unit unit, int instructionLimit) {
         checkInstructionLimit(instructionLimit);
@@ -1253,7 +1249,7 @@ public final class IscriptExecutor {
     }
 
     /**
-     * Runs the Init animation of the building warp texture script on the unit's main image, then restores the image's own script identifier, sets the
+     * Runs the Init animation of the building warp texture script on the unit's main image, then restores the image's own script ID, sets the
      * warp texture draw function and runs the image's script once.
      *
      * @param unit             the warping building
@@ -1275,9 +1271,9 @@ public final class IscriptExecutor {
         IscriptExecution preview = this.acquireExecution(instructionLimit);
 
         try {
-            image.setScriptIdentifier(WARP_TEXTURE_SCRIPT);
+            image.setScriptId(WARP_TEXTURE_SCRIPT);
             this.runAnimation(preview, image, sprite, unit, WARP_TEXTURE_SCRIPT, ANIMATION_INIT);
-            image.setScriptIdentifier(this.game.requireGameData().getImageTypes().getIscript(image.getImageTypeId()));
+            image.setScriptId(this.game.requireGameData().getImageTypes().getIscript(image.getImageTypeId()));
             image.setModifier(SpriteImage.MODIFIER_WARP_TEXTURE);
             image.setFlags(image.getFlags() | SpriteImage.FLAG_REDRAW);
             this.execute(preview, image, sprite, unit);
@@ -1350,20 +1346,20 @@ public final class IscriptExecutor {
     }
 
     /**
-     * Creates image storage, links it before Init, and invokes the checked instruction subset.
+     * Creates an image, links it into the sprite before its Init script and runs the script within a bounded invocation.
      * <p>
-     * The supplied sprite and unit context must already be established. Sprite allocation, viewport geometry caches and complete constructor success
-     * are not established by this bounded operation. An image ended by Init is returned as recycled storage with its retained object identity.
+     * Without a reference image or in an empty sprite, the image becomes the main image at the head of the list; otherwise it goes above the
+     * reference image. After Init, an image with directional frames takes the direction. An image that its Init script ends is returned recycled.
      *
      * @param sprite           the owning sprite
      * @param referenceImage   the insertion reference, required when the sprite list is not empty
      * @param imageType        the {@code images.dat} index
      * @param offsetX          the initial horizontal position byte
      * @param offsetY          the initial vertical position byte
-     * @param direction        the post-Init direction byte
+     * @param direction        the direction byte applied after Init
      * @param unit             the unit context, or {@code null}
-     * @param instructionLimit the shared diagnostic instruction limit for Init and child images
-     * @return the allocated image storage, including if Init recycled it, or {@code null} on exhaustion
+     * @param instructionLimit the shared instruction limit for Init and child images
+     * @return the allocated image, also when its Init script recycled it, or {@code null} when no image slot is free
      * @throws IllegalArgumentException if the instruction limit is not positive
      * @throws IllegalStateException    if the image pool is missing or a nonempty sprite lacks an attached reference image
      */
@@ -1406,10 +1402,11 @@ public final class IscriptExecutor {
         }
 
         this.initializeImage(image, sprite, imageType, offsetX, offsetY);
+
         IscriptExecution preview = this.acquireExecution(instructionLimit);
 
         try {
-            this.runAnimation(preview, image, sprite, unit, image.getScriptIdentifier(), ANIMATION_INIT);
+            this.runAnimation(preview, image, sprite, unit, image.getScriptId(), ANIMATION_INIT);
         } finally {
             this.releaseExecution();
         }
@@ -1435,7 +1432,7 @@ public final class IscriptExecutor {
      *
      * @param image            the inspected image
      * @param sprite           the image's sprite
-     * @param scriptIdentifier the iscript identifier
+     * @param scriptId         the iscript ID
      * @param animationType    the requested animation, truncated to an unsigned byte
      * @param instructionLimit the maximum instructions in this invocation
      * @return {@code true} if ignored or still alive, {@code false} otherwise
@@ -1445,7 +1442,7 @@ public final class IscriptExecutor {
      */
     public boolean runImagePreviewAnimation(@NotNull SpriteImage image,
                                             @NotNull Sprite sprite,
-                                            int scriptIdentifier,
+                                            int scriptId,
                                             int animationType,
                                             int instructionLimit) {
         checkInstructionLimit(instructionLimit);
@@ -1453,7 +1450,7 @@ public final class IscriptExecutor {
         IscriptExecution preview = this.acquireExecution(instructionLimit);
 
         try {
-            return this.runAnimation(preview, image, sprite, null, scriptIdentifier, animationType);
+            return this.runAnimation(preview, image, sprite, null, scriptId, animationType);
         } finally {
             this.releaseExecution();
         }
@@ -1465,26 +1462,26 @@ public final class IscriptExecutor {
      * The animation argument is truncated to an unsigned byte. Repeated Death, Walking and IsWorking requests are ignored; requests above Death
      * require the full-iscript image flag. Attack-repeat requests select their initial animation when the current category differs.
      *
-     * @param image            the image
-     * @param sprite           the sprite the image belongs to
-     * @param unit             the unit context, or {@code null} for unit-free animations
-     * @param scriptIdentifier the iscript identifier
-     * @param animationType    the animation type
+     * @param image         the image
+     * @param sprite        the sprite the image belongs to
+     * @param unit          the unit context, or {@code null} for unit-free animations
+     * @param scriptId      the iscript ID
+     * @param animationType the animation type
      * @return {@code true} if ignored or still alive, {@code false} otherwise
      */
-    public boolean runAnimation(@NotNull SpriteImage image, @NotNull Sprite sprite, @Nullable Unit unit, int scriptIdentifier, int animationType) {
-        return this.runAnimation(null, image, sprite, unit, scriptIdentifier, animationType);
+    public boolean runAnimation(@NotNull SpriteImage image, @NotNull Sprite sprite, @Nullable Unit unit, int scriptId, int animationType) {
+        return this.runAnimation(null, image, sprite, unit, scriptId, animationType);
     }
 
     /**
      * Switches the image to the given animation and invokes its interpreter within an optional bounded invocation.
      *
-     * @param preview          the bounded invocation, or {@code null} for an unbounded frame invocation
-     * @param image            the image
-     * @param sprite           the sprite the image belongs to
-     * @param unit             the unit context, or {@code null}
-     * @param scriptIdentifier the iscript identifier
-     * @param animationType    the animation type
+     * @param preview       the bounded invocation, or {@code null} for an unbounded frame invocation
+     * @param image         the image
+     * @param sprite        the sprite the image belongs to
+     * @param unit          the unit context, or {@code null}
+     * @param scriptId      the iscript ID
+     * @param animationType the animation type
      * @return {@code true} if ignored or still alive, {@code false} otherwise
      * @throws NullPointerException  if the world was built without game data
      * @throws IllegalStateException if the iscript offset of a request that is not ignored cannot be read
@@ -1493,7 +1490,7 @@ public final class IscriptExecutor {
                                  @NotNull SpriteImage image,
                                  @NotNull Sprite sprite,
                                  @Nullable Unit unit,
-                                 int scriptIdentifier, int animationType) {
+                                 int scriptId, int animationType) {
         animationType &= BYTE_MASK;
 
         int currentAnimation = image.getAnimationType();
@@ -1514,21 +1511,13 @@ public final class IscriptExecutor {
         int animationOffset;
 
         try {
-            animationOffset = gameData.getIscript().getAnimationOffset(scriptIdentifier, animationType);
+            animationOffset = gameData.getIscript().getAnimationOffset(scriptId, animationType);
         } catch (IOException exception) {
-            throw Exceptions.newIllegalStateException(exception, "Failed to resolve iscript {0} animation {1}", scriptIdentifier, animationType);
+            throw Exceptions.newIllegalStateException(exception, "Failed to resolve iscript {0} animation {1}", scriptId, animationType);
         }
 
         // Start the animation of the requested script at its offset with a cleared return address and wait.
-        SpriteImagePool pool = image.getPool();
-
-        pool.bindIscript(gameData.getIscriptProgram(), gameData.getIscriptOffsets());
-        pool.getAnimationState().start(image.getIndex(),
-                                       gameData.getIscriptLibrary().getSet(scriptIdentifier),
-                                       animationType,
-                                       gameData.getIscriptProgram(),
-                                       gameData.getIscriptOffsets().getPosition(animationOffset));
-        image.setReturnAddress(0);
+        IscriptRunner.startAtOffset(image.getPool().getVisualState(), image, animationType, animationOffset);
 
         return this.execute(preview, image, sprite, unit);
     }
@@ -1549,8 +1538,7 @@ public final class IscriptExecutor {
      * @param unit             the unit context, or {@code null}
      * @param inheritDirection whether the image takes the reference image's direction
      * @return the created image, or {@code null} when image storage is exhausted
-     * @throws IllegalStateException if the creation would exceed the nesting depth limit, the reference image is not attached to the sprite, or the
-     *                               image pool is missing or does not own the reference image
+     * @throws IllegalStateException if the creation exceeds the nesting depth limit or the reference image is not attached to the sprite and its pool
      * @throws NullPointerException  if {@code preview} is {@code null} and image storage is not exhausted
      */
     public @Nullable SpriteImage createImagePreview(@Nullable IscriptExecution preview,
@@ -1604,7 +1592,7 @@ public final class IscriptExecutor {
         preview.enterCreation();
 
         try {
-            this.runAnimation(preview, image, sprite, unit, image.getScriptIdentifier(), ANIMATION_INIT);
+            this.runAnimation(preview, image, sprite, unit, image.getScriptId(), ANIMATION_INIT);
         } finally {
             preview.leaveCreation();
         }
@@ -1634,10 +1622,10 @@ public final class IscriptExecutor {
      * Creates the image of an iscript image opcode next to the creating image and runs its Init script, then applies the state of the script's unit
      * to it.
      * <p>
-     * A new image with draw function {@code 0} of a hallucination takes the hallucination draw function when the view shows hallucinations as such
-     * ({@code isHallucinationShown}). Then, while the unit is cloaked or requires a detector, a new image that {@code images.dat} does not draw
-     * while cloaked is hidden, and a new image with draw function {@code 0} that is drawn while cloaked takes the cloak draw function and the fade
-     * data of the sprite's primary image when that image uses a cloak draw function.
+     * A new image with draw function {@code 0} of a hallucination takes the hallucination draw function when the local view draws the hallucination
+     * as one ({@link UnitHallucination#isDrawnAsHallucination}). Then, while the unit is cloaked or requires a detector, a new image that
+     * {@code images.dat} does not draw while cloaked is hidden, and a new image with draw function {@code 0} that is drawn while cloaked takes the
+     * cloak draw function and the fade data of the sprite's primary image when that image uses a cloak draw function.
      *
      * @param preview        the bounded invocation; {@code null} fails unless image storage is exhausted
      * @param referenceImage the creating image
@@ -1649,8 +1637,7 @@ public final class IscriptExecutor {
      * @param unit           the unit context, or {@code null}
      * @return the created image, or {@code null} when image storage is exhausted
      * @throws IllegalStateException if the sprite of a cloaked unit has no primary image
-     * @throws NullPointerException  if the world was built without game data, or {@code preview} is {@code null} and image storage is not
-     *                               exhausted
+     * @throws NullPointerException  if the world was built without game data, or {@code preview} is {@code null} and image storage is not exhausted
      */
     public @Nullable SpriteImage createScriptImage(@Nullable IscriptExecution preview,
                                                    @NotNull SpriteImage referenceImage,
@@ -1666,7 +1653,7 @@ public final class IscriptExecutor {
         }
 
         if (image.getModifier() == ORDINARY_IMAGE_MODIFIER && (unit.getStatus() & UnitStatusFlags.HALLUCINATION) != 0 &&
-            this.isHallucinationShown(unit)) {
+            this.game.getUnitHallucination().isDrawnAsHallucination(unit)) {
             image.setFlags(image.getFlags() | SpriteImage.FLAG_REDRAW);
             image.setModifier(SpriteImage.MODIFIER_HALLUCINATION);
             image.setModifierData1(0);
@@ -1705,17 +1692,6 @@ public final class IscriptExecutor {
     }
 
     /**
-     * @param unit the hallucination
-     * @return {@code true} if the view shows the hallucination as such: a replay or observer view, or a hallucination of the local player,
-     * {@code false} otherwise
-     */
-    private boolean isHallucinationShown(@NotNull Unit unit) {
-        UnitCreationContext creation = this.game.getUnitSystem().getUnitCreationContext();
-
-        return this.game.getLocalVision().isReplayOrObserver() || (creation != null && unit.getOwnerIndex() == creation.getLocalPlayer());
-    }
-
-    /**
      * Initializes allocated image storage from {@code images.dat}: the flags, the draw function, the graphics and the script. Of the draw functions,
      * remapping takes its color shift as the color remapping index, player color the sprite owner and the warp-in flash its start data as modifier
      * data; every other one is only stored.
@@ -1746,11 +1722,11 @@ public final class IscriptExecutor {
         }
 
         image.setGraphics(this.getGrpFile(image));
-        image.setScriptIdentifier(imageTypes.getIscript(imageType));
+        image.setScriptId(imageTypes.getIscript(imageType));
     }
 
     /**
-     * Creates the actual mineral carry image and its Init overlays from the image pool.
+     * Creates the mineral carry image above the worker's main image at its special overlay offset and runs its Init script.
      *
      * @param worker           the carrying worker
      * @param small            whether the final partial resource chunk uses {@link ImageIds#MINERAL_CHUNK_TYPE2}
@@ -1763,12 +1739,11 @@ public final class IscriptExecutor {
     }
 
     /**
-     * Creates the refinery-specific gas carry image from the shared image pool.
+     * Creates the gas carry image of a refinery type above the worker's main image at its special overlay offset and runs its Init script.
      *
      * @param worker           the carrying worker
      * @param refineryType     the refinery unit type
-     * @param small            whether the depleted resource uses the image id {@code 1} above the refinery's {@link ImageIds#TERRAN_GAS_TANK_TYPE1},
-     *                         {@link ImageIds#ZERG_GAS_SAC_TYPE1} or {@link ImageIds#PROTOSS_GAS_ORB_TYPE1} image
+     * @param small            whether to use the depleted image, one above {@link ImageIds#TERRAN_GAS_TANK_TYPE1}, {@link ImageIds#ZERG_GAS_SAC_TYPE1} or {@link ImageIds#PROTOSS_GAS_ORB_TYPE1}
      * @param instructionLimit the shared creation script budget
      * @throws IllegalArgumentException if the unit type is not a refinery or the instruction limit is not positive
      * @throws IllegalStateException    if the worker has no main image
@@ -2006,7 +1981,8 @@ public final class IscriptExecutor {
     }
 
     /**
-     * Creates a sprite effect at an image's position plus an offset, with the given elevation, visibility and optionally the image's heading.
+     * Creates a sprite effect at an image's position plus an offset, with the given elevation, visibility and optionally the image's heading. The
+     * simulation plugins hear the created sprite ({@link ScrSimulationPlugins#reportSpriteCreated}).
      *
      * @param image            the creating image
      * @param sprite           the creating image's sprite
@@ -2065,16 +2041,22 @@ public final class IscriptExecutor {
 
             applySpriteDirection(this.game, created, (frameDirection * FlingyMotionUtils.DIRECTION_THIRTY_SECOND_TURN) & BYTE_MASK);
         }
+
+        ScrSimulationPlugins simulation = this.game.getSimulationPlugins();
+
+        if (simulation != null) {
+            simulation.reportSpriteCreated(created, image, sprite);
+        }
     }
 
     /**
-     * Queues a sound event at a position for the interface.
+     * Plays a sound at the position of the sprite whose script plays it, with the sprite as its source, through the sound effects of the game
+     * ({@link UnitSounds#playAt}).
      *
-     * @param soundId   the {@code sfxdata.dat} index
-     * @param positionX the horizontal map position
-     * @param positionY the vertical map position
+     * @param soundId the {@code sfxdata.dat} index
+     * @param sprite  the sprite whose script plays the sound
      */
-    public void playSound(int soundId, int positionX, int positionY) {
-        this.game.getInterfaceLink().getSoundEvents().add(soundId, positionX, positionY, ScrUnitIds.NONE);
+    public void playSound(int soundId, @NotNull Sprite sprite) {
+        this.game.getUnitSounds().playAt(soundId, sprite, sprite.getX(), sprite.getY());
     }
 }

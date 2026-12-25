@@ -1,8 +1,8 @@
 package org.fogofwarlabs.sc4j.scr.game.visibility;
 
 import org.fogofwarlabs.sc4j.base.exception.Exceptions;
-import org.fogofwarlabs.sc4j.engine.content.modifier.Stat;
-import org.fogofwarlabs.sc4j.engine.content.type.ContentType;
+import org.fogofwarlabs.sc4j.engine.content.type.Stat;
+import org.fogofwarlabs.sc4j.engine.content.type.TypeRegistry;
 import org.fogofwarlabs.sc4j.scr.content.ScrOrderIds;
 import org.fogofwarlabs.sc4j.scr.content.ScrUnitIds;
 import org.fogofwarlabs.sc4j.scr.data.type.ScrUnitTypeView;
@@ -15,7 +15,7 @@ import org.fogofwarlabs.sc4j.scr.game.unit.*;
 import org.jetbrains.annotations.NotNull;
 
 /**
- * Applies the established unit sight and initial hidden-unit reveal sequence.
+ * Calculates and applies the sight of units, and shows hidden and relocated units.
  */
 public final class UnitVisibility {
     /**
@@ -47,7 +47,7 @@ public final class UnitVisibility {
      * Flag, otherwise the unit's parasite players, the shared vision of a playable owner and the shared vision of every parasite player.
      *
      * @param unit the unit supplying its owner and parasite flags
-     * @return the untruncated visibility DWORD passed to sight coverage
+     * @return the visibility DWORD, not truncated, passed to the sight coverage
      * @throws UnsupportedOperationException if the player masks are missing
      * @throws NullPointerException          if the world was built without game data
      */
@@ -123,7 +123,7 @@ public final class UnitVisibility {
         int unitType = unit.getUnitId();
         int sightRange = this.game.requireGameData().getUnitTypes().getSightRange(unitType);
 
-        return this.game.applyModifiers(Stat.SIGHT_RANGE, unit.getOwnerIndex(), unitType, ContentType.NO_INDEX, sightRange);
+        return this.game.applyModifiers(Stat.SIGHT_RANGE, unit.getOwnerIndex(), unitType, TypeRegistry.NO_INDEX, sightRange);
     }
 
     /**
@@ -236,9 +236,11 @@ public final class UnitVisibility {
     }
 
     /**
-     * Updates the sight of a unit with the shared player masks and the terrain overlay storage: a mask of playable players and a sight range below
-     * {@code 12} reveal tiles ({@link SightCoverage#reveal(Game, int, int, boolean, int, int)}), and a ground unit sees from the height of its tile.
-     * A unit of a non-playable player without parasite players, and a Nuclear Missile, has no sight.
+     * Updates the sight of a unit: reveals the tiles of its sight range ({@link #calculateSightRange}) around its sprite to the players of its mask
+     * ({@link #calculateMask}); only a mask of playable players and a sight range below {@code 12} reveal tiles
+     * ({@link SightCoverage#reveal(Game, int, int, boolean, int, int)}), and a ground unit sees from the height of its tile.
+     * A unit of a non-playable player without parasite players, and a unit of a sightless type ({@link ScrUnitTypeView#isSightless(int)}, natively
+     * the Nuclear Missile), has no sight; a sight range of {@code 0} still reveals the tiles around the unit.
      *
      * @param unit the unit whose sight is updated
      * @throws UnsupportedOperationException if the fog descriptors or the sprite are missing

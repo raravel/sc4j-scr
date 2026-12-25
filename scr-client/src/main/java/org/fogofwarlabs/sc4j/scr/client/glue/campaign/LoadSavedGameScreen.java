@@ -29,11 +29,13 @@ public final class LoadSavedGameScreen extends GlueScreen {
     private static final int CANCEL = 5;
     private static final int LIST = 6;
     private static final int DELETE = 7;
+
     /**
-     * The slide-in list: panel {@code 1} from the left, the Cancel and Ok panels {@code 2} and {@code 3} from the right, no delay.
+     * The slide-in panels: panel {@code 1} from the left, the Cancel and Ok panels {@code 2} and {@code 3} from the right.
      */
     private static final int @NotNull [] SWISH = {1, 0, 2, 2, 3, 2};
     private static final int SWISH_DELAY_MILLISECONDS = 0;
+
     private static final int FIRST_ROW = 0;
 
     private static final @NotNull String INVALID_ERROR_KEY = "saveerrorINVALID";
@@ -67,7 +69,7 @@ public final class LoadSavedGameScreen extends GlueScreen {
     }
 
     /**
-     * @return the selected save file, or {@code null} when the list or character folder has no selection
+     * @return the selected saved game file, or {@code null} when the list or the character folder has no selection
      */
     private @Nullable Path getSelectedFile() {
         ListBox files = this.list;

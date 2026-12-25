@@ -55,6 +55,7 @@ final class UnitBuildTimeTest {
         void run(@NotNull LiveGame game, @NotNull ReplayRuntime live, @NotNull Game state);
     }
 
+
     private static void enableOperationCwal(@NotNull LiveGame game, @NotNull ReplayRuntime live, @NotNull Game state) {
         GameFrame cheatFrame = state.getFrame();
 

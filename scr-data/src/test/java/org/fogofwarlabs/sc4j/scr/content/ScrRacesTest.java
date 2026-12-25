@@ -1,6 +1,8 @@
 package org.fogofwarlabs.sc4j.scr.content;
 
-import org.fogofwarlabs.sc4j.engine.content.faction.FactionDefinition;
+import org.fogofwarlabs.sc4j.engine.content.definition.FactionProperties;
+import org.fogofwarlabs.sc4j.engine.content.definition.TypeDefinition;
+import org.fogofwarlabs.sc4j.engine.content.type.Faction;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 
@@ -26,14 +28,14 @@ final class ScrRacesTest {
 
     @Test
     void race_definitions_start_with_the_town_hall_four_workers_and_the_zerg_overlord() {
-        FactionDefinition zerg = ScrRaces.getDefinition(ScrRaceIds.ZERG);
-        FactionDefinition terran = ScrRaces.getDefinition(ScrRaceIds.TERRAN);
+        TypeDefinition<Faction> zerg = ScrRaces.getDefinition(ScrRaceIds.ZERG);
+        TypeDefinition<Faction> terran = ScrRaces.getDefinition(ScrRaceIds.TERRAN);
 
         Assertions.assertEquals(List.of(ScrUnits.ZERG_HATCHERY, ScrUnits.ZERG_DRONE, ScrUnits.ZERG_DRONE, ScrUnits.ZERG_DRONE, ScrUnits.ZERG_DRONE,
-                                        ScrUnits.ZERG_OVERLORD), zerg.getStartUnits());
+                                        ScrUnits.ZERG_OVERLORD), zerg.get(FactionProperties.START_UNITS));
         Assertions.assertEquals(List.of(ScrUnits.TERRAN_COMMAND_CENTER, ScrUnits.TERRAN_SCV, ScrUnits.TERRAN_SCV, ScrUnits.TERRAN_SCV,
-                                        ScrUnits.TERRAN_SCV), terran.getStartUnits());
-        Assertions.assertSame(ScrUnits.TERRAN_SUPPLY_DEPOT, terran.getSupplyProvider());
-        Assertions.assertEquals(List.of(ScrResources.MINERALS, ScrResources.GAS), terran.getResourceKinds());
+                                        ScrUnits.TERRAN_SCV), terran.get(FactionProperties.START_UNITS));
+        Assertions.assertSame(ScrUnits.TERRAN_SUPPLY_DEPOT, terran.get(FactionProperties.CAPACITY_PROVIDER));
+        Assertions.assertEquals(List.of(ScrResources.MINERALS, ScrResources.GAS), terran.get(FactionProperties.RESOURCE_KINDS));
     }
 }

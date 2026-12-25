@@ -1,14 +1,16 @@
 package org.fogofwarlabs.sc4j.scr.client.ui.command;
 
 import org.fogofwarlabs.sc4j.base.exception.Exceptions;
+import org.fogofwarlabs.sc4j.scr.client.ui.console.StatusButtonPanel;
 import org.fogofwarlabs.sc4j.scr.client.world.ScrGameView;
 import org.fogofwarlabs.sc4j.scr.content.ScrOrderIds;
 import org.fogofwarlabs.sc4j.scr.content.ScrTechIds;
 import org.fogofwarlabs.sc4j.scr.content.ScrUnitIds;
 import org.fogofwarlabs.sc4j.scr.data.type.ScrUnitTypeView;
+import org.fogofwarlabs.sc4j.scr.data.type.button.ButtonCondition;
+import org.fogofwarlabs.sc4j.scr.data.type.button.ButtonDefinition;
 import org.fogofwarlabs.sc4j.scr.game.order.UnitOrderEligibility;
 import org.fogofwarlabs.sc4j.scr.game.player.PlayerTable;
-import org.fogofwarlabs.sc4j.scr.game.presentation.StatusButtonPanel;
 import org.fogofwarlabs.sc4j.scr.game.resource.CarryingFlags;
 import org.fogofwarlabs.sc4j.scr.game.unit.Unit;
 import org.fogofwarlabs.sc4j.scr.game.unit.UnitPool;
@@ -19,18 +21,22 @@ import org.jetbrains.annotations.NotNull;
 import java.util.function.Predicate;
 
 /**
- * Evaluates command-card conditions against the active unit, local selection and player.
- * Selection loops retain their early-exit order and requirement failure state.
- * Replay conditions delegate to the shared replay-button evaluator.
+ * Evaluates command card button conditions against the active unit, the local selection and the local player.
+ * <p>
+ * A condition over the selection tests the units in the native order and stops at the same unit as the native condition, so the requirement
+ * evaluator keeps the native failure code of the last test ({@link #getRequirements}). The replay button conditions use the condition of the
+ * replay status buttons ({@link StatusButtonPanel#evaluateReplayButtonCondition}) with the replay controls ({@link #setReplayControls}).
  */
 public final class ButtonConditionEvaluator {
     private static final int ENABLED = RequirementEvaluator.ENABLED;
     private static final int HIDDEN = RequirementEvaluator.HIDDEN;
     private static final int DISABLED = RequirementEvaluator.DISABLED;
+
     /**
      * The mask of the BYTE condition value of a button.
      */
     private static final int CONDITION_VALUE_MASK = 0xFF;
+
     private static final int @NotNull [] ZERG_BASIC = {0x83, 0x8f, 0x95, 0x8e, 0x8b, 0x87};
     private static final int @NotNull [] ZERG_ADVANCED = {0x86, 0x8d, 0x8a, 0x8c, 0x88};
     private static final int @NotNull [] PROTOSS_BASIC = {0x9a, 0x9c, 0x9d, 0xa0, 0xa6, 0xa2, 0xa4, 0xac};
@@ -68,6 +74,7 @@ public final class ButtonConditionEvaluator {
     private static boolean isHatchery(@NotNull Unit unit) {
         return unit.getUnitId() >= ScrUnitIds.ZERG_HATCHERY && unit.getUnitId() <= ScrUnitIds.ZERG_HIVE;
     }
+
 
     private final @NotNull ScrGameView view;
     private final @NotNull RequirementEvaluator requirements;
@@ -116,9 +123,8 @@ public final class ButtonConditionEvaluator {
      *
      * @param button    the button whose condition is evaluated
      * @param selection the local selection
-     * @return {@link RequirementEvaluator#ENABLED}, {@link RequirementEvaluator#DISABLED} or
-     * {@link RequirementEvaluator#HIDDEN}
-     * @throws UnsupportedOperationException if a requirement reaches state without an established domain meaning
+     * @return {@link RequirementEvaluator#ENABLED}, {@link RequirementEvaluator#DISABLED} or {@link RequirementEvaluator#HIDDEN}
+     * @throws UnsupportedOperationException if a requirement test lacks game state, meets an unsupported script word or an ID past its DAT index column
      */
     public int evaluate(@NotNull ButtonDefinition button, @NotNull InterfaceSelection selection) {
         int value = button.getConditionValue() & CONDITION_VALUE_MASK;
@@ -353,7 +359,7 @@ public final class ButtonConditionEvaluator {
                                          ? HIDDEN
                                          : this.evaluateAnySelectedUnit(selection, ButtonConditionEvaluator::isNotConstructing);
             case SINGLE_UNIT_REQUIREMENT -> selection.getCount() == 1 ? this.requirements.evaluateUnit(value, player, active) : HIDDEN;
-            case SCRIPT -> this.view.getButtonStates().getState(value);
+            case PLUGIN -> this.view.getButtonStates().getState(value);
             case ALWAYS, REPLAY_PLAY_PAUSE, REPLAY_SLOW_DOWN, REPLAY_SPEED_UP ->
                     throw Exceptions.newIllegalStateException("Selection-independent conditions are evaluated before the active unit.");
         };

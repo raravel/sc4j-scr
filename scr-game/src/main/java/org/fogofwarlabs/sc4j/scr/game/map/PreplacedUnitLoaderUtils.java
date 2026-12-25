@@ -21,7 +21,7 @@ import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
 /**
- * Applies established preplaced-unit construction and CHK property writes in native order.
+ * Creates preplaced units and applies the properties of their CHK records.
  */
 public final class PreplacedUnitLoaderUtils {
     /**
@@ -29,7 +29,7 @@ public final class PreplacedUnitLoaderUtils {
      */
     private static final int INVALID_TYPE_RANDOM_SOURCE = 14;
     /**
-     * The distance in pixels beyond the map edge from which any signed 16-bit dimension fails the coordinate checks.
+     * The distance in map pixels beyond the map edge from which any signed 16-bit dimension fails the coordinate checks.
      */
     private static final int ALWAYS_OUTSIDE_DISTANCE = 0x8000;
     /**
@@ -45,7 +45,7 @@ public final class PreplacedUnitLoaderUtils {
      */
     private static final int MINIMUM_HIT_POINTS = 1;
     /**
-     * The mask of one unsigned byte.
+     * The mask of one unsigned BYTE.
      */
     private static final int BYTE_MASK = 0xFF;
     /**
@@ -68,22 +68,20 @@ public final class PreplacedUnitLoaderUtils {
     private static final int MINERAL_DEPLETED_ANIMATION = IscriptExecutor.ANIMATION_SPECIAL_STATE_1;
 
     /**
-     * Creates a {@link Unit} instance through the native preplaced construction path: the expansion gate, construction, creep for creep buildings
-     * and completion; a unit without a placement is killed.
+     * Creates a {@link Unit} instance for a preplaced unit: checks the type against the expansion, creates the unit, spreads creep under a creep
+     * building and completes the unit; a unit without a placement is killed.
      *
      * @param creation         the unit creation inputs
-     * @param game             the explicitly initialized native creation context
-     * @param unitType         the original type WORD
-     * @param positionX        the source horizontal coordinate
-     * @param positionY        the source vertical coordinate
-     * @param owner            the original owner DWORD
-     * @param ownerPlayerType  the decoded player type used by completion and computer registration
-     * @param expansionEnabled the game-context expansion BYTE
-     * @param instructionLimit the iscript execution bound
-     * @return the created and completed {@link Unit} instance, or {@code null} if the expansion gate rejects its type, construction fails or the unit
-     * finds no placement
-     * @throws UnsupportedOperationException if the type lies past the unit table and the native result is not represented, or the accounting, creep
-     *                                       or sprite context is missing
+     * @param game             the initialized game
+     * @param unitType         the unit type WORD
+     * @param positionX        the horizontal position of the record in map pixels
+     * @param positionY        the vertical position of the record in map pixels
+     * @param owner            the owner DWORD
+     * @param ownerPlayerType  the owner's player type, which completion reads
+     * @param expansionEnabled whether the expansion is enabled
+     * @param instructionLimit the instruction limit of each animation program run
+     * @return the created and completed {@link Unit} instance, or {@code null} if the type lies past the unit table or is expansion-only without the expansion, the creation fails or the unit finds no placement
+     * @throws UnsupportedOperationException if a type past the unit table comes without the expansion or with a free unit pool slot at a position not always outside the map, or the unit pool, the unit accounting, the creep field or the sprite is missing
      * @throws NullPointerException          if the world was built without game data
      */
     public static @Nullable Unit create(@NotNull UnitCreationContext creation, @NotNull Game game,
@@ -171,22 +169,22 @@ public final class PreplacedUnitLoaderUtils {
             return null;
         }
 
-        // Computer-player units are registered as guards later, by ReplayStartup once the computer phase exists.
+        // Computer-player units are registered as guards later, by the replay startup.
         return unit;
     }
 
     /**
-     * Applies the properties of a CHK {@code UNIT} record after successful construction.
+     * Applies the properties of a CHK {@code UNIT} record to the unit it created.
      * <p>
      * The element bits select hit points, shields, energy, resources and hangar count; a hangar count only matters for Carriers and Reavers. A state
      * flag applies when both its valid properties bit and its state bit are set, in native order: cloak, burrow and in transit (each gated by a
-     * technology or order eligibility check), hallucination ({@link UnitHallucination}) and invincibility. Broodlings finally receive their default
-     * removal timer.
+     * technology or order eligibility check), hallucination ({@link UnitHallucination}) and invincibility. A Broodling then gets its removal timer,
+     * the hallucination timer if it is a hallucination.
      *
-     * @param game             the initialized native state
-     * @param unit             the completed native unit
-     * @param properties       the source CHK record, without interpreting its serial as a handle
-     * @param instructionLimit the iscript execution bound
+     * @param game             the initialized game
+     * @param unit             the completed unit
+     * @param properties       the {@code UNIT} record; its serial is not read
+     * @param instructionLimit the instruction limit of each animation program run
      * @throws IllegalStateException         if a burrow property applies and the unit has no sprite
      * @throws UnsupportedOperationException if a hallucination property finds no creation context
      * @throws NullPointerException          if the world was built without game data
@@ -197,7 +195,7 @@ public final class PreplacedUnitLoaderUtils {
         int validElements = properties.getValidElementsFlags();
 
         if ((validElements & ChkUnit.ELEMENT_HIT_POINTS) != 0) {
-            int maximumHitPoints = unitTypes.getHitPoints(unitType);
+            int maximumHitPoints = game.getUnitHealth().getMaximumHitPoints(unit);
             int hitPoints = Integer.divideUnsigned(maximumHitPoints * (properties.getHitPointsPercent() & BYTE_MASK), PERCENT);
 
             if (hitPoints == 0) {
@@ -298,13 +296,13 @@ public final class PreplacedUnitLoaderUtils {
     }
 
     /**
-     * Sets a resource WORD; mineral fields then select their depletion animation: the full stage from {@code 750}, the next stages from {@code 500}
-     * and {@code 250}, otherwise the almost depleted stage.
+     * Sets the resources of a unit; a mineral field then selects its depletion animation: the full stage from {@code 750}, the next stages from
+     * {@code 500} and {@code 250}, otherwise the almost depleted stage.
      *
-     * @param game             the initialized native state
+     * @param game             the initialized game
      * @param unit             the resource container
      * @param resources        the unsigned resource WORD
-     * @param instructionLimit the iscript execution bound
+     * @param instructionLimit the instruction limit of each animation program run
      * @throws UnsupportedOperationException if a mineral field whose animation changes has no sprite
      */
     public static void setResources(@NotNull Game game, @NotNull Unit unit, int resources, int instructionLimit) {
@@ -313,10 +311,11 @@ public final class PreplacedUnitLoaderUtils {
         int unitType = unit.getUnitId();
 
         if (game.requireGameData().getUnitTypes().isMineralField(unitType)) {
-            int animation = resources >= MINERAL_FULL_RESOURCES ? MINERAL_FULL_ANIMATION
-                                                                : resources >= MINERAL_HIGH_RESOURCES ? MINERAL_HIGH_ANIMATION
-                                                                                                      : resources >= MINERAL_LOW_RESOURCES ? MINERAL_LOW_ANIMATION
-                                                                                                                                           : MINERAL_DEPLETED_ANIMATION;
+            int animation = resources >= MINERAL_FULL_RESOURCES
+                            ? MINERAL_FULL_ANIMATION
+                            : resources >= MINERAL_HIGH_RESOURCES
+                              ? MINERAL_HIGH_ANIMATION
+                              : resources >= MINERAL_LOW_RESOURCES ? MINERAL_LOW_ANIMATION : MINERAL_DEPLETED_ANIMATION;
 
             if (unit.getResourceAnimation() != animation) {
                 unit.setResourceAnimation(animation);

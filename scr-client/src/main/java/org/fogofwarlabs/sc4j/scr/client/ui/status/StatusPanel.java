@@ -25,9 +25,8 @@ import java.util.Map;
 
 /**
  * Recomputes the shown selection-panel controls from the selected units and game state.
- * Each control carries text, progress, icon and enablement values keyed by its {@code statdata} identifier.
- * Single-unit dispatch and subviews retain their lookup and control-construction order; cargo and hit-point values are published to the local status
- * cache before their view is built.
+ * Each control carries text, progress, icon and enablement values keyed by its {@code statdata} ID.
+ * The hit points of a single selected unit go to the status cache of the local interface before its view is built.
  */
 public final class StatusPanel {
     private static final int LARGE_CARGO_SPACE_SHIFT = 2;
@@ -81,7 +80,6 @@ public final class StatusPanel {
     private static final int SUPPLY_PROVIDED_CONTROL = -11;
     private static final int SUPPLY_AVAILABLE_CONTROL = -12;
     private static final int SUPPLY_CAP_CONTROL = -13;
-    private static final int HEALTH_FRACTION_BITS = 8;
     private static final int PERCENT_SCALE = 100;
     private static final int SUPPLY_POINTS_PER_UNIT = 2;
     /**
@@ -149,7 +147,7 @@ public final class StatusPanel {
     private static final int FIRST_RANK_STRING = 0x516;
 
     /**
-     * Text color codes of the SC fonts used by the panel.
+     * The text colour codes the panel uses.
      */
     static final char COLOR_YELLOW = 3;
     static final char COLOR_WHITE = 4;
@@ -195,11 +193,11 @@ public final class StatusPanel {
         private final int subject;
 
         /**
-         * Creates a {@link Icon} instance retaining the frame, kind and represented subject.
+         * Creates an {@link Icon} instance with the frame, kind and subject.
          *
          * @param frame   the icon frame
          * @param kind    the icon kind
-         * @param subject the represented type identifier
+         * @param subject the weapon, upgrade, technology or unit type ID the icon stands for
          */
         Icon(int frame, int kind, int subject) {
             this.frame   = frame;
@@ -237,7 +235,7 @@ public final class StatusPanel {
         private int value;
         private boolean enabled;
 
-        private final int identifier;
+        private final int id;
 
         private @Nullable Icon icon;
         private @Nullable Unit unit;
@@ -246,14 +244,14 @@ public final class StatusPanel {
         /**
          * Creates a {@link Control} instance enabled with empty text and no unit or icon.
          *
-         * @param identifier the control identifier
+         * @param id the control ID
          */
-        Control(int identifier) {
+        Control(int id) {
             this.text    = "";
             this.value   = -1;
             this.enabled = true;
 
-            this.identifier = identifier;
+            this.id = id;
 
             this.icon  = null;
             this.unit  = null;
@@ -263,12 +261,12 @@ public final class StatusPanel {
         /**
          * @return the {@code statdata.ui.json} control id
          */
-        public int getIdentifier() {
-            return this.identifier;
+        public int getId() {
+            return this.id;
         }
 
         /**
-         * @return the text, possibly holding SC text color codes (bytes {@code 1} to {@code 8})
+         * @return the text, possibly holding text colour codes (bytes {@code 1} to {@code 8})
          */
         public @NotNull String getText() {
             return this.text;
@@ -317,7 +315,7 @@ public final class StatusPanel {
      *
      * @param view    the game view
      * @param owner   the player
-     * @param upgrade the {@code upgrades.dat} identifier
+     * @param upgrade the {@code upgrades.dat} ID
      * @return the player's level, or {@code 0} without upgrade levels
      */
     public static int getUpgradeLevel(@NotNull ScrGameView view, int owner, int upgrade) {
@@ -327,10 +325,11 @@ public final class StatusPanel {
     }
 
 
-    private final @NotNull Map<Integer, Control> controls;
     private final @NotNull StatText text;
 
+    private final @NotNull Map<Integer, Control> controls;
     private int mode;
+
     private @Nullable ScrGameView view;
     private @Nullable ScrPresentation presentation;
     private boolean replay;
@@ -342,10 +341,11 @@ public final class StatusPanel {
      * @param text the interface strings
      */
     public StatusPanel(@NotNull StatText text) {
-        this.controls = new HashMap<>();
-        this.text     = text;
+        this.text = text;
 
-        this.mode         = NO_MODE;
+        this.controls = new HashMap<>();
+        this.mode     = NO_MODE;
+
         this.view         = null;
         this.presentation = null;
         this.replay       = false;
@@ -353,20 +353,22 @@ public final class StatusPanel {
     }
 
     /**
-     * @return the view mode byte: {@code 0} none, {@code 1} multi-selection, {@code 2} unit, {@code 3} building with stat icons, {@code 4} plain
+     * Returns the view mode byte: {@code 0} none, {@code 1} multi-selection, {@code 2} unit, {@code 3} building with stat icons, {@code 4} plain
      * building, {@code 5} production, {@code 6} construction, {@code 7} research, {@code 8} upgrade, {@code 9} add-on, {@code 10} egg,
-     * {@code 11} cargo, {@code 12} supply, {@code 13} nuke, {@code 14} item, {@code 15} resource
+     * {@code 11} cargo, {@code 12} supply, {@code 13} nuke, {@code 14} item, {@code 15} resource.
+     *
+     * @return the view mode byte
      */
     public int getMode() {
         return this.mode;
     }
 
     /**
-     * @param identifier the control id
+     * @param id the control id
      * @return the shown control, or {@code null} while it is hidden
      */
-    public @Nullable Control getControl(int identifier) {
-        return this.controls.get(identifier);
+    public @Nullable Control getControl(int id) {
+        return this.controls.get(id);
     }
 
     /**
@@ -411,11 +413,11 @@ public final class StatusPanel {
     /**
      * Gets a shown control, creating and publishing it when absent.
      *
-     * @param identifier the control identifier
+     * @param id the control ID
      * @return the shown control
      */
-    private @NotNull Control getOrCreateControl(int identifier) {
-        return this.controls.computeIfAbsent(identifier, Control::new);
+    private @NotNull Control getOrCreateControl(int id) {
+        return this.controls.computeIfAbsent(id, Control::new);
     }
 
     /**
@@ -511,7 +513,7 @@ public final class StatusPanel {
 
     /**
      * @param unit the displayed unit
-     * @return the ground weapon identifier, falling back to the subunit
+     * @return the ground weapon ID, falling back to the subunit
      * @throws IllegalStateException if no game has been assigned
      * @throws NullPointerException  if the game was built without game data
      */
@@ -553,9 +555,9 @@ public final class StatusPanel {
         }
 
         if (this.getRace(type) == ScrRaceIds.TERRAN) {
-            int stringIdentifier = FIRST_RANK_STRING + UnitQueries.getRank(units, unit);
+            int stringId = FIRST_RANK_STRING + UnitQueries.getRank(units, unit);
 
-            return this.text.getString(this.view, stringIdentifier);
+            return this.text.getString(this.view, stringId);
         }
 
         return "";
@@ -686,9 +688,9 @@ public final class StatusPanel {
             icon.icon  = new Icon(childType, Icon.UNIT, childType);
 
             Control label = this.getOrCreateControl(EGG_ADDON_LABEL_CONTROL);
-            int stringIdentifier = ADDON_LABEL_STRING + (child == null ? race : this.getRace(child.getUnitId()));
+            int stringId = ADDON_LABEL_STRING + (child == null ? race : this.getRace(child.getUnitId()));
 
-            label.text = this.text.getString(this.view, stringIdentifier);
+            label.text = this.text.getString(this.view, stringId);
         } else if (UnitQueries.isResearching(unit)) {
             this.populateResearchView(unit);
         } else if (UnitQueries.isUpgrading(unit)) {
@@ -697,8 +699,7 @@ public final class StatusPanel {
             this.populateSupplyView(unit);
         } else if (this.isCompleted(unit) && this.requireView().requireGameData().getUnitTypes().isGasStructure(type)) {
             this.populateResourceView(unit);
-        } else if (this.requireView().requireGameData().getUnitTypes().getAirWeapon(this.getDisplayedType(unit)) ==
-                   ScrWeaponIds.NONE &&
+        } else if (this.requireView().requireGameData().getUnitTypes().getAirWeapon(this.getDisplayedType(unit)) == ScrWeaponIds.NONE &&
                    this.requireView().getUnitTargeting().getGroundWeapon(unit) == ScrWeaponIds.NONE &&
                    this.requireView().requireGameData().getUnitTypes().getShieldEnabled(this.getDisplayedType(unit)) == 0) {
             this.mode = BUILDING_MODE;
@@ -737,9 +738,9 @@ public final class StatusPanel {
         icon.icon  = new Icon(queued, Icon.UNIT, queued);
 
         Control label = this.getOrCreateControl(EGG_ADDON_LABEL_CONTROL);
-        int stringIdentifier = MORPH_LABEL_STRING + this.getRace(unit.getUnitId());
+        int stringId = MORPH_LABEL_STRING + this.getRace(unit.getUnitId());
 
-        label.text = this.text.getString(this.view, stringIdentifier);
+        label.text = this.text.getString(this.view, stringId);
 
         this.populateHealthLine(unit);
         this.populateNameLine(unit);
@@ -859,7 +860,7 @@ public final class StatusPanel {
     }
 
     /**
-     * Clears the view mode while retaining the displayed unit name.
+     * Clears the view mode and shows only the displayed unit name.
      *
      * @param unit the displayed unit
      */
@@ -870,7 +871,7 @@ public final class StatusPanel {
     }
 
     /**
-     * Populates occupied selection slots in their existing order.
+     * Populates occupied selection slots in slot order.
      *
      * @param selection the interface selection
      */
@@ -894,7 +895,7 @@ public final class StatusPanel {
     }
 
     /**
-     * Formats hit points and optional shields with health-dependent colors, then updates the energy or lifetime line.
+     * Formats hit points and optional shields with health-dependent colours, then updates the energy or lifetime line.
      *
      * @param unit the displayed unit
      * @throws IllegalStateException if no game has been assigned
@@ -904,21 +905,21 @@ public final class StatusPanel {
         ScrUnitTypeView units = this.requireView().requireGameData().getUnitTypes();
         int displayType = UnitQueries.getDisplayedType(units, unit);
         int hitPoints = UnitQueries.getHitPoints(unit);
-        int maximumHitPoints = UnitQueries.getMaximumHitPoints(units, unit);
+        int maximumHitPoints = this.requireView().getUnitQueries().getMaximumHitPoints(unit);
         int maximumShields = units.getShieldAmount(unit.getUnitId());
         Control line = this.getOrCreateControl(HEALTH_CONTROL);
 
         if (maximumHitPoints > MAXIMUM_HEALTH_TEXT || maximumShields > MAXIMUM_HEALTH_TEXT || (unit.getStatus() & UnitStatusFlags.INVINCIBLE) != 0) {
             line.text = "";
         } else {
-            int percent = UnitQueries.getHitPointPercent(units, unit);
+            int percent = this.requireView().getUnitQueries().getHitPointPercent(unit);
             boolean mediumHealth = percent >= MEDIUM_HEALTH_MINIMUM_PERCENT && percent <= MEDIUM_HEALTH_MAXIMUM_PERCENT;
-            char color = UnitQueries.isHeavilyDamaged(units, unit) ? COLOR_RED : mediumHealth ? COLOR_YELLOW : COLOR_GREEN;
+            char color = this.requireView().getUnitQueries().isHeavilyDamaged(unit) ? COLOR_RED : mediumHealth ? COLOR_YELLOW : COLOR_GREEN;
 
             if (units.getShieldEnabled(unit.getUnitId()) != 0) {
                 line.text = String.format(Locale.ROOT,
                                           "%d/%d %c%d/%d",
-                                          unit.getShieldPoints() >> HEALTH_FRACTION_BITS,
+                                          UnitQueries.getShieldPoints(unit),
                                           units.getShieldAmount(displayType),
                                           color,
                                           hitPoints,
@@ -943,9 +944,9 @@ public final class StatusPanel {
         Control line = this.getOrCreateControl(ENERGY_LIFETIME_CONTROL);
 
         if (UnitTypeTraitsUtils.isSpellcaster(this.requireView().requireGameData().getUnitTypes(), unit) && visible) {
-            int energy = unit.getEnergy() >> HEALTH_FRACTION_BITS;
+            int energy = UnitQueries.getEnergy(unit);
             ScrUnitTypeView units = this.requireView().requireGameData().getUnitTypes();
-            int maximumEnergy = this.requireView().getUnitInitializer().getMaximumEnergy(unit, units) >> HEALTH_FRACTION_BITS;
+            int maximumEnergy = UnitQueries.toWholePoints(this.requireView().getUnitInitializer().getMaximumEnergy(unit, units));
 
             line.text = String.format(Locale.ROOT, "%c%d/%d", COLOR_WHITE, energy, maximumEnergy);
         } else if ((this.isHallucination(unit) || unit.getUnitId() == ScrUnitIds.ZERG_BROODLING) && visible) {
@@ -970,8 +971,8 @@ public final class StatusPanel {
      */
     private void populateStatusLine(@NotNull Unit unit) {
         int race = this.getRace(unit.getUnitId());
-        int unitTypeIdentifier = unit.getUnitId();
-        boolean building = (this.requireView().requireGameData().getUnitTypes().getFlags(unitTypeIdentifier) & UnitTypeFlags.BUILDING) != 0;
+        int unitTypeId = unit.getUnitId();
+        boolean building = (this.requireView().requireGameData().getUnitTypes().getFlags(unitTypeId) & UnitTypeFlags.BUILDING) != 0;
         String status;
 
         if (this.isHallucination(unit) && (this.replay || unit.getOwnerIndex() == this.localPlayer)) {
@@ -1002,7 +1003,7 @@ public final class StatusPanel {
     }
 
     /**
-     * Shows kills for eligible attack-capable units or a nonzero kill count, excluding the current special cases.
+     * Shows kills for attack-capable units or a nonzero kill count, except for Scourges, Infested Terrans and own or replay-shown hallucinations.
      *
      * @param unit the displayed unit
      * @throws IllegalStateException if no game has been assigned
@@ -1192,9 +1193,9 @@ public final class StatusPanel {
             slot.icon  = new Icon(childType, Icon.UNIT, childType);
 
             Control label = this.getOrCreateControl(QUEUE_LABEL_CONTROL);
-            int stringIdentifier = NUCLEAR_LABEL_STRING + this.getRace(unit.getUnitId());
+            int stringId = NUCLEAR_LABEL_STRING + this.getRace(unit.getUnitId());
 
-            label.text = this.text.getString(this.view, stringIdentifier);
+            label.text = this.text.getString(this.view, stringId);
 
             return;
         }
@@ -1384,15 +1385,15 @@ public final class StatusPanel {
                     continue;
                 }
 
-                int identifier = size == LARGE_CARGO_SPACE ? largeCargoControl : size == MEDIUM_CARGO_SPACE ? mediumCargoControl : smallCargoControl;
-                Control control = this.getOrCreateControl(identifier);
+                int id = size == LARGE_CARGO_SPACE ? largeCargoControl : size == MEDIUM_CARGO_SPACE ? mediumCargoControl : smallCargoControl;
+                Control control = this.getOrCreateControl(id);
                 int base = size == LARGE_CARGO_SPACE ? LARGE_CARGO_STYLE : size == MEDIUM_CARGO_SPACE ? MEDIUM_CARGO_STYLE : SMALL_CARGO_STYLE;
 
                 if (this.isHallucination(loaded)) {
                     control.style = base + HALLUCINATION_CARGO_STYLE_OFFSET;
                 } else {
-                    int unitTypeIdentifier = loaded.getUnitId();
-                    int flags = this.requireView().requireGameData().getUnitTypes().getFlags(unitTypeIdentifier);
+                    int unitTypeId = loaded.getUnitId();
+                    int flags = this.requireView().requireGameData().getUnitTypes().getFlags(unitTypeId);
 
                     control.style = (flags & UnitTypeFlags.HERO) != 0
                                     ? base + HERO_CARGO_STYLE_OFFSET

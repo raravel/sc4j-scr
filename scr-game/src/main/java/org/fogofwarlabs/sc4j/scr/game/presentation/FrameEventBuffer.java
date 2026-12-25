@@ -50,6 +50,7 @@ public final class FrameEventBuffer<E> {
         return new FrameEventBuffer<>(null, capacity);
     }
 
+
     private final @Nullable Supplier<? extends E> factory;
 
     private @Nullable Object @NotNull [] events;

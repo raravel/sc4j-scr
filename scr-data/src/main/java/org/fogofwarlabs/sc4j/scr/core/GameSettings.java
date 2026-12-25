@@ -3,7 +3,8 @@ package org.fogofwarlabs.sc4j.scr.core;
 import org.jetbrains.annotations.NotNull;
 
 /**
- * Represents established game setup values used by resource and unit initialization.
+ * Holds the game setup values that the resource and start unit setup read: victory condition, resource setting, starting minerals,
+ * initial unit setting, per-player melee start unit flags and tournament mode.
  */
 public class GameSettings {
     private final int victoryCondition;
@@ -17,8 +18,9 @@ public class GameSettings {
     private final int tournamentMode;
 
     /**
-     * Creates a {@link GameSettings} instance using the supplied per-player flags.
-     * The array is retained without copying, matching the setup storage ownership contract.
+     * Creates a {@link GameSettings} instance with the given setup values.
+     * <p>
+     * The per-player flag array is retained without copying.
      *
      * @param victoryCondition          the victory condition ID
      * @param resourceType              the resource setting ID
@@ -73,10 +75,10 @@ public class GameSettings {
     }
 
     /**
-     * Returns whether game setup requests melee starting units for the given player slot.
+     * Checks whether the game setup requests melee starting units for a player slot.
      *
-     * @param playerSlot the player slot (0-7)
-     * @return {@code true} if melee starting units are requested, {@code false} otherwise
+     * @param playerSlot the player slot ({@code 0}-{@code 7})
+     * @return {@code true} if the slot is inside the flag array and melee starting units are requested, {@code false} otherwise
      */
     public final boolean createsMeleeUnitsForPlayer(int playerSlot) {
         return playerSlot >= 0 && playerSlot < this.createMeleeUnitsForPlayer.length && this.createMeleeUnitsForPlayer[playerSlot];
@@ -92,8 +94,8 @@ public class GameSettings {
 
 
     /**
-     * Returns whether the game setup uses the map settings: no victory condition, no tournament mode and no initial
-     * unit setting.
+     * Checks whether the game setup uses the map settings: no victory condition, no tournament mode and no initial unit
+     * setting.
      *
      * @return {@code true} if the game setup uses the map settings, {@code false} otherwise
      */

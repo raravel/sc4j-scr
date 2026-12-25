@@ -8,9 +8,7 @@ import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 
 /**
- * Checks that the kills and deaths of the unit type after the last unit type read the counters after their tables, which the tests address by DWORD
- * index because the EUD-visible game-context layout, the death table after the kill table and the classic technology availability bytes after the
- * death table, is the contract.
+ * Verifies that the kills and deaths of the unit type after the last unit type read the counters after their tables in the game-context layout.
  */
 final class PlayerScoresTest {
     /**
@@ -34,6 +32,7 @@ final class PlayerScoresTest {
      * The player of the Deaths read of a table without technology storage.
      */
     private static final int UNLINKED_DEATHS_PLAYER = 0;
+
     /**
      * The death count that the test sets.
      */
@@ -44,11 +43,11 @@ final class PlayerScoresTest {
     private static final int UNSET_COUNT = 0;
 
     /**
-     * The availability bytes {@code 1, 1, 1, 1} as a little-endian DWORD: every technology of the DWORD is available.
+     * The availability bytes {@code 1, 1, 1, 1} as a little-endian DWORD, every technology of the DWORD available.
      */
     private static final int FOUR_AVAILABLE = 0x01010101;
     /**
-     * The availability bytes {@code 0, 1, 0, 0} as a little-endian DWORD: only the second technology of the DWORD is available.
+     * The availability bytes {@code 0, 1, 0, 0} as a little-endian DWORD, only the second technology of the DWORD available.
      */
     private static final int SECOND_OF_FOUR_AVAILABLE = 0x00000100;
     /**

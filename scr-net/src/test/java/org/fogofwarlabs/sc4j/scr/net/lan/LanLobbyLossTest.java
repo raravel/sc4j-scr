@@ -1,6 +1,7 @@
 package org.fogofwarlabs.sc4j.scr.net.lan;
 
-import org.fogofwarlabs.sc4j.engine.net.lobby.MapFolders;
+import org.fogofwarlabs.sc4j.engine.map.storage.MapFolders;
+import org.fogofwarlabs.sc4j.scr.net.room.RoomGameOptions;
 import org.jetbrains.annotations.NotNull;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
@@ -13,13 +14,13 @@ import java.util.List;
 import java.util.Random;
 
 /**
- * Verifies lobbies of a host and its joiners on a lossy network in memory: datagrams are lost, delayed and arrive in another order, the
- * joiners join one after another while the map transfer of message {@code 0x4f} runs, one of them may leave during the transfer and another
- * join after it, and every remaining joiner still downloads the map, every lobby shows every remaining player, the host sees every download
- * percent at {@code 100}, and the host's start check passes.
+ * Verifies that on an in-memory network that loses, delays and reorders datagrams every remaining joiner downloads the map of message
+ * {@code 0x4f}, every lobby shows every remaining player and the host sees every download at {@code 100} percent, also when a joiner leaves
+ * during the transfer.
  */
 final class LanLobbyLossTest {
     private static final int HOST_CLIENT = 0;
+
     private static final int MAP_SIZE = 120_000;
     private static final @NotNull String MAP_NAME = "lossy map.scx";
     private static final long MAP_SEED = 1L;
@@ -33,11 +34,13 @@ final class LanLobbyLossTest {
      * The clients of the join test: the host and three joiners.
      */
     private static final int JOIN_CLIENTS = 4;
+
     /**
      * The clients of the leave test: the host, three joiners and the one that joins after the second joiner left.
      */
     private static final int LEAVE_CLIENTS = 5;
     private static final int LEAVING_CLIENT = 2;
+
     /**
      * The time between two joins.
      */
@@ -60,7 +63,7 @@ final class LanLobbyLossTest {
             }
 
             for (int other : clients) {
-                int player = network.sessions[other].getLocalIdentifier();
+                int player = network.sessions[other].getLocalId();
 
                 if (lobby.getPlayerSlot(player) < 0 || (client == HOST_CLIENT && lobby.getDownloadPercent(player) != COMPLETE_PERCENT)) {
                     return false;
@@ -77,7 +80,7 @@ final class LanLobbyLossTest {
         for (int client : clients) {
             LanLobby lobby = network.lobbies[client];
 
-            text.append("\nclient ").append(client).append(" player ").append(network.sessions[client].getLocalIdentifier());
+            text.append("\nclient ").append(client).append(" player ").append(network.sessions[client].getLocalId());
 
             if (lobby == null) {
                 text.append(" without a lobby");
@@ -89,7 +92,7 @@ final class LanLobbyLossTest {
                 .append(" map ").append(lobby.getMapFile());
 
             for (int other : clients) {
-                int player = network.sessions[other].getLocalIdentifier();
+                int player = network.sessions[other].getLocalId();
 
                 text.append(" [player ").append(player).append(" slot ").append(lobby.getPlayerSlot(player)).append(" percent ")
                     .append(lobby.getDownloadPercent(player)).append(']');
@@ -115,7 +118,7 @@ final class LanLobbyLossTest {
         network.jitter      = JITTER;
         network.lossPercent = LOSS_PERCENT;
         network.random      = new Random(seed);
-        network.host(LanMapTransferTest.createOpenLobbySetup(clients, MAP_NAME, contents.length, checksum), LanGameOptions.MELEE.encode(), source);
+        network.host(LanMapTransferTest.createOpenLobbySetup(clients, MAP_NAME, contents.length, checksum), RoomGameOptions.MELEE.encode(), source);
 
         return network;
     }
@@ -136,6 +139,7 @@ final class LanLobbyLossTest {
 
         Assertions.assertTrue(elapsed < LIMIT_MILLISECONDS, () -> "seed " + seed + " settles" + describe(network, clients));
     }
+
 
     @Test
     void joiners_download_the_map_and_see_every_player_on_a_lossy_network(@TempDir @NotNull Path folder) throws Exception {

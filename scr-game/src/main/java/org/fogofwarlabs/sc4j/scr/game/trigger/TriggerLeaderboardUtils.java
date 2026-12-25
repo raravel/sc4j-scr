@@ -44,7 +44,7 @@ final class TriggerLeaderboardUtils {
      */
     private enum LeaderboardValue {
         /**
-         * The completed unit count after the pass or location counts.
+         * The completed unit count, from the prepared command counts or location counts.
          */
         CONTROL,
         /**
@@ -71,7 +71,7 @@ final class TriggerLeaderboardUtils {
      *
      * @param context the trigger context
      */
-    static void computeLeaderboard(@NotNull TriggerContext context) {
+    static void computeLeaderboard(@NotNull ScrTriggerContext context) {
         Arrays.fill(context.leaderboardPlayerIndices, -1);
         Arrays.fill(context.leaderboardValues, 0);
 
@@ -171,8 +171,8 @@ final class TriggerLeaderboardUtils {
      * @param operand the unit type, resource type or score type
      * @param goal    {@code true} to add the distance below the goal, {@code false} to store the value
      */
-    private static void fillLeaderboard(@NotNull TriggerContext context, @NotNull LeaderboardValue kind, int operand, boolean goal) {
-        for (int player = context.getNextActivePlayer(TriggerContext.WALK_START); player < PlayerTable.PLAYABLE_PLAYER_SLOTS;
+    private static void fillLeaderboard(@NotNull ScrTriggerContext context, @NotNull LeaderboardValue kind, int operand, boolean goal) {
+        for (int player = context.getNextActivePlayer(ScrTriggerContext.WALK_START); player < PlayerTable.PLAYABLE_PLAYER_SLOTS;
              player = context.getNextActivePlayer(player)) {
             Player record = context.requirePlayer(player);
 
@@ -209,7 +209,7 @@ final class TriggerLeaderboardUtils {
      * @param ascending {@code true} for ascending values (goals), {@code false} for descending values
      * @return a positive value if the first pair sorts after the second, a negative value if before, {@code 0} if equal
      */
-    private static int compareLeaderboardPairs(@NotNull TriggerContext context, int first, int second, boolean ascending) {
+    private static int compareLeaderboardPairs(@NotNull ScrTriggerContext context, int first, int second, boolean ascending) {
         boolean firstUnused = context.leaderboardPlayerIndices[first] == -1;
         boolean secondUnused = context.leaderboardPlayerIndices[second] == -1;
 

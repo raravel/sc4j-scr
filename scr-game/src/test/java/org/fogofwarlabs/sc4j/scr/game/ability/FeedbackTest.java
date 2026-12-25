@@ -6,6 +6,7 @@ import org.fogofwarlabs.sc4j.scr.content.ScrTechIds;
 import org.fogofwarlabs.sc4j.scr.content.ScrUnitIds;
 import org.fogofwarlabs.sc4j.scr.core.test.ExternalInput;
 import org.fogofwarlabs.sc4j.scr.core.test.RequiresInstallation;
+import org.fogofwarlabs.sc4j.scr.core.test.TestWorkUtils;
 import org.fogofwarlabs.sc4j.scr.game.movement.FlingyMotionUtils;
 import org.fogofwarlabs.sc4j.scr.game.replay.ReplayRuntime;
 import org.fogofwarlabs.sc4j.scr.game.sprite.Sprite;
@@ -28,14 +29,17 @@ import java.io.IOException;
 @RequiresInstallation
 final class FeedbackTest {
     private static final int FIXED_POINT_FRACTION_BITS = 8;
+
     private static final int FEEDBACK_SMALL_IMAGE = 979;
     private static final int FEEDBACK_IMAGE_COUNT = 3;
     private static final int FEEDBACK_HIT_SMALL_SPRITE = 500;
     private static final int DIE_ORDER = 0;
+
     private static final int CASTER_POSITION_X = 3560;
     private static final int CASTER_POSITION_Y = 2160;
     private static final int TARGET_POSITION_X = 3656;
     private static final int TARGET_POSITION_Y = 2160;
+
     private static final int CASTER_ENERGY = 200 << FIXED_POINT_FRACTION_BITS;
     private static final int SURVIVING_TARGET_ENERGY = 10 << FIXED_POINT_FRACTION_BITS;
     private static final int LETHAL_TARGET_ENERGY = 50 << FIXED_POINT_FRACTION_BITS;
@@ -45,7 +49,7 @@ final class FeedbackTest {
 
     @BeforeAll
     static void loadGameData() throws IOException {
-        gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath());
+        gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute());
     }
 
     @AfterAll
@@ -54,6 +58,7 @@ final class FeedbackTest {
             IgnoreException.execute(
                     gameData::close
             );
+
             gameData = null;
         }
     }
@@ -282,6 +287,7 @@ final class FeedbackTest {
                                                      RunningGameScenario.HUMAN);
 
         target.requireSprite().setVisibilityFlags(Sprite.VISIBLE_TO_ALL_PLAYERS);
+
         caster.setEnergy(CASTER_ENERGY);
         caster.setHeading(FlingyMotionUtils.calculateDirection(target.getPositionX() - caster.getPositionX(),
                                                                target.getPositionY() - caster.getPositionY()));

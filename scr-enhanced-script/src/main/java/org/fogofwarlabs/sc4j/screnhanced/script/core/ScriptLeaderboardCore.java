@@ -2,7 +2,7 @@ package org.fogofwarlabs.sc4j.screnhanced.script.core;
 
 import org.fogofwarlabs.sc4j.base.exception.Exceptions;
 import org.fogofwarlabs.sc4j.scr.game.trigger.TriggerActionIds;
-import org.fogofwarlabs.sc4j.scr.game.trigger.TriggerContext;
+import org.fogofwarlabs.sc4j.scr.game.trigger.ScrTriggerContext;
 import org.jetbrains.annotations.NotNull;
 import org.mozilla.javascript.Context;
 import org.mozilla.javascript.EcmaError;
@@ -51,7 +51,7 @@ final class ScriptLeaderboardCore {
             int operand = this.readOperand(type, arguments);
             int goal = ScriptCoreUtils.readInteger(arguments, 2);
             String label = ScriptCoreUtils.readString(arguments, 3);
-            TriggerContext triggers = this.scriptGame.requireTriggerContext();
+            ScrTriggerContext triggers = this.scriptGame.requireTriggerContext();
 
             triggers.showLeaderboard(type, operand, goal, this.scriptGame.findStringIndex(label));
 
@@ -70,7 +70,7 @@ final class ScriptLeaderboardCore {
             int unitType = ScriptCoreUtils.readUnitOperand(arguments, 2);
             int goal = ScriptCoreUtils.readInteger(arguments, 3);
             String label = ScriptCoreUtils.readString(arguments, 4);
-            TriggerContext triggers = this.scriptGame.requireTriggerContext();
+            ScrTriggerContext triggers = this.scriptGame.requireTriggerContext();
 
             triggers.showLeaderboardAt(type, location, unitType, goal, this.scriptGame.findStringIndex(label));
 
@@ -87,7 +87,7 @@ final class ScriptLeaderboardCore {
         });
 
         ScriptCoreUtils.defineFunction(global, namespace, "areComputersIncluded", 0, (context, scope, thisObject, arguments) -> {
-            TriggerContext triggers = this.scriptGame.requireTriggerContext();
+            ScrTriggerContext triggers = this.scriptGame.requireTriggerContext();
 
             return triggers.areLeaderboardComputersIncluded();
         });

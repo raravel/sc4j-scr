@@ -1,9 +1,9 @@
 package org.fogofwarlabs.sc4j.scr.game.sprite.script;
 
 import org.fogofwarlabs.sc4j.scr.content.ScrUnitIds;
-import org.fogofwarlabs.sc4j.scr.core.LcgRandom;
 import org.fogofwarlabs.sc4j.scr.core.test.ExternalInput;
 import org.fogofwarlabs.sc4j.scr.core.test.RequiresInstallation;
+import org.fogofwarlabs.sc4j.scr.core.test.TestWorkUtils;
 import org.fogofwarlabs.sc4j.scr.data.format.dat.DatTable;
 import org.fogofwarlabs.sc4j.scr.data.format.iscript.IscriptHeader;
 import org.fogofwarlabs.sc4j.scr.data.format.iscript.IscriptInstruction;
@@ -150,11 +150,14 @@ final class IscriptExecutorTest {
      * The bytes at the start of {@link #LIFTED_DEATH_SCRIPT} within which a program counter stops the death frames.
      */
     private static final int LIFTED_DEATH_ENTRY_LENGTH = 2;
-
     /**
      * The offset of the {@code liftoffcondjmp} in the grounded death of a Barracks.
      */
     private static final int LIFTED_DEATH_JUMP = 31042;
+    /**
+     * The frames after which the death scripts have passed their first wait.
+     */
+    private static final int DEATH_FRAMES = 5;
 
     /**
      * The installed script that uses {@code imguluselo}.
@@ -174,21 +177,14 @@ final class IscriptExecutorTest {
     private static final int SECOND_UNDERLAY = 552;
 
     /**
-     * The frames after which the death scripts have passed their first wait.
-     */
-    private static final int DEATH_FRAMES = 5;
-
-    /**
      * The engine flame overlay a Wraith's Walking script creates; {@code images.dat} draws it only while not cloaked.
      */
     private static final int WRAITH_ENGINE_FLAME = 245;
-
     /**
      * The first overlay an Archon's Init script creates after its waits; {@code images.dat} gives it draw function {@code 0} and draws it while
      * cloaked.
      */
     private static final int ARCHON_OVERLAY = 135;
-
     /**
      * The frames after which the scripts of the tested units (Archon, Wraith) have created their overlays.
      */
@@ -206,6 +202,10 @@ final class IscriptExecutorTest {
      * The hallucination draw function.
      */
     private static final int HALLUCINATION_DRAW_FUNCTION = 16;
+    /**
+     * The image flag of an image that is not drawn.
+     */
+    private static final int HIDDEN_IMAGE_FLAG = 0x40;
 
     /**
      * The vertical position of the units created in a row.
@@ -240,13 +240,10 @@ final class IscriptExecutorTest {
      */
     private static final int MARINE_Y = 2380;
     /**
-     * The image flag of an image that is not drawn.
-     */
-    private static final int HIDDEN_IMAGE_FLAG = 0x40;
-    /**
      * The horizontal position of the Floor Missile Trap.
      */
     private static final int TRAP_X = 3000;
+
     /**
      * The iscript of the Floor Missile Trap, whose Special State 2 animation (hide) starts with {@code setspawnframe 20} and {@code wait 1}.
      */
@@ -274,7 +271,7 @@ final class IscriptExecutorTest {
 
     @BeforeAll
     static void loadGameData() throws IOException {
-        gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath());
+        gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute());
         runtime  = RunningGameScenario.start(gameData);
     }
 
@@ -345,7 +342,7 @@ final class IscriptExecutorTest {
     @Test
     void explosion_init_animation_runs_its_frame_sequence_without_random() {
         GameMap map = new GameMap(MAP_DIMENSION, MAP_DIMENSION, TILESET, new int[MAP_TILE_COUNT]);
-        Game game = Game.create(gameData, map, new LcgRandom(RANDOM_SEED));
+        Game game = Game.create(gameData, map, RANDOM_SEED);
         Sprite sprite = SpriteScenario.createSprite(game, SPRITE_TYPE, 0, 0, 0);
         SpriteImage image = SpriteScenario.createImage(game, IMAGE_TYPE, 0, 0);
 
@@ -367,14 +364,14 @@ final class IscriptExecutorTest {
 
         Assertions.assertFalse(game.getIscriptExecutor().execute(image, sprite, null), "The animation did not end at invocation 16");
 
-        // The animation has no random opcodes; the RNG must not be consumed.
+        // The animation has no random opcodes, so the game random generator draws no number.
         Assertions.assertEquals(0, game.getRandom().getTotalRandomCounts());
     }
 
     @Test
     void run_animation_should_compute_waitrand_wait_deterministically() {
         GameMap map = new GameMap(MAP_DIMENSION, MAP_DIMENSION, TILESET, new int[MAP_TILE_COUNT]);
-        Game game = Game.create(gameData, map, new LcgRandom(RANDOM_SEED));
+        Game game = Game.create(gameData, map, RANDOM_SEED);
         Sprite sprite = SpriteScenario.createSprite(game, SPRITE_TYPE, 0, 0, 0);
         SpriteImage image = SpriteScenario.createImage(game, IMAGE_TYPE, 0, 0);
 
@@ -397,14 +394,14 @@ final class IscriptExecutorTest {
     void run_sprite_animation_should_walk_the_free_list_after_an_ended_image() {
         for (boolean freshEntry : new boolean[]{false, true}) {
             GameMap map = new GameMap(MAP_DIMENSION, MAP_DIMENSION, TILESET, new int[MAP_TILE_COUNT]);
-            Game game = Game.create(gameData, map, new LcgRandom(RANDOM_SEED));
+            Game game = Game.create(gameData, map, RANDOM_SEED);
 
             game.getSpriteSystem().initializeImagePool(FREE_LIST_POOL_SIZE);
 
             Sprite sprite = SpriteScenario.createSprite(game, SPRITE_TYPE, 0, 0, 0);
             SpriteImage image = SpriteScenario.createImage(game, FREE_LIST_IMAGE, 0, 0);
 
-            image.setScriptIdentifier(FREE_LIST_SCRIPT);
+            image.setScriptId(FREE_LIST_SCRIPT);
             sprite.insertHeadImage(image);
             sprite.setMainImage(image);
 

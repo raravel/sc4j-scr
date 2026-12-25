@@ -1,10 +1,14 @@
 package org.fogofwarlabs.sc4j.scr.client.glue.lobby;
 
-import org.fogofwarlabs.sc4j.engine.net.beaconlink.LatencyEstimate;
-import org.fogofwarlabs.sc4j.engine.net.beaconlink.community.PlayerStatus;
-import org.fogofwarlabs.sc4j.engine.net.beaconlink.community.RecordingCommunitySession;
+import org.fogofwarlabs.sc4j.beaconlink.api.community.PlayerStatus;
+import org.fogofwarlabs.sc4j.beaconlink.api.community.RecordingCommunitySession;
+import org.fogofwarlabs.sc4j.net.LatencyEstimate;
+import org.fogofwarlabs.sc4j.scr.client.extension.RecordingTextPresenter;
+import org.fogofwarlabs.sc4j.scr.client.extension.ScrChatKind;
+import org.fogofwarlabs.sc4j.scr.client.extension.ScrChatSurface;
 import org.fogofwarlabs.sc4j.scr.client.glue.GlueCanvas;
 import org.fogofwarlabs.sc4j.scr.client.glue.GlueNavigator;
+import org.fogofwarlabs.sc4j.scr.client.ui.text.ShownChatText;
 import org.fogofwarlabs.sc4j.scr.core.test.RequiresInstallation;
 import org.fogofwarlabs.sc4j.scr.game.player.PlayerTable;
 import org.fogofwarlabs.sc4j.scr.game.session.setup.LobbyResolution;
@@ -19,21 +23,24 @@ import org.junit.jupiter.api.io.TempDir;
 
 import java.io.IOException;
 import java.nio.file.Path;
+import java.util.List;
+import java.util.Locale;
 
 /**
- * Checks the LAN lobby's disabled Start of occupied slots with an unchosen race, and that a lobby screen without a joined game shows the join
- * error.
+ * Verifies that the lobby screen of a LAN room disables Start while an occupied slot has an unchosen race, that a lobby screen without a joined
+ * game shows the join error, and which room chat lines the text presenter shows.
  */
 final class GameLobbyScreenTest {
     private static final @NotNull String RENDER_SMOKE_PROPERTY = "sc4j.render.smoke";
     private static final @NotNull String RENDER_SMOKE_MESSAGE = "Pass -Psc4j.render.smoke=true to run the GPU check.";
+
     private static final int OPEN = LobbyResolution.TYPE_OPEN;
     private static final int SELF_KEY = 1;
     private static final int SMALL_WIDTH = 640;
     private static final int SMALL_HEIGHT = 480;
 
     /**
-     * The player ids of a slot without a player, of the host and of the joiner.
+     * The network player IDs of a slot without a player, of the host and of the joiner.
      */
     private static final int NO_PLAYER = -1;
     private static final int HOST_PLAYER = 0;
@@ -49,10 +56,10 @@ final class GameLobbyScreenTest {
     private static final int NO_TEAM = 0;
 
     /**
-     * Creates all lobby slots, retaining occupied records and filling the rest as open.
+     * Creates the player records of all playable slots: the occupied records in slot order, then open slots.
      *
-     * @param occupied the occupied slots in their existing order
-     * @return the fully populated lobby records
+     * @param occupied the records of the occupied slots, in slot order
+     * @return the player records of the playable slots
      */
     private static @NotNull PlayerRecord @NotNull [] createLobbyRecords(@NotNull PlayerRecord @NotNull ... occupied) {
         PlayerRecord[] records = new PlayerRecord[PlayerTable.PLAYABLE_PLAYER_SLOTS];
@@ -125,5 +132,28 @@ final class GameLobbyScreenTest {
                                                     new PlayerRecord(JOINER_PLAYER, MeleeGameSetup.TYPE_HUMAN, ZERG_RACE, NO_TEAM, ""));
 
         Assertions.assertTrue(GameLobbyScreen.areRacesChosen(slot -> records[slot]));
+    }
+
+    @Test
+    void present_chat_should_present_the_lines_of_other_players_in_the_room() {
+        RecordingTextPresenter presenter = new RecordingTextPresenter();
+        ShownChatText other = GameLobbyScreen.presentChat("gl hf", false, presenter, Locale.KOREAN);
+        ShownChatText own = GameLobbyScreen.presentChat("you too", true, presenter, Locale.KOREAN);
+
+        Assertions.assertEquals(List.of("gl hf"), presenter.getChats().stream().map(RecordingTextPresenter.Chat::getText).toList(),
+                                "The own line comes back from the network and stays as it is.");
+
+        RecordingTextPresenter.Chat chat = presenter.getChats().getFirst();
+
+        Assertions.assertEquals(ScrChatKind.SAY, chat.getKind());
+        Assertions.assertEquals(ScrChatSurface.ROOM, chat.getSurface());
+        Assertions.assertEquals(Locale.KOREAN, chat.getTarget());
+        Assertions.assertEquals(0, chat.getProtectedLength());
+
+        chat.show("행운을");
+
+        Assertions.assertTrue(other.update());
+        Assertions.assertEquals("행운을", other.getText());
+        Assertions.assertEquals("you too", own.getText());
     }
 }

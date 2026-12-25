@@ -1,13 +1,15 @@
 package org.fogofwarlabs.sc4j.scr.client.ui.console;
 
+import org.fogofwarlabs.sc4j.engine.client.cursor.CursorContext;
 import org.fogofwarlabs.sc4j.engine.client.display.DisplayScale;
 import org.fogofwarlabs.sc4j.engine.client.display.UiSurface;
 import org.fogofwarlabs.sc4j.scr.client.cursor.GameCursor;
-import org.fogofwarlabs.sc4j.scr.client.ui.input.WorldInterface;
+import org.fogofwarlabs.sc4j.scr.client.cursor.ScrCursorUtils;
 import org.fogofwarlabs.sc4j.scr.client.ui.text.StatText;
 import org.fogofwarlabs.sc4j.scr.client.world.GameViewport;
 import org.fogofwarlabs.sc4j.scr.core.test.ExternalInput;
 import org.fogofwarlabs.sc4j.scr.core.test.RequiresInstallation;
+import org.fogofwarlabs.sc4j.scr.core.test.TestWorkUtils;
 import org.fogofwarlabs.sc4j.scr.data.format.casc.CascStorage;
 import org.fogofwarlabs.sc4j.scr.data.resource.ScrResourceProvider;
 import org.fogofwarlabs.sc4j.scr.render.ui.InterfaceAssets;
@@ -17,6 +19,7 @@ import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.util.List;
 import java.util.Set;
 
 /**
@@ -58,10 +61,12 @@ final class InterfaceDataTest {
      * The controls of {@link #STATUS_BUTTONS}.
      */
     private static final int STATUS_BUTTON_CONTROLS = 2;
+
     /**
      * The tileset of the installed interface assets (badlands).
      */
     private static final int FIRST_TILESET = 0;
+
     /**
      * A {@code 1280x960} window: twice the interface space.
      */
@@ -81,6 +86,7 @@ final class InterfaceDataTest {
     private static final int WIDE_HEIGHT = 480;
     private static final float WIDE_CENTERING = 480;
     private static final double COORDINATE_TOLERANCE = 0.001;
+
     /**
      * The entries of the parsed {@code stat_txt} fixture: a unit name, a button string (button type {@code 7}, hotkey
      * {@code m}) and a requirement text; strings {@code 0} and past the last are empty.
@@ -91,6 +97,7 @@ final class InterfaceDataTest {
     private static final int FIXTURE_BUTTON_TYPE = 7;
     private static final int NO_STRING = 0;
     private static final int PAST_LAST_STRING = 4;
+
     /**
      * The installed English {@code stat_txt}: its entry count, the Move and Pause button strings and the second rank.
      */
@@ -98,6 +105,7 @@ final class InterfaceDataTest {
     private static final int MOVE_STRING = 664;
     private static final int PAUSE_STRING = 1543;
     private static final int SECOND_RANK = 2;
+
     private static final int ZERG_RACE = 0;
     private static final int TERRAN_RACE = 1;
     /**
@@ -109,14 +117,23 @@ final class InterfaceDataTest {
     private static final int TERRAN_MINIMAP_Y = 348;
     private static final int TERRAN_SELECTION_PANEL_X = 168;
     private static final int FIRST_CONTROL = 1;
+
     /**
-     * The installed cursors: eight scroll directions, the frame counts of {@code arrow} and {@code MagG} and the hot spot of
-     * {@code ScrollR} (right edge, vertical middle).
+     * The installed cursors: the frame counts of {@code arrow} and {@code MagG} and the hot spot of {@code ScrollR} (right edge, vertical middle).
      */
-    private static final int SCROLL_DIRECTIONS = 8;
     private static final int ARROW_FRAMES = 5;
     private static final int MAGNIFIER_FRAMES = 14;
     private static final float @NotNull [] SCROLL_RIGHT_HOT_SPOT = {1, 0.5f};
+    /**
+     * The cursor contexts of the game screen: the arrow, magnifier, target and drag contexts and the edge scrolls.
+     */
+    private static final @NotNull List<@NotNull CursorContext> CURSOR_CONTEXTS = List.of(
+            CursorContext.NORMAL, CursorContext.HOVER_FRIEND, CursorContext.HOVER_NEUTRAL, CursorContext.HOVER_ENEMY,
+            CursorContext.TARGET, ScrCursorUtils.TARGET_FRIEND, ScrCursorUtils.TARGET_NEUTRAL, ScrCursorUtils.TARGET_ENEMY, ScrCursorUtils.DRAG,
+            CursorContext.SCROLL_UP, CursorContext.SCROLL_UP_RIGHT, CursorContext.SCROLL_RIGHT, CursorContext.SCROLL_DOWN_RIGHT,
+            CursorContext.SCROLL_DOWN, CursorContext.SCROLL_DOWN_LEFT, CursorContext.SCROLL_LEFT, CursorContext.SCROLL_UP_LEFT
+    );
+
     /**
      * The size of the installed SD command button frame of every race.
      */
@@ -207,19 +224,20 @@ final class InterfaceDataTest {
     @RequiresInstallation
     @Test
     void installed_interface_definitions_load_stat_text_and_console_layouts() throws IOException {
-        try (CascStorage storage = CascStorage.open(ExternalInput.INSTALLATION.getPath())) {
-            StatText text = StatText.load(storage, "enUS");
+        try (CascStorage storage = CascStorage.open(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute())) {
+            ScrResourceProvider resources = ScrResourceProvider.borrow(storage);
+            StatText text = StatText.load(resources, "enUS");
 
             Assertions.assertEquals(INSTALLED_ENTRIES, text.getCount());
             Assertions.assertEquals("Move", text.getButtonText(MOVE_STRING));
             Assertions.assertEquals("Pause", text.getButtonText(PAUSE_STRING));
             Assertions.assertEquals("Private", text.getRank(SECOND_RANK));
 
-            ConsoleLayout zerg = ConsoleLayout.load(storage, ZERG_RACE);
+            ConsoleLayout zerg = ConsoleLayout.load(resources, ZERG_RACE);
 
             Assertions.assertEquals(ZERG_COMMAND_CARD_X, zerg.getCommandButtons().getControl(FIRST_CONTROL).getX());
 
-            ConsoleLayout terran = ConsoleLayout.load(storage, TERRAN_RACE);
+            ConsoleLayout terran = ConsoleLayout.load(resources, TERRAN_RACE);
 
             Assertions.assertEquals(TERRAN_COMMAND_CARD_X, terran.getCommandButtons().getControl(FIRST_CONTROL).getX());
             Assertions.assertEquals(TERRAN_MINIMAP_X, terran.getMinimap().getControl(FIRST_CONTROL).getX());
@@ -231,19 +249,17 @@ final class InterfaceDataTest {
     @RequiresInstallation
     @Test
     void interface_assets_load_cursors_and_button_frames_for_every_state() throws IOException {
-        try (CascStorage storage = CascStorage.open(ExternalInput.INSTALLATION.getPath())) {
+        try (CascStorage storage = CascStorage.open(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute())) {
             InterfaceAssets assets = InterfaceAssets.load(ScrResourceProvider.borrow(storage), FIRST_TILESET);
 
-            for (WorldInterface.Cursor cursor : WorldInterface.Cursor.values()) {
-                for (int direction = 0; direction < (cursor == WorldInterface.Cursor.SCROLL ? SCROLL_DIRECTIONS : 1); direction++) {
-                    String name = ConsoleView.getCursorName(cursor, direction);
-                    int frames = assets.getCursorFrameCount(name);
+            for (CursorContext context : CURSOR_CONTEXTS) {
+                String name = ScrCursorUtils.getPictureName(context);
+                int frames = assets.getCursorFrameCount(name);
 
-                    Assertions.assertTrue(frames > 0, name);
+                Assertions.assertTrue(frames > 0, name);
 
-                    for (int frame = 0; frame < frames; frame++) {
-                        Assertions.assertTrue(assets.decodeCursor(name, frame).getWidth() > 0, name);
-                    }
+                for (int frame = 0; frame < frames; frame++) {
+                    Assertions.assertTrue(assets.decodeCursor(name, frame).getWidth() > 0, name);
                 }
             }
 

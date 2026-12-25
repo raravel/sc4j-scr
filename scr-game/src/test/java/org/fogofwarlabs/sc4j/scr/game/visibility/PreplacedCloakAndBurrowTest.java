@@ -4,6 +4,7 @@ import org.fogofwarlabs.sc4j.scr.content.ScrTechIds;
 import org.fogofwarlabs.sc4j.scr.content.ScrUnitIds;
 import org.fogofwarlabs.sc4j.scr.core.test.ExternalInput;
 import org.fogofwarlabs.sc4j.scr.core.test.RequiresInstallation;
+import org.fogofwarlabs.sc4j.scr.core.test.TestWorkUtils;
 import org.fogofwarlabs.sc4j.scr.data.format.replay.ReplayFile;
 import org.fogofwarlabs.sc4j.scr.game.player.PlayerTechnology;
 import org.fogofwarlabs.sc4j.scr.game.replay.ReplayRuntime;
@@ -30,16 +31,12 @@ final class PreplacedCloakAndBurrowTest {
      * The measured host tick difference at the replay start.
      */
     private static final int START_ELAPSED_HOST_TICKS = 0;
-    /**
-     * The host clock at the replay start.
-     */
-    private static final int START_HOST_TICK = 0;
 
     private static @NotNull ReplayRuntime startReplay(@NotNull GameData gameData, @NotNull String name) throws IOException {
         ReplayFile replay = ReplayFile.parse(Files.readAllBytes(GameTestResources.getPath(name)));
         ReplayRuntime runtime = RunningGameScenario.createRuntime(replay, gameData);
 
-        runtime.start(START_ELAPSED_HOST_TICKS, START_HOST_TICK);
+        runtime.start(START_ELAPSED_HOST_TICKS);
 
         Assertions.assertNull(runtime.getFailure());
 
@@ -73,7 +70,7 @@ final class PreplacedCloakAndBurrowTest {
 
     @Test
     void preplaced_cloaked_heroes_start_cloaked_and_in_the_cloaked_list() throws IOException {
-        try (GameData gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath())) {
+        try (GameData gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute())) {
             ReplayRuntime runtime = startReplay(gameData, GameTestResources.REPLAY_UMS_PYTHON_SIX_PLAYERS);
             Game game = runtime.getGame();
             int cloaked = 0;
@@ -118,7 +115,7 @@ final class PreplacedCloakAndBurrowTest {
 
     @Test
     void preplaced_burrowed_units_start_burrowed_and_cloaked() throws IOException {
-        try (GameData gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath())) {
+        try (GameData gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute())) {
             ReplayRuntime runtime = startReplay(gameData, GameTestResources.REPLAY_UMS_MICRO_TOURNAMENT);
             Game game = runtime.getGame();
             int burrowed = 0;

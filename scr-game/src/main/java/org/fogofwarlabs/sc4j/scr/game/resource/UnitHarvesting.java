@@ -1,9 +1,10 @@
 package org.fogofwarlabs.sc4j.scr.game.resource;
 
 import org.fogofwarlabs.sc4j.base.exception.Exceptions;
-import org.fogofwarlabs.sc4j.engine.entity.column.ColumnKey;
-import org.fogofwarlabs.sc4j.engine.entity.column.ColumnReset;
-import org.fogofwarlabs.sc4j.engine.entity.column.IntColumn;
+import org.fogofwarlabs.sc4j.engine.column.ColumnKey;
+import org.fogofwarlabs.sc4j.engine.column.ColumnReset;
+import org.fogofwarlabs.sc4j.engine.column.IntColumn;
+import org.fogofwarlabs.sc4j.engine.movement.MovementSystem;
 import org.fogofwarlabs.sc4j.scr.content.ScrOrderIds;
 import org.fogofwarlabs.sc4j.scr.content.ScrUnitIds;
 import org.fogofwarlabs.sc4j.scr.data.type.ScrUnitTypeView;
@@ -29,14 +30,14 @@ import org.jetbrains.annotations.Nullable;
 import java.util.List;
 
 /**
- * Executes worker resource orders against retained movement targets and pooled orders.
+ * Runs the resource orders of workers: moving to minerals and gas, waiting in a gathering queue, mining, harvesting gas and returning cargo.
  * <p>
- * The resource state of the native unit union is registered as unit pool columns ({@link #RESOURCE_COLUMNS}): the
- * resource amount, the resource area, the computer claim byte and the being-gathered byte. The columns keep their values
- * when a slot is reused, as the union fields do; unit creation and the unit reset methods set them.
+ * The resource state of a unit is registered as unit pool columns ({@link #RESOURCE_COLUMNS}): the resource amount, the resource area, the
+ * computer claim byte and the being-gathered byte. The columns keep their values when a slot is reused; unit creation and the unit reset
+ * methods set them.
  * <p>
- * The worker gathering state of the native unit union is registered as unit pool columns ({@link #WORKER_COLUMNS}): the
- * target resource position, the gathering byte and the carried amount, with the same reuse rule as the resource state.
+ * The worker gathering state is registered as unit pool columns ({@link #WORKER_COLUMNS}): the target resource position, the gathering byte and
+ * the carried amount, with the same reuse rule as the resource state.
  */
 public final class UnitHarvesting {
     /**
@@ -220,7 +221,7 @@ public final class UnitHarvesting {
     /**
      * Creates a {@link UnitHarvesting} instance for one game.
      *
-     * @param game the game this system belongs to
+     * @param game the game whose workers it runs
      */
     public UnitHarvesting(@NotNull Game game) {
         this.game = game;
@@ -228,7 +229,7 @@ public final class UnitHarvesting {
 
 
     /**
-     * Checks worker, gas structure, completion, and ownership eligibility.
+     * Checks whether a worker may gather gas at a target: the unit is a worker and the target is a completed gas structure of the same owner.
      *
      * @param worker the gathering worker
      * @param target the gas structure
@@ -241,6 +242,20 @@ public final class UnitHarvesting {
         return (this.game.requireGameData().getUnitTypes().getFlags(worker.getUnitId()) & UnitTypeFlags.WORKER) != 0 &&
                this.game.requireGameData().getUnitTypes().isGasStructure(type) && (target.getStatus() & UnitStatusFlags.COMPLETED) != 0 &&
                target.getOwnerIndex() == worker.getOwnerIndex();
+    }
+
+    /**
+     * Checks whether a worker is within the mining reach of a resource: the pixel distance between its bounds and the resource's bounds at
+     * which a worker moving to minerals stops and starts mining.
+     *
+     * @param worker the worker
+     * @param target the resource
+     * @return {@code true} if the worker is within the mining reach of the resource, {@code false} otherwise
+     * @throws NullPointerException  if the world was built without game data
+     * @throws IllegalStateException if the worker's main unit or the resource has no sprite
+     */
+    public boolean isInMiningReach(@NotNull Unit worker, @NotNull Unit target) {
+        return this.game.getUnitTargetMovement().isTargetInRange(worker, target, MINERAL_REACH);
     }
 
 
@@ -299,8 +314,8 @@ public final class UnitHarvesting {
         }
 
         if (worker.getPrimaryOrderState() == STATE_MOVING) {
-            if (!this.game.getUnitTargetMovement().isTargetInRange(worker, target, MINERAL_REACH) &&
-                !this.game.getEngineGame().getMovement().isAtDestination(worker)) {
+            if (!this.isInMiningReach(worker, target) &&
+                !this.game.getEngineGame().getSystem(MovementSystem.KEY).isAtDestination(worker)) {
                 return;
             }
 
@@ -318,7 +333,7 @@ public final class UnitHarvesting {
             worker.setPrimaryOrderState(STATE_ARRIVING);
         }
 
-        if (worker.getPrimaryOrderState() == STATE_ARRIVING && this.game.getEngineGame().getMovement().isAtDestination(worker)) {
+        if (worker.getPrimaryOrderState() == STATE_ARRIVING && this.game.getEngineGame().getSystem(MovementSystem.KEY).isAtDestination(worker)) {
             if ((worker.getStatus() & UnitStatusFlags.IMMOVABLE) != 0) {
                 Sprite sprite = worker.requireSprite();
                 Unit replacement = this.game.getComputerResources().findNearbyMineral(worker, sprite.getX(), sprite.getY());
@@ -419,9 +434,10 @@ public final class UnitHarvesting {
     }
 
     /**
-     * Starts mining an unoccupied resource and retains the interruption order.
+     * Starts mining the target mineral field when it is free, or enters its gathering queue.
      * <p>
-     * An invalid target issues a new mineral-search order.
+     * A worker that enters the queue gets {@link ScrOrderIds#GATHER_WAIT_INTERRUPTED} at the front of its order queue. A missing target or a
+     * target that is no mineral field issues {@link ScrOrderIds#MOVE_TO_MINERALS} instead.
      *
      * @param worker           the waiting worker
      * @param instructionLimit the order transition animation budget
@@ -439,7 +455,7 @@ public final class UnitHarvesting {
     }
 
     /**
-     * Moves a worker to its gas structure, retaining the shared resource interruption orders.
+     * Moves a worker to its gas structure and keeps the shared resource interruption orders.
      *
      * @param worker           the gathering worker
      * @param instructionLimit the order transition animation budget
@@ -471,7 +487,8 @@ public final class UnitHarvesting {
                 worker.setTargetResource(target, worker.getOrderTargetX(), worker.getOrderTargetY());
                 worker.setPrimaryOrderState(STATE_ARRIVING);
             }
-        } else if (worker.getPrimaryOrderState() == STATE_ARRIVING && this.game.getEngineGame().getMovement().isAtDestination(worker)) {
+        } else if (worker.getPrimaryOrderState() == STATE_ARRIVING &&
+                   this.game.getEngineGame().getSystem(MovementSystem.KEY).isAtDestination(worker)) {
             if (target == null || !this.canGatherGas(worker, target)) {
                 this.stopAndFinishOrder(worker, instructionLimit);
             } else if ((worker.getStatus() & UnitStatusFlags.IMMOVABLE) != 0) {
@@ -507,15 +524,15 @@ public final class UnitHarvesting {
     }
 
     /**
-     * Hides a gas gatherer, waits for extraction, then searches the actual structure exit.
+     * Hides a gas gatherer, waits for the extraction, then searches the exit position of the structure.
      * <p>
-     * Initial hiding and the harvest timer can return before exit placement; failed placement sets a retry timer before returning.
+     * Returns after hiding the worker and while the harvest timer runs; when no exit position is found, sets a retry timer and returns.
      *
      * @param worker           the gas gatherer
      * @param instructionLimit the order and carrying-image instruction budget
      * @throws NullPointerException          if the world was built without game data
      * @throws IllegalStateException         if the worker, the target or the depot has no sprite
-     * @throws UnsupportedOperationException if the unit creation context is not established
+     * @throws UnsupportedOperationException if the unit creation context is not initialized
      */
     public void harvestGas(@NotNull Unit worker, int instructionLimit) {
         Unit target = worker.getOrderTargetUnit();
@@ -525,7 +542,7 @@ public final class UnitHarvesting {
             (target == null ||
              !this.canGatherGas(worker, target) ||
              worker.getCarryingFlags() != 0 && (worker.getCarryingFlags() & CarryingFlags.RESOURCES) == 0)) {
-            this.game.getEngineGame().getMovement().stop(worker);
+            this.game.getEngineGame().getSystem(MovementSystem.KEY).stop(worker);
             this.game.getOrders().completeOrder(worker, instructionLimit);
 
             if (worker.getGatherTarget() != null) {
@@ -603,7 +620,7 @@ public final class UnitHarvesting {
             return;
         }
 
-        // Reset the next, current and facing directions before moving out of the gas structure.
+        // Resets the next, current and facing directions before the worker leaves the gas structure.
         worker.resetDirection(this.game, heading);
         this.game.getUnitPositioning().move(worker, position[UnitPositioning.X_INDEX], position[UnitPositioning.Y_INDEX]);
         this.game.getUnitVisibility().show(worker, this.game.getUnitSystem().requireUnitCreationContext().isFoliageEnabled());
@@ -689,8 +706,6 @@ public final class UnitHarvesting {
 
     /**
      * Releases a worker's claim on a resource and lets the first eligible waiting worker of its gathering queue begin gathering.
-     * <p>
-     * The worker's claim clears before the null-resource return.
      *
      * @param worker           the releasing worker
      * @param resource         the claimed resource, or {@code null} to only clear the worker's claim
@@ -748,10 +763,8 @@ public final class UnitHarvesting {
     /**
      * Returns carried resources at an active depot and resumes the saved resource target or computer order.
      * <p>
-     * The follow-up order is queued and finished before carrying-image removal and player resource accounting.
-     * <p>
-     * The carrying-image storage check follows queueing and order completion. Resource credit and the carrying-state reset follow successful
-     * image removal.
+     * The follow-up order is queued and finished before the carrying images are removed; the owner is credited and the carrying state is reset
+     * after the removal.
      *
      * @param worker           the returning worker
      * @param instructionLimit the order transition animation budget
@@ -799,7 +812,7 @@ public final class UnitHarvesting {
             return;
         }
 
-        if (worker.getPrimaryOrderState() != STATE_MOVING || !this.game.getEngineGame().getMovement().isAtDestination(worker)) {
+        if (worker.getPrimaryOrderState() != STATE_MOVING || !this.game.getEngineGame().getSystem(MovementSystem.KEY).isAtDestination(worker)) {
             return;
         }
 
@@ -1060,7 +1073,7 @@ public final class UnitHarvesting {
      * Removes the first matching queued order while preserving linked-list traversal order.
      *
      * @param worker  the worker holding the queue
-     * @param orderId the order identifier
+     * @param orderId the order ID
      * @throws NullPointerException          if the world was built without game data
      * @throws UnsupportedOperationException if the order pool is not initialized
      */

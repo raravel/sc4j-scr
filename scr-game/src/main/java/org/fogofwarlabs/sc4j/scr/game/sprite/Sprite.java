@@ -1,9 +1,20 @@
 package org.fogofwarlabs.sc4j.scr.game.sprite;
 
 import org.fogofwarlabs.sc4j.base.exception.Exceptions;
+import org.fogofwarlabs.sc4j.engine.column.IntColumn;
+import org.fogofwarlabs.sc4j.engine.entity.Entity;
+import org.fogofwarlabs.sc4j.engine.entity.EntityKind;
+import org.fogofwarlabs.sc4j.engine.state.StateHash;
+import org.fogofwarlabs.sc4j.engine.state.StateHashContributor;
+import org.fogofwarlabs.sc4j.engine.state.StateScope;
+import org.fogofwarlabs.sc4j.engine.state.snapshot.SnapshotContributor;
+import org.fogofwarlabs.sc4j.engine.state.snapshot.StateSnapshotBuffer;
+import org.fogofwarlabs.sc4j.engine.state.snapshot.StateSnapshotReader;
+import org.fogofwarlabs.sc4j.engine.state.snapshot.StateSnapshotWriter;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
+import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -15,8 +26,19 @@ import java.util.List;
  * A {@link Sprite} is one persistent slot of its {@link SpritePool}: the slot outlives the individual sprites, and fields that sprite initialization
  * does not write keep their values when the slot is reused. Most setters truncate a value to the field width (BYTE or WORD); {@link #setX},
  * {@link #setY} and {@link #setVisibilityFlags} store it unchanged.
+ * <p>
+ * The sprite is an engine {@link Entity} of the SC:R sprite pool ({@link #KIND}): its index is the pool index. The snapshot and the state hash of
+ * the sprite are its scalar fields; its image list and main image are references the SC:R state hash and saved games carry and the sprite pool's
+ * snapshot side writes ({@link SpritePool#writeSnapshot}). The selection flags, the flash timer and the selection index follow the local player:
+ * they are the view marks of the sprite, machine columns of its pool ({@link SpriteViewMarks}), and the sprite's flags field holds the other flags
+ * ({@link #getSharedFlags()}).
  */
-public final class Sprite {
+public final class Sprite extends Entity {
+    /**
+     * The entity kind of the sprites: the slots of a game's sprite pool ({@link SpritePoolLayout}). A sprite names the view marks of its pool, so
+     * only the pool's factory creates sprites; the kind's own factory refuses.
+     */
+    public static final @NotNull EntityKind<Sprite> KIND = new EntityKind<>("sprites", Sprite::refuseCreation);
     /**
      * The sprite flag of a sprite whose image list holds its solid selection circle (images {@code 561}-{@code 570}, {@link SelectionImages}).
      */
@@ -82,6 +104,10 @@ public final class Sprite {
      * The mask of a BYTE field value.
      */
     private static final int BYTE_MASK = 0xFF;
+    /**
+     * The flags of the flags field: every flag BYTE bit but the selection flags, which follow the local player.
+     */
+    private static final int SHARED_FLAGS_MASK = BYTE_MASK & ~SelectionImages.LOCAL_SPRITE_FLAGS;
 
     private static final int RECORD_SPRITE_TYPE = 0x08;
     private static final int RECORD_OWNER = 0x0A;
@@ -96,7 +122,17 @@ public final class Sprite {
     private static final int RECORD_X = 0x14;
     private static final int RECORD_Y = 0x16;
 
-    private final int poolIndex;
+    /**
+     * Refuses to create a sprite outside its pool, as the factory of the sprite kind.
+     *
+     * @param index the entity index
+     * @return never
+     * @throws UnsupportedOperationException always
+     */
+    private static @NotNull Sprite refuseCreation(int index) {
+        throw Exceptions.newUnsupportedOperationException("The sprite {0} is created by its sprite pool.", index);
+    }
+
     private int spriteTypeId;
     private final @NotNull List<SpriteImage> images;
     private final @NotNull List<SpriteImage> imageView;
@@ -109,27 +145,36 @@ public final class Sprite {
 
     private int owner;
     private int visibilityFlags;
-    private int flags;
-    private int flashTimer;
     /**
-     * The selection index the local selection circle code stores with {@link #FLAG_SELECTED}. Sprite initialization does not write it, so it survives
-     * the reuse of the slot.
+     * The flags without the selection flags ({@link #SHARED_FLAGS_MASK}).
      */
-    private int selectionIndex;
+    private int flags;
     /**
-     * A WORD with no traced simulation writer: the pool stores the slot index in it, and the EUD emulation clears it.
+     * A WORD no simulation rule writes: the pool stores the slot index in it, and the EUD emulation clears it.
      */
     private int reservedWord;
 
     private @Nullable SpriteImage mainImage;
 
     /**
+     * The view marks of the pool's sprites ({@link SpriteViewMarks}): the selection flags, the flash timer and the selection index the local
+     * selection circle code stores with {@link #FLAG_SELECTED}. Sprite initialization does not write the selection index, so it survives the reuse
+     * of the slot.
+     */
+    private final @NotNull IntColumn selectionFlags;
+    private final @NotNull IntColumn flashTimers;
+    private final @NotNull IntColumn selectionIndices;
+
+    /**
      * Creates a {@link Sprite} instance for one zeroed pool slot.
      *
      * @param poolIndex the persistent storage index the owning pool assigns
+     * @param viewMarks the view marks of the owning pool, bound to its columns
+     * @throws IllegalStateException if the view marks are not bound to their pool yet
      */
-    public Sprite(int poolIndex) {
-        this.poolIndex    = poolIndex;
+    Sprite(int poolIndex, @NotNull SpriteViewMarks viewMarks) {
+        super(poolIndex);
+
         this.spriteTypeId = 0;
         this.images       = new ArrayList<>();
         this.imageView    = Collections.unmodifiableList(this.images);
@@ -143,18 +188,20 @@ public final class Sprite {
         this.owner           = 0;
         this.visibilityFlags = 0;
         this.flags           = 0;
-        this.flashTimer      = 0;
-        this.selectionIndex  = 0;
         this.reservedWord    = 0;
 
         this.mainImage = null;
+
+        this.selectionFlags   = viewMarks.getSelectionFlags();
+        this.flashTimers      = viewMarks.getFlashTimers();
+        this.selectionIndices = viewMarks.getSelectionIndices();
     }
 
     /**
-     * @return the persistent storage index, assigned by its owning pool
+     * @return the persistent storage index, assigned by its owning pool: the entity index
      */
     public int getPoolIndex() {
-        return this.poolIndex;
+        return this.getIndex();
     }
 
     /**
@@ -165,8 +212,7 @@ public final class Sprite {
     }
 
     /**
-     * @return the read-only live images in head-to-tail order, the selection images among them; image execution traverses forward and drawing
-     * traverses backward
+     * @return the read-only live images in head-to-tail order, the selection images among them; image execution traverses forward and drawing traverses backward
      */
     public @NotNull List<SpriteImage> getImages() {
         return this.imageView;
@@ -245,24 +291,31 @@ public final class Sprite {
     }
 
     /**
-     * @return the flags
+     * @return the flags BYTE: the flags field with the selection flags of the view marks
      */
     public int getFlags() {
+        return this.flags | this.selectionFlags.get(this.getIndex());
+    }
+
+    /**
+     * @return the flags the machines of a game share: the flags without the selection flags ({@link SelectionImages#LOCAL_SPRITE_FLAGS}), which follow the local player
+     */
+    public int getSharedFlags() {
         return this.flags;
     }
 
     /**
-     * @return the flash timer BYTE
+     * @return the flash timer BYTE of the view marks
      */
     public int getFlashTimer() {
-        return this.flashTimer;
+        return this.flashTimers.get(this.getIndex());
     }
 
     /**
-     * @return the selection index BYTE
+     * @return the selection index BYTE of the view marks
      */
     public int getSelectionIndex() {
-        return this.selectionIndex;
+        return this.selectionIndices.get(this.getIndex());
     }
 
     /**
@@ -348,30 +401,32 @@ public final class Sprite {
     }
 
     /**
-     * Sets the flags, truncated to BYTE.
+     * Sets the flags, truncated to BYTE: the selection flags go to the view marks, the other flags to the flags field.
      *
      * @param flags the new flags
      */
     public void setFlags(int flags) {
-        this.flags = flags & BYTE_MASK;
+        this.flags = flags & SHARED_FLAGS_MASK;
+
+        this.selectionFlags.set(this.getIndex(), flags & SelectionImages.LOCAL_SPRITE_FLAGS);
     }
 
     /**
-     * Sets the flash timer, truncated to BYTE.
+     * Sets the flash timer of the view marks, truncated to BYTE.
      *
      * @param flashTimer the new flash timer
      */
     public void setFlashTimer(int flashTimer) {
-        this.flashTimer = flashTimer & BYTE_MASK;
+        this.flashTimers.set(this.getIndex(), flashTimer & BYTE_MASK);
     }
 
     /**
-     * Sets the selection index, truncated to BYTE.
+     * Sets the selection index of the view marks, truncated to BYTE.
      *
      * @param selectionIndex the new selection index
      */
     public void setSelectionIndex(int selectionIndex) {
-        this.selectionIndex = selectionIndex & BYTE_MASK;
+        this.selectionIndices.set(this.getIndex(), selectionIndex & BYTE_MASK);
     }
 
     /**
@@ -390,7 +445,8 @@ public final class Sprite {
 
     /**
      * Initializes the sprite fields of a freshly allocated slot: the type, position and owner, the initial elevation level, and the visibility of a
-     * sprite visible to every player or hidden from all of them. The selection index and the reserved WORD keep their values.
+     * sprite visible to every player or hidden from all of them, without selection flags and with a stopped flash timer. The selection index and the
+     * reserved WORD keep their values.
      *
      * @param spriteTypeId the {@code sprites.dat} index
      * @param x            the x coordinate in pixels, truncated to WORD
@@ -405,8 +461,10 @@ public final class Sprite {
         this.elevationLevel  = INITIAL_ELEVATION_LEVEL;
         this.visibilityFlags = visible ? VISIBLE_TO_ALL_PLAYERS : 0;
         this.flags           = visible ? 0 : FLAG_HIDDEN;
-        this.flashTimer      = 0;
         this.owner           = owner & BYTE_MASK;
+
+        this.selectionFlags.set(this.getIndex(), 0);
+        this.flashTimers.set(this.getIndex(), 0);
     }
 
     /**
@@ -438,7 +496,7 @@ public final class Sprite {
     /**
      * Links an unowned image at the head of the list: above every image, drawn after them, or as the only image of an empty list.
      * <p>
-     * Main-image identity is assigned separately by creation and retirement logic.
+     * The main image does not change; the caller sets it ({@link #setMainImage}).
      *
      * @param image the detached image
      * @throws IllegalStateException if the image already belongs to a sprite
@@ -511,7 +569,7 @@ public final class Sprite {
     }
 
     /**
-     * Unlinks a list member without changing the independently retained main-image reference.
+     * Unlinks an image from the list; the main image does not change.
      *
      * @param image the image to detach
      * @return {@code true} if the image was attached to this sprite, {@code false} otherwise
@@ -527,7 +585,7 @@ public final class Sprite {
     }
 
     /**
-     * Detaches all images while retaining the main-image reference until its caller replaces it.
+     * Detaches every image; the main image does not change.
      */
     public void clearImages() {
         for (SpriteImage image : this.images) {
@@ -538,10 +596,43 @@ public final class Sprite {
     }
 
     /**
-     * Attaches a saved sprite's images, read from the image pool section, in list order from the head to the tail, with the primary image.
+     * Links the images of the sprite that belong to an image pool in list order from the head to the tail, as a state snapshot holds them: the
+     * entry of each linked image but the last takes the pool index of the next linked image.
+     *
+     * @param images           the image pool whose images are linked, or {@code null} for none
+     * @param nextImageIndices the pool index of the next linked image, by pool index of the image pool
+     * @return the first linked image, or {@code null} if no image of the sprite belongs to the image pool
+     */
+    @Nullable SpriteImage linkSavedImages(@Nullable SpriteImagePool images, int @NotNull [] nextImageIndices) {
+        List<SpriteImage> spriteImages = this.images;
+        SpriteImage firstImage = null;
+        SpriteImage previousImage = null;
+
+        for (int index = 0; index < spriteImages.size(); index++) {
+            SpriteImage image = spriteImages.get(index);
+
+            if (image.getPool() != images) {
+                continue;
+            }
+
+            if (previousImage == null) {
+                firstImage = image;
+            } else {
+                nextImageIndices[previousImage.getIndex()] = image.getIndex();
+            }
+
+            previousImage = image;
+        }
+
+        return firstImage;
+    }
+
+    /**
+     * Attaches a saved sprite's images, read from the image pool section or a state snapshot, in list order from the head to the tail, with the
+     * main image.
      *
      * @param images    the images from head to tail
-     * @param mainImage the primary image, or {@code null}
+     * @param mainImage the main image, or {@code null}
      */
     public void restoreSavedImages(@NotNull List<SpriteImage> images, @Nullable SpriteImage mainImage) {
         this.images.clear();
@@ -563,11 +654,11 @@ public final class Sprite {
     public void writeSaveRecord(@NotNull ByteBuffer record) {
         record.putShort(RECORD_SPRITE_TYPE, (short) this.spriteTypeId);
         record.put(RECORD_OWNER, (byte) this.owner);
-        record.put(RECORD_SELECTION_INDEX, (byte) this.selectionIndex);
+        record.put(RECORD_SELECTION_INDEX, (byte) this.getSelectionIndex());
         record.put(RECORD_VISIBILITY, (byte) this.visibilityFlags);
         record.put(RECORD_ELEVATION, (byte) this.elevationLevel);
-        record.put(RECORD_FLAGS, (byte) this.flags);
-        record.put(RECORD_FLASH_TIMER, (byte) this.flashTimer);
+        record.put(RECORD_FLAGS, (byte) this.getFlags());
+        record.put(RECORD_FLASH_TIMER, (byte) this.getFlashTimer());
         record.putShort(RECORD_RESERVED_WORD, (short) this.reservedWord);
         record.put(RECORD_WIDTH, (byte) this.width);
         record.put(RECORD_HEIGHT, (byte) this.height);
@@ -584,20 +675,110 @@ public final class Sprite {
     public void readSaveRecord(@NotNull ByteBuffer record) {
         this.spriteTypeId    = record.getShort(RECORD_SPRITE_TYPE) & WORD_MASK;
         this.owner           = record.get(RECORD_OWNER) & BYTE_MASK;
-        this.selectionIndex  = record.get(RECORD_SELECTION_INDEX) & BYTE_MASK;
         this.visibilityFlags = record.get(RECORD_VISIBILITY) & BYTE_MASK;
         this.elevationLevel  = record.get(RECORD_ELEVATION) & BYTE_MASK;
-        this.flags           = record.get(RECORD_FLAGS) & BYTE_MASK;
-        this.flashTimer      = record.get(RECORD_FLASH_TIMER) & BYTE_MASK;
         this.reservedWord    = record.getShort(RECORD_RESERVED_WORD) & WORD_MASK;
         this.width           = record.get(RECORD_WIDTH) & BYTE_MASK;
         this.height          = record.get(RECORD_HEIGHT) & BYTE_MASK;
         this.x               = record.getShort(RECORD_X) & WORD_MASK;
         this.y               = record.getShort(RECORD_Y) & WORD_MASK;
+
+        this.setFlags(record.get(RECORD_FLAGS));
+        this.setFlashTimer(record.get(RECORD_FLASH_TIMER));
+        this.setSelectionIndex(record.get(RECORD_SELECTION_INDEX));
     }
 
     /**
-     * Zeroes the slot, as a saved game's sprite pool reader clears the array.
+     * Mixes this part of the simulation state into the hash, as the pass of a scope holds it.
+     * <p>
+     * Mixes the sprite type, the position, the dimensions, the elevation, the owner, the visibility, the flags field ({@link #getSharedFlags()}) and
+     * the reserved WORD.
+     *
+     * @param hash  the hash being computed
+     * @param scope the scope of the pass, {@link StateScope#SHARED} for the shared state hash or {@link StateScope#MACHINE} for the full one
+     */
+    @Override
+    public void contributeStateHash(@NotNull StateHash hash, @NotNull StateScope scope) {
+        hash.mix(this.spriteTypeId);
+
+        hash.mix(this.x);
+        hash.mix(this.y);
+        hash.mix(this.width);
+        hash.mix(this.height);
+        hash.mix(this.elevationLevel);
+
+        hash.mix(this.owner);
+        hash.mix(this.visibilityFlags);
+        hash.mix(this.flags);
+        hash.mix(this.reservedWord);
+    }
+
+    /**
+     * Tests whether this part can write its state concurrently with the other parts of its game that answer {@code true}
+     * ({@link StateSnapshotBuffer#capture}). Such a part's {@link #writeSnapshot} only reads, or changes
+     * only state that no other part's {@link #writeSnapshot}, {@link StateHashContributor#contributeStateHash} or
+     * getter reads, and writes the same values on any thread. It never runs while the game runs a tick or while the same part writes its state for
+     * another capture. A part made of other contributors answers for them too
+     * ({@link SnapshotContributor#isConcurrentCaptureReady}). A part that answers {@code false} is
+     * written alone, after every part before it and before every part after it, as a single writer writes it.
+     * <p>
+     * Writing reads only the fields of this entity.
+     *
+     * @return {@code true}
+     */
+    @Override
+    public boolean canCaptureConcurrently() {
+        return true;
+    }
+
+    /**
+     * Writes this part of the simulation state.
+     * <p>
+     * Writes the sprite type, the position, the dimensions, the elevation, the owner, the visibility, the flags field ({@link #getSharedFlags()}) and
+     * the reserved WORD.
+     *
+     * @param writer the writer of the snapshot
+     */
+    @Override
+    public void writeSnapshot(@NotNull StateSnapshotWriter writer) {
+        writer.writeInt(this.spriteTypeId);
+
+        writer.writeInt(this.x);
+        writer.writeInt(this.y);
+        writer.writeInt(this.width);
+        writer.writeInt(this.height);
+        writer.writeInt(this.elevationLevel);
+
+        writer.writeInt(this.owner);
+        writer.writeInt(this.visibilityFlags);
+        writer.writeInt(this.flags);
+        writer.writeInt(this.reservedWord);
+    }
+
+    /**
+     * Reads this part of the simulation state back, replacing the current values.
+     *
+     * @param reader the reader of the snapshot
+     * @throws IOException if the snapshot ends early or its values do not fit this part
+     */
+    @Override
+    public void readSnapshot(@NotNull StateSnapshotReader reader) throws IOException {
+        this.spriteTypeId = reader.readInt();
+
+        this.x              = reader.readInt();
+        this.y              = reader.readInt();
+        this.width          = reader.readInt();
+        this.height         = reader.readInt();
+        this.elevationLevel = reader.readInt();
+
+        this.owner           = reader.readInt();
+        this.visibilityFlags = reader.readInt();
+        this.flags           = reader.readInt();
+        this.reservedWord    = reader.readInt();
+    }
+
+    /**
+     * Zeroes the slot with its view marks, as a saved game's sprite pool reader clears the array.
      */
     void clearStorage() {
         this.spriteTypeId = 0;
@@ -612,10 +793,12 @@ public final class Sprite {
         this.owner           = 0;
         this.visibilityFlags = 0;
         this.flags           = 0;
-        this.flashTimer      = 0;
-        this.selectionIndex  = 0;
         this.reservedWord    = 0;
 
         this.mainImage = null;
+
+        this.selectionFlags.set(this.getIndex(), 0);
+        this.flashTimers.set(this.getIndex(), 0);
+        this.selectionIndices.set(this.getIndex(), 0);
     }
 }

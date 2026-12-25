@@ -3,6 +3,7 @@ package org.fogofwarlabs.sc4j.scr.client.ui.minimap;
 import org.fogofwarlabs.sc4j.scr.content.ScrUnitIds;
 import org.fogofwarlabs.sc4j.scr.core.test.ExternalInput;
 import org.fogofwarlabs.sc4j.scr.core.test.RequiresInstallation;
+import org.fogofwarlabs.sc4j.scr.core.test.TestWorkUtils;
 import org.fogofwarlabs.sc4j.scr.data.format.casc.CascStorage;
 import org.fogofwarlabs.sc4j.scr.data.format.dat.DatTable;
 import org.fogofwarlabs.sc4j.scr.data.format.dat.UnitsDat;
@@ -29,7 +30,7 @@ final class MinimapPreviewTest {
     private static final int SMALL_MAP_TEXTURE_WIDTH = 256;
     private static final int SMALL_MAP_BITMAP_WIDTH = 128;
     /**
-     * A tile identifier of an invalid group ({@code 0x7ff}).
+     * A tile ID of an invalid group ({@code 0x7ff}).
      */
     private static final short INVALID_GROUP_TILE = (short) 0x7FF0;
     private static final int INVALID_GROUP_TILE_INDEX = 1;
@@ -43,7 +44,7 @@ final class MinimapPreviewTest {
 
     @Test
     void build_preview_should_size_the_preview_by_the_map_side() throws IOException {
-        try (CascStorage storage = CascStorage.open(ExternalInput.INSTALLATION.getPath())) {
+        try (CascStorage storage = CascStorage.open(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute())) {
             DatTable units = UnitsDat.createSchema().parse(storage.readFile("arr/units.dat"));
             InterfaceAssets assets = InterfaceAssets.load(ScrResourceProvider.borrow(storage), TILESET);
 

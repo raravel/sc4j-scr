@@ -8,8 +8,10 @@ import java.io.IOException;
 import java.util.Arrays;
 
 /**
- * Encodes and validates the {@code 12}-byte provider packet envelope. The header stores a reverse Fletcher checksum, encoded length, sequence,
- * acknowledgement and packet identity. Parsing validates length, class and checksum, then discards bytes beyond the encoded packet length.
+ * Encodes and validates the {@code 12}-byte provider packet envelope.
+ * <p>
+ * The header stores a reverse Fletcher checksum, encoded length, sequence, acknowledgement, class, subtype, sender and flags.
+ * Parsing validates length, class and checksum, then discards bytes beyond the encoded packet length.
  */
 public final class ProviderPacket {
     /**
@@ -17,7 +19,7 @@ public final class ProviderPacket {
      */
     public static final int CONTROL = 0;
     /**
-     * The class of game messages (the lobby's messages).
+     * The class of messages, such as the lobby messages.
      */
     public static final int MESSAGE = 1;
     /**
@@ -83,46 +85,46 @@ public final class ProviderPacket {
     private static final int CHECKSUM_MODULUS = 255;
 
     /**
-     * Creates a {@link ProviderPacket} instance with the original turn type {@code 2}, subtype {@code 0} and flags {@code 0}.
+     * Creates a {@link ProviderPacket} instance with class {@link #TURN}, subtype {@code 0} and flags {@code 0}.
      * <p>
-     * The caller supplies the sequence and raw acknowledgement field. This method does not advance participant state.
-     * Payloads must be nonempty and fit the 16-bit encoded length.
+     * The caller supplies the sequence and the raw acknowledgement field. The method changes no peer state. The payload must not be empty
+     * and must fit the 16-bit encoded length.
      *
-     * @param sequence         the unsigned 16-bit sequence
-     * @param acknowledgement  the unsigned 16-bit acknowledgement field
-     * @param senderIdentifier the unsigned 8-bit sender identifier
-     * @param payload          the complete turn payload
+     * @param sequence        the unsigned 16-bit sequence
+     * @param acknowledgement the unsigned 16-bit acknowledgement field
+     * @param senderId        the unsigned 8-bit sender ID
+     * @param payload         the complete turn payload
      * @return the created {@link ProviderPacket} instance
-     * @throws IllegalArgumentException if a field or payload length is outside the supported range
+     * @throws IllegalArgumentException if the payload is empty, or a field or the payload length is outside the supported range
      */
-    public static @NotNull ProviderPacket createTurn(int sequence, int acknowledgement, int senderIdentifier, byte @NotNull [] payload) {
+    public static @NotNull ProviderPacket createTurn(int sequence, int acknowledgement, int senderId, byte @NotNull [] payload) {
         if (payload.length == 0) {
             throw Exceptions.newIllegalArgumentException("Turn packet fields or payload length are outside the supported range.");
         }
 
-        return create(sequence, acknowledgement, TURN, 0, senderIdentifier, 0, payload);
+        return create(sequence, acknowledgement, TURN, 0, senderId, 0, payload);
     }
 
     /**
      * Creates a {@link ProviderPacket} instance from caller-supplied header fields and payload bytes.
      *
-     * @param sequence         the unsigned 16-bit sequence
-     * @param acknowledgement  the unsigned 16-bit acknowledgement field
-     * @param packetClass      the class: {@link #CONTROL}, {@link #MESSAGE}, {@link #TURN} or {@link #UNRELIABLE}
-     * @param subtype          the unsigned 8-bit subtype
-     * @param senderIdentifier the unsigned 8-bit sender identifier
-     * @param flags            the unsigned 8-bit flags: {@link #FLAG_ACKNOWLEDGEMENT}, {@link #FLAG_RESEND_REQUEST}, {@link #FLAG_RELAYED}
-     * @param payload          the payload, possibly empty
+     * @param sequence        the unsigned 16-bit sequence
+     * @param acknowledgement the unsigned 16-bit acknowledgement field
+     * @param packetClass     the class: {@link #CONTROL}, {@link #MESSAGE}, {@link #TURN} or {@link #UNRELIABLE}
+     * @param subtype         the unsigned 8-bit subtype
+     * @param senderId        the unsigned 8-bit sender ID
+     * @param flags           the unsigned 8-bit flags: {@link #FLAG_ACKNOWLEDGEMENT}, {@link #FLAG_RESEND_REQUEST}, {@link #FLAG_RELAYED}
+     * @param payload         the payload, possibly empty
      * @return the created {@link ProviderPacket} instance
      * @throws IllegalArgumentException if a field or the payload length is outside the supported range
      */
     public static @NotNull ProviderPacket create(int sequence, int acknowledgement,
                                                  int packetClass, int subtype,
-                                                 int senderIdentifier,
+                                                 int senderId,
                                                  int flags,
                                                  byte @NotNull [] payload) {
         if ((sequence & ~WORD_MASK) != 0 || (acknowledgement & ~WORD_MASK) != 0 || (packetClass & ~BYTE_MASK) != 0 || (subtype & ~BYTE_MASK) != 0 ||
-            (senderIdentifier & ~BYTE_MASK) != 0 || (flags & ~BYTE_MASK) != 0 || payload.length > MAXIMUM_PACKET_SIZE - HEADER_SIZE) {
+            (senderId & ~BYTE_MASK) != 0 || (flags & ~BYTE_MASK) != 0 || payload.length > MAXIMUM_PACKET_SIZE - HEADER_SIZE) {
             throw Exceptions.newIllegalArgumentException("Provider packet fields or payload length are outside the supported range.");
         }
 
@@ -134,7 +136,7 @@ public final class ProviderPacket {
 
         encoded[CLASS_OFFSET]   = (byte) packetClass;
         encoded[SUBTYPE_OFFSET] = (byte) subtype;
-        encoded[SENDER_OFFSET]  = (byte) senderIdentifier;
+        encoded[SENDER_OFFSET]  = (byte) senderId;
         encoded[FLAGS_OFFSET]   = (byte) flags;
 
         System.arraycopy(payload, 0, encoded, HEADER_SIZE, payload.length);
@@ -147,13 +149,12 @@ public final class ProviderPacket {
     /**
      * Creates a {@link ProviderPacket} instance from bytes supplied by a provider.
      * <p>
-     * The original receiver accepts an encoded length smaller than the provider's byte count. Bytes after that length are
-     * excluded from checksum validation and the retained packet. A zero checksum residue is required, preserving the
-     * original acceptance of equivalent {@code 0} and {@code 255} byte values.
+     * Accepts an encoded length smaller than the supplied byte count. Bytes after that length are excluded from checksum validation
+     * and the retained packet. The checksum residue must be zero, so byte values {@code 0} and {@code 255} are equivalent.
      *
      * @param encoded the provider bytes beginning with the envelope
      * @return the created {@link ProviderPacket} instance
-     * @throws IOException if length, packet type or checksum validation fails
+     * @throws IOException if the length, the class or the checksum is invalid
      */
     public static @NotNull ProviderPacket parse(byte @NotNull [] encoded) throws IOException {
         byte[] retainedBytes = encoded.clone();
@@ -239,7 +240,7 @@ public final class ProviderPacket {
     }
 
     /**
-     * @return the unsigned packet type (the packet class)
+     * @return the unsigned packet class
      */
     public int getType() {
         return this.encoded[CLASS_OFFSET] & BYTE_MASK;
@@ -253,9 +254,9 @@ public final class ProviderPacket {
     }
 
     /**
-     * @return the unsigned sender identifier
+     * @return the unsigned sender ID
      */
-    public int getSenderIdentifier() {
+    public int getSenderId() {
         return this.encoded[SENDER_OFFSET] & BYTE_MASK;
     }
 

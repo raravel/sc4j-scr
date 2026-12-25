@@ -1,41 +1,57 @@
 package org.fogofwarlabs.sc4j.scr;
 
-import org.fogofwarlabs.sc4j.base.exception.Exceptions;
+import org.fogofwarlabs.sc4j.base.identity.SessionIdentity;
 import org.fogofwarlabs.sc4j.engine.mod.*;
-import org.fogofwarlabs.sc4j.engine.mod.identity.ModIdentity;
-import org.fogofwarlabs.sc4j.scr.client.Main;
-import org.fogofwarlabs.sc4j.scr.client.configuration.InstallLayout;
+import org.fogofwarlabs.sc4j.manifest.settings.SettingKey;
+import org.fogofwarlabs.sc4j.manifest.settings.value.SettingValues;
+import org.fogofwarlabs.sc4j.scr.client.ScrClientScene;
+import org.fogofwarlabs.sc4j.scr.client.ScrInstallation;
+import org.fogofwarlabs.sc4j.scr.client.configuration.ScrLaunchOptions;
+import org.fogofwarlabs.sc4j.scr.client.configuration.ScrOptions;
+import org.fogofwarlabs.sc4j.scr.client.extension.ScrClientExtensionUtils;
+import org.fogofwarlabs.sc4j.scr.client.extension.ScrTextPresenter;
 import org.fogofwarlabs.sc4j.scr.core.LcgRandom;
 import org.fogofwarlabs.sc4j.scr.data.format.casc.BuildInfo;
 import org.fogofwarlabs.sc4j.scr.data.format.casc.GameLocaleUtils;
 import org.fogofwarlabs.sc4j.scr.data.resource.ScrResourceProvider;
+import org.fogofwarlabs.sc4j.scr.extension.ScrToolExtensionUtils;
+import org.fogofwarlabs.sc4j.scr.game.extension.ScrExtensionRunUtils;
 import org.fogofwarlabs.sc4j.scr.game.replay.ScrReplayFormat;
 import org.fogofwarlabs.sc4j.scr.game.save.SaveGameKind;
 import org.fogofwarlabs.sc4j.scr.game.save.ScrSaveFormat;
-import org.fogofwarlabs.sc4j.scr.game.sprite.script.load.ScrIscriptImporter;
 import org.fogofwarlabs.sc4j.scr.game.state.Game;
+import org.fogofwarlabs.sc4j.scr.game.state.GameData;
+import org.fogofwarlabs.sc4j.scr.game.state.GameSetup;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
-import java.util.ArrayList;
 import java.util.HexFormat;
-import java.util.List;
 
 /**
- * Enters the StarCraft: Remastered mod: it checks the user's StarCraft: Remastered installation, the folder of its setting
- * {@value #GAME_FOLDER_SETTING}, and refuses every build other than {@value #SUPPORTED_BUILD}; then it registers the
- * SC:R client as the mod's application, the installation's resources ({@link ScrResourceProvider}), the SC:R simulation
- * ({@link Game#register}): its random generator ({@link LcgRandom}), its pools and its game system, and its formats: the native replay
- * format ({@link ScrReplayFormat}), in which the runtime finds a {@code --replay} file, and the native saved games of every kind
- * ({@link ScrSaveFormat}).
+ * Represents the SC:R mod over the player's StarCraft: Remastered installation, the folder of its setting
+ * {@value #GAME_FOLDER_SETTING}.
  * <p>
- * The client runs with the mod's storage folder as its root, so its in-game options ({@code sc4j-settings.json}), maps
- * (the only folder the map list shows), replays, desync dumps ({@code desyncs}), saved games, single player IDs ({@code characters}) and
- * caches live in {@code <install>/userdata/mods/scr/}, while the log is the runtime's. The installation's build version is added to the
- * mod identity. The text language is the setting {@value #LOCALE_SETTING} when the installation has it, English otherwise.
+ * The mod refuses every build other than {@value #SUPPORTED_BUILD}, opens the installation ({@link ScrInstallation}) and registers the SC:R
+ * client ({@link ScrClientScene} on the engine client shell), the installation's resources ({@link ScrResourceProvider}), the SC:R simulation
+ * ({@link Game#register}) with its random generator ({@link LcgRandom}), pools and game system, and the content of the installation's data
+ * ({@link GameData#registerContent}). It also registers the playback games of the engine's {@code play-replay} task
+ * ({@link ModRegistration#registerPlaybackGames}, {@link Game#FACTORY} with the setup a replay holds, {@link GameSetup#OPTION}), the native
+ * replay format ({@link ScrReplayFormat}), which reads a {@code --replay} file and plays it back over the installation's data, and the native
+ * saved games of every kind ({@link ScrSaveFormat}). The games of the installation's data use the run's definition
+ * ({@link GameData#setGameDefinition}), which the playback games and the replay format set.
+ * <p>
+ * The client runs on the client platform of the run with the mod's storage folder as its root: its maps, replays, desync dumps
+ * ({@code desyncs}), saved games and single player IDs ({@code characters}) live in {@code <install>/userdata/mods/scr/}; its in-game options
+ * are the run's options ({@link ScrOptions}) and the log is the runtime's. The installation's build version is added to the mod identity.
+ * <p>
+ * The text language is the locale of the setting {@value #LOCALE_SETTING} when the installation has it, else English; the setting's default is
+ * the option of the user's locale ({@link ModContext#getLocale}), else English. The client shows map texts and the texts of other players as
+ * the client extensions of the mod's jar choose ({@link ScrClientExtensionUtils}); the mod's command line tools are those of its tool
+ * extensions ({@link ScrToolExtensionUtils}). The game and simulation extensions of the mod's jar hear the run open with the run's work scope
+ * and close ({@link ScrExtensionRunUtils}).
  */
 public final class ScrMod implements Mod {
     /**
@@ -44,80 +60,21 @@ public final class ScrMod implements Mod {
     public static final @NotNull String GAME_FOLDER_SETTING = "gameFolder";
 
     /**
-     * The setting naming the text language, such as {@code koKR}.
+     * The setting naming the text language, such as {@code koKR}; its default follows the user's locale ({@link ModContext#getLocale}).
      */
     public static final @NotNull String LOCALE_SETTING = "locale";
+    /**
+     * The key of the text language setting ({@value #LOCALE_SETTING}) in the run's settings ({@link ModContext#getSettings}).
+     */
+    public static final @NotNull SettingKey<String> LOCALE_KEY = SettingKey.of(LOCALE_SETTING, String.class);
 
     /**
      * The only StarCraft: Remastered build the mod runs with.
      */
     public static final @NotNull String SUPPORTED_BUILD = "1.23.10.13515";
 
+    private static final @NotNull SettingKey<Path> GAME_FOLDER_KEY = SettingKey.of(GAME_FOLDER_SETTING, Path.class);
     private static final @NotNull String BUILD_INFO_FILE = ".build.info";
-    private static final @NotNull String DATA_OPTION = "--data";
-    private static final @NotNull String LOCALE_OPTION = "--locale";
-    private static final @NotNull String REPLAY_OPTION = "--replay";
-
-    /**
-     * Runs the SC:R client as the mod's application with its own loop.
-     */
-    private static final class ClientApplication implements ModApplication {
-        private final @NotNull Path clientRoot;
-        private final @NotNull List<@NotNull String> clientArguments;
-        private final @NotNull ScrResourceProvider resources;
-
-        /**
-         * Creates a {@link ClientApplication} instance.
-         *
-         * @param clientRoot      the client root, the mod's storage folder
-         * @param clientArguments the client launch options derived from the settings, before the run's own options
-         * @param resources       the registered resource provider, which the client reads
-         */
-        private ClientApplication(@NotNull Path clientRoot, @NotNull List<@NotNull String> clientArguments, @NotNull ScrResourceProvider resources) {
-            this.clientRoot      = clientRoot;
-            this.clientArguments = List.copyOf(clientArguments);
-            this.resources       = resources;
-        }
-
-        /**
-         * @return {@code true} if the application can run without a window, audio and input ({@code --headless}),
-         * {@code false} otherwise
-         */
-        @Override
-        public boolean isHeadlessCapable() {
-            return false;
-        }
-
-        /**
-         * Runs the application until the user or the launch request ends it.
-         *
-         * @param launch the launch request of the command line and the mod's identity
-         * @throws ModException if the application refuses the launch request
-         */
-        @Override
-        public void run(@NotNull ModLaunch launch) throws ModException {
-            if (launch.getJoin() != null) {
-                throw ModException.create("The SC:R mod cannot join {0} from the command line; join a LAN or Beacon.Link game from the " +
-                                          "Multiplayer menu.", launch.getJoin());
-            }
-
-            List<String> arguments = new ArrayList<>(this.clientArguments);
-            Path replay = launch.getReplay();
-
-            if (replay != null) {
-                arguments.add(REPLAY_OPTION);
-                arguments.add(replay.toString());
-            }
-
-            try {
-                Main.launch(InstallLayout.of(this.clientRoot), this.resources, launch.getBeaconLink(),
-                            describeBuild(launch.getIdentity()), arguments.toArray(String[]::new));
-            } catch (IOException exception) {
-                throw Exceptions.newUncheckedIOException(exception);
-            }
-        }
-    }
-
 
     /**
      * Describes the run's identity as the runtime's {@code IDENTITY} line does, with the full content and data digests.
@@ -125,127 +82,156 @@ public final class ScrMod implements Mod {
      * @param identity the run's identity
      * @return the description
      */
-    private static @NotNull String describeBuild(@NotNull ModIdentity identity) {
-        return identity.getModId() + " " + identity.getModVersion() + " (engine " + identity.getEngine() +
+    private static @NotNull String describeBuild(@NotNull SessionIdentity identity) {
+        return identity.getModId() + " " + identity.getModVersion() + " (engine " + identity.getEngineVersion() +
                ", content " + HexFormat.of().formatHex(identity.getContentDigest()) +
                ", data " + HexFormat.of().formatHex(identity.getDataDigest()) + ")";
     }
 
+    /**
+     * Registers what the mod adds to the engine over an opened installation.
+     *
+     * @param registration  receives the mod's registrations
+     * @param installation  the opened installation
+     * @param buildInfo     the build information of the installation
+     * @param locale        the installed text locale
+     * @param textPresenter how the client shows map texts and the texts of other players
+     */
+    private static void register(@NotNull ModRegistration registration,
+                                 @NotNull ScrInstallation installation, @NotNull BuildInfo buildInfo,
+                                 @NotNull String locale, @NotNull ScrTextPresenter textPresenter) {
+        GameData data = installation.getGameData();
 
-    private @Nullable ModContext context;
-    private @Nullable Path installation;
-    private @Nullable String installedBuild;
-    private @Nullable ScrResourceProvider resources;
+        registration.addIdentityData(buildInfo.getVersion().getBytes(StandardCharsets.UTF_8));
+        registration.registerResourceProvider(installation.getResources());
+        registration.registerClient(client -> ScrClientScene.create(client, installation, locale, textPresenter,
+                                                                    describeBuild(client.getRun().getIdentity())));
+        registration.registerOptions(ScrOptions.SCHEMA);
+        registration.registerLaunchOptions(ScrLaunchOptions.SCHEMA, ScrLaunchOptions.ALIASES);
+
+        Game.register(registration.getGameDefinition());
+        data.registerContent(registration.getGameDefinition());
+
+        registration.registerPlaybackGames(definition -> {
+            data.setGameDefinition(definition);
+
+            return Game.FACTORY::createGame;
+        });
+        registration.registerReplayFormat(fileContext -> {
+            data.setGameDefinition(fileContext.getGameDefinition());
+
+            return new ScrReplayFormat(data);
+        });
+
+        for (SaveGameKind kind : SaveGameKind.values()) {
+            registration.registerSaveFormat(identity -> new ScrSaveFormat(kind));
+        }
+
+        ScrToolExtensionUtils.registerTools(registration);
+    }
+
+
+    private @Nullable ScrInstallation installation;
 
     /**
-     * Creates a {@link ScrMod} instance; the runtime calls {@link #initialize} next.
+     * Creates a {@link ScrMod} instance; the runtime calls {@link #load} next.
      */
     public ScrMod() {
-        this.context        = null;
-        this.installation   = null;
-        this.installedBuild = null;
-        this.resources      = null;
+        this.installation = null;
     }
 
     /**
-     * Opens and validates what the mod needs, such as external data and its version.
+     * Opens and validates what the mod needs, such as external data and its version, and registers what the mod adds to the engine. The
+     * registration is closed when this method returns; the context stays valid for the whole run ({@link ModRun#getContext()}).
+     * <p>
+     * A mod that refuses the run throws before it registers anything and releases what it opened itself.
      *
-     * @param context the settings, storage, logger and paths of the run
+     * @param context      the manifest, settings, files, logger, translator, locale and arguments of the run
+     * @param registration receives the mod's registrations
      * @throws ModException if the mod refuses the run, for example for unsupported external data
-     * @implSpec Reads the {@code .build.info} of the installation and refuses every build other than {@value #SUPPORTED_BUILD}.
+     * @implSpec Reads the {@code .build.info} of the installation and refuses every build other than {@value #SUPPORTED_BUILD}; then opens the
+     *         installation and its data, adds the installation's build version to the identity, registers the installation's resource provider,
+     *         the client scene with the text presenter of the mod's client extensions, the client's options ({@link ScrOptions}), the SC:R
+     *         simulation and the content of the installation's data, the playback games, the native replay format, the native save format
+     *         of each {@link SaveGameKind} and the tools of the mod's tool extensions ({@link ScrToolExtensionUtils}); then tells the game and the
+     *         simulation extensions that the run opens. The installation is closed again if the registration or an extension fails.
      */
     @Override
-    public void initialize(@NotNull ModContext context) throws ModException {
-        ModSettings settings = context.getSettings();
+    public void load(@NotNull ModContext context, @NotNull ModRegistration registration) throws ModException {
+        SettingValues settings = context.getSettings();
 
-        if (!settings.hasValue(GAME_FOLDER_SETTING)) {
-            throw ModException.create("The mod {0} has no StarCraft: Remastered folder (setting {1}).", context.getManifest().getId(), GAME_FOLDER_SETTING);
+        if (!settings.hasValue(GAME_FOLDER_KEY)) {
+            throw ModException.create("The mod {0} has no StarCraft: Remastered folder (setting {1}).",
+                                      context.getManifest().getId(), GAME_FOLDER_SETTING);
         }
 
-        Path installation = settings.getDirectory(GAME_FOLDER_SETTING);
+        Path installation = settings.get(GAME_FOLDER_KEY);
         Path buildInfoFile = installation.resolve(BUILD_INFO_FILE);
         BuildInfo buildInfo;
 
         try {
             buildInfo = BuildInfo.readFrom(buildInfoFile);
         } catch (IOException | IllegalArgumentException exception) {
-            throw ModException.create(exception, "The StarCraft: Remastered installation {0} has no readable {1}: {2}", installation, BUILD_INFO_FILE,
-                                      exception.getMessage());
+            throw ModException.create(exception, "The StarCraft: Remastered installation {0} has no readable {1}: {2}",
+                                      installation, BUILD_INFO_FILE, exception.getMessage());
         }
 
         if (!SUPPORTED_BUILD.equals(buildInfo.getVersion())) {
-            throw ModException.create("StarCraft: Remastered {0} in {1} is not supported; the SC:R mod runs with build {2} only.", buildInfo.getVersion(),
-                                      installation, SUPPORTED_BUILD);
+            throw ModException.create("StarCraft: Remastered {0} in {1} is not supported; the SC:R mod runs with build {2} only.",
+                                      buildInfo.getVersion(), installation, SUPPORTED_BUILD);
         }
 
         context.getLogger().info("SC:R INSTALLATION: {0} (build {1})", installation, buildInfo.getVersion());
 
-        this.context        = context;
-        this.installation   = installation;
-        this.installedBuild = buildInfo.getVersion();
-    }
+        String chosenLocale = settings.get(LOCALE_KEY);
+        String locale = GameLocaleUtils.selectInstalled(chosenLocale, installation);
+        ScrTextPresenter textPresenter = ScrClientExtensionUtils.createTextPresenter(context);
 
-    /**
-     * Registers what the mod adds to the engine. The registration is closed when this method returns.
-     *
-     * @param registration receives the mod's registrations
-     * @throws ModException if the mod cannot register what it needs
-     * @implSpec Adds the installation's build version to the identity, registers the installation's resource provider (it opens the storage
-     * on the first load), the client application, the SC:R simulation, the native replay format and the native save format of each
-     * {@link SaveGameKind}.
-     */
-    @Override
-    public void register(@NotNull ModRegistration registration) throws ModException {
-        ModContext initialized = this.context;
-        Path game = this.installation;
-        String build = this.installedBuild;
+        context.getLogger().info("SC:R LOCALE: {0} for {1} in {2}", locale, chosenLocale, installation);
 
-        if (initialized == null || game == null || build == null) {
-            throw ModException.create("The SC:R mod registers only after a successful initialize.");
+        ScrInstallation opened;
+
+        try {
+            opened = ScrInstallation.open(installation, context.getWork().getCompute());
+        } catch (IOException exception) {
+            throw ModException.create(exception, "The StarCraft: Remastered installation {0} cannot be read: {1}",
+                                      installation, exception.getMessage());
         }
 
-        ModSettings settings = initialized.getSettings();
-        ScrResourceProvider provider = ScrResourceProvider.open(game, ScrIscriptImporter::readLibrary);
-        String requestedLocale = settings.hasValue(LOCALE_SETTING) ? settings.getChoice(LOCALE_SETTING) : GameLocaleUtils.FALLBACK;
-        String locale = GameLocaleUtils.selectInstalled(requestedLocale, game);
-        List<String> clientArguments = new ArrayList<>(List.of(DATA_OPTION, game.toString(), LOCALE_OPTION, locale));
+        try {
+            this.installation = opened;
 
-        if (!locale.equals(requestedLocale)) {
-            initialized.getLogger().info("SC:R LOCALE: {0} is not installed in {1}; using {2}.", requestedLocale, game, locale);
-        }
+            register(registration, opened, buildInfo, locale, textPresenter);
+            ScrExtensionRunUtils.openRun(context.getWork());
+        } catch (RuntimeException | Error exception) {
+            this.installation = null;
 
-        clientArguments.addAll(initialized.getArguments());
+            try {
+                opened.close();
+            } catch (RuntimeException | Error closeFailure) {
+                exception.addSuppressed(closeFailure);
+            }
 
-        this.resources = provider;
-
-        registration.addIdentityData(build.getBytes(StandardCharsets.UTF_8));
-        registration.registerResourceProvider(provider);
-        registration.registerApplication(new ClientApplication(initialized.getStorage().getRoot(), clientArguments, provider));
-        Game.register(registration.getSimulation());
-        registration.registerReplayFormat(identity -> new ScrReplayFormat());
-
-        for (SaveGameKind kind : SaveGameKind.values()) {
-            registration.registerSaveFormat(identity -> new ScrSaveFormat(kind));
+            throw exception;
         }
     }
 
     /**
-     * Releases what {@link #initialize} opened, in reverse order.
+     * Releases what {@link #load} opened, in reverse order.
      *
-     * @implSpec The mod opens nothing in {@link #initialize}; the client application releases its own resources when it returns, and the
-     * resource provider (and its storage, if opened) is closed here.
+     * @implSpec The client application releases its own resources when it returns and leaves the installation open. The simulation and then
+     *         the game extensions hear the run close; the installation (its data, storage and resource provider) is closed last, by the mod that
+     *         opened it.
      */
     @Override
     public void close() {
-        ScrResourceProvider provider = this.resources;
+        ScrInstallation opened = this.installation;
 
-        if (provider != null) {
-            this.resources = null;
-            provider.close();
+        if (opened != null) {
+            this.installation = null;
+
+            ScrExtensionRunUtils.closeRun();
+            opened.close();
         }
-
-        this.installedBuild = null;
-        this.installation   = null;
-        this.context        = null;
     }
 }

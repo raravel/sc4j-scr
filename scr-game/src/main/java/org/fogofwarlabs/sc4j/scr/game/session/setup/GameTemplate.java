@@ -13,13 +13,14 @@ import java.util.HexFormat;
  */
 public final class GameTemplate {
     /**
-     * The size of the game options.
+     * The size of the game options in bytes.
      */
     public static final int SIZE = 32;
     /**
      * The number of option bytes.
      */
     public static final int OPTION_COUNT = 11;
+
     /**
      * The type id of no game type.
      */
@@ -72,10 +73,12 @@ public final class GameTemplate {
      * The type id of Top vs Bottom.
      */
     public static final int TYPE_TOP_VS_BOTTOM = 15;
+
     /**
      * The SDK type of a game type that has no entry in the SDK type table.
      */
     public static final int NO_SDK_TYPE = 0;
+
     /**
      * The option index of the victory condition.
      */
@@ -108,6 +111,7 @@ public final class GameTemplate {
      * The option index of the tournament mode.
      */
     public static final int TOURNAMENT = 10;
+
     /**
      * The Melee template, the game options of {@code Templates\Melee(1).got}.
      */
@@ -120,11 +124,13 @@ public final class GameTemplate {
      * The Use Map Settings template, the game options of {@code Templates\Use Map Settings(1).got}.
      */
     public static final @NotNull GameTemplate USE_MAP_SETTINGS = parse(HexFormat.of().parseHex("0a00010000000000000000020001030100010000000000000000000000000000"));
+
     /**
      * The masks of an unsigned BYTE and WORD field.
      */
     private static final int BYTE_MASK = 0xFF;
     private static final int WORD_MASK = 0xFFFF;
+
     /**
      * The SDK type of each game type from {@link #TYPE_MELEE}; {@link #NO_SDK_TYPE} where the table has no entry.
      */

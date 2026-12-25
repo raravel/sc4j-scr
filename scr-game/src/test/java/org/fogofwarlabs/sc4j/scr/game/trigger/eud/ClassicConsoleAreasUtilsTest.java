@@ -22,7 +22,6 @@ final class ClassicConsoleAreasUtilsTest {
     private static final int @NotNull [] TABLES = {
             0x5152A8, 0x54, 6, 0x515300, 0x48, 5, 0x515348, 0x3C, 5, 0x515388, 0x60, 7
     };
-
     private static final int TABLE_ROW_SIZE = 3;
 
     private static @NotNull ClassicAddressSpace createSpace() {

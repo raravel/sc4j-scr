@@ -12,7 +12,7 @@ import java.util.List;
 /**
  * Edits the replay vision of the game's {@link LocalVision} with a pending mask and a reveal-all option.
  * Opening takes the pending values from the vision; OK applies them to it ({@link LocalVision#acceptDialog}); Cancel leaves the
- * vision as it is. Rows retain the supplied order; {@link ShuffleUtils#shuffle} orders them by the game seed.
+ * vision as it is. Rows keep the supplied order; the caller orders them by the game seed ({@link ShuffleUtils#shuffle}).
  */
 public final class VisionDialog {
     /**
@@ -34,11 +34,11 @@ public final class VisionDialog {
         }
 
         /**
-         * Creates a {@link Row} instance with a color swatch.
+         * Creates a {@link Row} instance with a colour swatch.
          *
          * @param player the player slot
          * @param name   the label: in a replay {@code "[" + race tag + "] " + name}
-         * @param color  the swatch color {@code 0xRRGGBBAA}: the player's minimap color, {@code 0} for none
+         * @param color  the swatch colour {@code 0xRRGGBBAA}: the player's minimap colour, {@code 0} for none
          */
         public Row(int player, @NotNull String name, int color) {
             this.player = player;
@@ -54,14 +54,14 @@ public final class VisionDialog {
         }
 
         /**
-         * @return the player name
+         * @return the label: the player name, in a replay with its race tag
          */
         public @NotNull String getName() {
             return this.name;
         }
 
         /**
-         * @return the swatch color {@code 0xRRGGBBAA}, or {@code 0} for none
+         * @return the swatch colour {@code 0xRRGGBBAA}, or {@code 0} for none
          */
         public int getColor() {
             return this.color;
@@ -70,7 +70,9 @@ public final class VisionDialog {
 
     private final @NotNull List<Row> rows;
     private @Nullable LocalVision vision;
+
     private boolean open;
+
     private int pendingMask;
     private boolean pendingReveal;
 
@@ -78,9 +80,11 @@ public final class VisionDialog {
      * Creates a {@link VisionDialog} instance that is closed and edits no vision.
      */
     public VisionDialog() {
-        this.rows          = new ArrayList<>();
-        this.vision        = null;
-        this.open          = false;
+        this.rows   = new ArrayList<>();
+        this.vision = null;
+
+        this.open = false;
+
         this.pendingMask   = 0;
         this.pendingReveal = false;
     }
@@ -118,7 +122,7 @@ public final class VisionDialog {
     /**
      * Opens the dialog with the replay vision mask and the reveal of a vision, which OK changes.
      *
-     * @param players the listed players
+     * @param players the listed players, of which the first {@link PlayerTable#PLAYABLE_PLAYER_SLOTS} are kept
      * @param vision  the vision the dialog edits
      */
     public void open(@NotNull List<Row> players, @NotNull LocalVision vision) {

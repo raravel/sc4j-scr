@@ -7,8 +7,8 @@ import org.jetbrains.annotations.Nullable;
 import java.util.Locale;
 
 /**
- * The HD lighting debug views of {@code /debug lighting}, in the order of {@link HdSceneRenderer#LIGHTING_DEBUG_VIEWS}: they replace the deferred
- * lighting pass's output, so they show only with HD graphics and HD lighting on.
+ * The HD lighting debug views of {@code /debug lighting}, in the order of {@link HdSceneRenderer#LIGHTING_DEBUG_VIEWS}. A view replaces the
+ * output of the deferred lighting pass and shows only with HD graphics and HD lighting on.
  */
 public enum LightingView {
     /**
@@ -18,13 +18,13 @@ public enum LightingView {
     /**
      * The scene with each point light's radius ring and center.
      */
-    LIGHTS("the scene with each point light's radius ring (in its colour) and centre"),
+    LIGHTS("the scene with each point light's radius ring (in its colour) and center"),
     /**
      * The light a white surface receives.
      */
     LIGHTING("the light a white surface receives: sun, shadows and point lights"),
     /**
-     * The unlit surface colors.
+     * The unlit surface colours.
      */
     ALBEDO("the unlit surface colours"),
     /**
@@ -36,7 +36,7 @@ public enum LightingView {
      */
     AO("the ambient occlusion"),
     /**
-     * The self-lit colors.
+     * The self-lit colours.
      */
     EMISSIVE("the emissive (self-lit) colours"),
     /**

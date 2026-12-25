@@ -3,6 +3,7 @@ package org.fogofwarlabs.sc4j.scr.game.production;
 import org.fogofwarlabs.sc4j.scr.content.ScrUnitIds;
 import org.fogofwarlabs.sc4j.scr.core.test.ExternalInput;
 import org.fogofwarlabs.sc4j.scr.core.test.RequiresInstallation;
+import org.fogofwarlabs.sc4j.scr.core.test.TestWorkUtils;
 import org.fogofwarlabs.sc4j.scr.data.format.dat.DatTable;
 import org.fogofwarlabs.sc4j.scr.data.format.terrain.TerrainTileset;
 import org.fogofwarlabs.sc4j.scr.game.player.PlayerTable;
@@ -60,7 +61,7 @@ final class UnitAddonsTest {
 
     @BeforeAll
     static void loadGameData() throws IOException {
-        gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath());
+        gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute());
     }
 
     @AfterAll
@@ -73,7 +74,7 @@ final class UnitAddonsTest {
 
     @Test
     void connect_should_keep_the_missile_owner_of_a_nuclear_silo_connected_to_a_command_center() throws IOException {
-        try (GameData data = GameData.loadFrom(ExternalInput.INSTALLATION.getPath())) {
+        try (GameData data = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute())) {
             ReplayRuntime runtime = RunningGameScenario.start(data);
 
             RunningGameScenario.runInCommandDispatch(runtime, () -> {
@@ -104,7 +105,7 @@ final class UnitAddonsTest {
 
     @Test
     void connect_should_give_the_linked_missile_of_a_connecting_nuclear_silo_the_owner_of_the_silo() throws IOException {
-        try (GameData data = GameData.loadFrom(ExternalInput.INSTALLATION.getPath())) {
+        try (GameData data = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute())) {
             ReplayRuntime runtime = RunningGameScenario.start(data);
 
             RunningGameScenario.runInCommandDispatch(runtime, () -> {
@@ -171,7 +172,6 @@ final class UnitAddonsTest {
         Sprite ownerSprite = comsat.getSpriteOrNull();
 
         Assertions.assertNotNull(ownerSprite);
-
         Assertions.assertEquals(ProductionScenario.PLAYER, ownerSprite.getOwner());
 
         game.getUnitLifecycle().removeTargetReferences(commandCenter, comsat);

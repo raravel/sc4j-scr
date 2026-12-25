@@ -12,7 +12,7 @@ import java.util.List;
 import java.util.TreeSet;
 
 /**
- * Resolves a lobby table into the player records at game start.
+ * Resolves a room's lobby table into the player records at game start.
  */
 public final class LobbyResolution {
     /**
@@ -27,16 +27,18 @@ public final class LobbyResolution {
      * The lobby type of a closed slot.
      */
     public static final int TYPE_CLOSED = 8;
+
     /**
-     * A lobby color byte that names no color.
+     * A lobby colour byte that names no colour.
      */
     public static final int COLOR_NONE = 0x16;
     /**
-     * The number of network colors.
+     * The number of network colours.
      */
     public static final int COLOR_IDS = 22;
+
     /**
-     * The game type of Use Map Settings, whose custom colors follow the host's flag.
+     * The game type of Use Map Settings, whose custom colours follow the host's flag.
      */
     public static final int GAME_TYPE_USE_MAP_SETTINGS = GameTemplate.TYPE_USE_MAP_SETTINGS;
     /**
@@ -53,8 +55,10 @@ public final class LobbyResolution {
     private static final int RACE_RANDOM = ScrRaceIds.RANDOM;
     private static final int RACE_POOL_SIZE = 2 * PlayerTable.PLAYABLE_PLAYER_SLOTS;
     private static final int RACE_POOL_SWAPS = 16;
+
     private static final int SECOND_RACE_CHANCE_BOUND = 7;
     private static final int SECOND_RACE_CHANCE_TRIGGER = 4;
+
     private static final int SECOND_RANDOM_PLAYER = 2;
     private static final int THIRD_RANDOM_PLAYER = 3;
     private static final int SIXTH_RANDOM_PLAYER = 6;
@@ -78,7 +82,7 @@ public final class LobbyResolution {
     private static final int @NotNull [] @NotNull [] SIMILAR_COLORS = {{1, 13, 18}, {2, 8, 12}, {7, 9, 17}};
 
     /**
-     * The network colors' RGB values, indexed by color id.
+     * The network colours' RGB values, indexed by colour id.
      */
     private static final int @NotNull [] COLOR_RGB = {
             0xF40404, 0x0C48CC, 0x2CB494, 0x88409C, 0xF88C14, 0x703014, 0xCCE0D0, 0xFCFC38, 0x088008, 0xFCFC7C, 0xECC4B0,
@@ -165,7 +169,7 @@ public final class LobbyResolution {
      */
     public static final class Table {
         /**
-         * The records' player ids ({@code -1} none).
+         * The records' network player IDs, {@code -1} for none.
          */
         public final int @NotNull [] playerId;
         /**
@@ -184,6 +188,7 @@ public final class LobbyResolution {
          * The records' names.
          */
         public final @NotNull String @NotNull [] name;
+
         /**
          * The template types a reset restores.
          */
@@ -200,6 +205,7 @@ public final class LobbyResolution {
          * The saved template types a team game restores.
          */
         public final int @NotNull [] savedType;
+
         /**
          * The Use Map Settings slots whose scenario race was selectable.
          */
@@ -208,24 +214,26 @@ public final class LobbyResolution {
          * The force flag bytes; bit {@code 0} selects random start locations.
          */
         public final int @NotNull [] forceFlags;
+
         /**
-         * The lobby colors, {@link #COLOR_NONE} when none was chosen.
+         * The lobby colours, {@link #COLOR_NONE} when none was chosen.
          */
         public final int @NotNull [] lobbyColor;
         /**
-         * The color locks.
+         * The colour locks.
          */
         public final boolean @NotNull [] colorLock;
         /**
-         * The slots kept out of the color pass.
+         * The slots kept out of the colour pass.
          */
         public final boolean @NotNull [] colorKept;
         /**
-         * The packed {@code 0xRRGGBB} map color of each slot whose {@code CRGB} section fixes its own color, {@code -1} for the others.
+         * The packed {@code 0xRRGGBB} map colour of each slot whose {@code CRGB} section fixes its own colour, {@code -1} for the others.
          */
         public final int @NotNull [] mapColor;
+
         /**
-         * The observer records' player ids ({@code -1} none), the record of observer slot {@link PlayerTable#FIRST_OBSERVER_SLOT} first.
+         * The observer records' network player IDs, {@code -1} for none, the record of observer slot {@link PlayerTable#FIRST_OBSERVER_SLOT} first.
          * The observers take no part in the resolution.
          */
         public final int @NotNull [] observerId;
@@ -235,7 +243,7 @@ public final class LobbyResolution {
         public final @NotNull String @NotNull [] observerName;
 
         /**
-         * The custom color flag sent by the host, set by the map custom colors section.
+         * The custom colour flag sent by the host, set by the map custom colours section.
          */
         public boolean customColorFlag;
         /**
@@ -244,26 +252,30 @@ public final class LobbyResolution {
         public int tileset;
 
         /**
-         * Creates a {@link Table} instance that is empty: no players, colors {@link #COLOR_NONE}.
+         * Creates a {@link Table} instance that is empty: no players, colours {@link #COLOR_NONE}.
          */
         public Table() {
-            this.playerId       = new int[PlayerTable.PLAYER_SLOTS];
-            this.type           = new int[PlayerTable.PLAYER_SLOTS];
-            this.race           = new int[PlayerTable.PLAYER_SLOTS];
-            this.team           = new int[PlayerTable.PLAYER_SLOTS];
-            this.name           = new String[PlayerTable.PLAYER_SLOTS];
-            this.templateType   = new int[PlayerTable.PLAYER_SLOTS];
-            this.templateRace   = new int[PlayerTable.PLAYER_SLOTS];
-            this.templateTeam   = new int[PlayerTable.PLAYER_SLOTS];
-            this.savedType      = new int[PlayerTable.PLAYER_SLOTS];
+            this.playerId = new int[PlayerTable.PLAYER_SLOTS];
+            this.type     = new int[PlayerTable.PLAYER_SLOTS];
+            this.race     = new int[PlayerTable.PLAYER_SLOTS];
+            this.team     = new int[PlayerTable.PLAYER_SLOTS];
+            this.name     = new String[PlayerTable.PLAYER_SLOTS];
+
+            this.templateType = new int[PlayerTable.PLAYER_SLOTS];
+            this.templateRace = new int[PlayerTable.PLAYER_SLOTS];
+            this.templateTeam = new int[PlayerTable.PLAYER_SLOTS];
+            this.savedType    = new int[PlayerTable.PLAYER_SLOTS];
+
             this.selectableRace = new boolean[PlayerTable.PLAYABLE_PLAYER_SLOTS];
             this.forceFlags     = new int[PlayerTable.FORCE_COUNT];
-            this.lobbyColor     = new int[PlayerTable.PLAYABLE_PLAYER_SLOTS];
-            this.colorLock      = new boolean[PlayerTable.PLAYABLE_PLAYER_SLOTS];
-            this.colorKept      = new boolean[PlayerTable.PLAYABLE_PLAYER_SLOTS];
-            this.mapColor       = new int[PlayerTable.PLAYABLE_PLAYER_SLOTS];
-            this.observerId     = new int[PlayerTable.OBSERVER_SLOTS];
-            this.observerName   = new String[PlayerTable.OBSERVER_SLOTS];
+
+            this.lobbyColor = new int[PlayerTable.PLAYABLE_PLAYER_SLOTS];
+            this.colorLock  = new boolean[PlayerTable.PLAYABLE_PLAYER_SLOTS];
+            this.colorKept  = new boolean[PlayerTable.PLAYABLE_PLAYER_SLOTS];
+            this.mapColor   = new int[PlayerTable.PLAYABLE_PLAYER_SLOTS];
+
+            this.observerId   = new int[PlayerTable.OBSERVER_SLOTS];
+            this.observerName = new String[PlayerTable.OBSERVER_SLOTS];
 
             this.customColorFlag = false;
             this.tileset         = 0;
@@ -278,25 +290,28 @@ public final class LobbyResolution {
     }
 
     /**
-     * Holds the resolved records, colors, command slots and races.
+     * Holds the resolved records, colours, command slots and races.
      */
     public static final class Result {
         private final MeleeGameSetup.@NotNull PlayerRecord @NotNull [] records;
+
         private final int @NotNull [] colors;
         private final int @NotNull [] colorIds;
         private final int @NotNull [] customColors;
         private final int @NotNull [] lobbyColors;
+
         private final int @NotNull [] commandSlots;
+
         private final int @NotNull [] slotRaces;
 
         /**
          * Creates a {@link Result} instance.
          *
          * @param records      the twelve final player records
-         * @param colors       the eight color permutation entries
-         * @param colorIds     the network color ids, {@code -1} where none was given
-         * @param customColors the packed {@code 0xRRGGBB} custom colors, {@code -1} where none was given
-         * @param lobbyColors  the lobby colors after placement
+         * @param colors       the eight colour permutation entries
+         * @param colorIds     the network colour ids, {@code -1} where none was given
+         * @param customColors the packed {@code 0xRRGGBB} custom colours, {@code -1} where none was given
+         * @param lobbyColors  the lobby colours after placement
          * @param commandSlots the player slots whose units the commands act on
          * @param slotRaces    the lobby slot races before placement
          */
@@ -304,13 +319,16 @@ public final class LobbyResolution {
                       int @NotNull [] colors, int @NotNull [] colorIds, int @NotNull [] customColors, int @NotNull [] lobbyColors,
                       int @NotNull [] commandSlots,
                       int @NotNull [] slotRaces) {
-            this.records      = records;
+            this.records = records;
+
             this.colors       = colors;
             this.colorIds     = colorIds;
             this.customColors = customColors;
             this.lobbyColors  = lobbyColors;
+
             this.commandSlots = commandSlots;
-            this.slotRaces    = slotRaces;
+
+            this.slotRaces = slotRaces;
         }
 
         /**
@@ -321,31 +339,31 @@ public final class LobbyResolution {
         }
 
         /**
-         * @return the eight color permutation entries
+         * @return the eight colour permutation entries
          */
         public int @NotNull [] getColors() {
             return this.colors;
         }
 
         /**
-         * @return the network color ids, {@code -1} where none was given
+         * @return the network colour ids, {@code -1} where none was given
          */
         public int @NotNull [] getColorIds() {
             return this.colorIds;
         }
 
         /**
-         * Returns the custom colors of the eight final slots (the replay's {@code CCLR}): a slot's network color, else the map color of a slot
-         * whose {@code CRGB} section fixes its own color.
+         * Returns the custom colours of the eight final slots (the replay's {@code CCLR}): a slot's network colour, else the map colour of a slot
+         * whose {@code CRGB} section fixes its own colour.
          *
-         * @return the packed {@code 0xRRGGBB} custom colors, {@code -1} where none was given
+         * @return the packed {@code 0xRRGGBB} custom colours, {@code -1} where none was given
          */
         public int @NotNull [] getCustomColors() {
             return this.customColors;
         }
 
         /**
-         * @return the lobby colors after placement
+         * @return the lobby colours after placement
          */
         public int @NotNull [] getLobbyColors() {
             return this.lobbyColors;
@@ -378,6 +396,7 @@ public final class LobbyResolution {
         private static final int RECORD_LOBBY_COLOR = 5;
 
         private final @NotNull Table table;
+
         private final int @NotNull [] playerId;
         private final int @NotNull [] type;
         private final int @NotNull [] race;
@@ -387,16 +406,13 @@ public final class LobbyResolution {
         private final int @NotNull [] colorId;
 
         private final int @NotNull [] templateType;
-        /**
-         * The slot in which each force's leader was placed.
-         */
-        private final int @NotNull [] leaderSlot;
 
         Slots(@NotNull Table table,
               int @NotNull [] playerId, int @NotNull [] type, int @NotNull [] race, int @NotNull [] team,
               @NotNull String @NotNull [] name,
               int @NotNull [] lobbyColor, int @NotNull [] colorId) {
-            this.table      = table;
+            this.table = table;
+
             this.playerId   = playerId;
             this.type       = type;
             this.race       = race;
@@ -406,18 +422,14 @@ public final class LobbyResolution {
             this.colorId    = colorId;
 
             this.templateType = table.templateType.clone();
-            this.leaderSlot   = new int[PlayerTable.FORCE_COUNT];
-
-            Arrays.fill(this.leaderSlot, -1);
         }
-
 
         /**
          * Places the players of the masked slots at random masked slots: their records and names are taken out, every masked
          * slot is reset to the map template, and each player, the last first, takes a random masked slot whose type then lies
-         * in {@link PlayerTypes#RESCUE_PASSIVE} through {@link PlayerTypes#NEUTRAL}. Afterwards every slot without a player type
-         * becomes {@link PlayerTypes#NONE}, and slot {@code i} takes the lobby color of the {@code i}-th taken player, or
-         * {@link #COLOR_NONE} past the last one.
+         * in {@link PlayerTypes#RESCUE_PASSIVE} through {@link PlayerTypes#NEUTRAL}, its network colour with it. Afterwards every
+         * slot without a player type becomes {@link PlayerTypes#NONE}, and slot {@code i} takes the lobby colour of the
+         * {@code i}-th taken player, or {@link #COLOR_NONE} past the last one.
          *
          * @param random the game's random source
          * @param mask   the slots that take part
@@ -453,6 +465,7 @@ public final class LobbyResolution {
                 int slot = candidates[random.next(SOURCE_SLOT, 0, count - 1)];
 
                 this.writeSlotRecord(slot, players.get(index), names.get(index));
+                this.colorId[slot] = players.get(index)[RECORD_COLOR_ID];
             }
 
             for (int slot = 0; slot < PlayerTable.PLAYABLE_PLAYER_SLOTS; slot++) {
@@ -465,12 +478,12 @@ public final class LobbyResolution {
         }
 
         /**
-         * Places the players of a team game. The saved template types become the template; the leader of each force (its
-         * human or computer with the lowest unsigned player id, the lowest slot on a tie) is taken out, the remaining computer
-         * slots are dropped, the remaining player slots are taken out, and every slot is reset to the template. The leaders, in
-         * force order, then take the first slot, or a random one without fixed start positions, whose type lies in
-         * {@link PlayerTypes#RESCUE_PASSIVE} through {@link PlayerTypes#NEUTRAL}, while one is left; the other players take the
-         * first slots without a player type, and the slots left without one become {@link PlayerTypes#NONE}.
+         * Places the players of a team game. The saved template types become the template; the leader of each force
+         * ({@link #findTeamLeader}) is taken out, the remaining computer slots are dropped, the remaining player slots are taken
+         * out, and every slot is reset to the template. The leaders, in force order, then take the first slot, or a random one
+         * without fixed start positions, whose type lies in {@link PlayerTypes#RESCUE_PASSIVE} through
+         * {@link PlayerTypes#NEUTRAL}, while one is left; the other players take the first slots without a player type, and the
+         * slots left without one become {@link PlayerTypes#NONE}. The network colours stay with the slots.
          *
          * @param random  the game's random source
          * @param options the game options
@@ -482,14 +495,7 @@ public final class LobbyResolution {
             List<String> leaderNames = new ArrayList<>();
 
             for (int force = 1; force <= PlayerTable.FORCE_COUNT; force++) {
-                int leader = -1;
-
-                for (int slot = PlayerTable.PLAYABLE_PLAYER_SLOTS - 1; slot >= 0; slot--) {
-                    if (this.team[slot] == force && (this.type[slot] == PlayerTypes.HUMAN || this.type[slot] == PlayerTypes.COMPUTER) &&
-                        (leader < 0 || Integer.compareUnsigned(this.playerId[slot], this.playerId[leader]) <= 0)) {
-                        leader = slot;
-                    }
-                }
+                int leader = findTeamLeader(force, this.playerId, this.type, this.team);
 
                 if (leader >= 0) {
                     leaders.add(this.readSlotRecord(leader));
@@ -532,12 +538,6 @@ public final class LobbyResolution {
                            : candidates.get(random.next(SOURCE_TEAM_LEADER, 0, candidates.size() - 1));
 
                 this.writeSlotRecord(slot, leaders.get(index), leaderNames.get(index));
-
-                int force = leaders.get(index)[RECORD_TEAM];
-
-                if (force >= 1 && force <= PlayerTable.FORCE_COUNT) {
-                    this.leaderSlot[force - 1] = slot;
-                }
             }
 
             for (int index = 0; index < others.size(); index++) {
@@ -581,7 +581,7 @@ public final class LobbyResolution {
         }
 
         /**
-         * Restores the placement fields and name of one slot.
+         * Restores the player record fields and name of one slot; the slot keeps its network colour.
          *
          * @param slot       the destination lobby slot
          * @param player     the copied placement fields
@@ -592,13 +592,12 @@ public final class LobbyResolution {
             this.type[slot]     = player[RECORD_TYPE];
             this.race[slot]     = player[RECORD_RACE];
             this.team[slot]     = player[RECORD_TEAM];
-            this.colorId[slot]  = player[RECORD_COLOR_ID];
             this.name[slot]     = playerName;
         }
     }
 
     /**
-     * @param colorId a network color id, {@code 0..21}
+     * @param colorId a network colour id, {@code 0..21}
      * @return its RGB value, or {@code -1} for another id
      */
     public static int getColorRgb(int colorId) {
@@ -606,7 +605,9 @@ public final class LobbyResolution {
     }
 
     /**
-     * Resolves the table with the seed.
+     * Resolves the table with the game seed: draws the random races, turns the lobby types into player types, assigns the network colours of a
+     * network game that is no tournament, places the players at their start slots, draws the colour permutation and finds the command slots.
+     * The colour permutation is the slot order when the start positions are fixed and no force has random start positions.
      *
      * @param table   the lobby table; not changed
      * @param options the game options
@@ -691,16 +692,11 @@ public final class LobbyResolution {
             records[slot] = new MeleeGameSetup.PlayerRecord(playerId[slot], type[slot], race[slot], team[slot], name[slot]);
         }
 
-        int[] commandSlots = new int[PlayerTable.PLAYER_SLOTS];
+        int[] ownSlot = new int[PlayerTable.PLAYER_SLOTS];
 
-        for (int slot = 0; slot < PlayerTable.PLAYER_SLOTS; slot++) {
-            int force = team[slot];
+        Arrays.setAll(ownSlot, slot -> slot);
 
-            commandSlots[slot] = options.isTeamGame() && slot < PlayerTable.PLAYABLE_PLAYER_SLOTS && type[slot] == PlayerTypes.HUMAN && force >= 1 &&
-                                 force <= PlayerTable.FORCE_COUNT && slots.leaderSlot[force - 1] >= 0
-                                 ? slots.leaderSlot[force - 1]
-                                 : slot;
-        }
+        int[] commandSlots = findCommandSlots(ownSlot, playerId, type, team, options.isTeamGame());
 
         int[] customColors = new int[PlayerTable.PLAYABLE_PLAYER_SLOTS];
 
@@ -712,12 +708,12 @@ public final class LobbyResolution {
     }
 
     /**
-     * Tests whether a live game keeps its lobby and custom colors at game start.
+     * Tests whether a live game keeps its lobby and custom colours at game start.
      *
      * @param network         whether the game is a network game
      * @param gameType        the game type byte
-     * @param customColorFlag the host's custom color flag
-     * @return {@code true} if the game keeps the colors, {@code false} otherwise
+     * @param customColorFlag the host's custom colour flag
+     * @return {@code true} if the game keeps the colours, {@code false} otherwise
      */
     public static boolean keepsCustomColors(boolean network, int gameType, boolean customColorFlag) {
         if (!network) {
@@ -725,6 +721,59 @@ public final class LobbyResolution {
         }
 
         return (gameType & GAME_TYPE_MASK) != GAME_TYPE_USE_MAP_SETTINGS || customColorFlag;
+    }
+
+    /**
+     * Finds the leader of a team game's force: its human or computer with the lowest unsigned network player ID, the lowest slot on a
+     * tie. The leader's slot owns the force's base, and the force's humans command it.
+     *
+     * @param force    the force, {@code 1..4}
+     * @param playerId the network player IDs of the playable slots
+     * @param type     the slot types ({@link PlayerTypes})
+     * @param team     the forces of the playable slots
+     * @return the leader's slot, or {@code -1} if the force has no human or computer
+     */
+    public static int findTeamLeader(int force, int @NotNull [] playerId, int @NotNull [] type, int @NotNull [] team) {
+        int leader = -1;
+
+        for (int slot = PlayerTable.PLAYABLE_PLAYER_SLOTS - 1; slot >= 0; slot--) {
+            if (team[slot] == force && (type[slot] == PlayerTypes.HUMAN || type[slot] == PlayerTypes.COMPUTER) &&
+                (leader < 0 || Integer.compareUnsigned(playerId[slot], playerId[leader]) <= 0)) {
+                leader = slot;
+            }
+        }
+
+        return leader;
+    }
+
+    /**
+     * Finds the slot whose units each record's commands act on: in a team game a human of a playable slot commands its force
+     * leader's slot ({@link #findTeamLeader}), shared control; every other record commands the slot it names as its own.
+     *
+     * @param ownSlot  the slot each record names as its own
+     * @param playerId the records' network player IDs
+     * @param type     the records' types ({@link PlayerTypes})
+     * @param team     the records' forces
+     * @param teamGame whether the game is a team game
+     * @return the command slots, one per record
+     */
+    public static int @NotNull [] findCommandSlots(int @NotNull [] ownSlot, int @NotNull [] playerId, int @NotNull [] type, int @NotNull [] team,
+                                                   boolean teamGame) {
+        int[] commandSlots = ownSlot.clone();
+
+        if (!teamGame) {
+            return commandSlots;
+        }
+
+        for (int slot = 0; slot < PlayerTable.PLAYABLE_PLAYER_SLOTS; slot++) {
+            int force = team[slot];
+
+            if (type[slot] == PlayerTypes.HUMAN && force >= PlayerTable.FIRST_FORCE && force <= PlayerTable.FORCE_COUNT) {
+                commandSlots[slot] = findTeamLeader(force, playerId, type, team);
+            }
+        }
+
+        return commandSlots;
     }
 
     /**
@@ -833,16 +882,16 @@ public final class LobbyResolution {
     }
 
     /**
-     * Assigns the network colors. A chosen lobby color that is still free is kept, and stays free for others when it is
-     * locked; any other chosen color is cleared. Each slot without a color then draws one at random from the colors that are
+     * Assigns the network colours. A chosen lobby colour that is still free is kept, and stays free for others when it is
+     * locked; any other chosen colour is cleared. Each slot without a colour then draws one at random from the colours that are
      * not reserved, not hidden by the tileset and neither used nor similar to one used by an occupied or open slot. Slots kept
-     * out of the color pass are skipped.
+     * out of the colour pass are skipped.
      *
      * @param random     the game's random source
      * @param table      the lobby table
      * @param type       the slot types
-     * @param lobbyColor the lobby colors, updated in place
-     * @param colorId    the network color ids, updated in place
+     * @param lobbyColor the lobby colours, updated in place
+     * @param colorId    the network colour ids, updated in place
      */
     private static void assignNetworkColors(@NotNull LcgRandom random, @NotNull Table table,
                                             int @NotNull [] type,
@@ -887,7 +936,7 @@ public final class LobbyResolution {
                 case TILESET_ICE -> available.remove(COLOR_WHITE);
                 case TILESET_TWILIGHT -> available.remove(COLOR_PALE_BLUE);
                 default -> {
-                    // The other tilesets hide no color.
+                    // The other tilesets hide no colour.
                 }
             }
 
@@ -919,7 +968,7 @@ public final class LobbyResolution {
     }
 
     /**
-     * Draws the color permutation: from the last entry to the first, each entry takes a random one of the slot indices not
+     * Draws the colour permutation: from the last entry to the first, each entry takes a random one of the slot indices not
      * yet taken.
      *
      * @param random the game's random source

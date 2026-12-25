@@ -1,11 +1,15 @@
 package org.fogofwarlabs.sc4j.scr.game.player;
 
 import org.fogofwarlabs.sc4j.base.exception.Exceptions;
-import org.fogofwarlabs.sc4j.engine.content.table.PlayerProgressTable;
-import org.fogofwarlabs.sc4j.engine.entity.column.ColumnKey;
-import org.fogofwarlabs.sc4j.engine.entity.column.ColumnReset;
-import org.fogofwarlabs.sc4j.engine.entity.column.ColumnTable;
-import org.fogofwarlabs.sc4j.engine.entity.column.IntColumn;
+import org.fogofwarlabs.sc4j.engine.column.ColumnKey;
+import org.fogofwarlabs.sc4j.engine.column.ColumnReset;
+import org.fogofwarlabs.sc4j.engine.column.ColumnTable;
+import org.fogofwarlabs.sc4j.engine.column.IntColumn;
+import org.fogofwarlabs.sc4j.engine.content.type.UnitType;
+import org.fogofwarlabs.sc4j.engine.state.StateHash;
+import org.fogofwarlabs.sc4j.engine.state.StateScope;
+import org.fogofwarlabs.sc4j.engine.state.snapshot.StateSnapshotReader;
+import org.fogofwarlabs.sc4j.engine.state.snapshot.StateSnapshotWriter;
 import org.fogofwarlabs.sc4j.scr.content.ScrRaceIds;
 import org.fogofwarlabs.sc4j.scr.content.ScrUnitIds;
 import org.fogofwarlabs.sc4j.scr.data.type.ScrUnitTypeView;
@@ -14,23 +18,23 @@ import org.fogofwarlabs.sc4j.scr.data.type.constant.UnitGroupFlags;
 import org.fogofwarlabs.sc4j.scr.data.type.constant.UnitTraitFlags;
 import org.fogofwarlabs.sc4j.scr.data.type.constant.UnitTypeFlags;
 import org.fogofwarlabs.sc4j.scr.game.map.StartingUnitLoader;
-import org.fogofwarlabs.sc4j.scr.game.state.Game;
 import org.fogofwarlabs.sc4j.scr.game.unit.Unit;
 import org.fogofwarlabs.sc4j.scr.game.unit.UnitQueries;
 import org.fogofwarlabs.sc4j.scr.game.unit.UnitStatusFlags;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
+import java.io.IOException;
 import java.util.Arrays;
 import java.util.List;
 
 /**
  * Retains unit, building, production and supply counters.
  * <p>
- * Each counter has one semantic owner; saved snapshots are decoded outside the game runtime. The type counts and the completed type counts are the
- * unit counts of the engine {@link PlayerProgressTable}, the kill and death tables its SC:R extension columns ({@link PlayerScores}); the other
- * counters are SC:R state of this class. The type counts, the completed type counts, the kill table and the death table lie back to back in the
- * game context, so a type count past its table (unit type {@code 228}) is a counter of the next table ({@link PlayerUnitCounts}).
+ * The type counts and the completed type counts are the unit counts of the engine unit type player table, the kill and death tables its SC:R
+ * per-player properties ({@link PlayerScores}); the other counters are SC:R state of this class. The type counts, the completed type counts, the
+ * kill table and the death table lie back to back in the game context: a type count past its table (unit type {@code 228}) is a counter of the
+ * next table ({@link PlayerUnitCounts}).
  */
 public final class UnitAccounting {
     /**
@@ -182,8 +186,7 @@ public final class UnitAccounting {
         /**
          * The cached completed type counts, one per player and unit type.
          */
-        private static final @NotNull ColumnKey<IntColumn> COMPLETED_TYPE_COUNTS = ColumnKey.ofInt("scr.triggerCompletedTypeCounts", 0,
-                                                                                                   ColumnReset.KEEP);
+        private static final @NotNull ColumnKey<IntColumn> COMPLETED_TYPE_COUNTS = ColumnKey.ofInt("scr.triggerCompletedTypeCounts", 0, ColumnReset.KEEP);
 
         private final int @NotNull [] unitCounts;
         private final int @NotNull [] completedUnitCounts;
@@ -207,6 +210,7 @@ public final class UnitAccounting {
          */
         private final @NotNull PlayerUnitCounts typeCounts;
         private final @NotNull PlayerUnitCounts completedTypeCounts;
+
         /**
          * The native indices of the type counters a location refill made nonzero since the last {@link #clear}; the first {@link #touchedCount} are
          * used.
@@ -255,8 +259,9 @@ public final class UnitAccounting {
 
             this.typeCounts          = PlayerUnitCounts.ofColumn(typeCountColumns.get(TYPE_COUNTS));
             this.completedTypeCounts = PlayerUnitCounts.ofColumn(typeCountColumns.get(COMPLETED_TYPE_COUNTS));
-            this.touchedIndices      = new int[PlayerUnitCounts.NATIVE_COUNT];
-            this.touchedCount        = 0;
+
+            this.touchedIndices = new int[PlayerUnitCounts.NATIVE_COUNT];
+            this.touchedCount   = 0;
 
             this.completedTypeCounts.setSuccessor(this.typeCounts);
 
@@ -388,6 +393,71 @@ public final class UnitAccounting {
         }
 
         /**
+         * Writes the cached counters, the cache's own type counts, the touched type counters and their count.
+         *
+         * @param writer the writer of the snapshot
+         */
+        public void writeSnapshot(@NotNull StateSnapshotWriter writer) {
+            writer.writeInts(this.unitCounts);
+            writer.writeInts(this.completedUnitCounts);
+            writer.writeInts(this.producedUnitCounts);
+            writer.writeInts(this.unitProductionScores);
+
+            writer.writeInts(this.buildingCounts);
+            writer.writeInts(this.completedBuildingCounts);
+            writer.writeInts(this.producedBuildingCounts);
+            writer.writeInts(this.buildingProductionScores);
+
+            writer.writeInts(this.factoryCounts);
+            writer.writeInts(this.completedFactoryCounts);
+
+            writer.writeInts(this.supplyProvided);
+            writer.writeInts(this.supplyUsed);
+            writer.writeInts(this.supplyCaps);
+
+            for (int index = 0; index < PlayerUnitCounts.NATIVE_COUNT; index++) {
+                writer.writeInt(this.typeCounts.getByNativeIndex(index));
+                writer.writeInt(this.completedTypeCounts.getByNativeIndex(index));
+            }
+
+            writer.writeInts(this.touchedIndices);
+            writer.writeInt(this.touchedCount);
+        }
+
+        /**
+         * Reads the values written by {@link #writeSnapshot} back, replacing the current values.
+         *
+         * @param reader the reader of the snapshot
+         * @throws IOException if the snapshot ends early or holds tables of another size
+         */
+        public void readSnapshot(@NotNull StateSnapshotReader reader) throws IOException {
+            reader.readInts(this.unitCounts);
+            reader.readInts(this.completedUnitCounts);
+            reader.readInts(this.producedUnitCounts);
+            reader.readInts(this.unitProductionScores);
+
+            reader.readInts(this.buildingCounts);
+            reader.readInts(this.completedBuildingCounts);
+            reader.readInts(this.producedBuildingCounts);
+            reader.readInts(this.buildingProductionScores);
+
+            reader.readInts(this.factoryCounts);
+            reader.readInts(this.completedFactoryCounts);
+
+            reader.readInts(this.supplyProvided);
+            reader.readInts(this.supplyUsed);
+            reader.readInts(this.supplyCaps);
+
+            for (int index = 0; index < PlayerUnitCounts.NATIVE_COUNT; index++) {
+                this.typeCounts.setByNativeIndex(index, reader.readInt());
+                this.completedTypeCounts.setByNativeIndex(index, reader.readInt());
+            }
+
+            reader.readInts(this.touchedIndices);
+            this.touchedCount = reader.readInt();
+        }
+
+        /**
          * Folds every cached counter into a diagnostic hash.
          *
          * @param hash the preceding hash
@@ -495,13 +565,6 @@ public final class UnitAccounting {
         return race * PlayerTable.PLAYER_SLOTS + player;
     }
 
-    private static long mixHash(long hash, int value) {
-        hash ^= Integer.toUnsignedLong(value);
-        hash *= Game.STATE_HASH_PRIME;
-        hash ^= hash >>> Game.STATE_HASH_FOLD_SHIFT;
-
-        return hash;
-    }
 
     private final int @NotNull [] unitCounts;
     private final int @NotNull [] completedUnitCounts;
@@ -522,17 +585,18 @@ public final class UnitAccounting {
 
     private final @NotNull PlayerUnitCounts typeCounts;
     private final @NotNull PlayerUnitCounts completedTypeCounts;
+
     private final @NotNull PlayerScores scores;
 
     private boolean supplyProvidedIgnored;
 
     /**
-     * Creates a {@link UnitAccounting} instance over a progress table with zeroed per-player state; game initialization establishes the supply caps.
+     * Creates a {@link UnitAccounting} instance over the unit type player table with zeroed per-player state; game initialization sets
+     * the supply caps.
      *
-     * @param progress the progress table of the game, which stores the type counts, the completed type counts and, in its SC:R extension columns
-     *                 ({@link PlayerProgressColumns}), the death and kill tables
+     * @param units the unit type player table: type counts, completed type counts and the death and kill tables ({@link PlayerProgressColumns})
      */
-    public UnitAccounting(@NotNull PlayerProgressTable progress) {
+    public UnitAccounting(@NotNull org.fogofwarlabs.sc4j.engine.content.table.PlayerTable<UnitType> units) {
         this.unitCounts           = new int[PlayerTable.PLAYER_SLOTS];
         this.completedUnitCounts  = new int[PlayerTable.PLAYER_SLOTS];
         this.producedUnitCounts   = new int[PlayerTable.PLAYER_SLOTS];
@@ -550,9 +614,10 @@ public final class UnitAccounting {
         this.supplyUsed     = new int[SUPPLY_COUNTERS];
         this.supplyCaps     = new int[SUPPLY_COUNTERS];
 
-        this.typeCounts          = PlayerUnitCounts.ofUnitCounts(progress);
-        this.completedTypeCounts = PlayerUnitCounts.ofCompletedUnitCounts(progress);
-        this.scores              = new PlayerScores(progress);
+        this.typeCounts          = PlayerUnitCounts.ofUnitCounts(units);
+        this.completedTypeCounts = PlayerUnitCounts.ofCompletedUnitCounts(units);
+
+        this.scores = new PlayerScores(units);
 
         this.supplyProvidedIgnored = false;
 
@@ -565,7 +630,7 @@ public final class UnitAccounting {
     }
 
     /**
-     * @return the death, kill and score counters outside the state hash
+     * @return the death, kill and score counters, machine state that the full state hash mixes and the shared state hash leaves out
      */
     public @NotNull PlayerScores getScores() {
         return this.scores;
@@ -718,8 +783,7 @@ public final class UnitAccounting {
      * @param owner      the owning player
      * @param raceOffset the race counter base: Zerg {@code 0}, Terran {@link PlayerTable#PLAYER_SLOTS}, Protoss {@code 2 * PLAYER_SLOTS}
      * @param required   the requested half-supply amount
-     * @return {@code true} if the request is zero, or the cap and, unless it is ignored, the provided supply allow the request, {@code false}
-     * otherwise
+     * @return {@code true} if the request is zero, or the cap and, unless it is ignored, the provided supply allow the request, {@code false} otherwise
      */
     public boolean hasAvailableSupply(int owner, int raceOffset, int required) {
         if (required == 0) {
@@ -734,73 +798,107 @@ public final class UnitAccounting {
 
 
     /**
-     * Mixes the represented counters into a deterministic domain-state hash.
+     * Writes the per-player counters, the supply counters, the scores ({@link PlayerScores#writeSnapshot}) and whether provided supply is
+     * ignored. The type counts, the completed type counts and the death and kill tables are columns of the game's unit type player table, which
+     * the engine snapshot holds.
      *
-     * @param hash the preceding hash
-     * @return the hash including accounting state
+     * @param writer the writer of the snapshot
      */
-    public long computeStateHash(long hash) {
-        for (int value : this.unitCounts) {
-            hash = mixHash(hash, value);
-        }
+    public void writeSnapshot(@NotNull StateSnapshotWriter writer) {
+        writer.writeInts(this.unitCounts);
+        writer.writeInts(this.completedUnitCounts);
+        writer.writeInts(this.producedUnitCounts);
+        writer.writeInts(this.unitProductionScores);
 
-        for (int value : this.completedUnitCounts) {
-            hash = mixHash(hash, value);
-        }
+        writer.writeInts(this.buildingCounts);
+        writer.writeInts(this.completedBuildingCounts);
+        writer.writeInts(this.producedBuildingCounts);
+        writer.writeInts(this.buildingProductionScores);
 
-        for (int value : this.producedUnitCounts) {
-            hash = mixHash(hash, value);
-        }
+        writer.writeInts(this.factoryCounts);
+        writer.writeInts(this.completedFactoryCounts);
 
-        for (int value : this.unitProductionScores) {
-            hash = mixHash(hash, value);
-        }
+        writer.writeInts(this.supplyProvided);
+        writer.writeInts(this.supplyUsed);
+        writer.writeInts(this.supplyCaps);
 
-        for (int value : this.buildingCounts) {
-            hash = mixHash(hash, value);
-        }
+        this.scores.writeSnapshot(writer);
+        writer.writeBoolean(this.supplyProvidedIgnored);
+    }
 
-        for (int value : this.completedBuildingCounts) {
-            hash = mixHash(hash, value);
-        }
+    /**
+     * Reads the values written by {@link #writeSnapshot} back, replacing the current values.
+     *
+     * @param reader the reader of the snapshot
+     * @throws IOException if the snapshot ends early or holds tables of another size
+     */
+    public void readSnapshot(@NotNull StateSnapshotReader reader) throws IOException {
+        reader.readInts(this.unitCounts);
+        reader.readInts(this.completedUnitCounts);
+        reader.readInts(this.producedUnitCounts);
+        reader.readInts(this.unitProductionScores);
 
-        for (int value : this.producedBuildingCounts) {
-            hash = mixHash(hash, value);
-        }
+        reader.readInts(this.buildingCounts);
+        reader.readInts(this.completedBuildingCounts);
+        reader.readInts(this.producedBuildingCounts);
+        reader.readInts(this.buildingProductionScores);
 
-        for (int value : this.buildingProductionScores) {
-            hash = mixHash(hash, value);
-        }
+        reader.readInts(this.factoryCounts);
+        reader.readInts(this.completedFactoryCounts);
 
-        for (int value : this.factoryCounts) {
-            hash = mixHash(hash, value);
-        }
+        reader.readInts(this.supplyProvided);
+        reader.readInts(this.supplyUsed);
+        reader.readInts(this.supplyCaps);
 
-        for (int value : this.completedFactoryCounts) {
-            hash = mixHash(hash, value);
+        this.scores.readSnapshot(reader);
+        this.supplyProvidedIgnored = reader.readBoolean();
+    }
+
+    /**
+     * Mixes the counters into the hash, as the pass of a scope holds them.
+     * <p>
+     * The unit, building and factory counts with their completed counts, the produced counts and the production scores are machine state, which
+     * only triggers, EUD and the score screen read: the full pass mixes them first, each array after its length, and the shared pass leaves them
+     * out. Every pass then mixes the supply counters, the type counts and the completed type counts.
+     *
+     * @param hash  the hash being computed
+     * @param scope the scope of the pass, {@link StateScope#SHARED} for the shared state hash or {@link StateScope#MACHINE} for the full one
+     */
+    public void contributeStateHash(@NotNull StateHash hash, @NotNull StateScope scope) {
+        if (scope == StateScope.MACHINE) {
+            hash.mixArray(this.unitCounts);
+            hash.mixArray(this.completedUnitCounts);
+            hash.mixArray(this.producedUnitCounts);
+            hash.mixArray(this.unitProductionScores);
+
+            hash.mixArray(this.buildingCounts);
+            hash.mixArray(this.completedBuildingCounts);
+            hash.mixArray(this.producedBuildingCounts);
+            hash.mixArray(this.buildingProductionScores);
+
+            hash.mixArray(this.factoryCounts);
+            hash.mixArray(this.completedFactoryCounts);
         }
 
         for (int value : this.supplyProvided) {
-            hash = mixHash(hash, value);
+            hash.mix(value);
         }
 
         for (int value : this.supplyUsed) {
-            hash = mixHash(hash, value);
+            hash.mix(value);
         }
 
         for (int value : this.supplyCaps) {
-            hash = mixHash(hash, value);
+            hash.mix(value);
         }
 
         for (int index = 0; index < PlayerUnitCounts.NATIVE_COUNT; index++) {
-            hash = mixHash(hash, this.typeCounts.getByNativeIndex(index));
+            hash.mix(this.typeCounts.getByNativeIndex(index));
         }
 
         for (int index = 0; index < PlayerUnitCounts.NATIVE_COUNT; index++) {
-            hash = mixHash(hash, this.completedTypeCounts.getByNativeIndex(index));
+            hash.mix(this.completedTypeCounts.getByNativeIndex(index));
         }
-
-        return hash;
     }
 
     /**
@@ -920,7 +1018,7 @@ public final class UnitAccounting {
     }
 
     /**
-     * Removes one produced non-building and its build score from a player's totals when a canceled Zerg building restores its Drone.
+     * Removes one produced non-building and its build score from a player's totals when a cancelled Zerg building restores its Drone.
      *
      * @param owner the player index
      * @param score the build score to subtract
@@ -937,9 +1035,8 @@ public final class UnitAccounting {
      * @param units           the unit type table
      * @param change          the signed DWORD increment
      * @param countProduction whether the production counters and scores of a non-neutral owner change as well
-     * @param statistics      the established sample context, required only when a produced unit is recorded
-     * @throws UnsupportedOperationException if the unit type lies past {@link ScrUnitIds#NONE}, the owner lies past the player slots, or a produced
-     *                                       unit is recorded without statistics
+     * @param statistics      the production statistics, required only when a produced unit is recorded
+     * @throws UnsupportedOperationException if the unit type or the owner is out of range, or a produced unit is recorded without statistics
      */
     public void updateCompleted(@NotNull Unit unit,
                                 @NotNull ScrUnitTypeView units,
@@ -1030,14 +1127,15 @@ public final class UnitAccounting {
     }
 
     /**
-     * Applies creation or removal accounting while preserving DWORD overflow and BYTE doubling.
+     * Applies the creation or removal accounting of a unit: its type count, used supply, factory count and men or building count change by the
+     * increment, with DWORD overflow. A Zerg type with two units in one egg uses its supply doubled and truncated to a BYTE while it is queued in
+     * an egg or incomplete.
      *
      * @param unit                       the created or removed unit
      * @param units                      the unit type table
      * @param change                     the signed DWORD increment
      * @param preserveNegativeTypeCounts whether a negative type count is kept instead of being reset to zero
-     * @throws UnsupportedOperationException if the unit type or its queued unit type lies past {@link ScrUnitIds#NONE} or the owner lies past the
-     *                                       player slots
+     * @throws UnsupportedOperationException if the unit type, its queued unit type or the owner is out of range
      */
     public void update(@NotNull Unit unit, @NotNull ScrUnitTypeView units, int change, boolean preserveNegativeTypeCounts) {
         int status = unit.getStatus();

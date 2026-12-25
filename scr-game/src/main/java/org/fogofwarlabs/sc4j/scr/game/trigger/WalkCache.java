@@ -10,12 +10,15 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 
 /**
- * Holds the records one player's trigger walk ran last, by their position in the walk: the link that named each, its
- * region, and for a node its execution and the condition rows of its definition.
+ * Holds the records one player's trigger walk ran last, by their position in the walk: the link that named each, its region, and for a node its
+ * execution and the condition rows of its definition.
  * <p>
- * A walk that meets the same link at a position runs the same record, so it needs no region lookup while the region
- * layout is the same. Only aligned links whose next-link DWORD lies in their region are held, at the first
- * {@link #POSITION_LIMIT} positions; the condition rows are held once per node, for at most as many nodes.
+ * A walk that meets the same link at a position runs the same record, so it needs no region lookup while the region layout is the same. Only
+ * aligned links whose next-link DWORD lies in their region are held, at the first {@link #POSITION_LIMIT} positions; the condition rows are held
+ * once per node, for at most as many nodes.
+ * <p>
+ * A position is read as an unsigned int, so a walk position at or past {@code 2^31} that wrapped to a negative int is neither held nor stored.
+ * The cache never ends a walk: a walk of any length follows its links.
  */
 final class WalkCache {
     /**
@@ -24,13 +27,13 @@ final class WalkCache {
     private static final long DWORD_MASK = 0xFFFFFFFFL;
 
     /**
-     * The walk positions held; a walk that runs more records (a looping chain) runs the rest without the cache.
+     * The walk positions held, compared as unsigned ints; a walk that runs more records (a looping chain) runs the rest without the cache.
      */
     private static final int POSITION_LIMIT = 1 << 16;
 
     private int @NotNull [] links;
     private @Nullable ClassicRegion @NotNull [] regions;
-    private @Nullable RunningTrigger @NotNull [] nodes;
+    private @Nullable ScrRunningTrigger @NotNull [] nodes;
     /**
      * The condition rows of each node in {@link #nodes}, shared by its positions ({@link #nodeRows}).
      */
@@ -40,7 +43,7 @@ final class WalkCache {
      * The condition rows of every held node; executions compare by identity, and the insertion order keeps a saved game's
      * order of the rows.
      */
-    private final @NotNull Map<RunningTrigger, TriggerConditions.ConditionRows> nodeRows;
+    private final @NotNull Map<ScrRunningTrigger, TriggerConditions.ConditionRows> nodeRows;
 
     /**
      * The region layout the entries belong to.
@@ -53,7 +56,7 @@ final class WalkCache {
     WalkCache() {
         this.links          = new int[0];
         this.regions        = new ClassicRegion[0];
-        this.nodes          = new RunningTrigger[0];
+        this.nodes          = new ScrRunningTrigger[0];
         this.nodeConditions = new TriggerConditions.ConditionRows[0];
 
         this.nodeRows = new LinkedHashMap<>();
@@ -90,7 +93,7 @@ final class WalkCache {
      * @param position the walk position, one that {@link #holds} accepted
      * @return the node held at the walk position, or {@code null} for a record inside another region
      */
-    @Nullable RunningTrigger getNode(int position) {
+    @Nullable ScrRunningTrigger getNode(int position) {
         return this.nodes[position];
     }
 
@@ -124,29 +127,38 @@ final class WalkCache {
             return;
         }
 
-        Arrays.fill(this.regions, null);
-        Arrays.fill(this.nodes, null);
-        Arrays.fill(this.nodeConditions, null);
-        this.nodeRows.clear();
+        this.clear();
 
         this.layoutVersion = layoutVersion;
     }
 
     /**
-     * Tests whether a walk position holds the record of a link.
+     * Drops the entries, which the next walk stores again for the region layout it meets.
+     */
+    void clear() {
+        Arrays.fill(this.regions, null);
+        Arrays.fill(this.nodes, null);
+        Arrays.fill(this.nodeConditions, null);
+        this.nodeRows.clear();
+
+        this.layoutVersion = -1;
+    }
+
+    /**
+     * Tests whether a walk position holds the record of a link; a position at or past {@link #POSITION_LIMIT} as an unsigned int holds none.
      *
-     * @param position the walk position
+     * @param position the walk position, an unsigned int
      * @param link     the link
      * @return {@code true} if the walk position holds the record of the link, {@code false} otherwise
      */
     boolean holds(int position, int link) {
-        return position < this.links.length && this.links[position] == link && this.regions[position] != null;
+        return Integer.compareUnsigned(position, this.links.length) < 0 && this.links[position] == link && this.regions[position] != null;
     }
 
     /**
-     * Holds a record inside another region at a walk position.
+     * Holds a record inside another region at a walk position, unless the position is past the held positions.
      *
-     * @param position the walk position
+     * @param position the walk position, an unsigned int
      * @param link     the link that named the record
      * @param region   the region holding the link
      */
@@ -160,15 +172,15 @@ final class WalkCache {
     }
 
     /**
-     * Holds a node at a walk position.
+     * Holds a node at a walk position, unless the position is past the held positions.
      *
-     * @param position the walk position
+     * @param position the walk position, an unsigned int
      * @param link     the link that named the node
      * @param region   the node region
      * @param node     the node's execution
      * @return {@code true} if the position is held, {@code false} otherwise
      */
-    boolean storeNode(int position, int link, @NotNull ClassicRegion region, @NotNull RunningTrigger node) {
+    boolean storeNode(int position, int link, @NotNull ClassicRegion region, @NotNull ScrRunningTrigger node) {
         if (!this.store(position, link, region)) {
             return false;
         }
@@ -192,15 +204,16 @@ final class WalkCache {
     }
 
     /**
-     * Holds the link and region of a walk position, growing the entries up to {@link #POSITION_LIMIT} positions.
+     * Holds the link and region of a walk position, growing the entries up to {@link #POSITION_LIMIT} positions; a position at or past the limit as
+     * an unsigned int is not held.
      *
-     * @param position the walk position
+     * @param position the walk position, an unsigned int
      * @param link     the link that named the record
      * @param region   the region holding the link
      * @return {@code true} if the position is held, {@code false} otherwise
      */
     private boolean store(int position, int link, @NotNull ClassicRegion region) {
-        if (position >= POSITION_LIMIT) {
+        if (Integer.compareUnsigned(position, POSITION_LIMIT) >= 0) {
             return false;
         }
 

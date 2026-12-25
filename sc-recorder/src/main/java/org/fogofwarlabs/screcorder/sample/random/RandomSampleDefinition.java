@@ -17,7 +17,7 @@ import java.nio.ByteOrder;
  * Defines unsigned random generator values and bulk memory sampling.
  */
 public final class RandomSampleDefinition extends SampleDefinition<RandomSample> {
-    private static final int SAMPLE_IDENTIFIER = 3;
+    private static final int SAMPLE_ID = 3;
     private static final int PAYLOAD_BYTES = 3 * Integer.BYTES;
 
     private static final long MAXIMUM_UNSIGNED_INTEGER = 0xFFFFFFFFL;
@@ -62,7 +62,7 @@ public final class RandomSampleDefinition extends SampleDefinition<RandomSample>
      * Creates a {@link RandomSampleDefinition} instance.
      */
     public RandomSampleDefinition() {
-        super(SAMPLE_IDENTIFIER, "random", RandomSample.class, PAYLOAD_BYTES);
+        super(SAMPLE_ID, "random", RandomSample.class, PAYLOAD_BYTES);
     }
 
 

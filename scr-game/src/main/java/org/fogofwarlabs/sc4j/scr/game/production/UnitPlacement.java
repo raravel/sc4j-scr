@@ -27,7 +27,7 @@ import java.util.Arrays;
  * An evaluation provides overall and per-tile codes ({@link #evaluateBuilding}, {@link #evaluateAddon}, {@link #canPlaceBuilding}). On unbuildable
  * terrain with tile flag {@link MapTileFlags#FLAG_80000000}, only beacons pass.
  */
-public final class UnitPlacement implements PlacementEvaluator {
+public final class UnitPlacement {
     /**
      * The tile flags that block a building placed by a trigger; non-Zerg buildings are also blocked by creep.
      */
@@ -51,6 +51,18 @@ public final class UnitPlacement implements PlacementEvaluator {
      * The divisor from a placement box size to the offset of its center.
      */
     private static final int FOOTPRINT_CENTER_DIVISOR = 2;
+
+    /**
+     * Returns the first tile, along one axis, of the footprint of the building that places an add-on: the add-on's first tile less the add-on's
+     * {@code units.dat} offset in whole tiles.
+     *
+     * @param addonTile   the tile of the add-on footprint's left or top edge
+     * @param addonOffset the add-on's {@code units.dat} horizontal or vertical offset in pixels
+     * @return the tile of the building footprint's left or top edge
+     */
+    public static int toAddonParentTile(int addonTile, int addonOffset) {
+        return addonTile - addonOffset / TerrainTileset.TILE_SIZE;
+    }
 
     /**
      * Applies the unit pass of the placement check: each tile still at {@link PlacementResult#VALID} that is visible, or fogged with
@@ -279,34 +291,13 @@ public final class UnitPlacement implements PlacementEvaluator {
                              checkUndetected,
                              checkInvisible,
                              null,
-                             null,
-                             true);
-    }
-
-    /**
-     * Checks a trigger-created building's site: as {@link #canPlaceBuilding} without a builder, except that a building needing a psionic matrix does
-     * not need one there. The normal footprint check would stop at {@link PlacementResult#NO_POWER}.
-     *
-     * @param owner     the building owner
-     * @param unitType  the building type
-     * @param positionX the footprint center X
-     * @param positionY the footprint center Y
-     * @return {@code true} if the trigger may create the building there, {@code false} otherwise
-     * @throws NullPointerException if the world was built without game data
-     */
-    public boolean canPlaceTriggerBuilding(int owner, int unitType, int positionX, int positionY) {
-        ScrUnitTypeView units = this.game.requireGameData().getUnitTypes();
-        int tileX = positionX - units.getPlacementWidth(unitType) / FOOTPRINT_CENTER_DIVISOR >> TerrainTileset.TILE_SHIFT;
-        int tileY = positionY - units.getPlacementHeight(unitType) / FOOTPRINT_CENTER_DIVISOR >> TerrainTileset.TILE_SHIFT;
-
-        return this.evaluate(null, null, owner, unitType, tileX, tileY, positionX, positionY, false, true, false, null, null, false) ==
-               PlacementResult.VALID;
+                             null);
     }
 
 
     /**
      * Evaluates a building footprint with its per-tile codes; the simulation's own placement tests are this evaluation with {@code rememberedState}
-     * off (see {@link #canPlaceBuilding}). Unit positions and orders are unchanged; the finder retains its reached query scratch state.
+     * off (see {@link #canPlaceBuilding}). Unit positions and orders are unchanged; the unit finder keeps the state of its last query.
      *
      * @param builder         the placing unit, or {@code null}
      * @param owner           the player whose exploration, visibility and psi fields apply
@@ -320,7 +311,6 @@ public final class UnitPlacement implements PlacementEvaluator {
      * @return the result with the overall and per-tile codes
      * @throws NullPointerException if the world was built without game data
      */
-    @Override
     public @NotNull PlacementResult evaluateBuilding(@Nullable Unit builder,
                                                      int owner,
                                                      int unitType,
@@ -344,8 +334,7 @@ public final class UnitPlacement implements PlacementEvaluator {
                                  checkUndetected,
                                  checkFogged,
                                  memory,
-                                 codes,
-                                 true);
+                                 codes);
 
         return new PlacementResult(code, tileX, tileY, width / TerrainTileset.TILE_SIZE, height / TerrainTileset.TILE_SIZE, codes, null);
     }
@@ -367,7 +356,6 @@ public final class UnitPlacement implements PlacementEvaluator {
      * @return the add-on result, carrying the parent's result when it was evaluated
      * @throws NullPointerException if the world was built without game data
      */
-    @Override
     public @NotNull PlacementResult evaluateAddon(@NotNull Unit builder,
                                                   int owner,
                                                   int addonType,
@@ -383,9 +371,8 @@ public final class UnitPlacement implements PlacementEvaluator {
         }
 
         ScrUnitTypeView units = this.game.requireGameData().getUnitTypes();
-        // The parent's tile is the add-on tile less the add-on offset in tiles.
-        int parentX = tileX - units.getAddonHorizontalOffset(addonType) / TerrainTileset.TILE_SIZE;
-        int parentY = tileY - units.getAddonVerticalOffset(addonType) / TerrainTileset.TILE_SIZE;
+        int parentX = toAddonParentTile(tileX, units.getAddonHorizontalOffset(addonType));
+        int parentY = toAddonParentTile(tileY, units.getAddonVerticalOffset(addonType));
         PlacementResult parent = this.evaluateBuilding(builder,
                                                        owner,
                                                        builder.getUnitId(),
@@ -399,10 +386,10 @@ public final class UnitPlacement implements PlacementEvaluator {
     }
 
     /**
-     * Evaluates a building footprint for a trigger move. Off the map is {@link PlacementResult#OFF_MAP}; the terrain pass gives
-     * {@link PlacementResult#BLOCKED} for a tile with the blocking flags (creep also blocks a non-Zerg building), except the beacons on tile flag
-     * {@link MapTileFlags#FLAG_80000000}, else {@link PlacementResult#NEAR_RESOURCES} for a resource depot near resources; the unit pass follows
-     * without a builder, skipping the owner's fogged tiles for a human owner.
+     * Evaluates the building footprint of a trigger that creates or moves a building. Off the map is {@link PlacementResult#OFF_MAP}; the terrain
+     * pass gives {@link PlacementResult#BLOCKED} for a tile with the blocking flags (creep also blocks a non-Zerg building), except the beacons on
+     * tile flag {@link MapTileFlags#FLAG_80000000}, else {@link PlacementResult#NEAR_RESOURCES} for a resource depot near resources; the unit pass
+     * follows without a builder, skipping the owner's fogged tiles for a human owner. Exploration, creep, psi fields and geysers are not required.
      *
      * @param owner    the building owner
      * @param unitType the building type
@@ -412,7 +399,7 @@ public final class UnitPlacement implements PlacementEvaluator {
      * @throws IllegalStateException if terrain or spatial storage is missing
      * @throws NullPointerException  if the world was built without game data
      */
-    public int evaluateTriggerMove(int owner, int unitType, int tileX, int tileY) {
+    public int evaluateTriggerSite(int owner, int unitType, int tileX, int tileY) {
         ScrUnitTypeView units = this.game.requireGameData().getUnitTypes();
         GameMap map = this.game.getMap();
         UnitSpatialIndex spatial = this.game.getUnitSystem().getUnitSpatialIndex();
@@ -497,7 +484,6 @@ public final class UnitPlacement implements PlacementEvaluator {
      * @param checkFogged      whether fogged tiles take part in the creep, occupancy and unit checks
      * @param memory           the remembered images for {@code remembered}, or {@code null} for none
      * @param codes            the per-tile codes to fill, or {@code null}
-     * @param checkPower       whether a building that requires a psionic matrix must be powered
      * @return the placement code of the footprint
      * @throws IllegalStateException if terrain or spatial storage is missing, or the candidate has no sprite
      * @throws NullPointerException  if the world was built without game data
@@ -512,8 +498,7 @@ public final class UnitPlacement implements PlacementEvaluator {
                          boolean checkUndetected,
                          boolean checkFogged,
                          PlacementResult.@Nullable Memory memory,
-                         byte @Nullable [] codes,
-                         boolean checkPower) {
+                         byte @Nullable [] codes) {
         ScrUnitTypeView units = this.game.requireGameData().getUnitTypes();
         GameMap map = this.game.getMap();
         UnitSpatialIndex spatial = this.game.getUnitSystem().getUnitSpatialIndex();
@@ -532,7 +517,7 @@ public final class UnitPlacement implements PlacementEvaluator {
 
         // A ground builder that cannot reach the site is UNREACHABLE.
         if (builder != null && (builder.getStatus() & (UnitStatusFlags.GROUNDED_BUILDING | UnitStatusFlags.FLYING)) == 0 &&
-            !this.game.getEngineGame().getPathfinding().isReachable(builder, tileX * TerrainTileset.TILE_SIZE, tileY * TerrainTileset.TILE_SIZE)) {
+            !this.game.getUnitPositioning().isGroundReachable(builder, tileX * TerrainTileset.TILE_SIZE, tileY * TerrainTileset.TILE_SIZE)) {
             return fill(codes, PlacementResult.UNREACHABLE);
         }
 
@@ -584,7 +569,7 @@ public final class UnitPlacement implements PlacementEvaluator {
         int abilities = units.getFlags(unitType);
 
         // A psi building outside the owner's psi fields is NO_POWER.
-        if (checkPower && (abilities & UnitTypeFlags.REQUIRES_PSIONIC_MATRIX) != 0 && !this.game.getPsi().isPowered(owner, positionX, positionY)) {
+        if ((abilities & UnitTypeFlags.REQUIRES_PSIONIC_MATRIX) != 0 && !this.game.getPsi().isPowered(owner, positionX, positionY)) {
             return fill(codes, PlacementResult.NO_POWER);
         }
 

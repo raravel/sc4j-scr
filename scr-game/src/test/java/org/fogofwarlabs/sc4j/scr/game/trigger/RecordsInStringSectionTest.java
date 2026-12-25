@@ -19,6 +19,7 @@ import java.nio.ByteOrder;
  */
 final class RecordsInStringSectionTest {
     private static final int FRAME_DURATION = GameSpeed.FASTEST_DURATION;
+
     /**
      * The replay mode argument while replaying.
      */
@@ -57,11 +58,11 @@ final class RecordsInStringSectionTest {
     }
 
     /**
-     * Sets the Set Deaths operands of an action so that they address the supplied memory word.
+     * Writes a Set Deaths action whose operands address the DWORD at the supplied classic address.
      *
      * @param record   the record view
      * @param index    the action index
-     * @param target   the addressed memory word
+     * @param target   the classic address of the DWORD
      * @param modifier the write modifier
      * @param amount   the written amount
      */
@@ -125,7 +126,7 @@ final class RecordsInStringSectionTest {
         }
 
         UnitAccounting accounting = PlayerProgressTestUtils.createUnitAccounting();
-        TriggerContext context = new TriggerContext();
+        ScrTriggerContext context = new ScrTriggerContext();
 
         context.initializeClassicPlayerRecords(players);
         context.loadRecords(records);
@@ -154,7 +155,7 @@ final class RecordsInStringSectionTest {
         stringSection.writeDword(FIRST_RESULT, 0);
 
         // The cycle countdown reloads with 30 and reaches zero on the next pass.
-        for (int frame = 0; frame <= TriggerContext.CYCLE_COUNTDOWN_RELOAD; frame++) {
+        for (int frame = 0; frame <= ScrTriggerContext.CYCLE_COUNTDOWN_RELOAD; frame++) {
             ScrTriggerSystem.update(context, FRAME_DURATION, REPLAY_GAME, 0, 0);
         }
 

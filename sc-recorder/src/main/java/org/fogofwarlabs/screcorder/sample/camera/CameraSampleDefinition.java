@@ -17,7 +17,7 @@ import java.nio.ByteOrder;
  * Defines camera and input payloads and bounded {@code 64}-bit mouse pointer sampling.
  */
 public final class CameraSampleDefinition extends SampleDefinition<CameraSample> {
-    private static final int SAMPLE_IDENTIFIER = 13;
+    private static final int SAMPLE_ID = 13;
     private static final int PAYLOAD_BYTES = 56;
 
     private static final int MAXIMUM_UNSIGNED_BYTE = 0xFF;
@@ -121,7 +121,7 @@ public final class CameraSampleDefinition extends SampleDefinition<CameraSample>
      * Creates a {@link CameraSampleDefinition} instance.
      */
     public CameraSampleDefinition() {
-        super(SAMPLE_IDENTIFIER, "camera", CameraSample.class, PAYLOAD_BYTES);
+        super(SAMPLE_ID, "camera", CameraSample.class, PAYLOAD_BYTES);
     }
 
 

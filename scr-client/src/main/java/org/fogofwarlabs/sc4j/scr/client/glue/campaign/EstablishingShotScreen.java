@@ -2,8 +2,10 @@ package org.fogofwarlabs.sc4j.scr.client.glue.campaign;
 
 import org.fogofwarlabs.sc4j.base.exception.Exceptions;
 import org.fogofwarlabs.sc4j.base.log.Logger;
+import org.fogofwarlabs.sc4j.engine.client.render.Texture;
+import org.fogofwarlabs.sc4j.engine.client.ui.definition.ControlDefinition;
 import org.fogofwarlabs.sc4j.engine.client.video.VideoStream;
-import org.fogofwarlabs.sc4j.engine.resource.dialog.DialogControl;
+import org.fogofwarlabs.sc4j.scr.client.configuration.ScrOptions;
 import org.fogofwarlabs.sc4j.scr.client.glue.GlueCanvas;
 import org.fogofwarlabs.sc4j.scr.client.glue.GlueContext;
 import org.fogofwarlabs.sc4j.scr.client.glue.GluePalette;
@@ -37,12 +39,14 @@ public final class EstablishingShotScreen extends GlueScreen {
      */
     private static final @NotNull String SCRIPT_FOLDER = "rez/";
     private static final @NotNull String SCRIPT_EXTENSION = ".txt";
+    private static final @NotNull String HD_SUFFIX = "_hd";
 
     private static final int VIDEO_CONTROL = 7;
     private static final int TEXT_BOX = 8;
     private static final int BACKGROUND_CONTROL = 9;
     private static final int LOWER_LEFT = 6;
     private static final int DIALOG_WIDTH = 640;
+
     /**
      * The text formats of locations one through six.
      */
@@ -52,6 +56,7 @@ public final class EstablishingShotScreen extends GlueScreen {
             GlueCanvas.FORMAT_MIDDLE | GlueCanvas.FORMAT_CENTER, GlueCanvas.FORMAT_BOTTOM | GlueCanvas.FORMAT_LEFT
     };
     private static final int TEXT_BOX_FORMAT = GlueCanvas.FORMAT_TOP | GlueCanvas.FORMAT_LEFT;
+
     private static final int TEXT_FADE_MILLISECONDS = 500;
     private static final int SCROLL_DELAY_MILLISECONDS = 3000;
     private static final int SCROLL_STEP_MILLISECONDS = 125;
@@ -63,6 +68,7 @@ public final class EstablishingShotScreen extends GlueScreen {
      * The timer that marks the text-box fade interval.
      */
     private static final int FADE_TIMER = 2;
+
     /**
      * The text box takes a quarter of the extra width on its left and three quarters on its right.
      */
@@ -75,18 +81,15 @@ public final class EstablishingShotScreen extends GlueScreen {
      */
     private static final int LOWER_LEFT_RIGHT_MARGIN_DIVISOR = 4;
     private static final int CENTER_DIVISOR = 2;
+
     private static final int OPAQUE_WHITE = 0xFFFFFFFF;
     private static final int ALPHA_MASK = 0xFF;
-    private static final @NotNull String HD_SUFFIX = "_hd";
+
     /**
      * The font color path separators: backslashes become slashes before the palette folder is taken.
      */
     private static final char BACKSLASH = '\\';
     private static final char SLASH = '/';
-    /**
-     * The options' Original 1998 Campaign ({@code originalCampaign}).
-     */
-    private static final @NotNull String ORIGINAL_CAMPAIGN = "audio.originalCampaign";
 
     /**
      * The key of this screen's video frame texture in the canvas's dynamic textures.
@@ -104,18 +107,20 @@ public final class EstablishingShotScreen extends GlueScreen {
 
     private @Nullable VideoStream stream;
     private long clipStart;
-    private int texture;
+
+    private @Nullable Texture texture;
     private int textureWidth;
     private int textureHeight;
 
     private final @NotNull Map<String, GluePalette> palettes;
+
     private boolean ended;
 
     /**
      * Creates a {@link EstablishingShotScreen} instance.
      *
      * @param scriptName the script name, for example {@code EstP01} ({@link EstablishingShot#getName})
-     * @param finished   what follows the shot
+     * @param finished   the action run when the shot ends
      */
     public EstablishingShotScreen(@NotNull String scriptName, @NotNull Runnable finished) {
         this(scriptName, null, finished);
@@ -125,8 +130,8 @@ public final class EstablishingShotScreen extends GlueScreen {
      * Creates a {@link EstablishingShotScreen} instance that plays a script with an optional music track.
      *
      * @param scriptName the script name, for example {@code epilog}
-     * @param music      the glue music track, or {@code null} to end the music
-     * @param finished   what follows the script
+     * @param music      the glue music track, or {@code null} to stop the music
+     * @param finished   the action run when the script ends
      */
     public EstablishingShotScreen(@NotNull String scriptName, @Nullable String music, @NotNull Runnable finished) {
         super(DIALOG, PALETTE_FOLDER, null);
@@ -142,14 +147,16 @@ public final class EstablishingShotScreen extends GlueScreen {
         this.scrollSteps = 0;
         this.deadline    = 0;
 
-        this.stream        = null;
-        this.clipStart     = -1;
-        this.texture       = 0;
+        this.stream    = null;
+        this.clipStart = -1;
+
+        this.texture       = null;
         this.textureWidth  = 0;
         this.textureHeight = 0;
 
         this.palettes = new HashMap<>();
-        this.ended    = false;
+
+        this.ended = false;
     }
 
     /**
@@ -184,7 +191,7 @@ public final class EstablishingShotScreen extends GlueScreen {
 
         // Prefer the HD script only when HD graphics are enabled and the original campaign option is disabled.
         boolean highDefinition = canvas.isHighDefinition() &&
-                                 !(glueContext.getSettings().getOption(ORIGINAL_CAMPAIGN) instanceof Boolean original && original);
+                                 !Boolean.TRUE.equals(glueContext.getSettings().findOption(ScrOptions.ORIGINAL_CAMPAIGN));
 
         for (String candidate : highDefinition ? new String[]{name + HD_SUFFIX, name} : new String[]{name}) {
             try {
@@ -226,7 +233,7 @@ public final class EstablishingShotScreen extends GlueScreen {
 
         this.deadline = page.getDisplayTime() == 0 ? 0 : now + page.getDisplayTime();
 
-        // The text box timers on the client's timer list: the fade from now, the scroll after its delay.
+        // Arm the text box fade from now and the text box scroll after its delay.
         InterfaceTimers timers = this.getContext().getTimers();
 
         this.scrollSteps = 0;
@@ -242,7 +249,7 @@ public final class EstablishingShotScreen extends GlueScreen {
 
         if (video != null) {
             try {
-                this.stream = VideoStream.open(glueContext.getCanvas().readVideo(video), false);
+                this.stream = glueContext.getCanvas().openVideo(video, false);
             } catch (IOException | RuntimeException | LinkageError exception) {
                 LOGGER.warning("ESTABLISHING SHOT CLIP UNAVAILABLE: " + video + ": " + exception.getMessage());
             }
@@ -260,10 +267,10 @@ public final class EstablishingShotScreen extends GlueScreen {
         SoundPathResolver.AudioSet set = canvas.isHighDefinition() ? SoundPathResolver.AudioSet.REMASTERED : SoundPathResolver.AudioSet.CLASSIC;
 
         try {
-            String resolved = new SoundPathResolver(canvas.getStorage(), canvas.getLocale(), set).resolveAsset(path);
+            String resolved = canvas.getResources().createSoundPaths(canvas.getLocale(), set).resolveAsset(path);
 
             if (resolved != null) {
-                this.getContext().getAudio().playData(canvas.getStorage().readFile(resolved));
+                this.getContext().getAudio().playData(canvas.getResources().readFile(resolved));
             }
         } catch (IOException | RuntimeException exception) {
             LOGGER.warning("ESTABLISHING SHOT SOUND UNAVAILABLE: " + path + ": " + exception.getMessage());
@@ -273,7 +280,7 @@ public final class EstablishingShotScreen extends GlueScreen {
     /**
      * Called by {@link #update} for screen-specific timers.
      * <p>
-     * Updates the page video and advances when its clip or its display deadline completes.
+     * Updates the page video, closes a clip whose frames cannot be decoded, and advances when the page's clip or display time ends.
      *
      * @param time the time in milliseconds
      * @throws IllegalStateException if no establishing shot is loaded
@@ -291,7 +298,16 @@ public final class EstablishingShotScreen extends GlueScreen {
                 this.clipStart = time;
             }
 
-            byte[] pixels = clip.readFrameAt(time - this.clipStart);
+            byte[] pixels;
+
+            try {
+                pixels = clip.readFrameAt(time - this.clipStart);
+            } catch (RuntimeException exception) {
+                LOGGER.warning("ESTABLISHING SHOT CLIP UNAVAILABLE: " + this.requirePage().getVideo() + ": " + exception.getMessage());
+                this.closeClip();
+
+                return;
+            }
 
             if (pixels != null) {
                 GlueCanvas canvas = this.getContext().getCanvas();
@@ -311,7 +327,8 @@ public final class EstablishingShotScreen extends GlueScreen {
     }
 
     /**
-     * Draws the screen and its popup.
+     * Draws the screen, then the open combo box's list and the tooltip its controls asked for ({@link #getTooltip}); the glue draws an
+     * open popup over it.
      * <p>
      * This screen draws the active page instead of its dialog: the background, the fitted video and the text at their
      * dialog locations, on a black background.
@@ -332,7 +349,7 @@ public final class EstablishingShotScreen extends GlueScreen {
         }
 
         EstablishingShot.Page page = this.requirePage();
-        DialogControl background = ScrDialogControlUtils.findControl(this.getDialog(), BACKGROUND_CONTROL);
+        ControlDefinition background = ScrDialogControlUtils.findControl(this.getDialog(), BACKGROUND_CONTROL);
         String backgroundPath = page.getBackground();
 
         if (background != null && canvas.hasImage(backgroundPath)) {
@@ -341,15 +358,16 @@ public final class EstablishingShotScreen extends GlueScreen {
             canvas.drawImage(image, background.getX(), background.getY(), background.getWidth() + extra, background.getHeight());
         }
 
-        DialogControl video = ScrDialogControlUtils.findControl(this.getDialog(), VIDEO_CONTROL);
+        ControlDefinition video = ScrDialogControlUtils.findControl(this.getDialog(), VIDEO_CONTROL);
+        Texture frame = this.texture;
 
-        if (video != null && this.texture != 0 && this.textureWidth > 0 && this.textureHeight > 0) {
+        if (video != null && frame != null && this.textureWidth > 0 && this.textureHeight > 0) {
             float boxWidth = video.getWidth() + extra;
             float scale = Math.min(boxWidth / this.textureWidth, video.getHeight() / (float) this.textureHeight);
             float drawnWidth = this.textureWidth * scale;
             float drawnHeight = this.textureHeight * scale;
 
-            canvas.drawTexture(this.texture,
+            canvas.drawTexture(frame,
                                (width - drawnWidth) / CENTER_DIVISOR, video.getY() + (video.getHeight() - drawnHeight) / CENTER_DIVISOR,
                                drawnWidth, drawnHeight,
                                OPAQUE_WHITE);
@@ -361,7 +379,7 @@ public final class EstablishingShotScreen extends GlueScreen {
     private void drawText(@NotNull GlueCanvas canvas, EstablishingShot.@NotNull Page page, float width, float extra) {
         int location = page.getLocation();
         String text = page.getText();
-        DialogControl control = location == EstablishingShot.NO_LOCATION ? null : ScrDialogControlUtils.findControl(this.getDialog(), location);
+        ControlDefinition control = location == EstablishingShot.NO_LOCATION ? null : ScrDialogControlUtils.findControl(this.getDialog(), location);
 
         if (control == null || text.isEmpty()) {
             return;
@@ -388,7 +406,7 @@ public final class EstablishingShotScreen extends GlueScreen {
         float height = control.getHeight();
 
         if (location == TEXT_BOX) {
-            // Draw the text box with the medium font while its fade timer is armed.
+            // The text box uses the normal font and fades in while its fade timer is armed.
             slot = GlueCanvas.NORMAL_FONT;
 
             InterfaceTimers timers = this.getContext().getTimers();
@@ -444,7 +462,7 @@ public final class EstablishingShotScreen extends GlueScreen {
 
         if (palette == null) {
             try {
-                palette = GluePalette.load(this.getContext().getCanvas().getStorage(), folder);
+                palette = GluePalette.load(this.getContext().getCanvas().getResources(), folder);
             } catch (IOException exception) {
                 palette = this.getPalette();
             }
@@ -528,15 +546,15 @@ public final class EstablishingShotScreen extends GlueScreen {
         this.stream    = null;
         this.clipStart = -1;
 
-        if (this.texture != 0) {
+        if (this.texture != null) {
             this.getContext().getCanvas().releaseTexture(this.textureKey);
         }
 
-        this.texture = 0;
+        this.texture = null;
     }
 
     /**
-     * Releases the videos and the popup.
+     * Closes the open popup and releases the screen's timers, text input and videos.
      * <p>
      * Cancels the active page timers and closes the video before releasing the inherited screen resources.
      */

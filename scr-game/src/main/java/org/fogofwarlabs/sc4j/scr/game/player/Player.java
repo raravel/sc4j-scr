@@ -1,5 +1,13 @@
 package org.fogofwarlabs.sc4j.scr.game.player;
 
+import org.fogofwarlabs.sc4j.engine.game.GameOutcome;
+import org.fogofwarlabs.sc4j.engine.game.PlayerOutcome;
+import org.fogofwarlabs.sc4j.engine.state.snapshot.StateSnapshotReader;
+import org.fogofwarlabs.sc4j.engine.state.snapshot.StateSnapshotWriter;
+import org.jetbrains.annotations.NotNull;
+
+import java.io.IOException;
+
 /**
  * Retains player identity, game setup and resource balances for one player slot.
  * <p>
@@ -8,6 +16,10 @@ package org.fogofwarlabs.sc4j.scr.game.player;
  */
 public final class Player {
     /**
+     * The victory state of a player whose game has not ended.
+     */
+    public static final int VICTORY_STATE_NONE = 0;
+    /**
      * The victory state of a player whose connection dropped.
      */
     public static final int VICTORY_STATE_DROPPED = 1;
@@ -15,13 +27,50 @@ public final class Player {
      * The victory state of a defeated player, also of a player who left.
      */
     public static final int VICTORY_STATE_DEFEATED = 2;
+    /**
+     * The victory state of a player who won; a higher victory state other than {@link #VICTORY_STATE_DRAW} also counts as a win.
+     */
+    public static final int VICTORY_STATE_VICTORY = 3;
+    /**
+     * The victory state of a player whose game ended in a draw.
+     */
+    public static final int VICTORY_STATE_DRAW = 5;
 
     /**
      * The mask of the byte the type, race, team and victory state keep.
      */
     private static final int BYTE_MASK = 0xFF;
 
+    /**
+     * Returns where a player with a victory state stands in the outcome of the game ({@link GameOutcome}).
+     * <p>
+     * No victory state is {@link PlayerOutcome#PLAYING}, {@link #VICTORY_STATE_DRAW} is {@link PlayerOutcome#DRAW}, {@link #VICTORY_STATE_VICTORY}
+     * and every higher state is {@link PlayerOutcome#VICTORY}, and every other state (a defeat, a departure or a dropped connection) is
+     * {@link PlayerOutcome#DEFEAT}.
+     *
+     * @param victoryState the victory state byte
+     * @return the outcome of the player
+     */
+    public static @NotNull PlayerOutcome toOutcome(int victoryState) {
+        int state = victoryState & BYTE_MASK;
+
+        if (state == VICTORY_STATE_NONE) {
+            return PlayerOutcome.PLAYING;
+        }
+
+        if (state == VICTORY_STATE_DRAW) {
+            return PlayerOutcome.DRAW;
+        }
+
+        return state >= VICTORY_STATE_VICTORY ? PlayerOutcome.VICTORY : PlayerOutcome.DEFEAT;
+    }
+
+
     private int commandPlayerIndex;
+    /**
+     * The slot index the player record stores; command dispatch uses {@link #commandPlayerIndex}.
+     */
+    private int slotIndex;
     private int id;
     private int type;
     private int race;
@@ -38,7 +87,7 @@ public final class Player {
     private int color;
 
     /**
-     * Creates a {@link Player} instance.
+     * Creates a {@link Player} instance whose record stores the command player index as its slot index ({@link #setSlotIndex}).
      *
      * @param commandPlayerIndex the stored command player index, independent of the record position
      * @param id                 the recorded issuer comparison value, preserving all {@code 32} bits
@@ -48,6 +97,8 @@ public final class Player {
      */
     public Player(int commandPlayerIndex, int id, int type, int race, int team) {
         this.setRecord(commandPlayerIndex, id, type, race, team);
+
+        this.slotIndex = commandPlayerIndex;
 
         this.victoryState = 0;
 
@@ -65,6 +116,23 @@ public final class Player {
      */
     public int getCommandPlayerIndex() {
         return this.commandPlayerIndex;
+    }
+
+    /**
+     * @return the slot index the player record stores, preserving all {@code 32} bits
+     */
+    public int getSlotIndex() {
+        return this.slotIndex;
+    }
+
+    /**
+     * Sets the slot index the player record stores: the record's own slot, also where a team game's human commands its force leader's
+     * slot. Command dispatch keeps the command player index.
+     *
+     * @param slotIndex the slot index, preserving all {@code 32} bits
+     */
+    public void setSlotIndex(int slotIndex) {
+        this.slotIndex = slotIndex;
     }
 
     /**
@@ -185,25 +253,25 @@ public final class Player {
     }
 
     /**
-     * @return the display color index selecting the player's {@code tunit.pcx} remapping row
+     * @return the display colour index selecting the player's {@code tunit.pcx} remapping row
      */
     public int getColor() {
         return this.color;
     }
 
     /**
-     * Sets the display color index.
+     * Sets the display colour index.
      * <p>
-     * The color affects presentation only and is not part of the simulation state hash.
+     * The colour affects presentation only and is not part of the simulation state hash.
      *
-     * @param color the color index
+     * @param color the colour index
      */
     public void setColor(int color) {
         this.color = color;
     }
 
     /**
-     * Sets the identity fields used by classic player-table writes. Command index and identifier keep all bits; type, race and team use their low
+     * Sets the identity fields used by classic player-table writes. Command index and ID keep all bits; type, race and team use their low
      * bytes.
      *
      * @param commandPlayerIndex the stored command player index, independent of the record position
@@ -248,5 +316,54 @@ public final class Player {
         }
 
         return !this.isFinished();
+    }
+
+    /**
+     * Writes the player record, the victory state, the resources, the gathered resources and the colour.
+     *
+     * @param writer the writer of the snapshot
+     */
+    public void writeSnapshot(@NotNull StateSnapshotWriter writer) {
+        writer.writeInt(this.commandPlayerIndex);
+        writer.writeInt(this.slotIndex);
+        writer.writeInt(this.id);
+        writer.writeInt(this.type);
+        writer.writeInt(this.race);
+        writer.writeInt(this.team);
+
+        writer.writeInt(this.victoryState);
+
+        writer.writeInt(this.minerals);
+        writer.writeInt(this.gas);
+
+        writer.writeInt(this.gatheredMinerals);
+        writer.writeInt(this.gatheredGas);
+
+        writer.writeInt(this.color);
+    }
+
+    /**
+     * Reads the values written by {@link #writeSnapshot} back, replacing the current values.
+     *
+     * @param reader the reader of the snapshot
+     * @throws IOException if the snapshot ends early
+     */
+    public void readSnapshot(@NotNull StateSnapshotReader reader) throws IOException {
+        this.commandPlayerIndex = reader.readInt();
+        this.slotIndex          = reader.readInt();
+        this.id                 = reader.readInt();
+        this.type               = reader.readInt();
+        this.race               = reader.readInt();
+        this.team               = reader.readInt();
+
+        this.victoryState = reader.readInt();
+
+        this.minerals = reader.readInt();
+        this.gas      = reader.readInt();
+
+        this.gatheredMinerals = reader.readInt();
+        this.gatheredGas      = reader.readInt();
+
+        this.color = reader.readInt();
     }
 }

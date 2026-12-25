@@ -9,8 +9,7 @@ import org.fogofwarlabs.sc4j.scr.data.format.terrain.TerrainTileset;
  * the second byte while player {@code n} has not explored it. The high WORD holds the terrain and occupancy bits shifted by {@code 16}.
  * <p>
  * {@link TerrainTileset} writes the same terrain bits when it expands the CV5/VF4 flags of a map (walkable, unwalkable, creep, blocks view as
- * {@link #VERY_HIGH}, middle and high ground, partially walkable) under its own private names, because the data module cannot depend on this package;
- * this class owns the bits for the game.
+ * {@link #VERY_HIGH}, middle and high ground, partially walkable) under its own private names; this class names the bits for the game.
  */
 public final class MapTileFlags {
     /**

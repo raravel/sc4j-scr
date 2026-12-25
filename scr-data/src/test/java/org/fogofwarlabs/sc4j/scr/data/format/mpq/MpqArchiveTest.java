@@ -5,10 +5,14 @@ import org.fogofwarlabs.sc4j.scr.data.test.DataTestResources;
 import org.jetbrains.annotations.NotNull;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
+import java.nio.file.StandardOpenOption;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
@@ -93,6 +97,35 @@ final class MpqArchiveTest {
     }
 
     @Test
+    void archive_of_a_file_should_leave_the_file_closed_between_reads(@TempDir @NotNull Path folder) throws IOException {
+        List<Path> mapFiles = DataTestResources.listInstalledMaps();
+
+        Assertions.assertFalse(mapFiles.isEmpty(), "No map file found.");
+
+        Path mapFile = folder.resolve("map.scm");
+        Path movedFile = folder.resolve("moved.scm");
+
+        Files.copy(mapFiles.getFirst(), mapFile, StandardCopyOption.COPY_ATTRIBUTES);
+
+        MpqArchive archive = MpqArchive.open(mapFile);
+        byte[] scenarioChk = archive.readFile(SCENARIO_CHK_NAME);
+
+        Files.move(mapFile, movedFile);
+
+        Assertions.assertThrows(IOException.class, () -> archive.readFile(SCENARIO_CHK_NAME), "the archive file is gone");
+
+        Files.move(movedFile, mapFile);
+
+        Assertions.assertArrayEquals(scenarioChk, archive.readFile(SCENARIO_CHK_NAME));
+
+        Files.write(mapFile, new byte[]{0}, StandardOpenOption.APPEND);
+
+        Assertions.assertThrows(IOException.class, () -> archive.readFile(SCENARIO_CHK_NAME), "the archive file changed");
+
+        Files.delete(mapFile);
+    }
+
+    @Test
     void read_file_should_accept_slash_and_any_case() throws IOException {
         List<Path> mapFiles = DataTestResources.listInstalledMaps();
         Path mapFile = mapFiles.isEmpty() ? null : mapFiles.get(0);
@@ -128,8 +161,7 @@ final class MpqArchiveTest {
                     // Protected maps garble the section table on purpose; the game still loads them.
                     protectedCount++;
                 } else {
-                    // No VER section at all. The installed iCCup ladder maps reach this branch only when imploded
-                    // (MPQ_FILE_IMPLODE) sectors are misread; they decode to valid scenarios.
+                    // No VER section at all.
                     customProtectedCount++;
                 }
             } catch (IOException | RuntimeException exception) {

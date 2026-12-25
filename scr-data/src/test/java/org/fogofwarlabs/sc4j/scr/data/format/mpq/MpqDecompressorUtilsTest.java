@@ -14,6 +14,7 @@ import java.nio.file.Path;
 import java.util.Arrays;
 import java.util.HexFormat;
 import java.util.List;
+import java.util.Locale;
 
 /**
  * Tests MPQ sector methods against fixed vectors and optional installed-map WAVE files.
@@ -24,10 +25,13 @@ final class MpqDecompressorUtilsTest {
     private static final int SPARSE_METHOD = 0x20;
     private static final int ADPCM_MONO_METHOD = 0x40;
     private static final int ADPCM_STEREO_METHOD = 0x80;
+
     private static final int CAPACITY_MARGIN = 100;
+
     private static final int RIFF_HEADER_SIZE = 12;
     private static final int WAVE_TAG_OFFSET = 8;
     private static final int TAG_LENGTH = 4;
+
     private static final int SAMPLE_TEXT_REPEAT_COUNT = 40;
     private static final int BYTE_VALUE_COUNT = 256;
     private static final int SAMPLE_ZERO_COUNT = 300;
@@ -118,6 +122,7 @@ final class MpqDecompressorUtilsTest {
         byte[] first = new byte[0x20];
 
         Arrays.fill(first, (byte) 0x11);
+
         sector.write(0x80);
         sector.writeBytes(first);
         sector.write(0x05);
@@ -125,6 +130,7 @@ final class MpqDecompressorUtilsTest {
         byte[] last = new byte[11];
 
         Arrays.fill(last, (byte) 0x22);
+
         sector.write(0xFF);
         sector.writeBytes(last);
 
@@ -174,7 +180,7 @@ final class MpqDecompressorUtilsTest {
             for (MpqArchive.MpqEntry entry : archive.getEntries()) {
                 String fileName = entry.getFileName();
 
-                if (fileName == null || !fileName.toLowerCase().endsWith(".wav") || entry.getFileSize() < RIFF_HEADER_SIZE) {
+                if (fileName == null || !fileName.toLowerCase(Locale.ROOT).endsWith(".wav") || entry.getFileSize() < RIFF_HEADER_SIZE) {
                     continue;
                 }
 

@@ -18,7 +18,7 @@ import java.nio.ByteOrder;
  * Defines the fixed-width random source counter payload and native collection.
  */
 public final class RandomCountersSampleDefinition extends SampleDefinition<RandomCountersSample> {
-    private static final int SAMPLE_IDENTIFIER = 5;
+    private static final int SAMPLE_ID = 5;
     private static final long COUNTERS_OFFSET = StarCraftLayout.RANDOM_BLOCK + StarCraftLayout.RANDOM_COUNTERS_OFFSET;
     private static final int PAYLOAD_BYTES = RandomCountersSample.COUNTER_COUNT * Integer.BYTES;
 
@@ -58,7 +58,7 @@ public final class RandomCountersSampleDefinition extends SampleDefinition<Rando
      * Creates a {@link RandomCountersSampleDefinition} instance.
      */
     public RandomCountersSampleDefinition() {
-        super(SAMPLE_IDENTIFIER, "random-counters", RandomCountersSample.class, PAYLOAD_BYTES);
+        super(SAMPLE_ID, "random-counters", RandomCountersSample.class, PAYLOAD_BYTES);
     }
 
 

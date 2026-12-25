@@ -5,8 +5,8 @@ import org.fogofwarlabs.sc4j.engine.client.console.ConsoleCommandRegistry;
 import org.jetbrains.annotations.NotNull;
 
 /**
- * Registers the client's own replay viewer commands: {@code /replay open}, {@code /replay restart} and {@code /replay fit}. The native replay
- * controls (the command card, Space, the speeds) are unchanged.
+ * Registers the client's own replay viewer commands: {@code /replay open}, {@code /replay restart} and {@code /replay fit}, next to the native replay
+ * controls (the command card, Space, the speeds).
  */
 public final class ReplayCommands {
     /**
@@ -33,7 +33,7 @@ public final class ReplayCommands {
         boolean restart();
 
         /**
-         * Zooms and centers the camera so that the whole map shows; the camera stays without a session.
+         * Zooms and centers the camera to show the whole map; the camera stays without a session.
          *
          * @return {@code true} if the camera moved, {@code false} otherwise
          */
@@ -60,7 +60,7 @@ public final class ReplayCommands {
                                                                                   : "Nothing restarted: no replay loaded, or the reset failed.")
                                         .subcommand("fit",
                                                     "",
-                                                    "zoom out and centre the camera so that the whole map shows; " +
+                                                    "zoom out and center the camera so that the whole map shows; " +
                                                     "/zoom reset returns to the native scale",
                                                     arguments -> target.fitMap() ? "Map fitted." : "No map to fit.")
                                         .requires(() -> !target.isLiveGame(), DebugCommands.LIVE_GAME_REFUSAL)

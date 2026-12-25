@@ -11,7 +11,7 @@ final class HotkeyPanelModelCheck {
     /**
      * Finds the required unit entry in the page tables.
      *
-     * @param unitType the unit type identifier
+     * @param unitType the unit type ID
      * @return the matching unit entry
      * @throws AssertionError if no unit entry matches
      */
@@ -28,12 +28,12 @@ final class HotkeyPanelModelCheck {
     /**
      * Finds the required action entry in the action table.
      *
-     * @param identifier the action identifier
+     * @param id the action ID
      * @return the matching action entry
      * @throws AssertionError if no action entry exists
      */
-    static HotkeyPanelModel.@NotNull Action requireAction(int identifier) {
-        HotkeyPanelModel.Action action = HotkeyPanelModel.getActions().get(identifier);
+    static HotkeyPanelModel.@NotNull Action requireAction(int id) {
+        HotkeyPanelModel.Action action = HotkeyPanelModel.getActions().get(id);
 
         Assertions.assertNotNull(action);
 

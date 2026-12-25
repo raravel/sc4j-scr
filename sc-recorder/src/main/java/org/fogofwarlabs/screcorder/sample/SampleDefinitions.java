@@ -34,7 +34,7 @@ import org.jetbrains.annotations.Nullable;
 import java.util.List;
 
 /**
- * Holds the supported sample definitions in stable wire identifier order.
+ * Holds the supported sample definitions in stable wire ID order.
  */
 public final class SampleDefinitions {
     /**
@@ -108,7 +108,7 @@ public final class SampleDefinitions {
     public static final @NotNull SampleDefinition<SyncSample> SYNC = new SyncSampleDefinition();
 
     /**
-     * Captures map tile identifiers.
+     * Captures map tile IDs.
      */
     public static final @NotNull SampleDefinition<TilesSample> TILES = new TilesSampleDefinition();
 
@@ -127,12 +127,12 @@ public final class SampleDefinitions {
     );
 
     static {
-        int previousIdentifier = 0;
+        int previousId = 0;
 
         for (int index = 0; index < ALL.size(); index++) {
             SampleDefinition<?> definition = ALL.get(index);
 
-            if (definition.getIdentifier() <= previousIdentifier) {
+            if (definition.getId() <= previousId) {
                 throw Exceptions.newIllegalStateException("Sample identifiers must be positive, unique and ordered");
             }
 
@@ -144,13 +144,13 @@ public final class SampleDefinitions {
                 }
             }
 
-            previousIdentifier = definition.getIdentifier();
+            previousId = definition.getId();
         }
     }
 
 
     /**
-     * @return all immutable supported definitions in wire identifier order
+     * @return all immutable supported definitions in wire ID order
      */
     public static @NotNull List<SampleDefinition<?>> getAll() {
         return ALL;
@@ -164,21 +164,21 @@ public final class SampleDefinitions {
      * state that the C runtime random generator of each machine decides (creep tile variants); they are recorded for
      * diagnosis only.
      *
-     * @return the immutable comparison definitions in wire identifier order
+     * @return the immutable comparison definitions in wire ID order
      */
     public static @NotNull List<SampleDefinition<?>> getComparisonDefinitions() {
         return COMPARISON;
     }
 
     /**
-     * Finds a definition by its stable wire identifier.
+     * Finds a definition by its stable wire ID.
      *
-     * @param identifier the wire identifier
+     * @param id the wire ID
      * @return the matching definition, or {@code null} if unsupported
      */
-    public static @Nullable SampleDefinition<?> findByIdentifier(int identifier) {
+    public static @Nullable SampleDefinition<?> findById(int id) {
         for (SampleDefinition<?> definition : ALL) {
-            if (definition.getIdentifier() == identifier) {
+            if (definition.getId() == id) {
                 return definition;
             }
         }

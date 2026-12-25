@@ -37,11 +37,6 @@ final class TriggerRecordCodecTest {
     private static final int COMPLETED_TYPE_COUNTS_OFFSET = 0x5CF4;
 
     /**
-     * The last byte of an action, the padding after its marker.
-     */
-    private static final int ACTION_PADDING_FIELD = TriggerRecordCodec.ACTION_SIZE - 1;
-
-    /**
      * The size of a trigger record.
      */
     private static final int RECORD_SIZE = 0x960;
@@ -58,6 +53,10 @@ final class TriggerRecordCodecTest {
      */
     private static final int FIRST_ACTION_EXTENSION_OFFSET = 0x15D;
     /**
+     * The record offset of the mask marker WORD of the first action, the last two bytes of the action.
+     */
+    private static final int FIRST_ACTION_MARKER_OFFSET = 0x15E;
+    /**
      * The execution flags a disabled record gains when its actions run.
      */
     private static final int DISABLED_RUNNING_FLAGS = 0x9;
@@ -66,8 +65,9 @@ final class TriggerRecordCodecTest {
      */
     private static final int FINISHED_ACTION_INDEX = 0x40;
 
+
     @Test
-    void export_record_should_preserve_modeled_operands_and_exclude_action_padding() {
+    void export_record_should_preserve_every_byte_of_the_record() {
         byte[] source = new byte[TriggerRecordCodec.RECORD_SIZE];
 
         for (int offset = 0; offset < source.length; offset++) {
@@ -75,45 +75,33 @@ final class TriggerRecordCodecTest {
         }
 
         TriggerDefinition definition = TriggerRecordCodec.decodeDefinition(source, 0);
-        RunningTrigger trigger = TriggerRecordCodec.createExecution(definition, source, 0);
-        byte[] exported = TriggerRecordCodec.exportRecord(trigger);
+        ScrRunningTrigger trigger = TriggerRecordCodec.createExecution(definition, source, 0);
 
-        for (int offset = 0; offset < source.length; offset++) {
-            boolean padding = offset >= TriggerRecordCodec.ACTIONS_OFFSET && offset < TriggerRecordCodec.FLAGS_OFFSET &&
-                              (offset - TriggerRecordCodec.ACTIONS_OFFSET) % TriggerRecordCodec.ACTION_SIZE == ACTION_PADDING_FIELD;
-
-            Assertions.assertEquals(padding ? 0 : source[offset], exported[offset]);
-        }
+        Assertions.assertArrayEquals(source, TriggerRecordCodec.exportRecord(trigger));
 
         ByteBuffer bytes = ByteBuffer.wrap(source).order(ByteOrder.LITTLE_ENDIAN);
 
         Assertions.assertEquals(bytes.getInt(FIRST_CONDITION_AMOUNT_OFFSET), definition.getCondition(0).getAmount());
         Assertions.assertEquals(Short.toUnsignedInt(bytes.getShort(FIRST_CONDITION_UNIT_OFFSET)), definition.getCondition(0).getUnitType());
         Assertions.assertEquals(Short.toUnsignedInt(bytes.getShort(FIRST_ACTION_EXTENSION_OFFSET)), definition.getAction(0).getExtension());
-
-        source[TriggerRecordCodec.ACTIONS_OFFSET + ACTION_PADDING_FIELD] ^= 127;
-
-        RunningTrigger paddingChanged = TriggerRecordCodec.createExecution(TriggerRecordCodec.decodeDefinition(source, 0), source, 0);
-
-        Assertions.assertArrayEquals(exported, TriggerRecordCodec.exportRecord(paddingChanged));
+        Assertions.assertEquals(Short.toUnsignedInt(bytes.getShort(FIRST_ACTION_MARKER_OFFSET)), definition.getAction(0).getMarker());
 
         source[0] ^= 127;
 
         Assertions.assertNotEquals(source[0], TriggerRecordCodec.exportRecord(trigger)[0]);
 
-        RunningTrigger operandChanged = TriggerRecordCodec.createExecution(TriggerRecordCodec.decodeDefinition(source, 0), source, 0);
+        ScrRunningTrigger operandChanged = TriggerRecordCodec.createExecution(TriggerRecordCodec.decodeDefinition(source, 0), source, 0);
 
         Assertions.assertEquals(source[0], TriggerRecordCodec.exportRecord(operandChanged)[0]);
     }
 
     @Test
     void load_all_players_resource_should_keep_registrations_before_unsupported_selector() {
-        TriggerContext context = new TriggerContext();
+        int[] playerTypes = {PlayerTypes.HUMAN, PlayerTypes.HUMAN, PlayerTypes.NONE, PlayerTypes.NONE, PlayerTypes.NONE, PlayerTypes.NONE,
+                             PlayerTypes.NONE, PlayerTypes.NONE};
+        ScrTriggerContext context = new ScrTriggerContext();
 
-        context.initializeClassicPlayerRecords(TriggerPlayerScenario.createPlayers(new int[]{PlayerTypes.HUMAN, PlayerTypes.HUMAN,
-                                                                                             PlayerTypes.NONE, PlayerTypes.NONE, PlayerTypes.NONE,
-                                                                                             PlayerTypes.NONE, PlayerTypes.NONE, PlayerTypes.NONE},
-                                                                                   new byte[PlayerTable.PLAYABLE_PLAYER_SLOTS]));
+        context.initializeClassicPlayerRecords(TriggerPlayerScenario.createPlayers(playerTypes, new byte[PlayerTable.PLAYABLE_PLAYER_SLOTS]));
 
         byte[] source = new byte[TriggerRecordCodec.RECORD_SIZE + 11];
 
@@ -142,7 +130,7 @@ final class TriggerRecordCodecTest {
     void player_record_copies_keep_matched_action_failure_and_independent_state() {
         int[] playerTypes = {PlayerTypes.HUMAN, PlayerTypes.HUMAN, PlayerTypes.NONE, PlayerTypes.NONE, PlayerTypes.NONE, PlayerTypes.NONE,
                              PlayerTypes.NONE, PlayerTypes.NONE, PlayerTypes.NONE, PlayerTypes.NONE, PlayerTypes.NONE, PlayerTypes.NONE};
-        TriggerContext context = new TriggerContext();
+        ScrTriggerContext context = new ScrTriggerContext();
 
         context.initializeClassicPlayerRecords(TriggerPlayerScenario.createPlayers(playerTypes, new byte[PlayerTable.PLAYABLE_PLAYER_SLOTS]));
 
@@ -159,7 +147,8 @@ final class TriggerRecordCodecTest {
 
         context.loadAllPlayersResource(source);
         context.initializeEvaluation(PlayerProgressTestUtils.createUnitAccounting(), new PlayerRelations(playerTypes, false, false, false),
-                                     new int[TriggerContext.CONTROL_COUNT]);
+                                     new int[ScrTriggerContext.CONTROL_COUNT]);
+
         ScrTriggerSystem.update(context, FRAME_DURATION, REPLAY_GAME, 0, 0);
         ScrTriggerSystem.update(context, FRAME_DURATION, REPLAY_GAME, 0, 0);
 
@@ -170,11 +159,10 @@ final class TriggerRecordCodecTest {
 
         Assertions.assertArrayEquals(expected, context.getPlayerRecord(0, 0));
         Assertions.assertArrayEquals(expected, context.getPlayerRecord(1, 0));
-        Assertions.assertArrayEquals(source,
-                                     TriggerRecordCodec.exportRecord(TriggerRecordCodec.createExecution(
-                                             TriggerRecordCodec.decodeDefinition(source, 0), source, 0
-                                     )),
-                                     "The shared definition is unchanged.");
+
+        ScrRunningTrigger execution = TriggerRecordCodec.createExecution(TriggerRecordCodec.decodeDefinition(source, 0), source, 0);
+
+        Assertions.assertArrayEquals(source, TriggerRecordCodec.exportRecord(execution), "The shared definition is unchanged.");
         Assertions.assertEquals(WALK_END_PLAYER, context.getCurrentPlayerIndex());
         Assertions.assertNotNull(context.getAccountingSnapshot());
     }

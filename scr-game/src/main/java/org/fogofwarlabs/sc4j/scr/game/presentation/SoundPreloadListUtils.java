@@ -10,12 +10,12 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * Builds race sound preload lists from the original sound groups in file order. Each list contains the generic group followed by the race group and
- * two terminating zero words.
+ * Builds race sound preload lists from the {@code sfx.original} sound groups of {@code rez/sfx.json} in file order. Each list holds the sound
+ * indices of the generic group, then those of the race group, then two zero WORDs.
  */
 public final class SoundPreloadListUtils {
     /**
-     * The number of zero words that terminate a list.
+     * The number of zero WORDs that terminate a list.
      */
     private static final int TERMINATING_WORD_COUNT = 2;
 
@@ -24,7 +24,7 @@ public final class SoundPreloadListUtils {
      *
      * @param soundJson the contents of {@code rez/sfx.json}
      * @return the little-endian WORD bytes of the lists, indexed by race (Zerg {@code 0}, Terran {@code 1}, Protoss {@code 2})
-     * @throws IOException if the parsed root, its {@code sfx} value or its {@code sfx.original} value is not a JSON object
+     * @throws IOException if the parsed root, its {@code sfx} value or its {@code sfx.original} value is not a JSON object, or a group up to a requested one has no entry list, or a requested group is missing
      */
     public static byte @NotNull [] @NotNull [] build(byte @NotNull [] soundJson) throws IOException {
         if (!(JsonReader.parse(soundJson) instanceof Map<?, ?> root) || !(root.get("sfx") instanceof Map<?, ?> soundGroups) ||
@@ -89,6 +89,7 @@ public final class SoundPreloadListUtils {
 
         return bytes;
     }
+
 
     private SoundPreloadListUtils() {
     }

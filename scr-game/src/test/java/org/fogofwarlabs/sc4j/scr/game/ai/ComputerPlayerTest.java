@@ -1,6 +1,5 @@
 package org.fogofwarlabs.sc4j.scr.game.ai;
 
-import org.fogofwarlabs.sc4j.scr.core.LcgRandom;
 import org.fogofwarlabs.sc4j.scr.core.test.RequiresInstallation;
 import org.fogofwarlabs.sc4j.scr.game.state.Game;
 import org.fogofwarlabs.sc4j.scr.game.terrain.GameMap;
@@ -68,7 +67,7 @@ final class ComputerPlayerTest {
 
         Assertions.assertEquals(700, player.getStrengthLimit(), "the strength limit stores a WORD");
 
-        ComputerRegions regions = new ComputerRegions(Game.create(null, new GameMap(1, 1, 0, new int[1]), new LcgRandom(0)), 2);
+        ComputerRegions regions = new ComputerRegions(Game.create(null, new GameMap(1, 1, 0, new int[1]), 0), 2);
 
         regions.update(0, 1, 800 << 16, 0, player.getStrengthLimit());
 

@@ -29,6 +29,7 @@ public final class DatSchema {
         private final @NotNull String name;
         private final @NotNull DatType type;
         private final int count;
+
         private final int stride;
         private final int elementOffset;
         private final int blockOffset;
@@ -44,9 +45,10 @@ public final class DatSchema {
          * @param blockOffset   the offset of the column block inside the file
          */
         private Field(@NotNull String name, @NotNull DatType type, int count, int stride, int elementOffset, int blockOffset) {
-            this.name          = name;
-            this.type          = type;
-            this.count         = count;
+            this.name  = name;
+            this.type  = type;
+            this.count = count;
+
             this.stride        = stride;
             this.elementOffset = elementOffset;
             this.blockOffset   = blockOffset;

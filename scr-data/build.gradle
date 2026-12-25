@@ -14,6 +14,19 @@ dependencies {
     testFixturesApi platform("org.junit:junit-bom:5.11.4")
     testFixturesApi "org.junit.jupiter:junit-jupiter-api"
 
+    // The thread creation check (org.fogofwarlabs.sc4j.base.work.ThreadCreationCheck) and the direct work service of the tests.
+    testImplementation testFixtures("org.fogofwarlabs.sc4j:sc4j-base:$sc4jVersion")
+
     // The replays of the scr-game test resources (replays/focused/...), read as files by TestResourceUtils.
     testRuntimeOnly files('../scr-game/src/test/resources')
+}
+
+// The main sources of every SC:R module, which the thread creation check reads (org.fogofwarlabs.sc4j.scr.core.ThreadCreationTest).
+def modMainSources = fileTree(rootDir) {
+    include '*/src/main/java/**/*.java'
+}
+
+tasks.withType(Test).configureEach {
+    systemProperty 'sc4j.sourceRoot', rootDir.absolutePath
+    inputs.files(modMainSources).withPropertyName('modMainSources').withPathSensitivity(PathSensitivity.RELATIVE)
 }

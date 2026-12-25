@@ -1,9 +1,10 @@
 package org.fogofwarlabs.sc4j.scr.game.sprite.script;
 
 import org.fogofwarlabs.sc4j.scr.content.ScrUnitIds;
-import org.fogofwarlabs.sc4j.scr.core.LcgRandom;
 import org.fogofwarlabs.sc4j.scr.core.test.ExternalInput;
 import org.fogofwarlabs.sc4j.scr.core.test.RequiresInstallation;
+import org.fogofwarlabs.sc4j.scr.core.test.TestWorkUtils;
+import org.fogofwarlabs.sc4j.scr.data.format.terrain.TerrainTileset;
 import org.fogofwarlabs.sc4j.scr.game.player.PlayerTable;
 import org.fogofwarlabs.sc4j.scr.game.sprite.Sprite;
 import org.fogofwarlabs.sc4j.scr.game.sprite.SpriteImage;
@@ -12,10 +13,10 @@ import org.fogofwarlabs.sc4j.scr.game.sprite.SpritePool;
 import org.fogofwarlabs.sc4j.scr.game.state.Game;
 import org.fogofwarlabs.sc4j.scr.game.state.GameData;
 import org.fogofwarlabs.sc4j.scr.game.terrain.GameMap;
-import org.fogofwarlabs.sc4j.scr.game.test.UnitTestUtils;
 import org.fogofwarlabs.sc4j.scr.game.unit.Unit;
 import org.fogofwarlabs.sc4j.scr.game.unit.UnitMemoryScenario;
 import org.fogofwarlabs.sc4j.scr.game.unit.UnitPool;
+import org.fogofwarlabs.sc4j.scr.game.unit.UnitPoolScenario;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 import org.junit.jupiter.api.AfterAll;
@@ -44,10 +45,6 @@ final class IscriptSpriteCreationTest {
      */
     private static final int MAP_TILE_COUNT = MAP_DIMENSION * MAP_DIMENSION;
     /**
-     * The tileset count.
-     */
-    private static final int TILESET_COUNT = 8;
-    /**
      * The tileset of the test maps outside the geyser test.
      */
     private static final int TILESET = 0;
@@ -63,6 +60,7 @@ final class IscriptSpriteCreationTest {
      * The seed of the game random generator.
      */
     private static final int RANDOM_SEED = 0;
+
     /**
      * The capacity of the sprite pool of the fog copy test.
      */
@@ -107,6 +105,7 @@ final class IscriptSpriteCreationTest {
      * The capacity of an image pool with room for the marine and its shadow.
      */
     private static final int SHADOW_IMAGE_POOL_CAPACITY = 2;
+
     /**
      * The instruction limit of every iscript call of the fog copy, construction image, geyser and Built animation tests.
      */
@@ -123,6 +122,7 @@ final class IscriptSpriteCreationTest {
      * The instruction limit of the marine creation and the execution that reaches {@code end}.
      */
     private static final int END_INSTRUCTION_LIMIT = 16;
+
     /**
      * The horizontal position of the mineral field.
      */
@@ -167,6 +167,7 @@ final class IscriptSpriteCreationTest {
      * The allocated sprites of the fog copy test: the mineral field and its copy.
      */
     private static final int FOG_SPRITE_COUNT = 2;
+
     /**
      * The horizontal position of the created unit sprites.
      */
@@ -216,6 +217,15 @@ final class IscriptSpriteCreationTest {
      * The registration value of the created marine sprite.
      */
     private static final int MARINE_REGISTRATION_VALUE = 0;
+
+    /**
+     * The SHA-256 digest of the construction image replacement cases.
+     */
+    private static final @NotNull String CONSTRUCTION_CASES_HASH = "807277b972c1e326190c95164d26ad6d15d00945883ab2b172b486f4f0ae1311";
+    /**
+     * The digest algorithm of the construction image replacement cases.
+     */
+    private static final @NotNull String DIGEST_ALGORITHM = "SHA-256";
     /**
      * The byte capacity of one case vector.
      */
@@ -244,6 +254,7 @@ final class IscriptSpriteCreationTest {
      * The animation force that honors the sprite's nonbreaking flag.
      */
     private static final int UNFORCED = 0;
+
     /**
      * The sprite flag of a selection circle.
      */
@@ -276,6 +287,7 @@ final class IscriptSpriteCreationTest {
      * The field of a selection flag case that holds the selection flags after the construction image.
      */
     private static final int CASE_RESTORED_FLAGS = 1;
+
     /**
      * The geyser image type.
      */
@@ -333,13 +345,14 @@ final class IscriptSpriteCreationTest {
      */
     private static final int REMAPPING_MODIFIER = 9;
     /**
-     * The color remapping of the Nexus overlay.
+     * The colour remapping of the Nexus overlay.
      */
     private static final int OVERLAY_COLOR_REMAPPING = 3;
     /**
      * The sprite executions after the forced Built animation.
      */
     private static final int EXECUTION_COUNT = 7;
+
     /**
      * A sprite type outside {@code sprites.dat}.
      */
@@ -372,6 +385,7 @@ final class IscriptSpriteCreationTest {
      * The third sprite slot.
      */
     private static final int THIRD_SLOT = 2;
+
     /**
      * The horizontal and vertical position of the ending marine.
      */
@@ -408,20 +422,12 @@ final class IscriptSpriteCreationTest {
      * The Death animation.
      */
     private static final int DEATH_ANIMATION = 1;
-    /**
-     * The SHA-256 digest of the construction image replacement cases.
-     */
-    private static final @NotNull String CONSTRUCTION_CASES_HASH = "807277b972c1e326190c95164d26ad6d15d00945883ab2b172b486f4f0ae1311";
-    /**
-     * The digest algorithm of the construction image replacement cases.
-     */
-    private static final @NotNull String DIGEST_ALGORITHM = "SHA-256";
 
     private static @Nullable GameData gameData;
 
     @BeforeAll
     static void loadGameData() throws IOException {
-        gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath());
+        gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute());
     }
 
     @AfterAll
@@ -434,7 +440,7 @@ final class IscriptSpriteCreationTest {
 
     @Test
     void copy_fog_sprite_should_copy_mineral_images_without_executing_their_scripts() {
-        Game game = Game.create(gameData, new GameMap(MAP_DIMENSION, MAP_DIMENSION, TILESET, new int[MAP_TILE_COUNT]), new LcgRandom(RANDOM_SEED));
+        Game game = Game.create(gameData, new GameMap(MAP_DIMENSION, MAP_DIMENSION, TILESET, new int[MAP_TILE_COUNT]), RANDOM_SEED);
 
         game.getSpriteSystem().initializeSpritePool(FOG_SPRITE_POOL_CAPACITY);
         game.getSpriteSystem().initializeImagePool(FOG_IMAGE_POOL_CAPACITY);
@@ -507,7 +513,7 @@ final class IscriptSpriteCreationTest {
 
     @Test
     void marine_sprite_creation_uses_unit_context_then_runs_the_immediate_update() {
-        Game game = Game.create(gameData, new GameMap(MAP_DIMENSION, MAP_DIMENSION, TILESET, new int[MAP_TILE_COUNT]), new LcgRandom(RANDOM_SEED));
+        Game game = Game.create(gameData, new GameMap(MAP_DIMENSION, MAP_DIMENSION, TILESET, new int[MAP_TILE_COUNT]), RANDOM_SEED);
 
         game.getSpriteSystem().initializeSpritePool(MARINE_SPRITE_POOL_CAPACITY);
         game.getSpriteSystem().initializeImagePool(MARINE_IMAGE_POOL_CAPACITY);
@@ -567,14 +573,12 @@ final class IscriptSpriteCreationTest {
                 ScrUnitIds.RESOURCE_MINERAL_FIELD_TYPE_3
         }) {
             for (int constructionMode : new int[]{SPRITE_IMAGE_MODE, CONSTRUCTION_IMAGE_MODE}) {
-                Game game = Game.create(gameData,
-                                        new GameMap(MAP_DIMENSION, MAP_DIMENSION, TILESET, new int[MAP_TILE_COUNT]),
-                                        new LcgRandom(RANDOM_SEED));
+                Game game = Game.create(gameData, new GameMap(MAP_DIMENSION, MAP_DIMENSION, TILESET, new int[MAP_TILE_COUNT]), RANDOM_SEED);
 
                 game.getSpriteSystem().initializeSpritePool(SINGLE_SPRITE_POOL_CAPACITY);
                 game.getSpriteSystem().initializeImagePool(CONSTRUCTION_IMAGE_POOL_CAPACITY);
 
-                Unit unit = UnitTestUtils.createUnit(UNIT_POOL_INDEX);
+                Unit unit = UnitPoolScenario.createUnit(game, UNIT_POOL_INDEX);
 
                 UnitMemoryScenario.of(unit).writeMemoryWord(UNIT_TYPE_OFFSET, unitType);
 
@@ -647,12 +651,12 @@ final class IscriptSpriteCreationTest {
         };
 
         for (int[] flags : cases) {
-            Game game = Game.create(gameData, new GameMap(MAP_DIMENSION, MAP_DIMENSION, TILESET, new int[MAP_TILE_COUNT]), new LcgRandom(RANDOM_SEED));
+            Game game = Game.create(gameData, new GameMap(MAP_DIMENSION, MAP_DIMENSION, TILESET, new int[MAP_TILE_COUNT]), RANDOM_SEED);
 
             game.getSpriteSystem().initializeSpritePool(SINGLE_SPRITE_POOL_CAPACITY);
             game.getSpriteSystem().initializeImagePool(CONSTRUCTION_IMAGE_POOL_CAPACITY);
 
-            Unit unit = UnitTestUtils.createUnit(UNIT_POOL_INDEX);
+            Unit unit = UnitPoolScenario.createUnit(game, UNIT_POOL_INDEX);
 
             UnitMemoryScenario.of(unit).writeMemoryWord(UNIT_TYPE_OFFSET, ScrUnitIds.TERRAN_COMMAND_CENTER);
 
@@ -677,13 +681,13 @@ final class IscriptSpriteCreationTest {
 
     @Test
     void geyser_sprite_uses_tileset_frames_through_construction_and_completion_animations() {
-        for (int tileset = 0; tileset < TILESET_COUNT; tileset++) {
-            Game game = Game.create(gameData, new GameMap(MAP_DIMENSION, MAP_DIMENSION, tileset, new int[MAP_TILE_COUNT]), new LcgRandom(RANDOM_SEED));
+        for (int tileset = 0; tileset < TerrainTileset.TILESET_COUNT; tileset++) {
+            Game game = Game.create(gameData, new GameMap(MAP_DIMENSION, MAP_DIMENSION, tileset, new int[MAP_TILE_COUNT]), RANDOM_SEED);
 
             game.getSpriteSystem().initializeSpritePool(SINGLE_SPRITE_POOL_CAPACITY);
             game.getSpriteSystem().initializeImagePool(CONSTRUCTION_IMAGE_POOL_CAPACITY);
 
-            Unit unit = UnitTestUtils.createUnit(UNIT_POOL_INDEX);
+            Unit unit = UnitPoolScenario.createUnit(game, UNIT_POOL_INDEX);
 
             UnitMemoryScenario.of(unit).writeMemoryWord(UNIT_TYPE_OFFSET, ScrUnitIds.RESOURCE_VESPENE_GEYSER);
 
@@ -738,14 +742,12 @@ final class IscriptSpriteCreationTest {
                 ScrUnitIds.RESOURCE_MINERAL_FIELD_TYPE_3
         }) {
             for (int force : new int[]{UNFORCED, FORCED}) {
-                Game game = Game.create(gameData,
-                                        new GameMap(MAP_DIMENSION, MAP_DIMENSION, TILESET, new int[MAP_TILE_COUNT]),
-                                        new LcgRandom(RANDOM_SEED));
+                Game game = Game.create(gameData, new GameMap(MAP_DIMENSION, MAP_DIMENSION, TILESET, new int[MAP_TILE_COUNT]), RANDOM_SEED);
 
                 game.getSpriteSystem().initializeSpritePool(SINGLE_SPRITE_POOL_CAPACITY);
                 game.getSpriteSystem().initializeImagePool(CONSTRUCTION_IMAGE_POOL_CAPACITY);
 
-                Unit unit = UnitTestUtils.createUnit(UNIT_POOL_INDEX);
+                Unit unit = UnitPoolScenario.createUnit(game, UNIT_POOL_INDEX);
 
                 UnitMemoryScenario.of(unit).writeMemoryWord(UNIT_TYPE_OFFSET, unitType);
 
@@ -808,9 +810,7 @@ final class IscriptSpriteCreationTest {
 
     @Test
     void create_sprite_should_return_failed_storage_after_free_head_without_running_init() {
-        Game game = Game.create(gameData,
-                                new GameMap(SMALL_MAP_DIMENSION, SMALL_MAP_DIMENSION, TILESET, new int[SMALL_MAP_TILE_COUNT]),
-                                new LcgRandom(RANDOM_SEED));
+        Game game = Game.create(gameData, new GameMap(SMALL_MAP_DIMENSION, SMALL_MAP_DIMENSION, TILESET, new int[SMALL_MAP_TILE_COUNT]), RANDOM_SEED);
 
         game.getSpriteSystem().initializeSpritePool(FAILED_SPRITE_POOL_CAPACITY);
         game.getSpriteSystem().initializeImagePool(SINGLE_IMAGE_POOL_CAPACITY);
@@ -852,9 +852,7 @@ final class IscriptSpriteCreationTest {
 
     @Test
     void execute_sprite_should_cache_next_image_before_end_and_keep_main_storage() throws IOException {
-        Game game = Game.create(gameData,
-                                new GameMap(SMALL_MAP_DIMENSION, SMALL_MAP_DIMENSION, TILESET, new int[SMALL_MAP_TILE_COUNT]),
-                                new LcgRandom(RANDOM_SEED));
+        Game game = Game.create(gameData, new GameMap(SMALL_MAP_DIMENSION, SMALL_MAP_DIMENSION, TILESET, new int[SMALL_MAP_TILE_COUNT]), RANDOM_SEED);
 
         game.getSpriteSystem().initializeSpritePool(SINGLE_SPRITE_POOL_CAPACITY);
         game.getSpriteSystem().initializeImagePool(SHADOW_IMAGE_POOL_CAPACITY);

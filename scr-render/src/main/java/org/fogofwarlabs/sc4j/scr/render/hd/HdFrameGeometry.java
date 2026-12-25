@@ -5,13 +5,14 @@ import org.fogofwarlabs.sc4j.engine.resource.graphics.TextureSheet;
 import org.jetbrains.annotations.NotNull;
 
 /**
- * The frame placement of an HD anim without its textures: canvas size, each frame's rectangle in the canvas (scale-{@code 4} pixels), its position in
- * the texture and its flags. It is what a drawn image needs of its {@link TextureSheet}, whose file bytes are not kept once the textures are
- * uploaded (all {@code 999} HD anims hold about {@code 2} GB).
+ * The frame placement of an HD anim without its textures: canvas size, each frame's rectangle in the canvas (scale-{@code 4} pixels), its
+ * position in the texture and its flags.
+ * <p>
+ * It holds what a drawn image needs of its {@link TextureSheet} after the textures are uploaded and the file bytes are released.
  */
 final class HdFrameGeometry {
     /**
-     * The frame units per game pixel: anim frame rectangles are in scale-{@code 4} pixels whatever the texture scale.
+     * The frame units per map pixel: anim frame rectangles are in scale-{@code 4} pixels whatever the texture scale.
      */
     static final int UNIT_SCALE = 4;
 
@@ -51,6 +52,7 @@ final class HdFrameGeometry {
 
         return new HdFrameGeometry(sheet.getWidth(), sheet.getHeight(), rectangles);
     }
+
 
     private final int canvasWidth;
     private final int canvasHeight;

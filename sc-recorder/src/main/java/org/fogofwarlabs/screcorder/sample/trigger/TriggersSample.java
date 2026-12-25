@@ -24,7 +24,7 @@ public final class TriggersSample implements Sample {
      * @param cycle           the unsigned trigger cycle
      * @param waits           the eight player wait states
      * @param localPlayer     the signed local player slot
-     * @param stormPlayer     the signed network player slot
+     * @param stormPlayer     the signed network player ID
      * @param multiplayerFlag the unsigned multiplayer byte
      * @param replayFlag      the unsigned replay byte
      */
@@ -62,7 +62,7 @@ public final class TriggersSample implements Sample {
     }
 
     /**
-     * @return the signed network player slot
+     * @return the signed network player ID
      */
     public int getStormPlayer() {
         return this.stormPlayer;

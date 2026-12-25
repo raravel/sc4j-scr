@@ -20,7 +20,7 @@ public final class IscriptHeader {
     };
 
     /**
-     * Represents a single animation block.
+     * Represents one iscript animation: its type index, its block offset and the decoded instructions of the block's linear run.
      */
     public static final class Animation {
         private final int typeIndex;
@@ -62,9 +62,11 @@ public final class IscriptHeader {
         }
     }
 
+
     private final int id;
     private final int offset;
     private final int type;
+
     private final int @NotNull [] animationOffsets;
     private final @NotNull List<Animation> animations;
 
@@ -73,14 +75,15 @@ public final class IscriptHeader {
      *
      * @param id               the iscript ID
      * @param offset           the file offset of the header
-     * @param type             the declared WORD type; the inspection table holds {@code type + 1} offsets
+     * @param type             the declared WORD type; the animation offset table holds {@code type + 1} offsets
      * @param animationOffsets the animation block offsets per type index; {@code 0} means unused
      * @param animations       the animation blocks
      */
     public IscriptHeader(int id, int offset, int type, int @NotNull [] animationOffsets, @NotNull List<Animation> animations) {
-        this.id               = id;
-        this.offset           = offset;
-        this.type             = type;
+        this.id     = id;
+        this.offset = offset;
+        this.type   = type;
+
         this.animationOffsets = animationOffsets;
         this.animations       = animations;
     }
@@ -107,12 +110,12 @@ public final class IscriptHeader {
     }
 
     /**
-     * Returns the animation block offset within the declared inspection table.
+     * Returns the animation block offset within the declared animation offset table.
      * <p>
-     * Runtime consumers use {@link IscriptFile#getAnimationOffset(int, int)} without this inspection table's declared type bound.
+     * {@link IscriptFile#getAnimationOffset(int, int)} reads the entry without the bound of the declared type.
      *
      * @param typeIndex the animation type index
-     * @return the absolute file offset of the block, or {@code 0} if unused
+     * @return the absolute file offset of the block, or {@code 0} if unused or outside the table
      */
     public int getAnimationOffset(int typeIndex) {
         if (typeIndex < 0 || typeIndex >= this.animationOffsets.length) {

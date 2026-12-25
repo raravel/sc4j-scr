@@ -16,6 +16,7 @@ public final class FlingyDat {
      * The number of flingy.dat entries.
      */
     public static final int FLINGY_COUNT = 209;
+
     /**
      * The {@code Sprite} column name.
      */
@@ -44,6 +45,7 @@ public final class FlingyDat {
      * The {@code Movement Control} column name.
      */
     public static final @NotNull String MOVEMENT_CONTROL = "Movement Control";
+
     /**
      * The alignment of the flingy.dat column arrays in the game's memory, where they follow each other in file order.
      */

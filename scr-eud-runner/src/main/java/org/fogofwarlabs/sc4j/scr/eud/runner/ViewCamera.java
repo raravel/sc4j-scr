@@ -2,7 +2,7 @@ package org.fogofwarlabs.sc4j.scr.eud.runner;
 
 import org.fogofwarlabs.sc4j.engine.client.display.DisplayScale;
 import org.fogofwarlabs.sc4j.engine.client.display.UiSurface;
-import org.fogofwarlabs.sc4j.engine.client.world.CameraTargetScroll;
+import org.fogofwarlabs.sc4j.engine.client.camera.scripted.CameraTargetScroll;
 import org.fogofwarlabs.sc4j.scr.client.world.ClientCamera;
 import org.fogofwarlabs.sc4j.scr.client.world.GameScreenCamera;
 import org.fogofwarlabs.sc4j.scr.client.world.GameViewport;
@@ -10,7 +10,7 @@ import org.fogofwarlabs.sc4j.scr.client.world.ScrScrollStepTable;
 import org.fogofwarlabs.sc4j.scr.game.frame.GameSpeed;
 import org.fogofwarlabs.sc4j.scr.game.presentation.StartScreenUtils;
 import org.fogofwarlabs.sc4j.scr.game.state.Game;
-import org.fogofwarlabs.sc4j.scr.game.trigger.TriggerContext;
+import org.fogofwarlabs.sc4j.scr.game.trigger.ScrTriggerContext;
 import org.fogofwarlabs.sc4j.scr.game.trigger.TriggerEvents;
 import org.fogofwarlabs.sc4j.scr.game.trigger.eud.region.LocalView;
 import org.jetbrains.annotations.NotNull;
@@ -21,7 +21,7 @@ import org.jetbrains.annotations.Nullable;
  * frame the camera is supplied to the game ({@link LocalView#setView}, {@link LocalView#setScreenGeometry}); after it, a screen position the game
  * itself stored (the multiplayer Center View, {@link LocalView#centerScreen}) moves the camera, and the trigger presentation events are presented:
  * a single-player Center View starts the client's smooth scroll ({@link CameraTargetScroll}) whose arrival ends the trigger owner's wait
- * ({@link TriggerContext#completeCenterView}), and the scroll runs on the interface ticks between frames. The scroll keeps holding the camera
+ * ({@link ScrTriggerContext#completeCenterView}), and the scroll runs on the interface ticks between frames. The scroll keeps holding the camera
  * on its target until the trigger finishes it ({@link TriggerEvents#CENTER_VIEW_FINISH}). Shots draw this camera and a script's pointer rests on
  * the screen relative to it; a script's {@code click} or {@code view} takes the camera over ({@link #centerOn}).
  * <p>
@@ -121,7 +121,7 @@ final class ViewCamera {
      * @param screenY the map y of the top edge
      */
     void moveTo(int screenX, int screenY) {
-        GameScreenCamera.ofPlayView(this.camera, this.viewport, this.mapWidth, this.mapHeight).moveTo(screenX, screenY);
+        GameScreenCamera.ofPlayView(this.camera, this.viewport).moveTo(screenX, screenY);
     }
 
     /**
@@ -157,7 +157,7 @@ final class ViewCamera {
 
         localView.setView(this.getScreenX(), this.getScreenY(), mouseX, mouseY);
         localView.setScreenGeometry(this.viewport.getViewTileWidth(this.camera.getZoom()), this.viewport.getViewTileHeight(this.camera.getZoom()),
-                                    Math.round(this.camera.getMaximumScreenX()), Math.round(this.camera.getMaximumScreenY()));
+                                    this.viewport.getViewTileHeight(this.camera.getZoom()), Math.round(this.camera.getMaximumScreenX()), Math.round(this.camera.getMaximumScreenY()));
     }
 
     /**
@@ -171,7 +171,7 @@ final class ViewCamera {
             this.moveTo(localView.getScreenX(), localView.getScreenY());
         }
 
-        TriggerContext context = this.game.getTriggerContext();
+        ScrTriggerContext context = this.game.getTriggerContext();
 
         if (context != null) {
             context.getEvents().present((kind, first, second, third, fourth, path) -> this.present(context, kind, first, second, third));
@@ -180,7 +180,7 @@ final class ViewCamera {
         this.runInterfaceTicks(this.game.getCurrentFrame() * GameSpeed.FASTEST_DURATION);
     }
 
-    private void present(@NotNull TriggerContext context, int kind, int first, int second, int third) {
+    private void present(@NotNull ScrTriggerContext context, int kind, int first, int second, int third) {
         switch (kind) {
             case TriggerEvents.CENTER_VIEW -> {
                 if (third == SMOOTH_CENTER_VIEW_FLAG) {
@@ -236,7 +236,7 @@ final class ViewCamera {
             int ticks = this.game.getInterfaceLink().getLocalInterface().advanceInterfaceTicks(draw, MAXIMUM_INTERFACE_TICKS);
 
             for (int tick = 0; tick < ticks && this.centerViewScroll.isActive(); tick++) {
-                this.centerViewScroll.tick(GameScreenCamera.ofWholeView(this.camera, this.viewport, this.mapWidth, this.mapHeight));
+                this.centerViewScroll.tick(GameScreenCamera.ofWholeView(this.camera, this.viewport));
             }
         }
     }

@@ -25,13 +25,14 @@ final class TerrainRegionLookupUtilsTest {
     private static final int LOOKUP_CASE_COUNT = 1024;
     private static final int CASE_REGION_COUNT = 4;
     /**
-     * The tile identifiers of the lookup cases: identifiers below {@link #CASE_REGION_COUNT} are regions, the others partial records.
+     * The tile IDs of the lookup cases: IDs below {@link #CASE_REGION_COUNT} are regions, the others partial records.
      */
-    private static final int CASE_IDENTIFIER_COUNT = 7;
+    private static final int CASE_ID_COUNT = 7;
     /**
      * The mask of a tile region among the case regions.
      */
     private static final int CASE_REGION_MASK = CASE_REGION_COUNT - 1;
+
     /**
      * The number of coordinates of a destination.
      */
@@ -47,6 +48,7 @@ final class TerrainRegionLookupUtilsTest {
     private static final int DESTINATION_MARGIN = TILE_SIZE;
     private static final int DESTINATION_RANGE_WIDTH = DESTINATION_MARGIN + LOOKUP_PIXEL_WIDTH + DESTINATION_MARGIN;
     private static final int DESTINATION_RANGE_HEIGHT = DESTINATION_MARGIN + LOOKUP_PIXEL_HEIGHT + DESTINATION_MARGIN;
+
     /**
      * The fixed-point shift of a region center.
      */
@@ -61,9 +63,9 @@ final class TerrainRegionLookupUtilsTest {
     private static final int MINIATURES_PER_TILE = 16;
     private static final int MEGATILE_FLAGS_SIZE = MINIATURES_PER_TILE * Short.BYTES;
     /**
-     * The mask of a tile identifier among the tileset tiles.
+     * The mask of a tile ID among the tileset tiles.
      */
-    private static final int TILESET_IDENTIFIER_MASK = TILESET_TILE_COUNT - 1;
+    private static final int TILESET_ID_MASK = TILESET_TILE_COUNT - 1;
     /**
      * The bit of a raw megatile index above the masked megatile index.
      */
@@ -120,17 +122,17 @@ final class TerrainRegionLookupUtilsTest {
 
             for (int row = 0; row < LOOKUP_MAP_HEIGHT; row++) {
                 for (int column = 0; column < LOOKUP_MAP_WIDTH; column++) {
-                    int identifier = (row * 17 + column * 13 + caseIndex) % CASE_IDENTIFIER_COUNT;
+                    int id = (row * 17 + column * 13 + caseIndex) % CASE_ID_COUNT;
                     int tileOffset = TerrainRegionCheck.NATIVE_TILE_REGIONS + (row * TerrainRegionCheck.TILE_ROW + column) * Short.BYTES;
                     int region = caseIndex % 11 == 0
                                  ? 5
-                                 : identifier < CASE_REGION_COUNT ? identifier : TerrainRegionCheck.PARTIAL_REGION_BASE + identifier;
+                                 : id < CASE_REGION_COUNT ? id : TerrainRegionCheck.PARTIAL_REGION_BASE + id;
 
                     check.writeWord(tileOffset, region);
                 }
             }
 
-            for (int partial = CASE_REGION_COUNT; partial < CASE_IDENTIFIER_COUNT; partial++) {
+            for (int partial = CASE_REGION_COUNT; partial < CASE_ID_COUNT; partial++) {
                 int offset = TerrainRegionCheck.NATIVE_PARTIAL_TILES + partial * TerrainRegionCheck.PARTIAL_SIZE;
 
                 check.writeWord(offset, 0);
@@ -170,11 +172,11 @@ final class TerrainRegionLookupUtilsTest {
 
             for (int row = 0; row < LOOKUP_MAP_HEIGHT; row++) {
                 for (int column = 0; column < LOOKUP_MAP_WIDTH; column++) {
-                    int identifier = (row * 17 + column * 13 + caseIndex) % CASE_IDENTIFIER_COUNT;
+                    int id = (row * 17 + column * 13 + caseIndex) % CASE_ID_COUNT;
                     int tileOffset = TerrainRegionCheck.NATIVE_TILE_REGIONS + (row * TerrainRegionCheck.TILE_ROW + column) * Short.BYTES;
                     int region = caseIndex % 11 == 0
                                  ? 1
-                                 : identifier < CASE_REGION_COUNT ? identifier : TerrainRegionCheck.PARTIAL_REGION_BASE + identifier;
+                                 : id < CASE_REGION_COUNT ? id : TerrainRegionCheck.PARTIAL_REGION_BASE + id;
 
                     check.writeWord(tileOffset, region);
                 }
@@ -205,13 +207,13 @@ final class TerrainRegionLookupUtilsTest {
         ByteBuffer groupBuffer = ByteBuffer.wrap(groups).order(ByteOrder.LITTLE_ENDIAN);
         ByteBuffer flagBuffer = ByteBuffer.wrap(flagWords).order(ByteOrder.LITTLE_ENDIAN);
 
-        for (int identifier = 0; identifier < TILESET_TILE_COUNT; identifier++) {
-            groupBuffer.putShort(TerrainTileset.CV5_MEGATILES_OFFSET + identifier * Short.BYTES,
-                                 (short) (identifier | ((identifier & 1) != 0 ? RAW_HIGH_MEGATILE_BIT : 0)));
+        for (int id = 0; id < TILESET_TILE_COUNT; id++) {
+            groupBuffer.putShort(TerrainTileset.CV5_MEGATILES_OFFSET + id * Short.BYTES,
+                                 (short) (id | ((id & 1) != 0 ? RAW_HIGH_MEGATILE_BIT : 0)));
 
             for (int miniatureIndex = 0; miniatureIndex < MINIATURES_PER_TILE; miniatureIndex++) {
-                flagBuffer.putShort(identifier * MEGATILE_FLAGS_SIZE + miniatureIndex * Short.BYTES,
-                                    (short) (((identifier * 37 + miniatureIndex * 13) >>> (miniatureIndex % 5)) & TerrainTileset.MINI_TILE_WALKABLE));
+                flagBuffer.putShort(id * MEGATILE_FLAGS_SIZE + miniatureIndex * Short.BYTES,
+                                    (short) (((id * 37 + miniatureIndex * 13) >>> (miniatureIndex % 5)) & TerrainTileset.MINI_TILE_WALKABLE));
             }
         }
 
@@ -238,7 +240,7 @@ final class TerrainRegionLookupUtilsTest {
                 check.writeWord(record + TerrainRegionCheck.NATIVE_TERRAIN_TYPE, (regionIndex & 1) != 0 ? BLOCKED_TERRAIN : regionIndex);
             }
 
-            int[] tileIdentifiers = new int[REMAP_TILE_COUNT];
+            int[] tileIds = new int[REMAP_TILE_COUNT];
             int[] tileFlags = new int[REMAP_TILE_COUNT];
             byte[] miniatureGrid = new byte[MINI_GRID_WIDTH * MINI_GRID_WIDTH];
             int expectedCount = 0;
@@ -246,10 +248,10 @@ final class TerrainRegionLookupUtilsTest {
             for (int tileIndex = 0; tileIndex < REMAP_TILE_COUNT; tileIndex++) {
                 int row = tileIndex / REMAP_MAP_DIMENSION;
                 int column = tileIndex % REMAP_MAP_DIMENSION;
-                int identifier = (tileIndex * 5 + caseIndex) & TILESET_IDENTIFIER_MASK;
+                int id = (tileIndex * 5 + caseIndex) & TILESET_ID_MASK;
 
-                tileIdentifiers[tileIndex] = identifier;
-                tileFlags[tileIndex]       = (tileIndex + caseIndex) % 3 != 0 ? MapTileFlags.PARTIALLY_WALKABLE : 0;
+                tileIds[tileIndex]   = id;
+                tileFlags[tileIndex] = (tileIndex + caseIndex) % 3 != 0 ? MapTileFlags.PARTIALLY_WALKABLE : 0;
 
                 if (tileFlags[tileIndex] != 0) {
                     expectedCount++;
@@ -262,14 +264,14 @@ final class TerrainRegionLookupUtilsTest {
                     int offset = (row * MINI_TILES_PER_ROW + miniatureIndex / MINI_TILES_PER_ROW) * MINI_GRID_WIDTH +
                                  column * MINI_TILES_PER_ROW + miniatureIndex % MINI_TILES_PER_ROW;
 
-                    miniatureGrid[offset] = (byte) ((TerrainTileset.MINI_TILE_WALKABLE - terrain.getMiniatureFlags(identifier, miniatureIndex)) <<
+                    miniatureGrid[offset] = (byte) ((TerrainTileset.MINI_TILE_WALKABLE - terrain.getMiniatureFlags(id, miniatureIndex)) <<
                                                     MINI_BLOCKED_SHIFT);
                 }
             }
 
             byte[] retainedGrid = miniatureGrid.clone();
             TerrainRegions regions = check.getRegions();
-            GameMap map = new GameMap(REMAP_MAP_DIMENSION, REMAP_MAP_DIMENSION, 0, tileIdentifiers, tileFlags);
+            GameMap map = new GameMap(REMAP_MAP_DIMENSION, REMAP_MAP_DIMENSION, 0, tileIds, tileFlags);
 
             TerrainRegionLookupUtils.remapPartialTiles(regions, map, terrain, miniatureGrid);
 

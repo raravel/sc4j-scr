@@ -1,6 +1,8 @@
 package org.fogofwarlabs.sc4j.scr.render.hd;
 
 import org.fogofwarlabs.sc4j.base.exception.Exceptions;
+import org.fogofwarlabs.sc4j.base.work.WorkLane;
+import org.fogofwarlabs.sc4j.engine.client.render.TextureFormat;
 import org.fogofwarlabs.sc4j.engine.resource.graphics.CompressedTexture;
 import org.fogofwarlabs.sc4j.engine.resource.graphics.TextureSheet;
 import org.fogofwarlabs.sc4j.scr.data.format.image.DdsFile;
@@ -9,25 +11,25 @@ import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 import org.lwjgl.system.MemoryUtil;
 
-import java.io.Closeable;
 import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.Map;
-import java.util.concurrent.*;
-
-import static org.lwjgl.opengl.EXTTextureCompressionS3TC.*;
-import static org.lwjgl.opengl.GL33C.GL_RGBA8;
+import java.util.concurrent.CancellationException;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.Future;
 
 /**
- * Reads and prepares HD image textures on background threads so that the render thread only uploads them.
+ * Reads and prepares HD image textures on a limited view of the background lane for upload on the render thread: the view leaves one thread of
+ * the lane to the other background work, so that work never waits behind a whole HD load.
  * <p>
  * Preparing an image reads its {@code .anim} from CASC, parses it and copies the level-{@code 0} data of the diffuse, team-color and (for the lit
  * path) emissive, normal, specular and AO/depth layers into native buffers in their upload format (compressed blocks when the driver supports S3TC,
  * decoded RGBA otherwise). The upload stays on the render thread. Results are keyed by image and lighting path.
  */
-final class HdImageLoader implements AutoCloseable {
+final class HdImageLoader {
     /**
      * The emissive, normal, specular and AO/depth layer names of the lit path.
      */
@@ -38,6 +40,7 @@ final class HdImageLoader implements AutoCloseable {
     static final int LIGHTING_NORMAL = 1;
     static final int LIGHTING_SPECULAR = 2;
     static final int LIGHTING_AO_DEPTH = 3;
+
     /**
      * The sprite layer: the diffuse layer, or in the lit path the bright layer where the anim has one.
      */
@@ -55,6 +58,7 @@ final class HdImageLoader implements AutoCloseable {
      * frame has lighting data.
      */
     static final int UNLIT_LAYER = FIRST_LIGHTING_LAYER + LIGHTING_LAYERS.length;
+
     /**
      * The anim frame flag of frames without lighting data.
      */
@@ -70,18 +74,20 @@ final class HdImageLoader implements AutoCloseable {
     private static final @NotNull String DIFFUSE_LAYER_NAME = "diffuse";
     private static final @NotNull String BRIGHT_LAYER_NAME = "bright";
     private static final @NotNull String TEAM_COLOR_LAYER_NAME = "teamcolor";
+
     /**
-     * The logical processors per worker thread and the bounds of the worker thread count.
+     * The name of the loader's view of the background lane.
      */
-    private static final int PROCESSORS_PER_WORKER = 2;
-    private static final int MINIMUM_WORKER_COUNT = 2;
-    private static final int MAXIMUM_WORKER_COUNT = 12;
+    private static final @NotNull String LANE_NAME = "hd-images";
     /**
-     * The number of worker threads that read and prepare images: half the logical processors, from two up to twelve.
+     * The threads of the background lane that the loader leaves to the other background work.
      */
-    private static final int WORKER_COUNT = Math.clamp(Runtime.getRuntime().availableProcessors() / PROCESSORS_PER_WORKER,
-                                                       MINIMUM_WORKER_COUNT,
-                                                       MAXIMUM_WORKER_COUNT);
+    private static final int RESERVED_THREADS = 1;
+    /**
+     * The fewest tasks the loader runs at a time, unless the background lane runs fewer.
+     */
+    private static final int MINIMUM_WORKERS = 2;
+
     /**
      * The native upload buffers a load sequence keeps prepared ahead of the uploads before it waits for them.
      */
@@ -96,8 +102,9 @@ final class HdImageLoader implements AutoCloseable {
      */
     static final class Prepared {
         private final @Nullable TextureSheet sheet;
+
         private final @Nullable ByteBuffer @NotNull [] data;
-        private final int @NotNull [] formats;
+        private final @Nullable TextureFormat @NotNull [] formats;
         private final int @NotNull [] widths;
         private final int @NotNull [] heights;
 
@@ -112,11 +119,13 @@ final class HdImageLoader implements AutoCloseable {
         private boolean sequenced;
 
         private Prepared(@Nullable TextureSheet sheet,
-                         @Nullable ByteBuffer @NotNull [] data, int @NotNull [] formats, int @NotNull [] widths, int @NotNull [] heights,
+                         @Nullable ByteBuffer @NotNull [] data, @Nullable TextureFormat @NotNull [] formats,
+                         int @NotNull [] widths, int @NotNull [] heights,
                          float textureWidth, float textureHeight,
                          long byteSize,
                          boolean bright) {
-            this.sheet   = sheet;
+            this.sheet = sheet;
+
             this.data    = data;
             this.formats = formats;
             this.widths  = widths;
@@ -138,15 +147,14 @@ final class HdImageLoader implements AutoCloseable {
         }
 
         /**
-         * @return {@code true} if layer {@code 0} is the anim's bright layer (the lit path of an anim that has one) instead of diffuse, {@code false}
-         * otherwise
+         * @return {@code true} if layer {@code 0} is the anim's bright layer instead of the diffuse layer, {@code false} otherwise
          */
         boolean isBright() {
             return this.bright;
         }
 
         /**
-         * @return the layer count: diffuse, team color, then the lighting layers and {@link #UNLIT_LAYER}
+         * @return the layer count: the sprite layer, team color, then in the lit path the lighting layers and {@link #UNLIT_LAYER}; {@code 0} without an HD anim
          */
         int getLayerCount() {
             return this.data.length;
@@ -162,9 +170,9 @@ final class HdImageLoader implements AutoCloseable {
 
         /**
          * @param layer the layer index
-         * @return the OpenGL internal format
+         * @return the texture format, or {@code null} when the layer is absent
          */
-        int getFormat(int layer) {
+        @Nullable TextureFormat getFormat(int layer) {
             return this.formats[layer];
         }
 
@@ -219,22 +227,42 @@ final class HdImageLoader implements AutoCloseable {
     }
 
     /**
-     * Returns the OpenGL internal format a texture is uploaded in.
+     * Returns the texture format a texture is uploaded in.
      *
      * @param texture            the texture
      * @param compressedTextures whether S3TC blocks can be uploaded compressed
-     * @return the compressed format of the texture's blocks, or {@code GL_RGBA8} for decoded pixels
+     * @return the compressed format of the texture's blocks, or {@link TextureFormat#RGBA8} for decoded pixels
      */
-    static int getInternalFormat(@NotNull DdsFile texture, boolean compressedTextures) {
+    static @NotNull TextureFormat getInternalFormat(@NotNull DdsFile texture, boolean compressedTextures) {
         if (!compressedTextures) {
-            return GL_RGBA8;
+            return TextureFormat.RGBA8;
         }
 
         return switch (texture.getFormat()) {
-            case DXT1 -> GL_COMPRESSED_RGBA_S3TC_DXT1_EXT;
-            case DXT3 -> GL_COMPRESSED_RGBA_S3TC_DXT3_EXT;
-            case DXT5 -> GL_COMPRESSED_RGBA_S3TC_DXT5_EXT;
-            default -> GL_RGBA8;
+            case DXT1 -> TextureFormat.BC1;
+            case DXT3 -> TextureFormat.BC2;
+            case DXT5 -> TextureFormat.BC3;
+            default -> TextureFormat.RGBA8;
+        };
+    }
+
+    /**
+     * Returns the texture format a texture sheet layer is uploaded in.
+     *
+     * @param texture            the layer
+     * @param compressedTextures whether S3TC blocks can be uploaded compressed
+     * @return the compressed format of the layer's blocks, or {@link TextureFormat#RGBA8} for decoded pixels
+     */
+    static @NotNull TextureFormat getInternalFormat(@NotNull CompressedTexture texture, boolean compressedTextures) {
+        if (!compressedTextures) {
+            return TextureFormat.RGBA8;
+        }
+
+        return switch (texture.getFormat()) {
+            case BC1 -> TextureFormat.BC1;
+            case BC2 -> TextureFormat.BC2;
+            case BC3 -> TextureFormat.BC3;
+            case BC7 -> TextureFormat.RGBA8;
         };
     }
 
@@ -261,26 +289,6 @@ final class HdImageLoader implements AutoCloseable {
 
     private static int getRequestKey(int image, boolean lighting) {
         return image << 1 | (lighting ? 1 : 0);
-    }
-
-    /**
-     * Returns the OpenGL internal format a texture sheet layer is uploaded in.
-     *
-     * @param texture            the layer
-     * @param compressedTextures whether S3TC blocks can be uploaded compressed
-     * @return the compressed format of the layer's blocks, or {@code GL_RGBA8} for decoded pixels
-     */
-    static int getInternalFormat(@NotNull CompressedTexture texture, boolean compressedTextures) {
-        if (!compressedTextures) {
-            return GL_RGBA8;
-        }
-
-        return switch (texture.getFormat()) {
-            case BC1 -> GL_COMPRESSED_RGBA_S3TC_DXT1_EXT;
-            case BC2 -> GL_COMPRESSED_RGBA_S3TC_DXT3_EXT;
-            case BC3 -> GL_COMPRESSED_RGBA_S3TC_DXT5_EXT;
-            case BC7 -> GL_RGBA8;
-        };
     }
 
     private static boolean hasUnlitFrame(@NotNull TextureSheet sheet) {
@@ -310,10 +318,16 @@ final class HdImageLoader implements AutoCloseable {
         }
     }
 
+
     private final @NotNull HdAnimations animations;
     private final boolean compressedTextures;
 
-    private final @NotNull ExecutorService executor;
+    /**
+     * The most preparations that run at a time, and the view of the background lane that runs them.
+     */
+    private final int workerCount;
+    private final @NotNull WorkLane lane;
+
     private final @NotNull Map<Integer, Future<Prepared>> pending;
     private final @NotNull Map<Integer, HdFrameGeometry> geometries;
     /**
@@ -332,23 +346,22 @@ final class HdImageLoader implements AutoCloseable {
     private long sequencePreparedBytes;
 
     /**
-     * Creates an {@link HdImageLoader} instance with {@link #WORKER_COUNT} daemon worker threads.
+     * Creates an {@link HdImageLoader} instance that prepares on a view of a background lane, which runs at most one task fewer than the lane
+     * and at least two tasks, or as many as the lane if it runs fewer.
      *
      * @param animations         the HD anims read
      * @param compressedTextures whether layers are kept in their S3TC blocks
+     * @param background         the background lane of the loader's scope
      */
-    HdImageLoader(@NotNull HdAnimations animations, boolean compressedTextures) {
+    HdImageLoader(@NotNull HdAnimations animations, boolean compressedTextures, @NotNull WorkLane background) {
         this.animations         = animations;
         this.compressedTextures = compressedTextures;
 
-        this.executor      = Executors.newFixedThreadPool(WORKER_COUNT, runnable -> {
-            Thread thread = new Thread(runnable, "HD image loader");
+        int parallelism = background.getParallelism();
 
-            thread.setDaemon(true);
-            thread.setPriority(Thread.NORM_PRIORITY - 1);
+        this.workerCount = Math.min(parallelism, Math.max(MINIMUM_WORKERS, parallelism - RESERVED_THREADS));
+        this.lane        = background.createLimited(LANE_NAME, this.workerCount);
 
-            return thread;
-        });
         this.pending       = new ConcurrentHashMap<>();
         this.geometries    = new ConcurrentHashMap<>();
         this.pendingSheets = new LinkedHashMap<>();
@@ -362,7 +375,7 @@ final class HdImageLoader implements AutoCloseable {
     }
 
     /**
-     * @param image the image identifier
+     * @param image the image ID
      * @return the frame placement of an image that has been read (prepared), or {@code null} before
      */
     @Nullable HdFrameGeometry getGeometry(int image) {
@@ -373,7 +386,7 @@ final class HdImageLoader implements AutoCloseable {
     /**
      * Queues an image for preparation unless it is already queued or prepared.
      *
-     * @param image    the image identifier
+     * @param image    the image ID
      * @param lighting whether the lighting layers are prepared
      */
     void request(int image, boolean lighting) {
@@ -383,14 +396,14 @@ final class HdImageLoader implements AutoCloseable {
     private @NotNull Future<Prepared> request(int image, boolean lighting, boolean sequenced) {
         int requested = this.generation;
 
-        return this.pending.computeIfAbsent(getRequestKey(image, lighting), unused -> this.executor.submit(() -> {
+        return this.pending.computeIfAbsent(getRequestKey(image, lighting), unused -> this.lane.submit(LANE_NAME, () -> {
             Prepared prepared = null;
 
             try {
                 prepared = this.prepare(image, lighting);
 
                 if (requested != this.generation) {
-                    // Dropped by clear() while it was being prepared: nobody will take it.
+                    // A preparation dropped by clear() is never taken.
                     prepared.free();
                 }
 
@@ -404,9 +417,8 @@ final class HdImageLoader implements AutoCloseable {
     }
 
     /**
-     * Starts preparing images in order on the worker threads, independent of the render thread: the workers keep up to
-     * {@link #SEQUENCE_PREPARED_BYTES} of buffers prepared ahead of the images taken, so a load keeps reading while the render thread is busy
-     * elsewhere (the map of a game start). Replaces a previous sequence.
+     * Starts preparing images in order on the loader's lane, independent of the render thread. The lane keeps up to
+     * {@link #SEQUENCE_PREPARED_BYTES} of buffers prepared ahead of the images taken. Replaces a previous sequence.
      *
      * @param images   the images in the order they will be taken
      * @param lighting whether the lighting layers are prepared
@@ -452,7 +464,7 @@ final class HdImageLoader implements AutoCloseable {
             return;
         }
 
-        while (this.sequenceNext < images.length && this.sequenceRunning < WORKER_COUNT && this.sequencePreparedBytes < SEQUENCE_PREPARED_BYTES) {
+        while (this.sequenceNext < images.length && this.sequenceRunning < this.workerCount && this.sequencePreparedBytes < SEQUENCE_PREPARED_BYTES) {
             int image = images[this.sequenceNext++];
 
             if (this.pending.containsKey(getRequestKey(image, this.sequenceLighting))) {
@@ -467,7 +479,7 @@ final class HdImageLoader implements AutoCloseable {
     /**
      * Returns a prepared image if its preparation has finished, without waiting.
      *
-     * @param image    the image identifier
+     * @param image    the image ID
      * @param lighting whether the lighting layers are needed
      * @return the prepared image, or {@code null} while it is still being prepared (it is queued if it was not)
      * @throws IOException if the preparation failed
@@ -491,7 +503,7 @@ final class HdImageLoader implements AutoCloseable {
     /**
      * Returns a prepared image, waiting for its preparation.
      *
-     * @param image    the image identifier
+     * @param image    the image ID
      * @param lighting whether the lighting layers are needed
      * @return the prepared image
      * @throws IOException if the preparation failed
@@ -518,7 +530,7 @@ final class HdImageLoader implements AutoCloseable {
             if (future == null) {
                 int requested = this.generation;
 
-                this.pendingSheets.put(sheet, this.executor.submit(() -> {
+                this.pendingSheets.put(sheet, this.lane.submit(LANE_NAME, () -> {
                     Prepared prepared = this.prepare(sheet, lighting);
 
                     if (requested != this.generation) {
@@ -578,7 +590,7 @@ final class HdImageLoader implements AutoCloseable {
         TextureSheet sheet = this.animations.loadTextureSheet(image);
 
         if (sheet == null) {
-            return new Prepared(null, new ByteBuffer[0], new int[0], new int[0], new int[0], 0, 0, 0, false);
+            return new Prepared(null, new ByteBuffer[0], new TextureFormat[0], new int[0], new int[0], 0, 0, 0, false);
         }
 
         this.geometries.putIfAbsent(image, HdFrameGeometry.of(sheet));
@@ -606,7 +618,7 @@ final class HdImageLoader implements AutoCloseable {
 
         layers[SPRITE_LAYER] = diffuse;
 
-        // Use the bright layer for lit sprites when it exists.
+        // Lit sprites use the bright layer when it exists.
         CompressedTexture bright = lighting ? sheet.findLayer(BRIGHT_LAYER_NAME) : null;
 
         if (bright != null) {
@@ -626,7 +638,7 @@ final class HdImageLoader implements AutoCloseable {
         }
 
         ByteBuffer[] data = new ByteBuffer[layers.length];
-        int[] formats = new int[layers.length];
+        TextureFormat[] formats = new TextureFormat[layers.length];
         int[] widths = new int[layers.length];
         int[] heights = new int[layers.length];
         long byteSize = 0;
@@ -643,7 +655,7 @@ final class HdImageLoader implements AutoCloseable {
                 widths[layer]  = texture.getWidth();
                 heights[layer] = texture.getHeight();
 
-                if (formats[layer] != GL_RGBA8) {
+                if (formats[layer] != TextureFormat.RGBA8) {
                     data[layer] = MemoryUtil.memAlloc(texture.getLevelSize(0));
                     texture.copyLevel(0, data[layer]);
                 } else {
@@ -677,7 +689,7 @@ final class HdImageLoader implements AutoCloseable {
     }
 
     /**
-     * Drops all queued and finished preparations and frees their buffers.
+     * Drops all queued and finished preparations and frees their buffers; a running preparation frees its own buffers when it ends.
      */
     void clear() {
         synchronized (this) {
@@ -700,62 +712,5 @@ final class HdImageLoader implements AutoCloseable {
 
             this.pendingSheets.clear();
         }
-    }
-
-
-    /**
-     * Closes this resource, relinquishing any underlying resources.
-     * This method is invoked automatically on objects managed by the
-     * {@code try}-with-resources statement.
-     *
-     * @apiNote While this interface method is declared to throw {@code
-     * Exception}, implementers are <em>strongly</em> encouraged to
-     * declare concrete implementations of the {@code close} method to
-     * throw more specific exceptions, or to throw no exception at all
-     * if the close operation cannot fail.
-     *
-     * <p>
-     * Cases where the close operation may fail require careful
-     * attention by implementers. It is strongly advised to relinquish
-     * the underlying resources and to internally <em>mark</em> the
-     * resource as closed, prior to throwing the exception. The {@code
-     * close} method is unlikely to be invoked more than once and so
-     * this ensures that the resources are released in a timely manner.
-     * Furthermore it reduces problems that could arise when the resource
-     * wraps, or is wrapped, by another resource.
-     *
-     * <p>
-     * <em>Implementers of this interface are also strongly advised
-     * to not have the {@code close} method throw {@link
-     * InterruptedException}.</em>
-     *
-     * <p>
-     * This exception interacts with a thread's interrupted status,
-     * and runtime misbehavior is likely to occur if an {@code
-     * InterruptedException} is {@linkplain Throwable#addSuppressed
-     * suppressed}.
-     *
-     * <p>
-     * More generally, if it would cause problems for an
-     * exception to be suppressed, the {@code AutoCloseable.close}
-     * method should not throw it.
-     *
-     * <p>
-     * Note that unlike the {@link Closeable#close close}
-     * method of {@link Closeable}, this {@code close} method
-     * is <em>not</em> required to be idempotent.  In other words,
-     * calling this {@code close} method more than once may have some
-     * visible side effect, unlike {@code Closeable.close} which is
-     * required to have no effect if called more than once.
-     *
-     * <p>
-     * However, implementers of this interface are strongly encouraged
-     * to make their {@code close} methods idempotent.
-     * @implSpec Stops the worker threads and frees all finished preparations.
-     */
-    @Override
-    public void close() {
-        this.executor.shutdownNow();
-        this.clear();
     }
 }

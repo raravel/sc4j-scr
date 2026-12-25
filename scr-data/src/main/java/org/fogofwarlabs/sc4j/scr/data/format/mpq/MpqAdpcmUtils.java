@@ -10,19 +10,23 @@ import java.util.Arrays;
  */
 final class MpqAdpcmUtils {
     private static final int BYTE_MASK = 0xFF;
-    private static final int INITIAL_STEP_INDEX = 0x2C;
-    private static final int MAXIMUM_STEP_INDEX = 0x58;
-    private static final int STEP_INDEX_JUMP = 8;
+
     private static final int HEADER_SIZE = 2;
     private static final int SHIFT_OFFSET = 1;
     private static final int SHIFT_MASK = 0x1F;
     private static final int SAMPLE_SIZE = 2;
     private static final int STEREO = 2;
+
+    private static final int INITIAL_STEP_INDEX = 0x2C;
+    private static final int MAXIMUM_STEP_INDEX = 0x58;
+    private static final int STEP_INDEX_JUMP = 8;
+
     private static final int COMMAND_FLAG = 0x80;
     private static final int COMMAND_MASK = 0x7F;
     private static final int COMMAND_REPEAT = 0;
     private static final int COMMAND_RAISE_STEP = 1;
     private static final int COMMAND_LOWER_STEP = 2;
+
     private static final int MAGNITUDE_BITS = 6;
     private static final int SIGN_FLAG = 0x40;
     private static final int STEP_INDEX_CHANGE_MASK = 0x1F;
@@ -50,6 +54,7 @@ final class MpqAdpcmUtils {
         byte[] output = new byte[capacity];
         int remaining = capacity;
         int outputSize = 0;
+
         int inputPosition = HEADER_SIZE;
         int shift = readUnsignedByteOrZero(input, SHIFT_OFFSET) & SHIFT_MASK;
         int[] stepIndexes = {INITIAL_STEP_INDEX, INITIAL_STEP_INDEX};

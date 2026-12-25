@@ -1,8 +1,8 @@
 package org.fogofwarlabs.sc4j.scr.game.frame;
 
 import org.fogofwarlabs.sc4j.scr.game.frame.UnitPhase.Context;
-import org.fogofwarlabs.sc4j.scr.game.test.UnitTestUtils;
 import org.fogofwarlabs.sc4j.scr.game.unit.Unit;
+import org.fogofwarlabs.sc4j.scr.game.unit.UnitPool;
 import org.jetbrains.annotations.NotNull;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
@@ -42,13 +42,14 @@ final class UnitPhaseLurkerHitHistoryTest {
         Context context = new Context(UnitPhase.INITIAL_PRIMARY_REDISTRIBUTION_TIMER, UnitPhase.INITIAL_SECONDARY_REDISTRIBUTION_TIMER);
         Unit[] sources = new Unit[HISTORY_WINDOW_COUNT];
         Unit[] targets = new Unit[HITS_PER_WINDOW + 1];
+        UnitPool units = new UnitPool(sources.length + targets.length);
 
         for (int window = 0; window < sources.length; window++) {
-            sources[window] = UnitTestUtils.createUnit(1 + window);
+            sources[window] = units.getUnit(1 + window);
         }
 
         for (int hit = 0; hit < targets.length; hit++) {
-            targets[hit] = UnitTestUtils.createUnit(1 + HISTORY_WINDOW_COUNT + hit);
+            targets[hit] = units.getUnit(1 + HISTORY_WINDOW_COUNT + hit);
         }
 
         context.initializeLurkerHitHistory();

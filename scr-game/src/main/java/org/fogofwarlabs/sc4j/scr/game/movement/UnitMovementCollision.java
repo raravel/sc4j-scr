@@ -1,7 +1,6 @@
 package org.fogofwarlabs.sc4j.scr.game.movement;
 
 import org.fogofwarlabs.sc4j.base.exception.Exceptions;
-import org.fogofwarlabs.sc4j.engine.movement.MovementFlags;
 import org.fogofwarlabs.sc4j.scr.data.type.ScrUnitTypeView;
 import org.fogofwarlabs.sc4j.scr.data.type.constant.UnitTypeFlags;
 import org.fogofwarlabs.sc4j.scr.game.path.PathPool;
@@ -76,6 +75,7 @@ public final class UnitMovementCollision {
      * A waiting unit whose path recalculation countdown reached this gives up waiting.
      */
     private static final int WAIT_GIVE_UP_COUNTDOWN = 25;
+
     /**
      * A slide is possible only while the waypoint direction differs from the movement direction by less than this.
      */
@@ -84,6 +84,7 @@ public final class UnitMovementCollision {
      * The number of slide directions tried: the preferred one and its opposite.
      */
     private static final int SLIDE_ATTEMPTS = 2;
+
     /**
      * The largest value of an unranged random number.
      */
@@ -93,6 +94,7 @@ public final class UnitMovementCollision {
      * moving units otherwise.
      */
     private static final int FORCE_MOVE_FREE_RANDOM_DIVISOR = 2;
+
     /**
      * The margin in pixels within which the main unit counts as touching its movement target.
      */
@@ -168,7 +170,7 @@ public final class UnitMovementCollision {
     }
 
     /**
-     * Sets the unit immovable: stops it at its current position and clears its commanded user action flag.
+     * Sets the unit immovable: stops it at its current position, sets its immovable status and clears its commanded user action flag.
      *
      * @param unit the unit to make immovable
      */
@@ -240,7 +242,7 @@ public final class UnitMovementCollision {
                                     blocker, blocker.getPositionX(), blocker.getPositionY(),
                                     unit, unit.getMovementWaypointX(), unit.getMovementWaypointY(),
                                     0)) {
-                    if ((blocker.getMovementFlags() & MovementFlags.ACCELERATING) != 0) {
+                    if ((blocker.getMovementFlags() & FlingyMovementFlags.ACCELERATING) != 0) {
                         int direction = blocker.getTargetHeading();
                         boolean departing = switch (findBlockerSide(unitTypes, unit, blocker)) {
                             case SIDE_ABOVE -> direction <= FlingyMotionUtils.DIRECTION_RIGHT || direction >= FlingyMotionUtils.DIRECTION_LEFT;
@@ -388,10 +390,10 @@ public final class UnitMovementCollision {
      * @throws IllegalStateException if the unit has no sprite
      */
     void stopWalkingAnimation(@NotNull Unit unit, int instructionLimit) {
-        if ((unit.getMovementFlags() & MovementFlags.ACCELERATING) != 0 &&
+        if ((unit.getMovementFlags() & FlingyMovementFlags.ACCELERATING) != 0 &&
             unit.getPathRecalculationCountdown() > UnitMovement.MOVING_PATH_COUNTDOWN &&
             (unit.getStatus() & (UnitStatusFlags.ORDER_NOT_INTERRUPTIBLE | UnitStatusFlags.ISCRIPT_NO_BREAK)) == 0) {
-            unit.setMovementFlags(unit.getMovementFlags() & ~MovementFlags.ACCELERATING);
+            unit.setMovementFlags(unit.getMovementFlags() & ~FlingyMovementFlags.ACCELERATING);
             this.game.getIscriptExecutor().runSpriteAnimation(unit.requireSprite(),
                                                               unit,
                                                               IscriptExecutor.ANIMATION_WALKING_TO_IDLE,

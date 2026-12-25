@@ -1,334 +1,334 @@
 package org.fogofwarlabs.sc4j.scr.data.format.replay;
 
 /**
- * Names the replay command type identifiers ({@link ReplayCommand#getTypeId()}).
+ * Names the replay command type IDs ({@link ReplayCommand#getTypeId()}).
  * <p>
- * The {@code _121} identifiers are the patch 1.21 forms that carry four-byte unit handles.
+ * The {@code _121} IDs are the 1.21 forms of their commands, which carry four-byte unit handles.
  */
 public final class ReplayCommandIds {
     /**
-     * Keep alive.
+     * The Keep Alive command.
      */
     public static final int KEEP_ALIVE = 0x05;
     /**
-     * Save game.
+     * The Save Game command.
      */
     public static final int SAVE_GAME = 0x06;
     /**
-     * Load game.
+     * The Load Game command.
      */
     public static final int LOAD_GAME = 0x07;
     /**
-     * Restart game.
+     * The Restart Game command.
      */
     public static final int RESTART_GAME = 0x08;
     /**
-     * Select units.
+     * The Select command: selects units.
      */
     public static final int SELECT = 0x09;
     /**
-     * Shift-select units.
+     * The Shift Select command: adds units to the selection.
      */
     public static final int SELECT_ADD = 0x0A;
     /**
-     * Shift-deselect units.
+     * The Shift Deselect command: removes units from the selection.
      */
     public static final int SELECT_REMOVE = 0x0B;
     /**
-     * Build.
+     * The Build command.
      */
     public static final int BUILD = 0x0C;
     /**
-     * Shared vision.
+     * The Shared Vision command.
      */
     public static final int VISION = 0x0D;
     /**
-     * Alliance.
+     * The Alliance command.
      */
     public static final int ALLIANCE = 0x0E;
     /**
-     * Game speed.
+     * The Game Speed command.
      */
     public static final int GAME_SPEED = 0x0F;
     /**
-     * Pause.
+     * The Pause command.
      */
     public static final int PAUSE = 0x10;
     /**
-     * Resume.
+     * The Resume command.
      */
     public static final int RESUME = 0x11;
     /**
-     * Cheat.
+     * The Cheat command.
      */
     public static final int CHEAT = 0x12;
     /**
-     * Hotkey (control group).
+     * The Hotkey command: sets or recalls a control group.
      */
     public static final int HOTKEY = 0x13;
     /**
-     * Right click.
+     * The Right Click command.
      */
     public static final int RIGHT_CLICK = 0x14;
     /**
-     * Targeted order.
+     * The Targeted Order command.
      */
     public static final int TARGETED_ORDER = 0x15;
     /**
-     * Cancel construction.
+     * The Cancel Construction command.
      */
     public static final int CANCEL_BUILD = 0x18;
     /**
-     * Cancel morph.
+     * The Cancel Morph command.
      */
     public static final int CANCEL_MORPH = 0x19;
     /**
-     * Stop.
+     * The Stop command.
      */
     public static final int STOP = 0x1A;
     /**
-     * Carrier stop.
+     * The Carrier Stop command.
      */
     public static final int CARRIER_STOP = 0x1B;
     /**
-     * Reaver stop.
+     * The Reaver Stop command.
      */
     public static final int REAVER_STOP = 0x1C;
     /**
-     * Order nothing.
+     * The Order Nothing command.
      */
     public static final int ORDER_NOTHING = 0x1D;
     /**
-     * Return cargo.
+     * The Return Cargo command.
      */
     public static final int RETURN_CARGO = 0x1E;
     /**
-     * Train.
+     * The Train command.
      */
     public static final int TRAIN = 0x1F;
     /**
-     * Cancel train.
+     * The Cancel Train command.
      */
     public static final int CANCEL_TRAIN = 0x20;
     /**
-     * Cloak.
+     * The Cloak command.
      */
     public static final int CLOAK = 0x21;
     /**
-     * Decloak.
+     * The Decloak command.
      */
     public static final int DECLOAK = 0x22;
     /**
-     * Unit morph.
+     * The Unit Morph command.
      */
     public static final int UNIT_MORPH = 0x23;
     /**
-     * Unsiege.
+     * The Unsiege command.
      */
     public static final int UNSIEGE = 0x25;
     /**
-     * Siege.
+     * The Siege command.
      */
     public static final int SIEGE = 0x26;
     /**
-     * Train interceptor or scarab.
+     * The Train Fighter command: trains an interceptor or a scarab.
      */
     public static final int TRAIN_FIGHTER = 0x27;
     /**
-     * Unload all.
+     * The Unload All command.
      */
     public static final int UNLOAD_ALL = 0x28;
     /**
-     * Unload.
+     * The Unload command.
      */
     public static final int UNLOAD = 0x29;
     /**
-     * Archon warp.
+     * The Archon Warp command.
      */
     public static final int MERGE_ARCHON = 0x2A;
     /**
-     * Hold position.
+     * The Hold Position command.
      */
     public static final int HOLD_POSITION = 0x2B;
     /**
-     * Burrow.
+     * The Burrow command.
      */
     public static final int BURROW = 0x2C;
     /**
-     * Unburrow.
+     * The Unburrow command.
      */
     public static final int UNBURROW = 0x2D;
     /**
-     * Cancel nuke.
+     * The Cancel Nuke command.
      */
     public static final int CANCEL_NUKE = 0x2E;
     /**
-     * Lift off.
+     * The Lift Off command.
      */
     public static final int LIFT_OFF = 0x2F;
     /**
-     * Research.
+     * The Research command.
      */
     public static final int TECH = 0x30;
     /**
-     * Cancel research.
+     * The Cancel Research command.
      */
     public static final int CANCEL_TECH = 0x31;
     /**
-     * Upgrade.
+     * The Upgrade command.
      */
     public static final int UPGRADE = 0x32;
     /**
-     * Cancel upgrade.
+     * The Cancel Upgrade command.
      */
     public static final int CANCEL_UPGRADE = 0x33;
     /**
-     * Cancel add-on.
+     * The Cancel Add-on command.
      */
     public static final int CANCEL_ADDON = 0x34;
     /**
-     * Building morph.
+     * The Building Morph command.
      */
     public static final int BUILDING_MORPH = 0x35;
     /**
-     * Stim pack.
+     * The Stim Pack command.
      */
     public static final int STIM = 0x36;
     /**
-     * Sync.
+     * The Sync command.
      */
     public static final int SYNC = 0x37;
     /**
-     * Voice enable.
+     * The Voice Enable command.
      */
     public static final int VOICE_ENABLE = 0x38;
     /**
-     * Voice disable.
+     * The Voice Disable command.
      */
     public static final int VOICE_DISABLE = 0x39;
     /**
-     * Voice squelch.
+     * The Voice Squelch command.
      */
     public static final int VOICE_SQUELCH = 0x3A;
     /**
-     * Voice unsquelch.
+     * The Voice Unsquelch command.
      */
     public static final int VOICE_UNSQUELCH = 0x3B;
     /**
-     * Start game.
+     * The Start Game command.
      */
     public static final int START_GAME = 0x3C;
     /**
-     * Download percentage.
+     * The Download Percentage command.
      */
     public static final int DOWNLOAD_PERCENTAGE = 0x3D;
     /**
-     * Change game slot.
+     * The Change Game Slot command.
      */
     public static final int CHANGE_GAME_SLOT = 0x3E;
     /**
-     * New net player.
+     * The New Net Player command.
      */
     public static final int NEW_NET_PLAYER = 0x3F;
     /**
-     * Joined game.
+     * The Joined Game command.
      */
     public static final int JOINED_GAME = 0x40;
     /**
-     * Change race.
+     * The Change Race command.
      */
     public static final int CHANGE_RACE = 0x41;
     /**
-     * Team game team.
+     * The Team Game Team command.
      */
     public static final int TEAM_GAME_TEAM = 0x42;
     /**
-     * Use-map-settings team.
+     * The Use Map Settings Team command.
      */
     public static final int UMS_TEAM = 0x43;
     /**
-     * Melee team.
+     * The Melee Team command.
      */
     public static final int MELEE_TEAM = 0x44;
     /**
-     * Swap players.
+     * The Swap Players command.
      */
     public static final int SWAP_PLAYERS = 0x45;
     /**
-     * Saved data.
+     * The Saved Data command.
      */
     public static final int SAVED_DATA = 0x48;
     /**
-     * Briefing start.
+     * The Briefing Start command.
      */
     public static final int BRIEFING_START = 0x54;
     /**
-     * Latency.
+     * The Latency command.
      */
     public static final int LATENCY = 0x55;
     /**
-     * Replay speed.
+     * The Replay Speed command.
      */
     public static final int REPLAY_SPEED = 0x56;
     /**
-     * Leave game.
+     * The Leave Game command.
      */
     public static final int LEAVE_GAME = 0x57;
     /**
-     * Minimap ping.
+     * The Minimap Ping command.
      */
     public static final int MINIMAP_PING = 0x58;
     /**
-     * Dark Archon meld.
+     * The Dark Archon Meld command.
      */
     public static final int MERGE_DARK_ARCHON = 0x5A;
     /**
-     * Make game public.
+     * The Make Game Public command.
      */
     public static final int MAKE_GAME_PUBLIC = 0x5B;
     /**
-     * Chat.
+     * The Chat command.
      */
     public static final int CHAT = 0x5C;
     /**
-     * Replay seek.
+     * The Replay Seek command.
      */
     public static final int REPLAY_SEEK = 0x5D;
     /**
-     * Turn rate.
+     * The Turn Rate command.
      */
     public static final int TURN_RATE = 0x5F;
     /**
-     * Right click (1.21 handles).
+     * The Right Click command with 1.21 unit handles.
      */
     public static final int RIGHT_CLICK_121 = 0x60;
     /**
-     * Targeted order (1.21 handles).
+     * The Targeted Order command with 1.21 unit handles.
      */
     public static final int TARGETED_ORDER_121 = 0x61;
     /**
-     * Unload (1.21 handle).
+     * The Unload command with a 1.21 unit handle.
      */
     public static final int UNLOAD_121 = 0x62;
     /**
-     * Select units (1.21 handles).
+     * The Select command with 1.21 unit handles.
      */
     public static final int SELECT_121 = 0x63;
     /**
-     * Shift-select units (1.21 handles).
+     * The Shift Select command with 1.21 unit handles.
      */
     public static final int SELECT_ADD_121 = 0x64;
     /**
-     * Shift-deselect units (1.21 handles).
+     * The Shift Deselect command with 1.21 unit handles.
      */
     public static final int SELECT_REMOVE_121 = 0x65;
     /**
-     * Dynamic turn rate.
+     * The Dynamic Turn Rate command.
      */
     public static final int DYNAMIC_TURN_RATE = 0x66;
     /**
      * The SC4J mod command ({@link ReplayModCommand}): data for the simulation plugins of a mod, a length byte and up to
-     * {@value ReplayModCommand#MAXIMUM_DATA_LENGTH} data bytes. SC:R has no command of this type.
+     * {@value ReplayModCommand#MAXIMUM_DATA_LENGTH} data bytes. StarCraft: Remastered has no command of this type.
      */
     public static final int MOD_COMMAND = 0x80;
 

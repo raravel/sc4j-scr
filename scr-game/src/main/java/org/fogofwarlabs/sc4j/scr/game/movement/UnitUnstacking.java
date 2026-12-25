@@ -1,6 +1,5 @@
 package org.fogofwarlabs.sc4j.scr.game.movement;
 
-import org.fogofwarlabs.sc4j.engine.movement.MovementFlags;
 import org.fogofwarlabs.sc4j.scr.data.format.terrain.TerrainTileset;
 import org.fogofwarlabs.sc4j.scr.data.type.ScrUnitTypeView;
 import org.fogofwarlabs.sc4j.scr.game.path.PathObstacleCollector;
@@ -429,7 +428,7 @@ public final class UnitUnstacking {
         }
 
         if (((short) unit.getMovementDestinationX() == horizontal && (short) unit.getMovementDestinationY() == vertical) ||
-            (unit.getMovementFlags() & MovementFlags.BRAKING) != 0) {
+            (unit.getMovementFlags() & FlingyMovementFlags.BRAKING) != 0) {
             game.getUnitPositioning().setMovementDestination(unit, destinationX, destinationY);
         } else {
             unit.setDirectionTargetX(destinationX);
@@ -438,7 +437,7 @@ public final class UnitUnstacking {
             if (unit.getMovementWaypointX() != (destinationX & WORD_MASK) || unit.getMovementWaypointY() != (destinationY & WORD_MASK)) {
                 unit.setMovementWaypointX(destinationX);
                 unit.setMovementWaypointY(destinationY);
-                unit.setMovementFlags(unit.getMovementFlags() | MovementFlags.ORDERED);
+                unit.setMovementFlags(unit.getMovementFlags() | FlingyMovementFlags.ORDERED);
             }
         }
 
@@ -473,8 +472,8 @@ public final class UnitUnstacking {
 
     /**
      * Selects a destination for a unit whose position cannot hold its type: inside a walkable region the unit moves a random {@code 16..32} pixels
-     * (random source {@link #UNSTACK_RANDOM_SOURCE}) toward the region center, turned by up to two {@code 16}-unit steps and kept short of the
-     * center; inside an unwalkable region it moves to the nearest walkable neighbor ({@code 64} pixels toward the center of the last walkable
+     * (random source {@link #UNSTACK_RANDOM_SOURCE}) toward the region center, turned by up to two sixteenths of a turn either way and kept short of
+     * the center; inside an unwalkable region it moves to the nearest walkable neighbor ({@code 64} pixels toward the center of the last walkable
      * neighbor when the nearest one's area is more than {@code 32} pixels away, otherwise to that region's adjusted destination, or {@code 64} pixels
      * up when that is the current position), and without walkable neighbors up to {@code 64} pixels toward a random unwalkable neighbor.
      *

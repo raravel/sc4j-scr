@@ -2,6 +2,7 @@ package org.fogofwarlabs.sc4j.scr.game.presentation;
 
 import org.fogofwarlabs.sc4j.scr.core.test.ExternalInput;
 import org.fogofwarlabs.sc4j.scr.core.test.RequiresInstallation;
+import org.fogofwarlabs.sc4j.scr.core.test.TestWorkUtils;
 import org.fogofwarlabs.sc4j.scr.data.format.casc.CascStorage;
 import org.jetbrains.annotations.NotNull;
 import org.junit.jupiter.api.Assertions;
@@ -19,9 +20,9 @@ final class ObserverOverlayTest {
      */
     private static final @NotNull String OVERLAY_DEFINITION = "SD/rez/BroadcastObserver.ui.json";
     /**
-     * The record identifier of the parsed overlay.
+     * The record ID of the parsed overlay.
      */
-    private static final int RECORD_IDENTIFIER = 1;
+    private static final int RECORD_ID = 1;
     /**
      * The record type of the parsed overlay.
      */
@@ -41,11 +42,11 @@ final class ObserverOverlayTest {
 
     @Test
     void parse_should_separate_parsed_visibility_from_runtime_flags_and_reject_altered_node() throws IOException {
-        try (CascStorage storage = CascStorage.open(ExternalInput.INSTALLATION.getPath())) {
+        try (CascStorage storage = CascStorage.open(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute())) {
             byte[] contents = storage.readFile(OVERLAY_DEFINITION);
             ObserverOverlay overlay = ObserverOverlay.parse(contents);
 
-            Assertions.assertEquals(RECORD_IDENTIFIER, overlay.getRecordIdentifier());
+            Assertions.assertEquals(RECORD_ID, overlay.getRecordId());
             Assertions.assertEquals(RECORD_TYPE, overlay.getRecordType());
             Assertions.assertEquals(PARSED_FLAGS, overlay.getParsedFlags());
             Assertions.assertEquals(NO_RUNTIME_FLAGS, overlay.getInitialRuntimeFlags());

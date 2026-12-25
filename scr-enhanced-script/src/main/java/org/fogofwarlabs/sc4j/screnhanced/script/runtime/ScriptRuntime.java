@@ -406,6 +406,7 @@ public final class ScriptRuntime {
 
             try {
                 this.runCall(context, this.mainName, FRAME_CALL_NAME, () -> this.prelude.frame(context, frame));
+                this.scriptGame.applyTerrainChanges();
             } finally {
                 this.exitCall();
             }

@@ -1,7 +1,7 @@
 package org.fogofwarlabs.sc4j.scr.game.ai;
 
 /**
- * Names the opcodes of computer AI scripts ({@code aiscript.bin} and {@code bwscript.bin}).
+ * Names the opcodes of AI scripts ({@code aiscript.bin} and {@code bwscript.bin}).
  */
 public final class ComputerScriptOpcodes {
     /**
@@ -457,9 +457,10 @@ public final class ComputerScriptOpcodes {
      */
     public static final int TRY_TOWNPOINT = 0x70;
     /**
-     * The number of supported opcodes; higher opcode values are rejected.
+     * The number of supported opcodes; an opcode of this value or higher is rejected.
      */
     public static final int COUNT = 0x71;
+
 
     private ComputerScriptOpcodes() {
     }

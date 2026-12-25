@@ -7,7 +7,7 @@ import org.jetbrains.annotations.NotNull;
 import java.io.IOException;
 
 /**
- * Reads image relation records and resolves shared animation images.
+ * Represents a parsed {@code images.rel}: one relation record per image, and the image whose anim each image uses.
  */
 public final class ImageRelations {
     /**
@@ -59,7 +59,7 @@ public final class ImageRelations {
     }
 
     /**
-     * @param image the image identifier
+     * @param image the image ID
      * @return the relation type, or {@code 0} for an image outside the table (an image a mod adds)
      */
     public int getType(int image) {
@@ -67,7 +67,7 @@ public final class ImageRelations {
     }
 
     /**
-     * @param image the image identifier
+     * @param image the image ID
      * @return the related image, or {@code -1} when the record has none
      */
     public int getRelatedImage(int image) {
@@ -75,8 +75,8 @@ public final class ImageRelations {
     }
 
     /**
-     * @param image the image identifier
-     * @return the related image for {@link #TYPE_SHARED_ANIMATION} records, otherwise the image itself
+     * @param image the image ID
+     * @return the related image of a {@link #TYPE_SHARED_ANIMATION} record with a related image, otherwise the image itself
      */
     public int getAnimationImage(int image) {
         if (image < 0 || image >= this.types.length) {

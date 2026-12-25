@@ -1,12 +1,13 @@
 package org.fogofwarlabs.sc4j.scr.game.state;
 
 import org.fogofwarlabs.sc4j.base.exception.IgnoreException;
-import org.fogofwarlabs.sc4j.engine.content.modifier.Stat;
-import org.fogofwarlabs.sc4j.engine.content.type.ContentType;
+import org.fogofwarlabs.sc4j.engine.content.type.Stat;
+import org.fogofwarlabs.sc4j.engine.content.type.TypeRegistry;
 import org.fogofwarlabs.sc4j.engine.content.type.UnitType;
 import org.fogofwarlabs.sc4j.scr.content.*;
 import org.fogofwarlabs.sc4j.scr.core.test.ExternalInput;
 import org.fogofwarlabs.sc4j.scr.core.test.RequiresInstallation;
+import org.fogofwarlabs.sc4j.scr.core.test.TestWorkUtils;
 import org.fogofwarlabs.sc4j.scr.data.type.ScrUnitTypeView;
 import org.fogofwarlabs.sc4j.scr.data.type.constant.UnitTypeFlags;
 import org.fogofwarlabs.sc4j.scr.game.player.PlayerTable;
@@ -29,24 +30,24 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Checks that the shared game rules outside the computer player handle a unit of an added unit type as a unit of its base type, with the values
- * of its own type: the upgrade modifiers of the stats, the technologies an ownership transfer grants, the per-type queries of cloaking and weapons,
- * and a whole fight of upgraded copies of the Marine and the Medic.
+ * Checks that the shared game rules handle a unit of an added unit type as a unit of its base type.
  */
 @RequiresInstallation
 final class AddedUnitRulesTest {
     /**
-     * The offset of the created units below the human player's town center.
+     * The offset of the created units below the human player's town center, in pixels.
      */
     private static final int UNIT_OFFSET_Y = 96;
+
     /**
-     * The scripted fight: a wave of Marines and Medics of the human player with their upgrades, created below its town center, attack-moves to
-     * the computer's town center and the game runs on for a fixed number of frames.
+     * The scripted fight: the units of the human player's wave, every how many units a Medic is created, the spacing of the units in pixels and
+     * the frames the fight runs.
      */
     private static final int WAVE_SIZE = 8;
     private static final int MEDIC_INTERVAL = 4;
     private static final int WAVE_SPACING = 24;
     private static final int FIGHT_FRAMES = 2400;
+
     /**
      * The maximum energy, sight range and armor the modifiers start from: any value the upgrades change.
      */
@@ -55,6 +56,7 @@ final class AddedUnitRulesTest {
     private static final int ARMOR = 1 << 8;
 
     private static @Nullable GameData gameData;
+
     private static int addedMarine;
     private static int addedMedic;
     private static int addedGhost;
@@ -67,9 +69,10 @@ final class AddedUnitRulesTest {
 
     @BeforeAll
     static void loadGameData() throws IOException {
-        GameData installedData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath());
+        GameData installedData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute());
 
-        gameData       = installedData;
+        gameData = installedData;
+
         addedMarine    = addType(installedData, "Marine copy", ScrUnits.TERRAN_MARINE);
         addedMedic     = addType(installedData, "Medic copy", ScrUnits.TERRAN_MEDIC);
         addedGhost     = addType(installedData, "Ghost copy", ScrUnits.TERRAN_GHOST);
@@ -96,7 +99,7 @@ final class AddedUnitRulesTest {
 
 
     private static int addType(@NotNull GameData installedData, @NotNull String name, @NotNull UnitType baseType) {
-        return installedData.getAddedUnitTypes().add(new ScrAddedUnitType.Builder(new UnitType(name), name, baseType,
+        return installedData.getAddedUnitTypes().add(new ScrAddedUnitType.Builder(new UnitType(ScrContentIds.of(name)), name, baseType,
                                                                                   installedData.getUnits()).build());
     }
 
@@ -127,7 +130,7 @@ final class AddedUnitRulesTest {
         return RunningGameScenario.createUnit(game, unitType, center.getPositionX(), center.getPositionY() + UNIT_OFFSET_Y, owner);
     }
 
-    private static void assertSameModifier(@NotNull Game game, @NotNull Stat stat, int nativeType, int addedType, int weapon, int value) {
+    private static void assertSameModifier(@NotNull Game game, @NotNull Stat<?> stat, int nativeType, int addedType, int weapon, int value) {
         int nativeValue = game.applyModifiers(stat, RunningGameScenario.HUMAN, nativeType, weapon, value);
 
         Assertions.assertNotEquals(value, nativeValue, stat + " of " + nativeType);
@@ -136,9 +139,8 @@ final class AddedUnitRulesTest {
     }
 
     /**
-     * Plays the scripted fight with Marines and Medics of two types and returns, for every frame, the units of every player without their types:
-     * pool index, owner, position, hit points, energy, primary order and order target. The rules treat both types the same exactly when the lists
-     * are equal.
+     * Plays the scripted fight with Marines and Medics of the given types and returns, for every frame, the units of every player without their
+     * types: pool index, owner, position, hit points, energy, primary order and order target.
      *
      * @param marineType the unit type of the Marines
      * @param medicType  the unit type of the Medics
@@ -172,7 +174,7 @@ final class AddedUnitRulesTest {
         UnitPool pool = game.getUnitSystem().requireUnitPool();
 
         for (int frame = 0; frame < FIGHT_FRAMES; frame++) {
-            Assertions.assertTrue(runtime.step(0, game.getCurrentFrame() * runtime.getFrameDuration()));
+            Assertions.assertTrue(runtime.step(0));
             Assertions.assertNull(runtime.getFailure());
 
             StringBuilder units = new StringBuilder();
@@ -230,13 +232,13 @@ final class AddedUnitRulesTest {
         int range = game.requireGameData().getWeaponTypes().getMaximumRange(gaussRifle);
 
         assertSameModifier(game, Stat.WEAPON_RANGE, ScrUnitIds.TERRAN_MARINE, addedMarine, gaussRifle, range);
-        assertSameModifier(game, Stat.TARGET_ACQUISITION_RANGE, ScrUnitIds.TERRAN_MARINE, addedMarine, ContentType.NO_INDEX,
+        assertSameModifier(game, Stat.TARGET_ACQUISITION_RANGE, ScrUnitIds.TERRAN_MARINE, addedMarine, TypeRegistry.NO_INDEX,
                            units.getTargetAcquisitionRange(ScrUnitIds.TERRAN_MARINE));
-        assertSameModifier(game, Stat.SIGHT_RANGE, ScrUnitIds.TERRAN_GHOST, addedGhost, ContentType.NO_INDEX, SIGHT_RANGE);
-        assertSameModifier(game, Stat.MAXIMUM_ENERGY, ScrUnitIds.TERRAN_SCIENCE_VESSEL, addedVessel, ContentType.NO_INDEX, MAXIMUM_ENERGY);
-        assertSameModifier(game, Stat.TOP_SPEED, ScrUnitIds.PROTOSS_ZEALOT, addedZealot, ContentType.NO_INDEX, 0);
-        assertSameModifier(game, Stat.WEAPON_COOLDOWN, ScrUnitIds.ZERG_ZERGLING, addedZergling, ContentType.NO_INDEX, 0);
-        assertSameModifier(game, Stat.ARMOR, ScrUnitIds.ZERG_ULTRALISK, addedUltralisk, ContentType.NO_INDEX, ARMOR);
+        assertSameModifier(game, Stat.SIGHT_RANGE, ScrUnitIds.TERRAN_GHOST, addedGhost, TypeRegistry.NO_INDEX, SIGHT_RANGE);
+        assertSameModifier(game, ScrStats.MAXIMUM_ENERGY, ScrUnitIds.TERRAN_SCIENCE_VESSEL, addedVessel, TypeRegistry.NO_INDEX, MAXIMUM_ENERGY);
+        assertSameModifier(game, Stat.TOP_SPEED, ScrUnitIds.PROTOSS_ZEALOT, addedZealot, TypeRegistry.NO_INDEX, 0);
+        assertSameModifier(game, Stat.WEAPON_COOLDOWN, ScrUnitIds.ZERG_ZERGLING, addedZergling, TypeRegistry.NO_INDEX, 0);
+        assertSameModifier(game, Stat.ARMOR, ScrUnitIds.ZERG_ULTRALISK, addedUltralisk, TypeRegistry.NO_INDEX, ARMOR);
         Assertions.assertEquals(range, game.applyModifiers(Stat.WEAPON_RANGE, RunningGameScenario.HUMAN, addedMedic, gaussRifle, range),
                                 "A type without the upgrade keeps the value.");
     }

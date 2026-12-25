@@ -1,9 +1,14 @@
 package org.fogofwarlabs.sc4j.scr.game.frame;
 
 import org.fogofwarlabs.sc4j.base.exception.Exceptions;
+import org.fogofwarlabs.sc4j.engine.state.snapshot.StateSnapshotReader;
+import org.fogofwarlabs.sc4j.engine.state.snapshot.StateSnapshotWriter;
+import org.jetbrains.annotations.NotNull;
+
+import java.io.IOException;
 
 /**
- * Tracks construction and sequential frame execution without executable protection state.
+ * Tracks whether initial construction, a frame phase or recorded-command dispatch of a game is active.
  */
 public final class GameExecutionScope {
     private boolean initializationActive;
@@ -105,5 +110,28 @@ public final class GameExecutionScope {
      */
     public void finishInitialization() {
         this.initializationActive = false;
+    }
+
+    /**
+     * Writes whether initial construction is active, the frame phase and whether a command dispatch is active.
+     *
+     * @param writer the writer of the snapshot
+     */
+    public void writeSnapshot(@NotNull StateSnapshotWriter writer) {
+        writer.writeBoolean(this.initializationActive);
+        writer.writeInt(this.framePhase);
+        writer.writeBoolean(this.commandDispatchActive);
+    }
+
+    /**
+     * Reads the values written by {@link #writeSnapshot} back, replacing the current values.
+     *
+     * @param reader the reader of the snapshot
+     * @throws IOException if the snapshot ends early
+     */
+    public void readSnapshot(@NotNull StateSnapshotReader reader) throws IOException {
+        this.initializationActive  = reader.readBoolean();
+        this.framePhase            = reader.readInt();
+        this.commandDispatchActive = reader.readBoolean();
     }
 }

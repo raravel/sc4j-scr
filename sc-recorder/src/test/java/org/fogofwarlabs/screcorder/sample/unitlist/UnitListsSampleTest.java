@@ -21,6 +21,7 @@ final class UnitListsSampleTest {
     private static final long MODULE_BASE = 0x140000000L;
     private static final long CONTEXT_ADDRESS = 0x200000000L;
     private static final long POOL_ADDRESS = 0x300000000L;
+
     private static final int HIDDEN_HEAD_OFFSET = 32;
     private static final int UNIT_NEXT_OFFSET = 8;
     private static final int UNIT_POOL_SLOT_COUNT = 3;
@@ -75,7 +76,7 @@ final class UnitListsSampleTest {
 
 
     @Test
-    void unit_lists_sampler_captures_traversal_order_by_pool_identifiers() throws IOException {
+    void unit_lists_sampler_captures_traversal_order_by_pool_ids() throws IOException {
         UnitListMemoryScenario scenario = new UnitListMemoryScenario();
         ByteBuffer heads = ByteBuffer.wrap(scenario.heads).order(ByteOrder.LITTLE_ENDIAN);
 
@@ -90,8 +91,8 @@ final class UnitListsSampleTest {
         Sampler<UnitListsSample> sampler = definition.createSampler(new CaptureContext(scenario, MODULE_BASE, CONTEXT_ADDRESS));
         UnitListsSample sample = sampler.sample();
 
-        Assertions.assertArrayEquals(new int[]{3, 1}, sample.getVisibleUnitIdentifiers());
-        Assertions.assertArrayEquals(new int[]{2}, sample.getHiddenUnitIdentifiers());
+        Assertions.assertArrayEquals(new int[]{3, 1}, sample.getVisibleUnitIds());
+        Assertions.assertArrayEquals(new int[]{2}, sample.getHiddenUnitIds());
 
         ByteBuffer output = ByteBuffer.allocate(definition.getEncodedSize(sample));
 
@@ -101,18 +102,18 @@ final class UnitListsSampleTest {
 
         UnitListsSample decoded = definition.getReader().read(output);
 
-        Assertions.assertArrayEquals(new int[]{3, 1}, decoded.getVisibleUnitIdentifiers());
+        Assertions.assertArrayEquals(new int[]{3, 1}, decoded.getVisibleUnitIds());
 
-        int[] exposed = sample.getVisibleUnitIdentifiers();
+        int[] exposed = sample.getVisibleUnitIds();
 
         exposed[0] = 100;
 
-        Assertions.assertArrayEquals(new int[]{3, 1}, sample.getVisibleUnitIdentifiers());
+        Assertions.assertArrayEquals(new int[]{3, 1}, sample.getVisibleUnitIds());
 
         pool.putLong(THIRD_UNIT_OFFSET + UNIT_NEXT_OFFSET, 0);
 
-        Assertions.assertArrayEquals(new int[]{3}, sampler.sample().getVisibleUnitIdentifiers());
-        Assertions.assertArrayEquals(new int[]{3, 1}, sample.getVisibleUnitIdentifiers());
+        Assertions.assertArrayEquals(new int[]{3}, sampler.sample().getVisibleUnitIds());
+        Assertions.assertArrayEquals(new int[]{3, 1}, sample.getVisibleUnitIds());
     }
 
     @Test

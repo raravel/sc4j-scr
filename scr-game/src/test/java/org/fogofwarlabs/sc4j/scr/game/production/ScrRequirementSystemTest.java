@@ -6,14 +6,18 @@ import org.fogofwarlabs.sc4j.scr.content.ScrUnitIds;
 import org.fogofwarlabs.sc4j.scr.content.ScrUpgradeIds;
 import org.fogofwarlabs.sc4j.scr.core.test.ExternalInput;
 import org.fogofwarlabs.sc4j.scr.core.test.RequiresInstallation;
+import org.fogofwarlabs.sc4j.scr.core.test.TestWorkUtils;
 import org.fogofwarlabs.sc4j.scr.data.format.replay.ReplayFile;
 import org.fogofwarlabs.sc4j.scr.game.ai.ComputerUnitRecord;
+import org.fogofwarlabs.sc4j.scr.game.ai.ComputerUnitRecordScenario;
 import org.fogofwarlabs.sc4j.scr.game.player.PlayerTechnology;
 import org.fogofwarlabs.sc4j.scr.game.replay.ReplayRuntime;
 import org.fogofwarlabs.sc4j.scr.game.state.Game;
 import org.fogofwarlabs.sc4j.scr.game.state.GameData;
 import org.fogofwarlabs.sc4j.scr.game.test.GameTestResources;
 import org.fogofwarlabs.sc4j.scr.game.test.RunningGameScenario;
+import org.fogofwarlabs.sc4j.scr.game.test.SnapshotRoundTripScenario;
+import org.fogofwarlabs.sc4j.scr.game.test.SystemSnapshotScenario;
 import org.fogofwarlabs.sc4j.scr.game.unit.Unit;
 import org.fogofwarlabs.sc4j.scr.game.unit.UnitStatusFlags;
 import org.jetbrains.annotations.NotNull;
@@ -27,7 +31,8 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 
 /**
- * Checks the requirement script words and their indexes, and order, technology and production requirements in a running game.
+ * Checks the requirement script words and their indexes, order, technology and production requirements in a running game, and the state
+ * snapshot of the game's scripts.
  */
 final class ScrRequirementSystemTest {
     private static final int HUMAN = RunningGameScenario.HUMAN;
@@ -94,6 +99,14 @@ final class ScrRequirementSystemTest {
     private static final int FAILURE_WRONG_UNIT = 0x19;
     private static final int DISABLED = 0x10000;
 
+    /**
+     * The script position the snapshot tests write, the word before the first entry, and the values they write there: a word and a value past
+     * a word.
+     */
+    private static final int CHANGED_POSITION = 0;
+    private static final int CHANGED_WORD = 0x1234;
+    private static final int OUTSIDE_WORD = 0x10000;
+
     private static @Nullable GameData gameData;
     private static @Nullable ReplayRuntime runtime;
 
@@ -108,6 +121,7 @@ final class ScrRequirementSystemTest {
         gameData = null;
     }
 
+
     /**
      * Starts the shared game of the installation tests on the first call and advances it to {@link #START_FRAME}; later calls keep the running game.
      *
@@ -121,15 +135,15 @@ final class ScrRequirementSystemTest {
         Path path = GameTestResources.getPath(GameTestResources.REPLAY_TERRAN_VS_COMPUTER);
         ReplayFile replay = ReplayFile.parse(Files.readAllBytes(path));
 
-        gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath());
+        gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute());
         runtime  = RunningGameScenario.createRuntime(replay, gameData);
 
-        runtime.start(0, 0);
+        runtime.start(0);
 
         Game game = runtime.getGame();
 
         while (game.getCurrentFrame() < START_FRAME) {
-            Assertions.assertTrue(runtime.step(0, game.getCurrentFrame() * runtime.getFrameDuration()));
+            Assertions.assertTrue(runtime.step(0));
         }
     }
 
@@ -150,11 +164,9 @@ final class ScrRequirementSystemTest {
 
             defiler.setStatus(defiler.getStatus() | UnitStatusFlags.BURROWED);
 
-            Assertions.assertEquals(FAILURE_BUSY,
-                                    game.getRequirements().checkTechnologyUse(defiler, darkSwarm, HUMAN),
-                                    "0xff11 without a record");
+            Assertions.assertEquals(FAILURE_BUSY, game.getRequirements().checkTechnologyUse(defiler, darkSwarm, HUMAN), "0xff11 without a record");
 
-            defiler.setComputerRecord(new ComputerUnitRecord(ComputerUnitRecord.KIND_MILITARY, defiler.getIndex()));
+            defiler.setComputerRecord(ComputerUnitRecordScenario.takeFreeRecord(game.requireComputerPlayerPhase(), ComputerUnitRecord.KIND_MILITARY));
 
             try {
                 Assertions.assertEquals(0, game.getRequirements().checkTechnologyUse(defiler, darkSwarm, HUMAN), "0xff11 passes with a record");
@@ -405,5 +417,45 @@ final class ScrRequirementSystemTest {
     @Test
     void get_upgrade_script_start_should_return_zero_for_upgrades_without_scripts() {
         Assertions.assertEquals(0, ScrRequirementSystem.getUpgradeScriptStart(ScrUpgradeIds.UNKNOWN_18));
+    }
+
+    @Test
+    void read_snapshot_should_restore_changed_and_installed_scripts_in_place() throws IOException {
+        ScrRequirementSystem source = new ScrRequirementSystem();
+        ScrRequirementSystem target = new ScrRequirementSystem();
+        int[][] targetScripts = target.getScripts().clone();
+
+        source.getScripts()[ScrRequirementSystem.BUILD][CHANGED_POSITION]  = CHANGED_WORD;
+        target.getScripts()[ScrRequirementSystem.ORDERS][CHANGED_POSITION] = CHANGED_WORD;
+
+        SystemSnapshotScenario.copySnapshot(source, target);
+
+        for (int index = 0; index < targetScripts.length; index++) {
+            Assertions.assertSame(targetScripts[index], target.getScripts()[index], "script " + index);
+            Assertions.assertArrayEquals(source.getScripts()[index], target.getScripts()[index], "script " + index);
+        }
+
+        Assertions.assertArrayEquals(ScrRequirementSystem.copyScripts()[ScrRequirementSystem.ORDERS],
+                                     target.getScripts()[ScrRequirementSystem.ORDERS]);
+        Assertions.assertEquals(CHANGED_WORD, target.getScripts()[ScrRequirementSystem.BUILD][CHANGED_POSITION]);
+    }
+
+    @Test
+    void read_snapshot_should_reject_a_script_value_outside_a_word() {
+        ScrRequirementSystem source = new ScrRequirementSystem();
+
+        source.getScripts()[ScrRequirementSystem.BUILD][CHANGED_POSITION] = OUTSIDE_WORD;
+
+        Assertions.assertThrows(IOException.class, () -> SystemSnapshotScenario.copySnapshot(source, new ScrRequirementSystem()));
+    }
+
+    @RequiresInstallation
+    @Test
+    void read_snapshot_should_restore_equal_state_and_ticks() throws IOException {
+        try (GameData installedData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute())) {
+            SnapshotRoundTripScenario.checkRoundTrip(installedData, Game::getRequirements, target -> {
+                target.getGame().getRequirements().getScripts()[ScrRequirementSystem.BUILD][CHANGED_POSITION] = CHANGED_WORD;
+            });
+        }
     }
 }

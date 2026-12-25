@@ -1,13 +1,12 @@
 package org.fogofwarlabs.sc4j.scr.client.glue.lobby;
 
 import org.fogofwarlabs.sc4j.base.log.Logger;
+import org.fogofwarlabs.sc4j.engine.client.render.Texture;
 import org.fogofwarlabs.sc4j.scr.client.glue.GlueCanvas;
 import org.fogofwarlabs.sc4j.scr.client.glue.GlueContext;
 import org.fogofwarlabs.sc4j.scr.client.ui.minimap.MinimapImage;
 import org.fogofwarlabs.sc4j.scr.client.ui.minimap.MinimapPreviewUnit;
 import org.fogofwarlabs.sc4j.scr.data.format.chk.ChkUnit;
-import org.fogofwarlabs.sc4j.scr.data.format.dat.UnitsDat;
-import org.fogofwarlabs.sc4j.scr.data.type.ScrUnitTypeView;
 import org.fogofwarlabs.sc4j.scr.render.ui.InterfaceAssets;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
@@ -26,16 +25,13 @@ final class MapPreviewTexture implements MapInformationPanel.Preview {
      * The prefix of the texture key; the identity hash code of the preview follows it.
      */
     private static final @NotNull String KEY_PREFIX = "preview@";
-    private static final @NotNull String UNITS_FILE = "arr/units.dat";
 
     /**
      * The key of the texture in the canvas's dynamic textures.
      */
     private final @NotNull String key;
 
-    private @Nullable ScrUnitTypeView unitTypes;
-
-    private int texture;
+    private @Nullable Texture texture;
     private int width;
     private int height;
 
@@ -45,9 +41,7 @@ final class MapPreviewTexture implements MapInformationPanel.Preview {
     MapPreviewTexture() {
         this.key = KEY_PREFIX + System.identityHashCode(this);
 
-        this.unitTypes = null;
-
-        this.texture = 0;
+        this.texture = null;
         this.width   = 0;
         this.height  = 0;
     }
@@ -69,10 +63,10 @@ final class MapPreviewTexture implements MapInformationPanel.Preview {
     }
 
     /**
-     * @return the preview texture
+     * @return the preview texture, or {@code null} without an image
      */
     @Override
-    public int getTexture() {
+    public @Nullable Texture getTexture() {
         return this.texture;
     }
 
@@ -100,10 +94,6 @@ final class MapPreviewTexture implements MapInformationPanel.Preview {
         }
 
         try {
-            if (this.unitTypes == null) {
-                this.unitTypes = UnitsDat.createTypeTable(UnitsDat.createSchema().parse(canvas.getStorage().readFile(UNITS_FILE)));
-            }
-
             InterfaceAssets assets = glueContext.getTilesetAssets(map.getTileset());
 
             // The tile words of the combined MTXM copies, as the map load keeps them.
@@ -120,7 +110,11 @@ final class MapPreviewTexture implements MapInformationPanel.Preview {
                 units.add(new MinimapPreviewUnit(unit.getX(), unit.getY(), unit.getUnitId(), unit.getOwner()));
             }
 
-            MinimapImage image = MinimapImage.buildPreview(map.getWidth(), map.getHeight(), words, units, this.unitTypes, assets);
+            MinimapImage image = MinimapImage.buildPreview(map.getWidth(), map.getHeight(),
+                                                           words,
+                                                           units,
+                                                           glueContext.getGameData().getUnitTypes(),
+                                                           assets);
 
             if (image == null) {
                 return;
@@ -144,7 +138,7 @@ final class MapPreviewTexture implements MapInformationPanel.Preview {
             canvas.releaseTexture(this.key);
         }
 
-        this.texture = 0;
+        this.texture = null;
         this.width   = 0;
         this.height  = 0;
     }

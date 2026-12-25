@@ -13,8 +13,8 @@ import java.util.function.IntUnaryOperator;
  * Provides the column schema of {@code arr/units.dat}.
  * <p>
  * The schema has {@value #UNIT_COUNT} unit entries in classic field order. The infestation and addon columns hold {@value #INFESTATION_UNIT_COUNT}
- * entries for the unit ids {@code 106} to {@code 201}, and the sound columns hold {@value #SOUND_UNIT_COUNT} entries for the unit ids {@code 0} to
- * {@code 105}.
+ * entries for the unit type ids {@code 106} to {@code 201}, and the ready, annoyed and yes sound columns hold {@value #SOUND_UNIT_COUNT} entries for
+ * the unit type ids {@code 0} to {@code 105}.
  */
 public final class UnitsDat {
     /**
@@ -22,13 +22,14 @@ public final class UnitsDat {
      */
     public static final int UNIT_COUNT = 228;
     /**
-     * The number of units.dat entries with ready and annoyed sounds.
+     * The number of units.dat entries with ready, annoyed and yes sounds.
      */
     public static final int SOUND_UNIT_COUNT = 106;
     /**
-     * The number of units.dat entries with an infestation type, starting at unit {@code 106}.
+     * The number of units.dat entries with an infestation type, starting at unit type id {@code 106}.
      */
     public static final int INFESTATION_UNIT_COUNT = 96;
+
     /**
      * The {@code Graphics} column name.
      */
@@ -265,18 +266,20 @@ public final class UnitsDat {
      * The {@code StarEdit Availability Flags} column name.
      */
     public static final @NotNull String AVAILABILITY_FLAGS = "StarEdit Availability Flags";
+
     /**
      * The subunit entry of a unit type without a subunit: the entry count, the id of no unit type.
      */
     private static final int NO_SUBUNIT = UNIT_COUNT;
     /**
-     * The shift from a weapon range in pixels to the target acquisition range in tiles of 32 pixels.
+     * The shift from a weapon range in map pixels to the target acquisition range in tiles of 32 map pixels.
      */
     private static final int RANGE_TO_TILES_SHIFT = 5;
     /**
      * The mask that keeps the unsigned 8-bit width of a stored target acquisition range.
      */
     private static final int BYTE_MASK = 0xFF;
+
     /**
      * The alignment of the units.dat column arrays in the game's memory, where they follow each other in file order.
      */
@@ -347,14 +350,15 @@ public final class UnitsDat {
     }
 
     /**
-     * Initializes target acquisition ranges from subunit and weapon ranges.
+     * Initializes the target acquisition ranges from the weapon ranges.
      * <p>
-     * Each entry reads the current subunit range before its ascending, in-place update. Weapon ranges are unsigned 32-bit values; the result is
-     * stored as an unsigned 8-bit value.
+     * An entry with a subunit reads the subunit's range and weapons, any other entry its own. The new range is the largest of that range and the
+     * maximum range in tiles of each weapon below {@link WeaponsDat#WEAPON_COUNT}, stored as an unsigned 8-bit value. Weapon ranges are unsigned
+     * 32-bit values. The entries update in place in ascending order, so an entry reads a lower subunit's range after its update.
      *
      * @param units   the parsed units.dat table to initialize
      * @param weapons the parsed weapons.dat table
-     * @throws UnsupportedOperationException if a subunit index is outside units.dat
+     * @throws UnsupportedOperationException if a subunit lies outside the units.dat entries
      */
     public static void initializeTargetAcquisitionRanges(@NotNull DatTable units, @NotNull DatTable weapons) {
         DatColumn subunits = units.getColumn(FIRST_SUBUNIT);

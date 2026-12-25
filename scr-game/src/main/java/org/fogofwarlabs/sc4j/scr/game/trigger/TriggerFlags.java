@@ -48,7 +48,7 @@ public final class TriggerFlags {
     public static final int CONDITION_DISABLED = 0x2;
 
     /**
-     * The action started (a Wait set it when it began waiting); the running execution keeps this bit per action.
+     * The action started (a Wait sets it when it begins waiting); the running execution keeps this bit per action.
      */
     public static final int ACTION_STARTED = 0x1;
     /**

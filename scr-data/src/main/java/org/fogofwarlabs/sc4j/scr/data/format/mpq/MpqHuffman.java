@@ -11,29 +11,34 @@ import java.util.Arrays;
  */
 final class MpqHuffman {
     private static final int BYTE_MASK = 0xFF;
-    private static final int ITEM_CAPACITY = 0x203;
+
     private static final int SYMBOL_COUNT = 0x102;
     private static final int END_OF_STREAM = 0x100;
     private static final int NEW_LITERAL = 0x101;
-    private static final int CACHE_SIZE = 0x80;
-    private static final int CACHE_INDEX_BITS = 7;
+    /**
+     * The byte symbols {@code 0} to {@code 0xFF}, the leaves a weight table can create.
+     */
+    private static final int BYTE_SYMBOL_COUNT = 0x100;
+
+    private static final int ITEM_CAPACITY = 0x203;
     private static final int NONE = -1;
     /**
      * The list head sentinel index.
      */
     private static final int HEAD = ITEM_CAPACITY;
     /**
-     * The byte symbols {@code 0} to {@code 0xFF}, the leaves a weight table can create.
-     */
-    private static final int BYTE_SYMBOL_COUNT = 0x100;
-    /**
      * The items a new literal adds: a copy of the lightest item and the new symbol.
      */
     private static final int BRANCH_ITEM_COUNT = 2;
+
+    private static final int CACHE_SIZE = 0x80;
+    private static final int CACHE_INDEX_BITS = 7;
+
     /**
      * A literal byte needs more than eight buffered bits; fewer load the next WORD.
      */
     private static final int LITERAL_MINIMUM_BITS = Byte.SIZE + 1;
+
     private static final int HEXADECIMAL_RADIX = 16;
     private static final int HEXADECIMAL_DIGITS_PER_BYTE = 2;
 
@@ -86,8 +91,19 @@ final class MpqHuffman {
                     "bac5da33e36dd818e594da23df4ad110eeafe42cea5ade15f487e921f643fc1200000000000000000000000000000000000000000000000000000000" +
                     "00000000b0c7d833e36bd618e795d823db49d011e9b2e22be85cdd15f187e720f744ff13000000000000000000000000000000000000000000000000" +
                     "00000000000000005f9e"
-            ),
-            };
+            )
+    };
+
+    /**
+     * Decompresses one Huffman stream.
+     *
+     * @param input    the compressed data after the method mask byte
+     * @param capacity the output capacity
+     * @return the decompressed bytes, or {@code null} if the stream fails
+     */
+    static byte @Nullable [] decompress(byte @NotNull [] input, int capacity) {
+        return new MpqHuffman(input).decode(capacity);
+    }
 
     private static byte @NotNull [] createWeightTable(@NotNull String digits) {
         byte[] table = new byte[SYMBOL_COUNT];
@@ -99,17 +115,6 @@ final class MpqHuffman {
         }
 
         return table;
-    }
-
-    /**
-     * Decompresses one Huffman stream.
-     *
-     * @param input    the compressed data after the method mask byte
-     * @param capacity the output capacity
-     * @return the decompressed bytes, or {@code null} if the stream fails
-     */
-    static byte @Nullable [] decompress(byte @NotNull [] input, int capacity) {
-        return new MpqHuffman(input).decode(capacity);
     }
 
 
@@ -125,11 +130,11 @@ final class MpqHuffman {
     private final int @NotNull [] previous;
     private final int @NotNull [] next;
     private int itemCount;
-
     private final int @NotNull [] itemsByByte;
-    private boolean adaptive;
-    private int version;
 
+    private boolean adaptive;
+
+    private int version;
     private final int @NotNull [] cacheVersion;
     private final int @NotNull [] cacheBitCount;
     private final int @NotNull [] cacheTarget;
@@ -145,18 +150,18 @@ final class MpqHuffman {
         this.bitBuffer     = 0;
         this.bitCount      = 0;
 
-        this.value     = new int[ITEM_CAPACITY + 1];
-        this.weight    = new int[ITEM_CAPACITY + 1];
-        this.parent    = new int[ITEM_CAPACITY + 1];
-        this.child     = new int[ITEM_CAPACITY + 1];
-        this.previous  = new int[ITEM_CAPACITY + 1];
-        this.next      = new int[ITEM_CAPACITY + 1];
-        this.itemCount = 0;
-
+        this.value       = new int[ITEM_CAPACITY + 1];
+        this.weight      = new int[ITEM_CAPACITY + 1];
+        this.parent      = new int[ITEM_CAPACITY + 1];
+        this.child       = new int[ITEM_CAPACITY + 1];
+        this.previous    = new int[ITEM_CAPACITY + 1];
+        this.next        = new int[ITEM_CAPACITY + 1];
+        this.itemCount   = 0;
         this.itemsByByte = new int[SYMBOL_COUNT];
-        this.adaptive    = false;
-        this.version     = 0;
 
+        this.adaptive = false;
+
+        this.version       = 0;
         this.cacheVersion  = new int[CACHE_SIZE];
         this.cacheBitCount = new int[CACHE_SIZE];
         this.cacheTarget   = new int[CACHE_SIZE];

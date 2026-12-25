@@ -8,7 +8,7 @@ import org.fogofwarlabs.sc4j.scr.game.sprite.script.instruction.ScrInstruction;
 import org.jetbrains.annotations.NotNull;
 
 /**
- * Runs {@code waitrand}: pauses for a random number of ticks between the two operands.
+ * Runs {@code waitrand}: pauses for a random number of frames from the first operand through the second.
  */
 public final class ScrWaitRandom extends ScrInstruction {
     /**
@@ -37,12 +37,12 @@ public final class ScrWaitRandom extends ScrInstruction {
 
 
     /**
-     * Runs this instruction for the animated object of the context.
+     * Runs this instruction for the animated entity of the context.
      * <p>
      * Draws one value from the random source of {@code waitrand}; the wait timer becomes the minimum plus the low byte of the value
      * modulo the range size, minus one, as an unsigned byte.
      *
-     * @param context the running animation of one object
+     * @param context the running animation of one entity
      * @return how the program continues
      */
     @Override

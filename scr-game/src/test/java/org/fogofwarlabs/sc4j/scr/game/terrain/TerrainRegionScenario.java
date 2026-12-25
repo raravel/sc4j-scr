@@ -25,6 +25,7 @@ public final class TerrainRegionScenario {
     private static final int SAVED_REGION_NEIGHBOR_LIST = SAVED_REGIONS + 0x0C;
     private static final int SAVED_REGION_ZERO_NEIGHBORS = SAVED_REGIONS + 0x21;
     private static final int SAVED_REGION_INLINE_NEIGHBORS = SAVED_REGIONS + 0x2C;
+
     /**
      * The tile-region WORDs of one tile row.
      */
@@ -58,8 +59,8 @@ public final class TerrainRegionScenario {
 
     /**
      * Sets an eight-by-eight input with two components: region {@code 1} (component {@code 17}) covers the four left columns and region {@code 2}
-     * (component {@code 29}) the four right columns. The regions are rewritten through their saved pathing data, so every other region field stays as
-     * it was.
+     * (component {@code 29}) the four right columns. The regions are rewritten through their saved pathing data; every other region field keeps its
+     * value.
      *
      * @param regions the retained regions receiving the input
      */
@@ -84,8 +85,8 @@ public final class TerrainRegionScenario {
     /**
      * Sets a sixteen-by-eight input with two regions that list each other as their only neighbor, an inaccessible one: region {@code 1} (component
      * {@code 17}) covers the seven left columns and region {@code 2} (component {@code 17}, or {@code 29} when the components differ) the nine right
-     * columns. Neither region has a walkable neighbor. The regions are rewritten through their saved pathing data, so every other region field stays
-     * as it was.
+     * columns. Neither region has a walkable neighbor. The regions are rewritten through their saved pathing data; every other region field keeps its
+     * value.
      *
      * @param regions         the retained regions receiving the input
      * @param sharedComponent whether region {@code 2} is in the component of region {@code 1}
@@ -111,8 +112,8 @@ public final class TerrainRegionScenario {
     /**
      * Sets a sixteen-by-eight input with three regions of one component (component {@code 17}) in a row: region {@code 1} covers the seven left
      * columns, region {@code 2} the five middle columns and region {@code 3} the four right columns. Each region lists its row neighbors as walkable
-     * neighbors, so region {@code 3} is reachable from region {@code 1} only through region {@code 2}. The regions are rewritten through their saved
-     * pathing data, so every other region field stays as it was.
+     * neighbors; region {@code 3} is reachable from region {@code 1} only through region {@code 2}. The regions are rewritten through their saved
+     * pathing data; every other region field keeps its value.
      *
      * @param regions the retained regions receiving the input
      */

@@ -4,6 +4,7 @@ import org.fogofwarlabs.sc4j.base.json.JsonReader;
 import org.fogofwarlabs.sc4j.scr.content.ScrUnitIds;
 import org.fogofwarlabs.sc4j.scr.core.test.ExternalInput;
 import org.fogofwarlabs.sc4j.scr.core.test.RequiresInstallation;
+import org.fogofwarlabs.sc4j.scr.core.test.TestWorkUtils;
 import org.fogofwarlabs.sc4j.scr.data.format.chk.ChkFile;
 import org.fogofwarlabs.sc4j.scr.data.format.mpq.MpqArchive;
 import org.fogofwarlabs.sc4j.scr.data.format.replay.ReplayCommandIds;
@@ -19,9 +20,11 @@ import org.fogofwarlabs.sc4j.scr.game.session.setup.LobbyResolution;
 import org.fogofwarlabs.sc4j.scr.game.session.setup.MeleeGameSetup;
 import org.fogofwarlabs.sc4j.scr.game.state.Game;
 import org.fogofwarlabs.sc4j.scr.game.state.GameData;
+import org.fogofwarlabs.sc4j.scr.game.test.GameTestResources;
 import org.fogofwarlabs.sc4j.scr.game.trigger.eud.region.LocalInterfaceState;
 import org.fogofwarlabs.sc4j.scr.game.unit.Unit;
 import org.fogofwarlabs.sc4j.scr.game.unit.UnitPool;
+import org.fogofwarlabs.sc4j.scr.net.room.RoomGameOptions;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 import org.junit.jupiter.api.Assertions;
@@ -37,22 +40,26 @@ import java.nio.file.Path;
 import java.util.*;
 
 /**
- * Exercises a one-human EUD LAN game through lobby setup, local interface initialization and civilian choices.
+ * Verifies that an EUD map runs as a one-human Use Map Settings LAN game through the lobby setup, the local interface start and the civilian
+ * choices.
  */
 @RequiresInstallation
 final class LanUseMapSettingsEudTest {
     /**
-     * The options the user's LAN game used.
+     * The options of a Use Map Settings LAN game.
      */
     private static final @NotNull String OPTIONS = "0a00010000000000000000020001030100010000000000000000000000000000";
+
     private static final int FRAMES = 5000;
     private static final int CIVILIAN = ScrUnitIds.TERRAN_CIVILIAN;
     private static final int SEED = 0x12345678;
     private static final int HUMAN_PLAYER = 0;
+
     private static final int FRAME_MILLISECONDS = 42;
     private static final int VIEWPORT_WIDTH = 640;
     private static final int VIEWPORT_HEIGHT = 480;
     private static final int INSTRUCTION_LIMIT = 100_000;
+
     /**
      * The interface selection's capacity.
      */
@@ -69,9 +76,11 @@ final class LanUseMapSettingsEudTest {
      * The right-click command: x, y, target handle, target unit type, queued flag.
      */
     private static final int RIGHT_CLICK_SIZE = 11;
+
     private static final int SPEED_CHOICE_FRAME = 30;
     private static final int DIFFICULTY_CHOICE_FRAME = 70;
     private static final int CIVILIZATION_CHOICE_FRAME = 110;
+
     /**
      * The civilian's start position, where it waits for the speed choice.
      */
@@ -92,6 +101,7 @@ final class LanUseMapSettingsEudTest {
      */
     private static final int CIVILIZATION_CHOICE_X = 2032;
     private static final int CIVILIZATION_CHOICE_Y = 320;
+
     private static final int TIMEOUT_SECONDS = 600;
 
     /**
@@ -145,32 +155,32 @@ final class LanUseMapSettingsEudTest {
     @Test
     @Timeout(value = TIMEOUT_SECONDS, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
     void eud_map_runs_as_a_one_human_lan_game() throws Exception {
-        Path mapPath = ExternalInput.INSTALLATION.resolveFile(ExternalInput.MAPS_FOLDER, ExternalInput.TEST_MAPS_FOLDER, "civ.scx");
+        Path mapPath = GameTestResources.getPath(GameTestResources.MAP_EUD_CIVILIZATION_DEFENSE);
 
         byte[] mapFile = Files.readAllBytes(mapPath);
         byte[] mapData = MpqArchive.open(mapPath).readFile("staredit\\scenario.chk");
         ChkFile scenario = ChkFile.parseTolerant(mapData);
-        LanGameOptions options = LanGameOptions.parse(HexFormat.of().parseHex(OPTIONS));
-        LanLobby.Setup setup = LanLobby.Setup.create(scenario, options, "host", "civ.scx", mapFile.length, 0);
-        MeleeGameSetup.PlayerRecord[] records = new MeleeGameSetup.PlayerRecord[LanLobby.RECORDS];
-        byte[] lobbyData = new byte[LanLobby.LOBBY_DATA_SIZE];
+        RoomGameOptions options = RoomGameOptions.parse(HexFormat.of().parseHex(OPTIONS));
+        LanLobby.Setup setup = LanLobby.Setup.create(scenario, options, "host", mapPath.getFileName().toString(), mapFile.length, 0);
+        MeleeGameSetup.PlayerRecord[] records = new MeleeGameSetup.PlayerRecord[LobbyTable.RECORDS];
+        byte[] lobbyData = new byte[LobbyTable.LOBBY_DATA_SIZE];
 
-        for (int index = 0; index < LanLobby.RECORDS; index++) {
+        for (int index = 0; index < LobbyTable.RECORDS; index++) {
             records[index] = setup.getRecord(index);
         }
 
         for (int slot = 0; slot < PlayerTable.PLAYABLE_PLAYER_SLOTS; slot++) {
-            lobbyData[LanLobby.LOBBY_DATA_COLORS + slot] = (byte) LanLobby.COLOR_DEFAULT;
+            lobbyData[LobbyTable.LOBBY_DATA_COLORS + slot] = (byte) LobbyTable.COLOR_DEFAULT;
         }
 
-        LobbyResolution.Table table = LanLobby.createResolutionTable(LanLobby.createGameSettings(setup), records, lobbyData);
+        LobbyResolution.Table table = LobbyTable.createResolutionTable(options, setup.getGameSettings(), records, lobbyData);
         MeleeGameSetup gameSetup = MeleeGameSetup.createNetwork(mapData, "host",
-                                                                table, LanLobby.createResolutionOptions(options),
+                                                                table, LobbyTable.createResolutionOptions(options),
                                                                 options.createTemplate(),
                                                                 GameSpeed.FASTEST, true);
         LiveGame live = new LiveGame(gameSetup, SEED, HUMAN_PLAYER);
 
-        try (GameData gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath())) {
+        try (GameData gameData = GameData.loadFrom(ExternalInput.INSTALLATION.getPath(), TestWorkUtils.getCompute())) {
             ReplayRuntime runtime = ReplayRuntime.createLiveGame(live.getReplay(), scenario,
                                                                  gameData,
                                                                  live.getLocalPlayer(), true,
@@ -183,8 +193,8 @@ final class LanUseMapSettingsEudTest {
             game.getInterfaceLink().getLocalKeyStates().setAllReleased();
             this.installReferenceDisplay(game);
 
-            // The local interface inputs the client supplies at the start (ClientSession.supplyInterfaceStart, Main): no
-            // selection, no chat, no mouse button, the empty command card (228), a reference clock at zero.
+            // The local interface inputs the client supplies at the start: no selection, no chat, no mouse button, the empty
+            // command card, a reference clock at zero.
             LocalInterfaceState local = game.getInterfaceLink().getLocalInterface();
 
             local.startInterfaceTick(0);
@@ -199,16 +209,14 @@ final class LanUseMapSettingsEudTest {
             local.setDisplayedButtonSet(ButtonSetIds.EMPTY);
             game.getInterfaceLink().setOutgoingTurn(live.getOutgoingTurn());
             game.getInterfaceLink().setSessionTurnLimits(LiveGame.LATENCY_TURNS, LiveGame.MAXIMUM_TURN_BYTES);
-            runtime.start(0, 0);
+            runtime.start(0);
 
             Assertions.assertNull(runtime.getFailure(), () -> "startup: " + runtime.getFailure());
-
-            int tick = 0;
 
             while (game.getCurrentFrame() < FRAMES) {
                 long frame = game.getCurrentFrame();
 
-                // The user's choices with the civilian: speed (location 105), difficulty (113), then a civilization. The
+                // The player's choices with the civilian: speed (location 105), difficulty (113), then a civilization. The
                 // civilization choice removes the choice row, Assimilators among them, twice (removed refineries).
                 if (frame == SPEED_CHOICE_FRAME) {
                     moveCivilian(live, game, CIVILIAN_START_X, CIVILIAN_START_Y, SPEED_CHOICE_X, SPEED_CHOICE_Y);
@@ -226,7 +234,7 @@ final class LanUseMapSettingsEudTest {
 
                 game.getInterfaceLink().getMessageLines().expire(this.clock);
                 live.exchangeTurn(frame);
-                runtime.step(FRAME_MILLISECONDS, tick += FRAME_MILLISECONDS);
+                runtime.step(FRAME_MILLISECONDS);
 
                 Throwable failure = runtime.getFailure();
 
@@ -296,12 +304,12 @@ final class LanUseMapSettingsEudTest {
             /**
              * Resolves a localized numbered text.
              *
-             * @param textIdentifier the 1-based {@code stat_txt} id
+             * @param textId the 1-based {@code stat_txt} id
              * @return the localized text bytes, or {@code null} when the id is unknown
              */
             @Override
-            public byte @Nullable [] resolveNumberedText(int textIdentifier) {
-                return textIdentifier >= 1 && textIdentifier <= numbered.size() ? numbered.get(textIdentifier - 1) : null;
+            public byte @Nullable [] resolveNumberedText(int textId) {
+                return textId >= 1 && textId <= numbered.size() ? numbered.get(textId - 1) : null;
             }
         });
     }

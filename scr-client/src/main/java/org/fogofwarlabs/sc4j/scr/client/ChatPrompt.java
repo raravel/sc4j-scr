@@ -1,19 +1,26 @@
 package org.fogofwarlabs.sc4j.scr.client;
 
 import org.fogofwarlabs.sc4j.engine.client.console.ConsoleCommandRegistry;
-import org.fogofwarlabs.sc4j.engine.client.dialog.TextClipboard;
-import org.fogofwarlabs.sc4j.engine.client.dialog.TextEditKey;
-import org.fogofwarlabs.sc4j.engine.client.dialog.TextEditOperation;
+import org.fogofwarlabs.sc4j.engine.client.input.Key;
 import org.fogofwarlabs.sc4j.engine.client.input.KeyModifier;
+import org.fogofwarlabs.sc4j.engine.client.ui.model.TextClipboard;
+import org.fogofwarlabs.sc4j.engine.client.ui.model.TextEditKey;
+import org.fogofwarlabs.sc4j.engine.client.ui.model.TextEditOperation;
+import org.fogofwarlabs.sc4j.scr.client.extension.ScrClientExtensionUtils;
+import org.fogofwarlabs.sc4j.scr.client.ui.dialog.CompositionState;
 import org.fogofwarlabs.sc4j.scr.client.ui.dialog.EditText;
 import org.fogofwarlabs.sc4j.scr.client.ui.dialog.InputMethod;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
 import java.nio.charset.StandardCharsets;
+import java.util.EnumSet;
+import java.util.Set;
 
 /**
- * Keeps the chat edit control and routes client commands locally before live game text.
+ * Keeps the chat edit control and routes client commands locally before live game text. The line takes Backspace and Delete; with the caret
+ * keys on ({@link #ChatPrompt(boolean, CompositionState)}) it also takes Left, Right, Home and End as an edit control does, else it leaves them
+ * to the map's key scroll. A key the line took stays held by the line until its release or its next press ({@link #isHoldingKey}).
  */
 public final class ChatPrompt {
     /**
@@ -148,6 +155,20 @@ public final class ChatPrompt {
         return live && !line.isBlank() ? Route.GAME_TEXT : Route.DROPPED;
     }
 
+    /**
+     * Whether the open line takes Left, Right, Home and End.
+     */
+    private final boolean caretKeys;
+    /**
+     * Tells whether the window's input method shows a composition in the line.
+     */
+    private final @NotNull CompositionState composition;
+
+    /**
+     * The keys whose last press or repeat the line took, until their release or their next press.
+     */
+    private final @NotNull Set<Key> heldKeys;
+
     private @Nullable EditText text;
 
     /**
@@ -157,8 +178,16 @@ public final class ChatPrompt {
 
     /**
      * Creates a {@link ChatPrompt} instance with no open line.
+     *
+     * @param caretKeys   whether the open line takes Left, Right, Home and End ({@link ScrClientExtensionUtils#allowsChatCaretKeys()})
+     * @param composition tells whether the window's input method shows a composition in the line
      */
-    ChatPrompt() {
+    ChatPrompt(boolean caretKeys, @NotNull CompositionState composition) {
+        this.caretKeys   = caretKeys;
+        this.composition = composition;
+
+        this.heldKeys = EnumSet.noneOf(Key.class);
+
         this.text = null;
 
         this.mode = CLOSED_MODE;
@@ -186,10 +215,28 @@ public final class ChatPrompt {
     }
 
     /**
-     * @return the mode the box last opened with, also after it closed (the line taken at Enter goes to these recipients)
+     * @return the mode the prompt last opened with, also after it closed (the line taken at Enter goes to these recipients)
      */
     int getLastMode() {
         return this.mode;
+    }
+
+    /**
+     * Tells whether the line holds a key: its last press or repeat went to the open line ({@link #pressKey}) and it was not released or pressed
+     * again since ({@link #releaseKey}), also after the line closed. A scroll key the line holds does not scroll the map.
+     *
+     * @param key the key
+     * @return {@code true} if the line holds the key, {@code false} otherwise
+     */
+    boolean isHoldingKey(@NotNull Key key) {
+        return this.heldKeys.contains(key);
+    }
+
+    /**
+     * @return the scroll mode of the drawn line: {@link EditText.ScrollMode#CARET} while the line takes the caret keys, else {@link EditText.ScrollMode#END}
+     */
+    @NotNull EditText.ScrollMode getScrollMode() {
+        return this.caretKeys ? EditText.ScrollMode.CARET : EditText.ScrollMode.END;
     }
 
 
@@ -245,15 +292,53 @@ public final class ChatPrompt {
     }
 
     /**
-     * Applies an editing key (Backspace, Delete, Left, Right, Home, End).
+     * Applies a key press or repeat to the open line: Backspace and Delete, and with the caret keys on Left, Right, Home and End, which extend
+     * the selection while Shift is held. While the input method shows a composition ({@link CompositionState#isComposing}), the caret keys go to
+     * the input method: the line takes them and leaves its caret. The line holds a key it takes ({@link #isHoldingKey}).
      *
      * @param key                  the key
+     * @param modifiers            the modifier mask ({@link KeyModifier#getMask()} bits)
      * @param hostTimeMilliseconds the interface clock in milliseconds
+     * @return {@code true} if the open line took the key, {@code false} otherwise
      */
-    void press(@NotNull TextEditKey key, long hostTimeMilliseconds) {
-        if (this.text != null) {
-            this.text.press(key, hostTimeMilliseconds);
+    boolean pressKey(@NotNull Key key, int modifiers, long hostTimeMilliseconds) {
+        EditText line = this.text;
+        TextEditKey editing = switch (key) {
+            case BACKSPACE -> TextEditKey.BACKSPACE;
+            case DELETE -> TextEditKey.DELETE;
+            case LEFT -> TextEditKey.LEFT;
+            case RIGHT -> TextEditKey.RIGHT;
+            case HOME -> TextEditKey.HOME;
+            case END -> TextEditKey.END;
+            default -> null;
+        };
+
+        if (line == null || editing == null) {
+            return false;
         }
+
+        boolean caretKey = editing != TextEditKey.BACKSPACE && editing != TextEditKey.DELETE;
+
+        if (caretKey && !this.caretKeys) {
+            return false;
+        }
+
+        if (!caretKey || !this.composition.isComposing()) {
+            line.press(editing, KeyModifier.SHIFT.isIn(modifiers), hostTimeMilliseconds);
+        }
+
+        this.heldKeys.add(key);
+
+        return true;
+    }
+
+    /**
+     * Ends the line's hold of a key ({@link #isHoldingKey}), at the key's release or its next press.
+     *
+     * @param key the key
+     */
+    void releaseKey(@NotNull Key key) {
+        this.heldKeys.remove(key);
     }
 
     /**
