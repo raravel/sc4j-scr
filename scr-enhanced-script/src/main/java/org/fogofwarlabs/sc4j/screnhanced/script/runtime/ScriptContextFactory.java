@@ -18,7 +18,8 @@ import java.util.TimeZone;
  * {@link InstructionBudgetError} once they exceed the budget. The interpreter's instruction count depends only on the script, so the
  * budget runs out at the same point on every platform. A setup context ({@link #enterSetupContext()}) counts nothing.
  */
-final class ScriptContextFactory extends ContextFactory {
+public final class ScriptContextFactory extends ContextFactory {
+    public static final ThreadLocal<org.mozilla.javascript.debug.Debugger> DEBUGGER = new ThreadLocal<>();
     /**
      * The number of instructions between two reports of the interpreter.
      */
@@ -106,6 +107,10 @@ final class ScriptContextFactory extends ContextFactory {
         super.onContextCreated(context);
 
         context.setInterpretedMode(true);
+        if (DEBUGGER.get() != null) {
+            context.setGeneratingDebug(true);
+            context.setDebugger(DEBUGGER.get(), null);
+        }
         context.setLanguageVersion(Context.VERSION_ECMASCRIPT);
         context.setClassShutter(className -> false);
         context.setLocale(Locale.ROOT);

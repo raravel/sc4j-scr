@@ -118,6 +118,7 @@ public final class RunnerMain {
     private final List<String> interfaceErrors = Collections.synchronizedList(new ArrayList<>());
     private final List<Seat> seats = new ArrayList<>();
     private volatile int frame;
+    private DebugRun debug;
     private volatile long lastProgressNanos;
     private volatile boolean simulating;
     /**
@@ -363,6 +364,24 @@ public final class RunnerMain {
             }
         }
 
+        if (System.getProperty("eud.debug") != null && jsTest == null) {
+            DebugRun replay = new DebugRun(Path.of(System.getProperty("eud.debug")));
+            if (replay.config.get("setup") instanceof Map<?,?> setup) {
+                options = new Options(options.data(), options.map(), options.out(), options.script(), options.frames(), options.slot(),
+                    options.frameTimeoutMillis(), options.timeLimitMillis(), options.epmap(), options.profile(), options.shotsDir(),
+                    options.js(), Boolean.TRUE.equals(setup.get("lan")), (String)setup.get("name"), options.players(), options.desyncDir());
+                if (setup.get("seats") instanceof List<?> seats && !seats.isEmpty()) {
+                    var slots = humanSlots(options.map());
+                    players = new ArrayList<>();
+                    for (Object item : seats) {
+                        Map<?,?> seat = (Map<?,?>)item;
+                        int slot = ((Number)seat.get("slot")).intValue();
+                        if (!slots.contains(slot)) throw new IOException("Replay slot no longer available: " + slot);
+                        players.add(new JsTest.PlayerSpec(slot, (String)seat.get("name")));
+                    }
+                }
+            }
+        }
         RunnerMain runner = new RunnerMain(options, script, jsTest, players);
 
         runner.epmap = options.epmap();
@@ -675,6 +694,14 @@ public final class RunnerMain {
         CascStorage[] opened = new CascStorage[1];
 
         try (GameData gameData = loadGameData(this.options.data(), opened)) {
+            if (System.getProperty("eud.debug") != null) {
+                this.debug = new DebugRun(Path.of(System.getProperty("eud.debug")));
+                report.put("debug", this.debug.result);
+                this.debug.result.put("setup", Map.of("lan", this.options.lan(), "name", this.options.playerName(),
+                    "seats", this.players == null ? List.of() : this.players.stream()
+                        .map(p -> Map.of("slot", p.slot(), "name", p.name())).toList()));
+                this.debug.attach(() -> this.frame, () -> this.lastProgressNanos = System.nanoTime());
+            }
             CascStorage storage = opened[0];
             ScrResourceProvider resources = ScrResourceProvider.borrow(storage, gameData.getAddedGraphics());
             String locale = GameLocaleUtils.select(null, this.options.data(), storage);
@@ -719,9 +746,39 @@ public final class RunnerMain {
             this.lastProgressNanos = System.nanoTime();
             this.simulating        = true;
 
-            String stoppedBy = this.script != null ? this.runScript(lead)
-                               : this.jsTest != null ? this.jsTest.run(this.jsHost(), this.options.frames())
-                               : this.advance(this.options.frames());
+            String stoppedBy;
+            if (this.debug == null) {
+                stoppedBy = this.script != null ? this.runScript(lead)
+                    : this.jsTest != null ? this.jsTest.run(this.jsHost(), this.options.frames())
+                    : this.advance(this.options.frames());
+            } else {
+                this.debug.observe(this.frame, this.games, this::putTrace);
+                if (this.jsTest != null) {
+                    stoppedBy = this.jsTest.run(this.debug.record(this.jsHost()), this.options.frames());
+                } else if (this.script != null) {
+                    throw new IllegalArgumentException("Debugging requires JavaScript or a frame count");
+                } else {
+                    stoppedBy = this.debug.explore(this.jsHost(), this.options.frames(), this.games, () -> {
+                        var held = new HashSet<>(lead.heldKeys);
+                        int x = lead.mouseX;
+                        int y = lead.mouseY;
+                        int buttons = lead.mouseButtons;
+                        int frame = this.frame;
+                        int screenX = lead.camera.getScreenX();
+                        int screenY = lead.camera.getScreenY();
+                        return () -> {
+                            lead.heldKeys.clear();
+                            lead.heldKeys.addAll(held);
+                            lead.mouseButtons = buttons;
+                            lead.mouseX = x;
+                            lead.mouseY = y;
+                            lead.camera.moveTo(screenX, screenY);
+                            this.frame = frame;
+                        };
+                    });
+                }
+                this.debug.finish(this.frame, this.games);
+            }
 
             this.simulating = false;
 
@@ -1468,6 +1525,9 @@ public final class RunnerMain {
 
             this.lastProgressNanos = System.nanoTime();
 
+            if (this.debug != null && after != before) {
+                this.debug.observe(this.frame, this.games, this::putTrace);
+            }
             if (this.seats.size() > 1 && this.checkSync()) {
                 return "desync";
             }
@@ -1560,6 +1620,7 @@ public final class RunnerMain {
         }
 
         Map<String, Object> runtime = ordered("status", "desync", "frame", this.frame, "players", reporting);
+        if (this.debug != null) this.debug.diagnose(runtime, this.games, this.frame, this::putTrace);
         List<String> details = new ArrayList<>();
         List<String> dumps = new ArrayList<>();
 
