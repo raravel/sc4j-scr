@@ -1,5 +1,7 @@
 package org.fogofwarlabs.sc4j.scr.client.ui.console;
 
+import org.fogofwarlabs.sc4j.scr.render.DisplayColors;
+
 import org.fogofwarlabs.sc4j.base.exception.Exceptions;
 import org.fogofwarlabs.sc4j.base.exception.IgnoreException;
 import org.fogofwarlabs.sc4j.engine.client.cursor.CursorContext;
@@ -4893,8 +4895,8 @@ public final class ConsoleView implements AutoCloseable, LocalDisplay.ConsoleRec
         InterfaceAssets styleAssets = this.assets;
 
         if (styleAssets != null) {
-            this.tooltip.setStyle(styleAssets.getNearestPaletteColor(Tooltip.FILL_TARGET),
-                                  styleAssets.getNearestPaletteColor(Tooltip.BORDER_TARGET),
+            this.tooltip.setStyle(DisplayColors.misc(0x0F, styleAssets.getNearestPaletteColor(Tooltip.FILL_TARGET)),
+                                  DisplayColors.misc(0x10, styleAssets.getNearestPaletteColor(Tooltip.BORDER_TARGET)),
                                   !isStandardDefinition(styleAssets));
         }
 

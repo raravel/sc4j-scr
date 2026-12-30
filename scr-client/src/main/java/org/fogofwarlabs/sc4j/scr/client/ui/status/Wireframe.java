@@ -1,5 +1,7 @@
 package org.fogofwarlabs.sc4j.scr.client.ui.status;
 
+import org.fogofwarlabs.sc4j.scr.render.DisplayColors;
+
 import org.fogofwarlabs.sc4j.scr.client.ui.command.InterfaceSelection;
 import org.fogofwarlabs.sc4j.scr.data.type.ScrUnitTypeView;
 import org.fogofwarlabs.sc4j.scr.game.unit.Unit;
@@ -226,7 +228,8 @@ public final class Wireframe {
      * @return the {@code twire.pcx} entry, {@link #OUTSIDE_TABLE_ENTRY} outside the block
      */
     private static int readTintEntry(long index) {
-        return index >= 0 && index < TINT_TABLE.length ? TINT_TABLE[(int) index] : OUTSIDE_TABLE_ENTRY;
+        return index >= 0 && index < TINT_TABLE.length
+                ? DisplayColors.component(0xB308A8 + (int) index, TINT_TABLE[(int) index]) : OUTSIDE_TABLE_ENTRY;
     }
 
 

@@ -1,5 +1,7 @@
 package org.fogofwarlabs.sc4j.scr.client.ui.portrait;
 
+import org.fogofwarlabs.sc4j.scr.render.DisplayColors;
+
 import org.fogofwarlabs.sc4j.scr.render.OverlayPass;
 import org.jetbrains.annotations.NotNull;
 
@@ -168,7 +170,8 @@ public final class PortraitStatic {
                         continue;
                     }
 
-                    int color = this.colors[this.generator.nextNibble()];
+                    int slot = this.generator.nextNibble();
+                    int color = DisplayColors.misc(slot, this.colors[slot]);
                     int offset = pixel * OverlayPass.RGBA_BYTES;
 
                     this.canvas[offset]                          = (byte) (color >>> RED_SHIFT);

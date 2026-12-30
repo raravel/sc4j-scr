@@ -497,7 +497,7 @@ public final class ClassicSceneRenderer implements SceneRenderer, AutoCloseable 
      */
     @Override
     public void drawRelationImage(int imageIndex, int frameIndex, int relation, int worldX, int worldY, boolean flipped) throws IOException {
-        if (relation < RELATION_OWN || relation > RELATION_ENEMY) {
+        if ((relation < RELATION_OWN || relation > RELATION_ENEMY) && !DisplayColors.hasExtraCircle(relation)) {
             throw Exceptions.newIOException("Invalid relation {0}", relation);
         }
 
@@ -510,11 +510,11 @@ public final class ClassicSceneRenderer implements SceneRenderer, AutoCloseable 
         OverlayAssets overlayAssets = this.loadOverlayAssets();
         int width = frame.getWidth();
         int height = frame.getHeight();
-        long key = createTextureKey(imageIndex, frameIndex, relation, flipped);
+        int color = overlayAssets.getRelationColor(relation);
+        long key = createTextureKey(imageIndex, frameIndex, relation & 3, flipped) | (long) color << 35;
         Texture texture = this.relationTextures.getTexture(key);
 
         if (texture == null) {
-            int color = overlayAssets.getRelationColor(relation);
             byte[] coverage = frame.getCoverage();
             byte[] pixels = new byte[width * height * OverlayPass.RGBA_BYTES];
 

@@ -1,5 +1,7 @@
 package org.fogofwarlabs.sc4j.scr.client;
 
+import org.fogofwarlabs.sc4j.scr.render.DisplayColors;
+
 import org.fogofwarlabs.sc4j.base.exception.Exceptions;
 import org.fogofwarlabs.sc4j.base.exception.IgnoreException;
 import org.fogofwarlabs.sc4j.base.io.AtomicFileUtils;
@@ -3172,7 +3174,11 @@ public final class ClientSession implements AutoCloseable {
 
         Palette palette = this.getResources().load(ResourceTypes.PALETTE, ScrResourceKeys.ofTilesetPalette(this.mapFile.getTileset()));
         // The palette's colours are 0xAARRGGBB; the chat and the scene take them as 0xRRGGBBAA.
-        IntUnaryOperator tilesetColors = index -> palette.getColor(index) << Byte.SIZE | Byte.toUnsignedInt(OverlayPass.OPAQUE_ALPHA);
+        IntUnaryOperator tilesetColors = index -> {
+            int rgba = palette.getColor(index) << Byte.SIZE | Byte.toUnsignedInt(OverlayPass.OPAQUE_ALPHA);
+            ScrTriggerContext context = game.getTriggerContext();
+            return context == null ? rgba : context.getColorWait().rgba(index, rgba);
+        };
 
         this.tilesetColors = tilesetColors;
 
@@ -4659,9 +4665,20 @@ public final class ClientSession implements AutoCloseable {
 
         for (int index = 0; index < PaletteAnimation.COLOR_COUNT; index++) {
             colors[index] = palette.getColor(index);
+            ScrTriggerContext context = this.state.getTriggerContext();
+            if (context != null) {
+                colors[index] = context.getColorWait().palette(index, colors[index]);
+            }
         }
 
         return true;
+    }
+
+    void bindDisplayColors() {
+        ScrTriggerContext context = this.state.getTriggerContext();
+        if (context != null && this.tilesetColors != null && !context.getColorWait().isEmpty()) {
+            DisplayColors.bind(context.getColorWait()::component, this.tilesetColors, context.getColorWait()::filter);
+        }
     }
 
     /**

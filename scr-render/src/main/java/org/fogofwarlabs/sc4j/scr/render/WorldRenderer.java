@@ -364,6 +364,8 @@ public final class WorldRenderer implements AutoCloseable {
                                                            uniform int lightingRows;
                                                            uniform int shadowRow;
                                                            uniform int shadowStacking;
+                                                           uniform vec4 shadowFilter;
+                                                           uniform vec4 screenFilter;
                                                            uniform int cloakValue;
                                                            uniform float distortionScale;
                                                            layout(location = 0) out vec4 resultColor;
@@ -408,7 +410,8 @@ public final class WorldRenderer implements AutoCloseable {
                                                                }
                                                                if (indexed == 2 || indexed == 13) {
                                                                    float shadow = texture(paletteTexture, sampleCoordinates).r;
-                                                                   resultColor = vec4(sampled.rgb * (1.0 - shadow * 0.5), sampled.a);
+                                                                   vec3 shaded = mix(sampled.rgb, shadowFilter.rgb, shadow * 0.5 * shadowFilter.a);
+                                                                   resultColor = vec4(shaded * screenFilter.rgb * screenFilter.a, sampled.a);
                                                                    resultEffect = vec4(0.0);
                                                                    if (indexed == 13) {
                                                                        // The paused game's gray: the palette's luminance weights 0x4D, 0x97 and 0x1C.
@@ -492,7 +495,7 @@ public final class WorldRenderer implements AutoCloseable {
                                                                        if (shadowStacking != 0) {
                                                                            // Shadow Stacking (sprite_solid_frag.glsl, solid color (0, 0, 0, 0.5), multiply alpha
                                                                            // 0): every shadow darkens the color below it by half its sprite alpha.
-                                                                           resultColor = vec4(0.0, 0.0, 0.0, 0.5 * coverage);
+                                                                           resultColor = vec4(shadowFilter.rgb, shadowFilter.a * 0.5 * coverage);
                                                                            resultEffect = vec4(0.0);
                                                                        } else {
                                                                            // sprite_effect.glsl SPRITE_SHADOW: the shadow channel at the sprite alpha times the
@@ -1702,6 +1705,8 @@ public final class WorldRenderer implements AutoCloseable {
         clearPass.end();
 
         this.framebufferUniform.set(targetWidth, targetHeight);
+        DisplayColors.upload(this.program.getVector4Uniform("shadowFilter"), DisplayColors.filter(0xB3CA68, 0x000000FF));
+        DisplayColors.upload(this.program.getVector4Uniform("screenFilter"), DisplayColors.filter(0xB3CA88, 0xFFFFFFFF));
         this.shadowRowUniform.set(this.lightingRowOffsets[RenderAssets.LIGHTING_TABLE_NAMES.length - 1] + SHADOW_LIGHTING_ROW);
         this.shadowStackingUniform.set(this.shadowStacking ? 1 : 0);
     }

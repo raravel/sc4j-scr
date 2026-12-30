@@ -1,5 +1,7 @@
 package org.fogofwarlabs.sc4j.scr.client.world;
 
+import org.fogofwarlabs.sc4j.scr.render.DisplayColors;
+
 import org.fogofwarlabs.sc4j.engine.resource.graphics.TextureSheet;
 import org.fogofwarlabs.sc4j.scr.client.ui.input.PlacementPreview;
 import org.fogofwarlabs.sc4j.scr.client.ui.input.WorldInterface;
@@ -653,7 +655,7 @@ public final class WorldSceneExtraction {
                                      @NotNull Consumer<String> warnings) {
         int imageType = image.getImageTypeId();
         int color = image.getModifierData1() & BYTE_MASK;
-        int relation = color == SelectionImages.COLOR_OWN
+        int relation = DisplayColors.hasExtraCircle(color) ? color : color == SelectionImages.COLOR_OWN
                        ? SceneRenderer.RELATION_OWN
                        : color == SelectionImages.COLOR_ALLIED ? SceneRenderer.RELATION_NEUTRAL : SceneRenderer.RELATION_ENEMY;
         int imageX = sprite.getX() + image.getOffsetX();

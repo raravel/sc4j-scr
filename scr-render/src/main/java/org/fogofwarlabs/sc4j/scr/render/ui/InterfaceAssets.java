@@ -1,5 +1,7 @@
 package org.fogofwarlabs.sc4j.scr.render.ui;
 
+import org.fogofwarlabs.sc4j.scr.render.DisplayColors;
+
 import org.fogofwarlabs.sc4j.base.binary.LittleEndianUtils;
 import org.fogofwarlabs.sc4j.base.exception.Exceptions;
 import org.fogofwarlabs.sc4j.engine.resource.ResourceTypes;
@@ -513,7 +515,9 @@ public final class InterfaceAssets {
             this.wireframeColorTable = table;
         }
 
-        return this.getPaletteColor(table[Math.clamp(index, 0, WIREFRAME_COLORS - 1)] & BYTE_MASK);
+        int entry = Math.clamp(index, 0, WIREFRAME_COLORS - 1);
+        int color = index >= 0 && index <= 195 ? DisplayColors.component(0xDB20B8 + index, -1) : -1;
+        return this.getPaletteColor(color < 0 ? table[entry] & BYTE_MASK : color);
     }
 
     /**
@@ -684,9 +688,9 @@ public final class InterfaceAssets {
     public int getPaletteColor(int index) {
         int offset = (index & BYTE_MASK) * RenderAssets.PALETTE_ENTRY_SIZE;
 
-        return (this.palette[offset] & BYTE_MASK) << InterfaceImage.RGBA_RED_SHIFT |
+        return DisplayColors.palette(index & BYTE_MASK, (this.palette[offset] & BYTE_MASK) << InterfaceImage.RGBA_RED_SHIFT |
                (this.palette[offset + RenderAssets.PALETTE_GREEN] & BYTE_MASK) << InterfaceImage.RGBA_GREEN_SHIFT |
                (this.palette[offset + RenderAssets.PALETTE_BLUE] & BYTE_MASK) << InterfaceImage.RGBA_BLUE_SHIFT |
-               InterfaceImage.OPAQUE;
+               InterfaceImage.OPAQUE);
     }
 }

@@ -341,6 +341,11 @@ final class TriggerActionsUtils {
         int player = context.currentPlayer;
         long started = 1L << record.currentActionIndex;
 
+        if (context.isColorWait(player) && (record.executionFlags & TriggerFlags.EXECUTION_IGNORE_INTERFACE_ACTIONS) == 0) {
+            context.beginWait(player, action.getDuration());
+            return true;
+        }
+
         if (context.isWaiting(player)) {
             return false;
         }

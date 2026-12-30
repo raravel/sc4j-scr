@@ -977,6 +977,11 @@ public final class ScrTriggerContext implements TriggerContext, RunningTriggerFa
      * Creates a {@link ScrTriggerContext} instance with the wait and countdown values of a new game.
      */
     public ScrTriggerContext() {
+        this(Boolean.getBoolean("sc4j.scr.colors32"));
+    }
+
+    ScrTriggerContext(boolean colors32) {
+        this.colors32 = colors32;
         this.waitingPlayers    = new byte[PlayerTable.PLAYABLE_PLAYER_SLOTS];
         this.fallbackRecord    = new byte[(int) (GLOBAL_END - GLOBAL_PADDING)];
         this.waitTimers        = new int[PlayerTable.PLAYABLE_PLAYER_SLOTS];
@@ -1564,6 +1569,9 @@ public final class ScrTriggerContext implements TriggerContext, RunningTriggerFa
      * @throws UnsupportedOperationException if the DWORD lies outside the represented trigger globals
      */
     public int getWaitTimer(int player) {
+        if (this.isColorWait(player)) {
+            return this.colorWait.read(player);
+        }
         long offset = getGlobalOffset(GLOBAL_WAIT_TIMERS, player, Integer.BYTES);
         int value = 0;
 
@@ -1582,6 +1590,9 @@ public final class ScrTriggerContext implements TriggerContext, RunningTriggerFa
      * @throws UnsupportedOperationException if the byte lies outside the represented trigger globals
      */
     public boolean isWaiting(int player) {
+        if (this.isColorWait(player)) {
+            return false;
+        }
         return this.readGlobalByte(getGlobalOffset(GLOBAL_WAITING, player, Byte.BYTES)) != 0;
     }
 
@@ -2821,6 +2832,10 @@ public final class ScrTriggerContext implements TriggerContext, RunningTriggerFa
      * @throws UnsupportedOperationException if a byte lies outside the represented trigger globals
      */
     public void beginWait(int player, int duration) {
+        if (this.isColorWait(player)) {
+            this.colorWait.write(player, duration);
+            return;
+        }
         this.setWait(player, true, duration);
     }
 
@@ -3346,6 +3361,9 @@ public final class ScrTriggerContext implements TriggerContext, RunningTriggerFa
     public void writeLocalSnapshot(@NotNull StateSnapshotWriter writer) {
         writer.writeInt(this.outcomeDisplay);
         writer.writeBoolean(this.centerViewPending);
+        if (this.colors32) {
+            this.colorWait.save(writer);
+        }
     }
 
     /**
@@ -3357,6 +3375,20 @@ public final class ScrTriggerContext implements TriggerContext, RunningTriggerFa
     public void readLocalSnapshot(@NotNull StateSnapshotReader reader) throws IOException {
         this.outcomeDisplay    = reader.readInt();
         this.centerViewPending = reader.readBoolean();
+        if (this.colors32) {
+            this.colorWait.restore(reader);
+        }
+    }
+
+    private final boolean colors32;
+    private final ColorWait colorWait = new ColorWait();
+
+    boolean isColorWait(int player) {
+        return this.colors32 && ColorWait.accepts(player);
+    }
+
+    public ColorWait getColorWait() {
+        return this.colorWait;
     }
 
     /**

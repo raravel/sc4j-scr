@@ -22,6 +22,8 @@ import org.fogofwarlabs.sc4j.scr.client.world.ScrWorldPass;
 import org.fogofwarlabs.sc4j.scr.client.world.WorldOverlayState;
 import org.fogofwarlabs.sc4j.scr.data.format.casc.CascStorage;
 import org.fogofwarlabs.sc4j.scr.data.format.text.LegacyTextUtils;
+import org.fogofwarlabs.sc4j.engine.resource.ResourceTypes;
+import org.fogofwarlabs.sc4j.scr.data.resource.ScrResourceKeys;
 import org.fogofwarlabs.sc4j.scr.data.resource.ScrResourceProvider;
 import org.fogofwarlabs.sc4j.scr.game.player.Player;
 import org.fogofwarlabs.sc4j.scr.game.player.PlayerTable;
@@ -331,6 +333,16 @@ final class ShotRenderer implements AutoCloseable {
             camera.applyViewport();
             worldRenderer.beginFrame(WIDTH, HEIGHT, viewport.getWindowWidth(), viewport.getWindowHeight(), camera.getX(), camera.getY(),
                                      camera.getZoom());
+            var triggers = ui.getView().getTriggerContext();
+            if (triggers != null && Boolean.getBoolean("sc4j.scr.colors32")) {
+                var palette = this.resources.load(ResourceTypes.PALETTE,
+                        ScrResourceKeys.ofTilesetPalette(ui.getView().getMap().getTileset()));
+                int[] colors = new int[256];
+                for (int i = 0; i < colors.length; i++) {
+                    colors[i] = triggers.getColorWait().palette(i, Integer.reverseBytes(palette.getColor(i)) >>> 8);
+                }
+                worldRenderer.setPaletteColors(colors);
+            }
             requireNonNull(this.pass).draw(requireNonNull(this.scene), worldRenderer, camera.getCamera().getTransform());
             worldRenderer.finishWorld();
 

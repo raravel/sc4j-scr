@@ -1,5 +1,7 @@
 package org.fogofwarlabs.sc4j.scr.render.hd;
 
+import org.fogofwarlabs.sc4j.scr.render.DisplayColors;
+
 import org.fogofwarlabs.sc4j.base.exception.Exceptions;
 import org.fogofwarlabs.sc4j.base.exception.IgnoreException;
 import org.fogofwarlabs.sc4j.base.log.Logger;
@@ -327,6 +329,7 @@ public final class HdSceneRenderer implements SceneRenderer {
                                                            uniform sampler2D ao_depthTex;
                                                            uniform sampler2DArray maskTex;
                                                            uniform int mode;
+                                                           uniform vec4 shadowFilter;
                                                            uniform int deferred;
                                                            layout(location = 0) out vec4 frag_color;
                                                            layout(location = 1) out vec4 frag_effect;
@@ -421,7 +424,7 @@ public final class HdSceneRenderer implements SceneRenderer {
                                                                    // sprite_solid_frag.glsl: solid color (0, 0, 0, shaderParameter), multiply color alpha 0
                                                                    // (the effect and G-buffer targets are left as they are).
                                                                    if (spriteColor.a == 0.0) discard;
-                                                                   frag_color = vec4(0.0, 0.0, 0.0, spriteColor.a * shaderParameter);
+                                                                   frag_color = vec4(shadowFilter.rgb, shadowFilter.a * spriteColor.a * shaderParameter);
                                                                    frag_effect = vec4(0.0);
                                                                } else if (mode == 4) {
                                                                    frag_color = vec4(0.0);
@@ -458,6 +461,7 @@ public final class HdSceneRenderer implements SceneRenderer {
                                                                      uniform sampler2D spriteTex;
                                                                      uniform sampler2D teamcolorTex;
                                                                      uniform float spriteWidth;
+                                                                     uniform vec4 shadowFilter;
                                                                      layout(location = 0) out vec4 frag_color;
                                                                      layout(location = 1) out vec4 frag_effect;
                                                                      void main() {
@@ -474,7 +478,7 @@ public final class HdSceneRenderer implements SceneRenderer {
                                                                          } else {
                                                                              spriteColor = texture(spriteTex, vec2(texCoord.x + warpOffset, texCoord.y));
                                                                          }
-                                                                         frag_color = vec4(spriteColor.rgb * (1.0 - effect.g * 0.5), 1.0);
+                                                                         frag_color = vec4(mix(spriteColor.rgb, shadowFilter.rgb, effect.g * 0.5 * shadowFilter.a), 1.0);
                                                                          frag_effect = vec4(0.0);
                                                                      }
                                                                      """;
@@ -2231,7 +2235,7 @@ public final class HdSceneRenderer implements SceneRenderer {
      */
     @Override
     public void drawRelationImage(int imageIndex, int frameIndex, int relation, int worldX, int worldY, boolean flipped) throws IOException {
-        if (relation < 0 || relation > RELATION_ENEMY) {
+        if ((relation < 0 || relation > RELATION_ENEMY) && !DisplayColors.hasExtraCircle(relation)) {
             throw Exceptions.newIOException("Invalid relation {0}", relation);
         }
 
@@ -2795,6 +2799,9 @@ public final class HdSceneRenderer implements SceneRenderer {
         this.postFog    = false;
 
         this.framebufferUniform.set(width, height);
+        int shadow = DisplayColors.filter(0xB3CA68, 0x000000FF);
+        DisplayColors.upload(this.program.getVector4Uniform("shadowFilter"), shadow);
+        DisplayColors.upload(this.compositeProgram.getVector4Uniform("shadowFilter"), shadow);
         this.deferredUniform.set(this.lightingEnabled ? 1 : 0);
         this.vertices.clear();
 

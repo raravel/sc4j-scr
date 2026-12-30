@@ -1,5 +1,7 @@
 package org.fogofwarlabs.sc4j.scr.client.ui.minimap;
 
+import org.fogofwarlabs.sc4j.scr.render.DisplayColors;
+
 import org.fogofwarlabs.sc4j.base.exception.Exceptions;
 import org.fogofwarlabs.sc4j.scr.client.ui.PlayerColorMode;
 import org.fogofwarlabs.sc4j.scr.client.ui.PlayerColorUtils;
@@ -971,8 +973,8 @@ public final class MinimapImage {
         }
 
         // The nearest palette entries of the fixed dot colours, searched once per pass.
-        this.ownUnitColor  = assets.getNearestPaletteColor(OWN_UNIT_TARGET);
-        this.resourceColor = assets.getNearestPaletteColor(RESOURCE_TARGET);
+        this.ownUnitColor  = DisplayColors.misc(0x12, assets.getNearestPaletteColor(OWN_UNIT_TARGET));
+        this.resourceColor = DisplayColors.misc(0x19, assets.getNearestPaletteColor(RESOURCE_TARGET));
 
         for (int owner = PlayerTable.PLAYER_SLOTS - 1; owner >= 0; owner--) {
             if (!replay && owner == localPlayer) {

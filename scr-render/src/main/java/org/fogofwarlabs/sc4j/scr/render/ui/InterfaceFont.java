@@ -1,5 +1,7 @@
 package org.fogofwarlabs.sc4j.scr.render.ui;
 
+import org.fogofwarlabs.sc4j.scr.render.DisplayColors;
+
 import org.fogofwarlabs.sc4j.base.exception.Exceptions;
 import org.fogofwarlabs.sc4j.engine.client.render.Canvas;
 import org.fogofwarlabs.sc4j.engine.client.render.Texture;
@@ -128,7 +130,7 @@ public final class InterfaceFont implements Font {
      * @return the packed {@code 0xRRGGBBAA} colour
      */
     public static int getCodeColor(int code) {
-        return code >= 0 && code < CODE_COLORS.length ? CODE_COLORS[code] : CODE_COLORS[DEFAULT_COLOR_CODE];
+        return DisplayColors.text(code, code >= 0 && code < CODE_COLORS.length ? CODE_COLORS[code] : CODE_COLORS[DEFAULT_COLOR_CODE]);
     }
 
     /**

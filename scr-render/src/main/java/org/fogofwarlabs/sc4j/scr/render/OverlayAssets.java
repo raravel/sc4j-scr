@@ -113,7 +113,8 @@ public final class OverlayAssets {
      * @return the packed {@code 0xRRGGBB} color of the group's entry {@code 3}, which draws a whole SD circle and tints the HD circle
      */
     public int getRelationColor(int relation) {
-        return this.relationColors[Math.clamp(relation, SceneRenderer.RELATION_OWN, SceneRenderer.RELATION_ENEMY)];
+        int group = Math.clamp(relation, SceneRenderer.RELATION_OWN, SceneRenderer.RELATION_ENEMY);
+        return DisplayColors.palette(this.getRelationPaletteIndex(relation), this.relationColors[group] << 8 | 255) >>> 8;
     }
 
     /**
@@ -121,7 +122,7 @@ public final class OverlayAssets {
      * @return the packed {@code 0xRRGGBB} color
      */
     public int getBarColor(int index) {
-        return this.barColors[index];
+        return DisplayColors.palette(this.getBarPaletteIndex(index), this.barColors[index] << 8 | 255) >>> 8;
     }
 
     /**
@@ -154,6 +155,9 @@ public final class OverlayAssets {
      * @return the tileset palette index of the group's circle color ({@link #getRelationColor})
      */
     int getRelationPaletteIndex(int relation) {
+        if (DisplayColors.hasExtraCircle(relation)) {
+            return DisplayColors.component(0xB95F43 + relation * SELECTION_GROUP_SIZE, 0);
+        }
         return this.getSelectionPaletteIndex(relation, CIRCLE_COLOR_ENTRY);
     }
 
@@ -165,6 +169,7 @@ public final class OverlayAssets {
     private int getSelectionPaletteIndex(int relation, int entryIndex) {
         int group = Math.clamp(relation, SceneRenderer.RELATION_OWN, SceneRenderer.RELATION_ENEMY);
 
-        return this.selectionIndices[group * SELECTION_GROUP_SIZE + entryIndex] & BYTE_MASK;
+        int offset = group * SELECTION_GROUP_SIZE + entryIndex;
+        return DisplayColors.component(0xB95F40 + offset, this.selectionIndices[offset] & BYTE_MASK);
     }
 }

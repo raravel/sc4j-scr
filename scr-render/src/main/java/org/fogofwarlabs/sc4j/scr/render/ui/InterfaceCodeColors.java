@@ -1,5 +1,7 @@
 package org.fogofwarlabs.sc4j.scr.render.ui;
 
+import org.fogofwarlabs.sc4j.scr.render.DisplayColors;
+
 import org.fogofwarlabs.sc4j.engine.client.text.TextColorHook;
 import org.jetbrains.annotations.NotNull;
 
@@ -49,6 +51,8 @@ public final class InterfaceCodeColors implements TextColorHook {
             return previousColor;
         }
 
-        return codePoint < this.codeColors.length ? this.codeColors[codePoint] : InterfaceFont.getCodeColor(codePoint);
+        int color = codePoint < this.codeColors.length ? this.codeColors[codePoint] : InterfaceFont.getCodeColor(codePoint);
+        return this == InterfaceFont.GAME_COLORS || this.codeColors == InterfaceText.GAME_CODE_COLORS
+                ? DisplayColors.text(codePoint, color) : color;
     }
 }

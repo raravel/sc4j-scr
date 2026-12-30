@@ -1,5 +1,7 @@
 package org.fogofwarlabs.sc4j.scr.client;
 
+import org.fogofwarlabs.sc4j.scr.render.DisplayColors;
+
 import org.fogofwarlabs.sc4j.base.exception.Exceptions;
 import org.fogofwarlabs.sc4j.base.exception.IgnoreException;
 import org.fogofwarlabs.sc4j.base.log.Logger;
@@ -4634,6 +4636,17 @@ public final class Main implements PresentationSink {
      * @param loadingMessage the loading message of a loading frame, or {@code null} for the game frame
      */
     void drawFrame(@Nullable String loadingMessage) {
+        if (this.session != null && loadingMessage == null) {
+            this.session.bindDisplayColors();
+        }
+        try {
+            this.drawGameFrame(loadingMessage);
+        } finally {
+            DisplayColors.clear();
+        }
+    }
+
+    private void drawGameFrame(@Nullable String loadingMessage) {
         if (!this.hasFramebuffer()) {
             return;
         }
@@ -6016,7 +6029,7 @@ public final class Main implements PresentationSink {
                 this.getInterfaceRenderer().drawRectangle(left, top,
                                                           camera.worldToScreenX(world.getDragRight()) - left,
                                                           camera.worldToScreenY(world.getDragBottom()) - top,
-                                                          DRAG_OUTLINE_THICKNESS, DRAG_OUTLINE_COLOR);
+                                                          DRAG_OUTLINE_THICKNESS, DisplayColors.filter(0xB3CA58, DRAG_OUTLINE_COLOR));
             }
 
             this.drawPlacementGrid(camera);

@@ -704,7 +704,9 @@ public final class ClassicDynamicRegionsUtils {
                 byte[] copy;
 
                 try {
-                    copy = createWireframeCanvas(gameData.readInstalledFile(WIREFRAME_FILES[index]), WIREFRAME_SIZES[index]);
+                    byte[] file = gameData.readInstalledFile(WIREFRAME_FILES[index]);
+                    copy = Boolean.getBoolean("sc4j.scr.colors32") ? Arrays.copyOf(file, WIREFRAME_SIZES[index])
+                            : createWireframeCanvas(file, WIREFRAME_SIZES[index]);
                 } catch (IOException exception) {
                     throw Exceptions.newUncheckedIOException(exception, "The EUD wireframe copy needs {0}.", WIREFRAME_FILES[index]);
                 }
